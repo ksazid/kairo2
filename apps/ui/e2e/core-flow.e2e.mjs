@@ -103,3 +103,27 @@ test("protected routes still redirect when the access token is missing", async (
   const redirect = new URL(response.headers().location, appUrl);
   expect(`${redirect.pathname}${redirect.search}`).toBe("/auth/login?returnTo=%2Fdiscover");
 });
+
+test("an Instagram editorial brief reaches draft preview from Home", async ({ page }) => {
+  await page.goto("/?format=carousel");
+  const area = page.getByRole("region", { name: "Create your own idea" });
+  await area.getByRole("button", { name: "Add an Instagram editorial brief" }).click();
+  await area.getByLabel("Idea title").fill("Will the 390 Duke fit you?");
+  await area.getByLabel("Series theme").fill("Duke 390 Owner Lab");
+  await area.getByLabel("Who it's for").fill("First-time buyers");
+  await area.getByLabel("What the reader should be able to do").fill("Check their fit at the dealership");
+  await area.getByLabel("Call to action").fill("Save this checklist");
+  const create = area.getByRole("button", { name: "Create idea", exact: true });
+  await expect(create).toBeDisabled();
+  await area.getByLabel("Evidence link").fill("https://www.ktm.com/en-gb/models/naked-bike/2026-ktm-390-duke/technical-specifications.html");
+
+  const started = page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/api/home/generate"));
+  await create.click();
+  const body = (await started).postDataJSON();
+  expect(body).toMatchObject({
+    format: "carousel",
+    title: "Will the 390 Duke fit you?",
+    editorialBrief: { theme: "Duke 390 Owner Lab", audience: "First-time buyers", useCase: "Check their fit at the dealership", callToAction: "Save this checklist" },
+  });
+  await expect(page).toHaveURL(/\/content\/[^/]+\/[^?]+\?brand=/);
+});

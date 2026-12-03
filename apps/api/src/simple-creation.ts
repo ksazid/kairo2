@@ -1,3 +1,4 @@
+import { readEditorialBrief } from "@kairo/contracts";
 import { randomUUID } from "node:crypto";
 import { DomainValidationError, ResourceNotFoundError } from "@kairo/domain";
 import type { ContentChannel, ContentLibraryAssetReference } from "@kairo/domain/campaign";
@@ -110,6 +111,9 @@ export class SimpleCreationService {
     const presenterId = optional(raw?.presenterId, 200);
     const ideaId = optional(raw?.ideaId, 200);
     const mediaAssetIds = normalizeHomeMediaIds(raw?.mediaAssetIds);
+    if (readEditorialBrief(input) && (ideaId || !source)) {
+      throw new DomainValidationError("An editorial brief needs an original idea and a public evidence link");
+    }
     if (!( ["auto", "carousel", "reel", "image", "video", "campaign"] as string[]).includes(preference)) {
       throw new DomainValidationError("contentPreference must be auto, carousel, reel, image, video, or campaign");
     }
@@ -153,10 +157,11 @@ export class SimpleCreationService {
     try {
       await this.store.advance(job.id, workerId, "understanding-goal");
       const brandContextVersion = `${job.brandId}@current`;
+      const editorial = readEditorialBrief(job.input);
       let ideaId = job.ideaId;
       if (!ideaId) {
         const premise = [job.goal, job.input && `Input: ${job.input}`, job.source && `Source: ${job.source}`].filter(Boolean).join("\n\n");
-        const idea = await this.research.createUserIdea(job.accountId, job.workspaceId, job.brandId, { title: creationTitle(job, 120), premise });
+        const idea = await this.research.createUserIdea(job.accountId, job.workspaceId, job.brandId, { title: editorial?.topic.slice(0, 120) ?? creationTitle(job, 120), premise });
         ideaId = idea.id;
         await this.store.advance(job.id, workerId, "researching", { ideaId });
       }
@@ -169,11 +174,13 @@ export class SimpleCreationService {
       }
       if (!bundle?.research || !bundle.angles.length) throw new Error("Research did not produce a recommendation");
       await this.store.advance(job.id, workerId, "choosing-angle", { ideaId });
-      const preferred = bundle.angles.find((angle) => !["auto", "campaign"].includes(job.contentPreference) && formatMatches(angle.recommendedFormat, job.contentPreference)) ?? bundle.angles[0]!;
+      const matchesFormat = (angle: typeof bundle.angles[number]) => ["auto", "campaign"].includes(job.contentPreference) || formatMatches(angle.recommendedFormat, job.contentPreference);
+      const preferred = (editorial ? bundle.angles.find((angle) => matchesFormat(angle) && supportedChannel(angle.recommendedChannel) === "instagram") : undefined) ??
+        bundle.angles.find(matchesFormat) ?? bundle.angles[0]!;
       if (preferred.status !== "selected") await this.research.selectAngle(job.accountId, job.brandId, ideaId, preferred.id, preferred.version);
       await this.store.advance(job.id, workerId, "building-campaign", { ideaId, recommendedAngleId: preferred.id });
       const existingCampaign = job.campaignId ? undefined : (await this.campaigns.list(job.accountId, job.brandId)).find((item) => item.ideaId === ideaId && item.angleId === preferred.id);
-      const campaign = job.campaignId ? await this.campaigns.get(job.accountId, job.brandId, job.campaignId) : existingCampaign ?? (await this.campaigns.createFromSelectedAngle(job.accountId, job.brandId, ideaId, { name: creationTitle(job, 160), objective: preferred.objective }));
+      const campaign = job.campaignId ? await this.campaigns.get(job.accountId, job.brandId, job.campaignId) : existingCampaign ?? (await this.campaigns.createFromSelectedAngle(job.accountId, job.brandId, ideaId, { name: editorial ? `${editorial.brief.theme}: ${editorial.topic}`.slice(0, 160) : creationTitle(job, 160), objective: editorial?.brief.useCase ?? preferred.objective }));
       if (!campaign) throw new Error("Campaign was not found");
       const campaignId = "campaign" in campaign ? campaign.campaign.id : campaign.id;
       const format = ["auto", "campaign"].includes(job.contentPreference) ? normalizedFormat(preferred.recommendedFormat) : job.contentPreference;
@@ -182,12 +189,12 @@ export class SimpleCreationService {
       if (job.contentPreference !== "campaign" && !assetId) {
         const media = job.mediaAssetIds?.length && this.store.homeMedia ? await this.store.homeMedia.requireAssets(job.accountId, job.brandId, job.mediaAssetIds) : [];
         const generated = await this.campaigns.createGeneratedAsset(job.accountId, job.brandId, campaignId, {
-          channel: supportedChannel(preferred.recommendedChannel),
+          channel: editorial ? "instagram" : supportedChannel(preferred.recommendedChannel),
           format,
-          audience: preferred.audience,
+          audience: editorial?.brief.audience ?? preferred.audience,
           topic: bundle.idea.title,
           hookType: preferred.hookDirection.slice(0, 120) || "opening",
-          cta: "Learn more",
+          cta: editorial?.brief.callToAction ?? "Learn more",
           seedContent: creationSeed(bundle.idea.premise),
           brandContextVersion,
           libraryAssetRefs: media.map((item): ContentLibraryAssetReference => ({
@@ -215,7 +222,7 @@ export class SimpleCreationService {
         );
       }
       const recommendation = {
-        title: preferred.title, framing: preferred.framing, format, channel: preferred.recommendedChannel,
+        title: preferred.title, framing: preferred.framing, format, channel: editorial ? "instagram" : preferred.recommendedChannel,
         reason: preferred.expectedValue, supportingClaimIds: preferred.supportingClaimIds,
         alternatives: bundle.angles.filter((angle) => angle.id !== preferred.id).slice(0, 2).map((angle) => ({ id: angle.id, title: angle.title, framing: angle.framing, format: angle.recommendedFormat, channel: angle.recommendedChannel, reason: angle.expectedValue })),
         ...(critic ? { critic } : {}),
