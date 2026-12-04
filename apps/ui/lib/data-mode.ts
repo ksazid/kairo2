@@ -18,6 +18,8 @@ export type InsightCollectionStatus = {
   scheduledFor?: string;
   completedAt?: string;
   unavailableReason?: string;
+  failureCode?: string;
+  retryEligible?: boolean;
   newerAnalyticsAccess?: boolean;
   status: "queued" | "running" | "complete" | "failed" | "unavailable";
   permission?: "required" | "granted" | "unknown";
@@ -135,10 +137,17 @@ export function resolveInsightsDataMode(input: {
     usesSampleData: true,
     isLive: false,
   };
-  if (statuses.some((item) => item.status === "running" || item.status === "queued" || item.freshness === "due" || item.newerAnalyticsAccess)) return {
+  if (statuses.some((item) => item.status === "running" || (item.status === "queued" && item.freshness !== "not-due") || item.freshness === "due" || item.newerAnalyticsAccess)) return {
     mode: "collecting",
     label: "Collecting live metrics · Sample data",
     message: "Real performance collection is in progress. Sample values stay visible until enough normalized evidence is available.",
+    usesSampleData: true,
+    isLive: false,
+  };
+  if (statuses.some((item) => item.status === "failed") && !statuses.some((item) => item.status === "complete")) return {
+    mode: "unavailable",
+    label: "Collection failed · Sample data",
+    message: "An Instagram check failed. Review the collection evidence for the affected post; any later checks keep their scheduled times.",
     usesSampleData: true,
     isLive: false,
   };

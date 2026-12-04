@@ -8,6 +8,7 @@ import { publishingActivity } from "../../lib/publishing-activity";
 import { requirePageAuthentication } from "../../lib/page-auth";
 import { KairoShell } from "../kairo-shell";
 import { InsightsClient } from "./insights-client";
+import { RetryMetricCheck } from "./retry-metric-check";
 
 type SearchParams = Promise<{ brand?: string; authError?: string }>;
 
@@ -47,6 +48,8 @@ export default async function InsightsPage({ searchParams }: { searchParams: Sea
       <ul>{instagramCollectionEvidence(statuses, liveRows, projected).map(check => <li key={check.id}>
         <strong>{check.permalink ? <a href={check.permalink} target="_blank" rel="noopener noreferrer">{check.title}</a> : check.title}</strong>
         <p>{check.windowLabel}: {check.state}{check.freshness ? ` (${check.freshness})` : ""}</p>
+        {check.retryEligible && data.brandId ? <RetryMetricCheck brandId={data.brandId} jobId={check.id}/> : null}
+        {check.failureCode ? <p>Collection diagnostic: <code>{check.failureCode}</code></p> : null}
         {check.scheduledFor ? <p>Scheduled check: <time dateTime={check.scheduledFor}>{utcText(check.scheduledFor)}</time></p> : null}
         {check.capturedAt ? <p>Metrics captured: <time dateTime={check.capturedAt}>{utcText(check.capturedAt)}</time></p> : null}
         {check.metrics.length ? <ul>{check.metrics.map(metric => <li key={metric.name}>{metric.name}: {metric.value === undefined ? "Unavailable" : metric.value.toLocaleString("en")}</li>)}</ul> : null}

@@ -102,6 +102,17 @@ test("Insights switches to normalized live metrics when evidence gate passes", a
   await expect(page.getByText("SAMPLE")).toHaveCount(0);
 });
 
+test("Insights retries one earlier metrics read without putting a post on the publishing queue", async ({ page, request }) => {
+  await request.post("http://127.0.0.1:4189/__e2e/metric-retry");
+  await page.goto("/insights?brand=brand-1");
+  const evidence = page.getByRole("region", { name: "Instagram collection evidence" });
+  await expect(evidence.getByText("provider-400", { exact: true })).toBeVisible();
+  await evidence.getByRole("button", { name: "Retry this metrics check" }).click();
+  await expect(evidence.getByText("24-hour check: Queued", { exact: true })).toBeVisible();
+  await expect(evidence.getByRole("button", { name: "Retry this metrics check" })).toHaveCount(0);
+  expect(await (await request.get("http://127.0.0.1:4189/api/v1/brands/brand-1/calendar")).json()).toEqual([]);
+});
+
 test("protected routes still redirect when the access token is missing", async ({ request }) => {
   const response = await request.get(`${appUrl}/discover`, { maxRedirects: 0 });
 

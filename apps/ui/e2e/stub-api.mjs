@@ -54,6 +54,7 @@ let staleClaimDraft = false;
 let uploadComplete = false;
 let uploadReceived = false;
 let queueImmediatePublish = false;
+let metricRetryState;
 const zeroDiagnostics = {
   stage: "quality-filter", fetchedCount: 12, scoredCount: 4, qualityFilteredCount: 4,
   rankingFilteredCount: 0, recordFilteredCount: 0, qualityExclusions: { "below-quality-floor": 4 },
@@ -76,6 +77,7 @@ function resetState() {
   uploadComplete = false;
   uploadReceived = false;
   queueImmediatePublish = false;
+  metricRetryState = undefined;
   versions = [version];
 }
 
@@ -257,6 +259,10 @@ const server = http.createServer(async (req, res) => {
     resetState();
     return send(res, 200, { ok: true });
   }
+  if (path === "/__e2e/metric-retry" && req.method === "POST") {
+    metricRetryState = "failed";
+    return send(res, 200, { ok: true });
+  }
   if (path === "/__e2e/publish-state" && req.method === "POST") {
     const { status } = await body(req);
     queueImmediatePublish = true;
@@ -356,6 +362,11 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (/\/opportunities$/.test(path) && req.method === "GET") return send(res, 200, hunterZeroResult ? [] : opportunitiesFor(brandId));
+  if (path === "/api/v1/brands/brand-1/performance/instagram-insights/metric-job-1/retry" && req.method === "POST") {
+    if (metricRetryState !== "failed") return send(res, 409, {});
+    metricRetryState = "queued";
+    return send(res, 202, { queued: true });
+  }
   if (/\/performance\/instagram-insights$/.test(path) && req.method === "GET") {
     return send(res, 200, brandId === "brand-1" ? [{
       id: "metric-job-1",
@@ -365,14 +376,15 @@ const server = http.createServer(async (req, res) => {
       publishedUrl: "https://www.instagram.com/p/E2EPublishReceipt/",
       window: "24h",
       scheduledFor: "2026-10-01T12:00:00Z",
-      status: "complete",
+      status: metricRetryState ?? "complete",
+      ...(metricRetryState === "failed" ? { failureCode: "provider-400", retryEligible: true } : {}),
       attempt: 1,
       permission: "granted",
       freshness: "fresh",
       completedAt: "2026-10-01T12:00:10Z"
     }] : []);
   }
-  if (/\/performance\/insights-data$/.test(path) && req.method === "GET") return send(res, 200, liveMetricsFor(brandId));
+  if (/\/performance\/insights-data$/.test(path) && req.method === "GET") return send(res, 200, metricRetryState ? [] : liveMetricsFor(brandId));
 
   const opportunityMatch = path.match(/\/opportunities\/([^/]+)\/(develop|development)$/);
   if (opportunityMatch && req.method === "POST") {
