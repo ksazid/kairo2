@@ -17,7 +17,7 @@ suite("KAI-06 Hunter run diagnostics persistence", () => {
   beforeAll(async () => {
     for (const [file, marker] of [
       ["0001_identity_workspace_brand.sql", "accounts"], ["0036_hunter_run_records.sql", "hunter_run_records"],
-    ]) {
+    ] as const) {
       const current = await pool.query("select to_regclass($1) as marker", [marker]);
       if (!current.rows[0]?.marker) await migrate(file);
     }
