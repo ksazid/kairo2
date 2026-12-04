@@ -63,4 +63,33 @@ describe("createBrand first-workspace onboarding", () => {
 
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
+  it.each(["http", "network"])("retains the saved Brand after a bootstrap %s failure", async (failure) => {
+    const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/session")) return json({ account: { id: "account-1" }, workspaces: [] });
+      if (url.endsWith("/api/v1/workspaces") && init?.method === "POST") {
+        expect(JSON.parse(String(init.body))).toEqual({
+          workspaceName: "Dukeman",
+          brandName: "Dukeman",
+          publicSourceUrl: "https://www.instagram.com/_dukeman390/",
+        });
+        return json({ workspace: { id: "workspace-1" }, brand: { id: "brand-1", workspaceId: "workspace-1", name: "Dukeman" } }, 201);
+      }
+      if (url.endsWith("/api/v1/brands/brand-1/brain/bootstrap")) {
+        if (failure === "network") throw new TypeError("fetch failed");
+        return json({ detail: "Source analysis failed" }, 503);
+      }
+      return json({ detail: "unexpected request" }, 404);
+    });
+    vi.stubGlobal("fetch", fetcher);
+
+    await expect(createBrand({ brandName: "Dukeman", publicSourceUrl: "https://www.instagram.com/_dukeman390/" })).resolves.toEqual({
+      id: "brand-1",
+      workspaceId: "workspace-1",
+      name: "Dukeman",
+      enrichmentIncomplete: true,
+    });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
 });

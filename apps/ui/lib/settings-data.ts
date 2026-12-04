@@ -71,7 +71,9 @@ export function settingsFallback(): SettingsData {
 }
 
 export function canPublish(channel: SettingsChannel): boolean {
-  return channel.status === "connected" && channel.capabilities.includes("content-publishing");
+  return channel.status === "connected" && channel.capabilities.some((capability) =>
+    ["publish-text", "publish-image", "publish-video", "publish-carousel", "publish-reel"].includes(capability),
+  );
 }
 
 export function channelSettingsHref(brandId: string): string {

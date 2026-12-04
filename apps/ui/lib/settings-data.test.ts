@@ -14,10 +14,11 @@ describe("Settings production projection", () => {
   });
 
   it("requires both a connected account and publishing capability", () => {
-    const channel = { id: "ig", channel: "instagram" as const, displayName: "Kairo", accountRef: "ig-1", status: "connected" as const, capabilities: ["content-publishing"] };
+    const channel = { id: "ig", channel: "instagram" as const, displayName: "Kairo", accountRef: "ig-1", status: "connected" as const, capabilities: ["publish-carousel"] };
     expect(canPublish(channel)).toBe(true);
     expect(canPublish({ ...channel, status: "reconnect-required" })).toBe(false);
     expect(canPublish({ ...channel, capabilities: [] })).toBe(false);
+    expect(canPublish({ ...channel, capabilities: ["read-insights", "content-publishing"] })).toBe(false);
   });
 
   it("builds scoped v2 routes and presenter drafts", () => {

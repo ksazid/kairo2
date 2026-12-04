@@ -140,6 +140,7 @@ export type CreatedBrand = {
   name: string;
   workspaceId: string;
   runtime?: string;
+  enrichmentIncomplete?: true;
 };
 
 const apiBase = () => (process.env.KAIRO_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
@@ -238,13 +239,19 @@ export async function createBrand(input: { brandName: string; publicSourceUrl: s
         "Kairo could not create your first workspace and Brand.",
       )).brand;
 
-  const bootstrapResponse = await api(token, `/api/v1/brands/${encodeURIComponent(brand.id)}/brain/bootstrap`, {
-    method: "POST",
-    body: JSON.stringify({ publicReferenceUrl: input.publicSourceUrl }),
-  });
-  const runtime = bootstrapResponse.headers.get("x-kairo-runtime") ?? undefined;
-  await bodyOrError(bootstrapResponse, "The Brand was created, but Kairo could not build its Brand Brain.");
-  return { ...brand, ...(runtime ? { runtime } : {}) };
+  // The Brand already exists. An enrichment failure must not send the user
+  // back to the creation form, where a retry can create another Brand.
+  try {
+    const bootstrapResponse = await api(token, `/api/v1/brands/${encodeURIComponent(brand.id)}/brain/bootstrap`, {
+      method: "POST",
+      body: JSON.stringify({ publicReferenceUrl: input.publicSourceUrl }),
+    });
+    if (!bootstrapResponse.ok) return { ...brand, enrichmentIncomplete: true };
+    const runtime = bootstrapResponse.headers.get("x-kairo-runtime") ?? undefined;
+    return { ...brand, ...(runtime ? { runtime } : {}) };
+  } catch {
+    return { ...brand, enrichmentIncomplete: true };
+  }
 }
 
 export async function getSettingsData(requestedBrandId?: string): Promise<SettingsData> {
