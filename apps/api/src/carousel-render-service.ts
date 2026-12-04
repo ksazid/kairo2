@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import sharp from "sharp";
 import { DomainValidationError } from "@kairo/domain";
 import { compileCarouselProject } from "@kairo/domain/carousel-project";
 import { AdaptiveBitmapCarouselRenderer } from "@kairo/worker/adaptive-carousel-renderer";
@@ -28,7 +29,13 @@ export class CarouselRenderService {
 
     const theme = themeFromStyle(source.style);
     const renderer = new AdaptiveBitmapCarouselRenderer();
-    const production = new CreativeAssetProductionService(this.objects, { carouselRenderer: renderer });
+    const production = new CreativeAssetProductionService(this.objects, {
+      carouselRenderer: renderer,
+      encodeCarouselSlideJpeg: async (bytes) =>
+        sharp(Buffer.from(bytes), { limitInputPixels: 1080 * 1350 })
+          .jpeg({ quality: 95, chromaSubsampling: "4:4:4" })
+          .toBuffer(),
+    });
     const plan = compileCarouselProject(source.project);
     const measured = renderer.render(plan, normalizedTheme(theme));
     const quality = evaluateRenderedCarouselArtifactsQuality(source.project, measured.artifacts, {
@@ -55,7 +62,7 @@ export class CarouselRenderService {
     if (
       !thumbnail ||
       slideAssets.length !== source.project.slides.length ||
-      slideAssets.some((asset, index) => asset.contentHash !== measured.artifacts[index]?.sha256)
+      slideAssets.some((asset, index) => asset.contentType !== "image/jpeg" || asset.sourceContentHash !== measured.artifacts[index]?.sha256)
     ) {
       throw new Error("Carousel renderer did not produce complete deterministic media");
     }
@@ -115,7 +122,7 @@ export class CarouselRenderService {
         position: index,
         objectKey: asset.objectKey,
         sha256: asset.contentHash,
-        mimeType: "image/png",
+        mimeType: "image/jpeg",
         width: 1080,
         height: 1350,
         sizeBytes: asset.sizeBytes,

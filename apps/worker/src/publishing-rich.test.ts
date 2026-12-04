@@ -107,6 +107,7 @@ describe("VS-15 Instagram image carousel publishing", () => {
         if (createCount === 2) return json({ id: "child-2" });
         return json({ id: "parent-1" });
       }
+      if (url.endsWith("/parent-1?fields=status_code")) return json({ status_code: "FINISHED" });
       if (url.endsWith("/123/media_publish")) return json({ id: "carousel-media" });
       throw new Error(`unexpected ${url}`);
     });
@@ -145,7 +146,39 @@ describe("VS-15 Instagram image carousel publishing", () => {
       options: {},
     }));
     expect(calls).toBe(2);
-    expect(result).toMatchObject({ status: "failed", failureCode: "provider-http-500", retryable: true });
+    expect(result).toMatchObject({ status: "failed", failureCode: "instagram-carousel-child-http-500", retryable: true });
+  });
+
+  it.each([
+    { target: "readiness pending", final: false, code: "instagram-carousel-processing-pending", status: "failed" },
+    { target: "lost publish response", final: true, code: "instagram-carousel-publish-unconfirmed", status: "unknown" },
+    { target: "publish server error", final: true, code: "instagram-carousel-publish-http-503-meta-2-2", status: "unknown" },
+    { target: "definitive rejection", final: true, code: "instagram-carousel-publish-http-400-meta-100-777", status: "failed" },
+  ])("separates retryable prep from ambiguous final writes: $target", async ({ target, final, code, status }) => {
+    let calls = 0, writes = 0, checks = 0;
+    const adapter = new InstagramProfessionalAdapter(secrets, "v24.0", async (input) => {
+      const url = String(input);
+      if (url.endsWith("/123/media")) return json({ id: ++calls < 3 ? `child-${calls}` : "parent" });
+      if (url.endsWith("/parent?fields=status_code")) {
+        checks++;
+        return json({ status_code: final ? "FINISHED" : "IN_PROGRESS" });
+      }
+      if (url.endsWith("/123/media_publish")) {
+        writes++;
+        if (target === "lost publish response") throw new Error("transport lost");
+        if (target === "publish server error") return providerError(503, { code: 2, error_subcode: 2, message: "private-token and signed URL" });
+        return providerError(400, { code: 100, error_subcode: 777, message: "private-token and signed URL" });
+      }
+      throw new Error("unexpected request");
+    }, { maxChecks: 2, intervalMs: 0, sleep: async () => undefined });
+    const result = await adapter.publish(job({ contentType: "carousel", mediaItems: [
+      { kind: "image", url: "https://cdn.example.com/1.jpg" }, { kind: "image", url: "https://cdn.example.com/2.jpg" },
+    ] }));
+    expect(result).toMatchObject({ status, failureCode: code, providerCorrelationId: "parent" });
+    if (result.status === "failed") expect(result.retryable).toBe(!final);
+    expect(JSON.stringify(result)).not.toContain("private-token");
+    expect(checks).toBe(final ? 1 : 2);
+    expect(writes).toBe(final ? 1 : 0);
   });
 
   it("rejects private media before an outbound request", () => {
