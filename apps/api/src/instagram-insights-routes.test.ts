@@ -14,6 +14,7 @@ describe("Insights live metric lineage store", () => {
             published_post_id: "post-1",
             campaign_id: "campaign-1",
             asset_id: "asset-1",
+            version_id: "version-1",
             channel: "instagram",
             name: "reach",
             captured_at: "2026-10-01T12:00:00Z",
@@ -32,6 +33,7 @@ describe("Insights live metric lineage store", () => {
       publishedPostId: "post-1",
       campaignId: "campaign-1",
       assetId: "asset-1",
+      versionId: "version-1",
       channel: "instagram",
       name: "reach",
       capturedAt: "2026-10-01T12:00:00.000Z",
@@ -42,5 +44,7 @@ describe("Insights live metric lineage store", () => {
     expect(queries[0]?.values).toEqual(["acct-1", "brand-1"]);
     expect(queries[1]?.values).toEqual(["ws-1", "brand-1"]);
     expect(queries[1]?.text).toContain("join metric_snapshots");
+    expect(queries[1]?.text).toContain("p.version_id");
+    expect(queries[1]?.text).toContain("p.workspace_id=n.workspace_id and p.brand_id=n.brand_id");
   });
 });
