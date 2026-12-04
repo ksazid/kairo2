@@ -48,6 +48,7 @@ let sectorReviewRequired = false;
 let confirmedSector = null;
 let hunterZeroResult = false;
 let mediaDraft = false;
+let staleClaimDraft = false;
 let uploadComplete = false;
 let uploadReceived = false;
 const zeroDiagnostics = {
@@ -66,6 +67,7 @@ function resetState() {
   confirmedSector = null;
   hunterZeroResult = false;
   mediaDraft = false;
+  staleClaimDraft = false;
   uploadComplete = false;
   uploadReceived = false;
   versions = [version];
@@ -144,7 +146,7 @@ function opportunitiesFor(brandId) {
 }
 
 function campaignDetail() {
-  return { campaign, assets: [{ asset: { ...asset, format: mediaDraft ? "image" : asset.format, currentVersion: latestVersion().version }, versions }] };
+  return { campaign, assets: [{ asset: { ...asset, format: staleClaimDraft ? "text" : mediaDraft ? "image" : asset.format, ...(staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }] };
 }
 
 function liveMetricsFor(brandId) {
@@ -243,6 +245,13 @@ const server = http.createServer(async (req, res) => {
   if (path === "/health") return send(res, 200, { ok: true });
   if (path === "/__e2e/reset" && req.method === "POST") {
     resetState();
+    return send(res, 200, { ok: true });
+  }
+  if (path === "/__e2e/stale-claim" && req.method === "POST") {
+    creationStarted = true;
+    mediaDraft = true;
+    staleClaimDraft = true;
+    versions = [{ ...version, content: "The service costs ten euros.", libraryAssetRefs: [] }];
     return send(res, 200, { ok: true });
   }
   if (path === "/__e2e/media-draft" && req.method === "POST") {
@@ -387,7 +396,7 @@ const server = http.createServer(async (req, res) => {
   if (/\/ideas$/.test(path) && req.method === "GET") return send(res, 200, []);
   if (/\/learnings$/.test(path) && req.method === "GET") return send(res, 200, []);
   if (/\/calendar$/.test(path) && req.method === "GET") return send(res, 200, commands);
-  if (/\/channel-accounts$/.test(path) && req.method === "GET") return send(res, 200, [account]);
+  if (/\/channel-accounts$/.test(path) && req.method === "GET") return send(res, 200, [staleClaimDraft ? { ...account, channel: "linkedin", displayName: "Acme LinkedIn", accountRef: "li-acme", capabilities: ["publish-text"] } : account]);
 
   if (path.endsWith("/content-asset-libraries") && req.method === "GET") return send(res, 200, []);
   if (path.endsWith("/content-assets") && req.method === "GET") return send(res, 200, uploadComplete ? [uploadedImage] : []);
@@ -414,6 +423,20 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, campaignDetail());
   }
 
+  if (path.endsWith(`/campaigns/${campaign.id}/assets/${asset.id}/claim-recovery`) && staleClaimDraft) {
+    if (req.method === "GET") return send(res, 200, {
+      version: latestVersion().version, clearsMedia: false,
+      replacements: [{ id: "fresh-claim", text: "The current price list separates labour from parts." }],
+    });
+    if (req.method === "POST") {
+      const input = await body(req);
+      if (input.expectedVersion !== latestVersion().version) return send(res, 409, { detail: "Content Version is stale" });
+      if (input.mode !== "replace" || input.claimId !== "fresh-claim") return send(res, 400, { detail: "Choose fresh evidence." });
+      appendDraft("The current price list separates labour from parts.", []);
+      return send(res, 201, campaignDetail());
+    }
+  }
+
   if (path.endsWith(`/assets/${asset.id}/review-status`) && req.method === "GET") {
     return send(res, 200, { review, approval });
   }
@@ -421,11 +444,18 @@ const server = http.createServer(async (req, res) => {
   if (path.endsWith(`/campaigns/${campaign.id}/assets/${asset.id}/review`) && req.method === "POST") {
     const input = await body(req);
     if (input.expectedVersion !== latestVersion().version) return send(res, 409, { detail: "Content Version is stale" });
+    if (staleClaimDraft && latestVersion().version === 1) {
+      review = {
+        versionId: latestVersion().id, status: "revision-required",
+        truth: { findings: [{ code: "stale-evidence", severity: "hard-fail", claimId: "old-claim", message: "Claim evidence is outside freshness policy", evidence: { text: "The service costs ten euros.", freshness: "stale", sources: [{ sourceTitle: "Archived dealer fee list", sourceUrl: "https://example.com/archive", retrievedAt: "2026-04-04T10:00:00Z" }] } }] }
+      };
+      return send(res, 200, review);
+    }
     review = {
       versionId: latestVersion().id,
       status: "passed",
       truth: { findings: [] },
-      critic: { score: 0.96, findings: [] }
+      critic: { score: 0.96, findings: staleClaimDraft ? [{ code: "cta", severity: "advisory", message: "Consider a clearer call to action." }] : [] }
     };
     return send(res, 200, review);
   }

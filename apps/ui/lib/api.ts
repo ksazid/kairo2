@@ -90,8 +90,15 @@ export type CampaignDetailView = {
   assets: Array<{ asset: ContentAssetView; versions: ContentVersionView[] }>;
 };
 
+export type ContentReviewFinding = {
+  code?: string;
+  message: string;
+  severity?: "hard-fail" | "revision" | "advisory";
+  claimId?: string;
+  evidence?: { text: string; freshness: "fresh" | "aging" | "stale" | "unknown"; sources: Array<{ sourceUrl: string; sourceTitle: string; publishedAt?: string; retrievedAt: string }> };
+};
 export type ContentReviewStatusView = {
-  review: { versionId: string; status: "review" | "revision-required" | "passed" | "archived"; truth?: { findings: Array<{ message: string }> }; critic?: { score: number; findings: Array<{ message: string }> } } | null;
+  review: { versionId: string; status: "review" | "revision-required" | "passed" | "archived"; truth?: { findings: ContentReviewFinding[] }; critic?: { score: number; findings: ContentReviewFinding[] } } | null;
   approval: { versionId: string; approvedAt: string; destination?: { channel: "linkedin" | "instagram" | "facebook" | "manual"; accountRef: string } } | null;
 };
 
@@ -353,6 +360,26 @@ export async function saveContentVersion(brandId: string, campaignId: string, as
   const token = await accessToken();
   if (!token) throw new Error("Sign in to save this content.");
   return bodyOrError<CampaignDetailView>(await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/campaigns/${encodeURIComponent(campaignId)}/assets/${encodeURIComponent(assetId)}/versions`, { method: "POST", body: JSON.stringify(input) }), "Kairo could not save this content version.");
+}
+
+export type ClaimRecoveryOptionsView = { version: number; replacements: Array<{ id: string; text: string }>; clearsMedia: boolean };
+
+export async function contentClaimRecoveryOptions(brandId: string, campaignId: string, assetId: string, expectedVersion: number) {
+  const token = await accessToken();
+  if (!token) throw new Error("Sign in to load claim recovery options.");
+  return bodyOrError<ClaimRecoveryOptionsView>(
+    await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/campaigns/${encodeURIComponent(campaignId)}/assets/${encodeURIComponent(assetId)}/claim-recovery?expectedVersion=${expectedVersion}`),
+    "Kairo could not load claim recovery options.",
+  );
+}
+
+export async function recoverContentClaim(brandId: string, campaignId: string, assetId: string, input: { expectedVersion: number; mode: "remove" | "replace"; claimId?: string }) {
+  const token = await accessToken();
+  if (!token) throw new Error("Sign in to recover this claim.");
+  return bodyOrError<CampaignDetailView>(
+    await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/campaigns/${encodeURIComponent(campaignId)}/assets/${encodeURIComponent(assetId)}/claim-recovery`, { method: "POST", body: JSON.stringify(input) }),
+    "Kairo could not recover this claim.",
+  );
 }
 
 export async function reviewContentVersion(brandId: string, campaignId: string, assetId: string, expectedVersion: number) {

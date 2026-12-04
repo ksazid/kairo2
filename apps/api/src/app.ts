@@ -260,6 +260,32 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   }
 
   if (reviews) {
+    app.get<{ Params: { brandId: string; campaignId: string; assetId: string }; Querystring: { expectedVersion?: string } }>(
+      "/api/v1/brands/:brandId/campaigns/:campaignId/assets/:assetId/claim-recovery",
+      async (request, reply) => {
+        const account = await authenticate(request, reply, service, options.identityVerifier);
+        if (!account) return;
+        const { brandId, campaignId, assetId } = request.params;
+        const version = /^[1-9]\d{0,14}$/.test(request.query.expectedVersion ?? "") ? Number(request.query.expectedVersion) : 0;
+        reply.header("cache-control", "private, no-store");
+        return reviews.claimRecoveryOptions(account.id, brandId, campaignId, assetId, version);
+      },
+    );
+    app.post<{ Params: { brandId: string; campaignId: string; assetId: string }; Body: { expectedVersion?: number; mode?: string; claimId?: string } }>(
+      "/api/v1/brands/:brandId/campaigns/:campaignId/assets/:assetId/claim-recovery",
+      async (request, reply) => {
+        const account = await authenticate(request, reply, service, options.identityVerifier);
+        if (!account) return;
+        const { brandId, campaignId, assetId } = request.params;
+        const input = request.body;
+        if (!input || input.mode !== "remove" && (input.mode !== "replace" || typeof input.claimId !== "string" || !input.claimId || input.claimId.length > 200)) {
+          throw new DomainValidationError("Choose how to recover this claim.");
+        }
+        const choice = input.mode === "remove" ? { mode: "remove" as const } : { mode: "replace" as const, claimId: input.claimId! };
+        reply.header("cache-control", "private, no-store");
+        return reply.status(201).send(await reviews.recoverClaims(account.id, brandId, campaignId, assetId, input.expectedVersion ?? 0, choice));
+      },
+    );
     app.get<{ Params: { brandId: string; assetId: string } }>("/api/v1/brands/:brandId/assets/:assetId/review-status", async (request, reply) => { const account = await authenticate(request, reply, service, options.identityVerifier); if (!account) return; return reviews.status(account.id, request.params.brandId, request.params.assetId); });
     app.post<{ Params: { brandId: string; campaignId: string; assetId: string }; Body: { expectedVersion: number; brandContextVersion: string; revisionCycle: number } }>("/api/v1/brands/:brandId/campaigns/:campaignId/assets/:assetId/review", async (request, reply) => { const account = await authenticate(request, reply, service, options.identityVerifier); if (!account) return; return reply.status(201).send(await reviews.review(account.id, request.params.brandId, request.params.campaignId, request.params.assetId, request.body)); });
     app.post<{ Params: { brandId: string; campaignId: string; assetId: string }; Body: { expectedVersion: number; destination: ApprovalDestination } }>("/api/v1/brands/:brandId/campaigns/:campaignId/assets/:assetId/approve", async (request, reply) => { const account = await authenticate(request, reply, service, options.identityVerifier); if (!account) return; return reply.status(201).send(await reviews.approve(account.id, request.params.brandId, request.params.campaignId, request.params.assetId, request.body)); });

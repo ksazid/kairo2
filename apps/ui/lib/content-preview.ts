@@ -1,11 +1,11 @@
-import type { CampaignDetailView, ChannelAccountView, ContentData } from "./api";
+import type { CampaignDetailView, ChannelAccountView, ContentData, ContentReviewStatusView, ContentReviewFinding } from "./api";
 import { toContentItems } from "./content";
 
 export type ContentPreviewActionContext = {
   brandId: string;
   reviewStatus: "review" | "revision-required" | "passed" | "archived" | null;
   approved: boolean;
-  findings: string[];
+  findings: ContentReviewFinding[];
   eligibleAccounts: ChannelAccountView[];
   approvedAccountId?: string;
 };
@@ -28,7 +28,7 @@ export function projectContentPreview(data: ContentData, campaignId: string, ass
     brandId: data.brandId,
     reviewStatus: currentReview?.status ?? null,
     approved: Boolean(currentApproval),
-    findings: [...(currentReview?.truth?.findings ?? []), ...(currentReview?.critic?.findings ?? [])].map(({ message }) => message),
+    findings: contentReviewFindings(currentReview),
     eligibleAccounts,
     ...(approvedAccount ? { approvedAccountId: approvedAccount.id } : {}),
   } : undefined;
@@ -43,4 +43,19 @@ export function appendedContentVersion(detail: CampaignDetailView | null, campai
   const entry = detail.assets.find(({ asset }) => asset.id === assetId);
   const version = entry?.versions.find((candidate) => candidate.version === expectedVersion + 1);
   return version?.id ? version.version : undefined;
+}
+
+
+export function contentReviewFindings(review?: Pick<NonNullable<ContentReviewStatusView["review"]>, "truth" | "critic"> | null): ContentReviewFinding[] {
+  return [
+    ...(review?.truth?.findings ?? []).map((finding) => ({ ...finding, severity: "hard-fail" as const })),
+    ...(review?.critic?.findings ?? []),
+  ];
+}
+
+export function evidenceLink(value: string) {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password ? url.href : undefined;
+  } catch { return undefined; }
 }
