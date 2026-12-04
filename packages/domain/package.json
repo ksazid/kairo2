@@ -59,6 +59,7 @@
     "./hunter-outcome-attribution": "./src/hunter-outcome-attribution.ts",
     "./hunter-rollout": "./src/hunter-rollout.ts",
     "./hunter-shadow-evidence": "./src/hunter-shadow-evidence.ts",
+    "./editorial-compliance": "./src/editorial-compliance.ts",
     "./publishable-copy": "./src/publishable-copy.ts"
   },
   "types": "./src/index.ts",

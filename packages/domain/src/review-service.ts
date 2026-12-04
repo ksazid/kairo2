@@ -1,3 +1,5 @@
+import { readEditorialBriefFromPremise, type EditorialDraftScope } from "@kairo/contracts";
+import { editorialComplianceFindings } from "./editorial-compliance";
 import { publicCopyFindings } from "./publishable-copy";
 import { randomUUID } from "node:crypto";
 import { ConcurrencyConflictError, DomainValidationError, ResourceNotFoundError } from "./index";
@@ -17,6 +19,7 @@ import {
   type ContentReview,
   type CriticResult,
   type TruthFinding,
+  type ReviewClaimProvenance,
 } from "./review";
 
 export interface ReviewRepository {
@@ -36,6 +39,7 @@ export interface CriticEvaluationPort {
     content: string;
     supportingClaims: Array<{ id: string; text: string; verificationState: string; freshness: string; evidence: Array<{ sourceUrl: string; sourceTitle: string }> }>;
     brandContextVersion: string;
+    editorial?: EditorialDraftScope;
   }): Promise<CriticResult>;
 }
 
@@ -89,6 +93,8 @@ export class ReviewService {
     };
     const truth = evaluateTruthGate({ ...scope, claimUses, prohibitedBrandLanguage: [] });
     truth.findings = explainClaimFindings(truth.findings, bundle.research);
+    const editorial = readEditorialBriefFromPremise(bundle.idea.premise);
+    if (editorial) truth.editorialClaims = reviewClaimProvenance(version.supportingClaimIds, bundle.research);
     const requestedAt = this.now().toISOString();
     if (!truth.passed) {
       return this.reviews.saveReview(accountId, {
@@ -102,7 +108,7 @@ export class ReviewService {
       });
     }
     const pending = requestContentReview({ id: randomUUID(), ...scope, truth, requestedAt });
-    const copyFindings = publicCopyFindings(entry.asset.channel, version.content);
+    const copyFindings = [...publicCopyFindings(entry.asset.channel, version.content), ...editorialComplianceFindings(editorial, version.content)];
     const missingImage = entry.asset.channel === "instagram" && ["image", "post", "static"].includes(entry.asset.format.toLowerCase()) && !version.libraryAssetRefs?.some(ref => ref.kind === "image");
     if (missingImage) copyFindings.push({code:"missing-production-media",severity:"revision",message:"Add an approved image from the asset library before approving this Instagram post."});
     if (copyFindings.length) return this.reviews.saveReview(accountId, completeContentReview({review: pending,critic:{passed:false,score:0,findings:copyFindings},revisionCycle:input.revisionCycle,completedAt:this.now().toISOString()}));
@@ -130,6 +136,7 @@ export class ReviewService {
         };
       }),
       brandContextVersion: input.brandContextVersion,
+      ...(editorial ? { editorial } : {}),
     });
     return this.reviews.saveReview(
       accountId,
@@ -222,17 +229,26 @@ export class ReviewService {
 /** Snapshot what the gate actually evaluated. Research stores source dates and a
  * freshness label, not a claim expiry timestamp; never derive one from retrieval. */
 export function explainClaimFindings(findings: TruthFinding[], dossier: ResearchDossier): TruthFinding[] {
+  const relevant = findings.flatMap(({ claimId }) => claimId ? [claimId] : []);
+  const byClaim = new Map(reviewClaimProvenance(relevant, dossier).map(({ claimId, verificationState: _, ...evidence }) => [claimId, evidence]));
+  return findings.map((finding) => {
+    const evidence = finding.claimId ? byClaim.get(finding.claimId) : undefined;
+    return evidence ? { ...finding, evidence } : finding;
+  });
+}
+
+function reviewClaimProvenance(ids: string[], dossier: ResearchDossier): ReviewClaimProvenance[] {
   const claims = new Map(dossier.claims.map((claim) => [claim.id, claim]));
   const evidence = new Map(dossier.evidence.map((source) => [source.id, source]));
-  return findings.map((finding) => {
-    const claim = finding.claimId ? claims.get(finding.claimId) : undefined;
-    if (!claim) return finding;
+  return [...new Set(ids)].flatMap((claimId) => {
+    const claim = claims.get(claimId);
+    if (!claim) return [];
     const sources = claim.evidenceIds.flatMap((id) => {
       const row = evidence.get(id);
       if (!row) return [];
       const { sourceUrl, sourceTitle, publishedAt, retrievedAt } = row;
       return [{ sourceUrl, sourceTitle, ...(publishedAt ? { publishedAt } : {}), retrievedAt }];
     });
-    return { ...finding, evidence: { text: claim.text, freshness: claim.freshness, sources } };
+    return [{ claimId, text: claim.text, freshness: claim.freshness, verificationState: claim.verificationState, sources }];
   });
 }

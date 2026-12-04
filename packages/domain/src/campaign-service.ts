@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readEditorialBriefFromPremise, type EditorialDraftScope } from "@kairo/contracts";
+import { editorialComplianceFindings } from "./editorial-compliance";
 import { ConcurrencyConflictError, DomainValidationError, ResourceNotFoundError } from "./index";
 import type { ResearchRepository } from "./research-service";
 import { appendContentVersion, createCampaign, createContentAsset, createInitialContentVersion, normalizeLibraryAssetRefs, type Campaign, type ContentAsset, type ContentChannel, type ContentLibraryAssetReference, type ContentVersion } from "./campaign";
@@ -14,7 +16,7 @@ export interface CampaignRepository {
   appendVersion(accountId: string, brandId: string, campaignId: string, assetId: string, expectedVersion: number, build: (asset: ContentAsset, parent: ContentVersion) => ContentVersion): Promise<CampaignDetail>;
 }
 export type GenerateContentAction = "initial-draft"|"alternative"|"simplify"|"expand"|"adjust-depth"|"strengthen-opening"|"regenerate-section";
-export interface ContentGenerationPort { generate(input:{workspaceId:string;brandId:string;brandContextVersion:string;campaign:Campaign;asset:ContentAsset;parent:ContentVersion;action:GenerateContentAction;section?:string;claims:Array<{id:string;text:string;classification:string;verificationState:string}>;brandBrain?:Array<{fieldKey:string;value:string;state:string}>}):Promise<ContentVersion> }
+export interface ContentGenerationPort { generate(input:{workspaceId:string;brandId:string;brandContextVersion:string;campaign:Campaign;asset:ContentAsset;parent:ContentVersion;action:GenerateContentAction;section?:string;editorial?:EditorialDraftScope;claims:Array<{id:string;text:string;classification:string;verificationState:string}>;brandBrain?:Array<{fieldKey:string;value:string;state:string}>}):Promise<ContentVersion> }
 
 export function validateBrandDnaForGeneration(fields: readonly { fieldKey: string; value: string; state: string }[], format?: string): void {
   const active = new Map(fields.filter((field) => field.state !== "stale" && field.value.trim()).map((field) => [field.fieldKey, field.value.trim()]));
@@ -99,7 +101,10 @@ export class CampaignService {
     const parentProject=videoProjectOrNull(parent.content);if(parentProject){assertProjectForAsset(parentProject,entry.asset);throw new DomainValidationError("Structured Reel Video Projects must be edited through Video Studio; generic AI transformations are not timeline-aware")}
     const brandBrain = this.brandBrain ? await this.brandBrain(accountId, brandId) : undefined;
     if (brandBrain?.length) validateBrandDnaForGeneration(brandBrain, entry.asset.format);
-    const generated=await this.generator.generate({workspaceId:detail.campaign.workspaceId,brandId,brandContextVersion:input.brandContextVersion,campaign:detail.campaign,asset:entry.asset,parent,action:input.action,...(input.section?{section:input.section}:{}),claims:research.claims.map(c=>({id:c.id,text:c.text,classification:c.classification,verificationState:c.verificationState})),...(brandBrain ? {brandBrain} : {})});
+    const editorial = readEditorialBriefFromPremise(bundle.idea.premise);
+    const generated=await this.generator.generate({workspaceId:detail.campaign.workspaceId,brandId,brandContextVersion:input.brandContextVersion,campaign:detail.campaign,asset:entry.asset,parent,action:input.action,...(input.section?{section:input.section}:{}),...(editorial ? { editorial } : {}),claims:research.claims.map(c=>({id:c.id,text:c.text,classification:c.classification,verificationState:c.verificationState})),...(brandBrain ? {brandBrain} : {})});
+    const violations = editorialComplianceFindings(editorial, generated.content);
+    if (violations.length) throw new DomainValidationError(violations[0]!.message);
     const inherited={...generated,libraryAssetRefs:normalizeLibraryAssetRefs(parent.libraryAssetRefs??[])};
     return this.campaigns.appendVersion(accountId,brandId,campaignId,assetId,input.expectedVersion,()=>inherited);
   }

@@ -81,8 +81,8 @@ describe("Create with Kairo generation v1", () => {
     const [draft] = harness.generator.inputs;
     expect(draft?.campaign).toMatchObject({ name: "Duke 390 Owner Lab: Will the 390 Duke fit me?", objective: theme.useCase });
     expect(draft?.asset).toMatchObject({ channel: "instagram", format: "carousel", audience: theme.audience, topic: "Will the 390 Duke fit me?", cta: theme.callToAction });
-    expect(draft?.parent.content).toContain(`Source: ${source}`);
-    expect(draft?.parent.content).toContain("Reader task: Check fit");
+    expect(draft?.editorial).toEqual({ topic: "Will the 390 Duke fit me?", brief: theme, source });
+    expect(draft?.parent.content).toBe("Draft generation pending.");
     expect(harness.store.row(created.id)?.status).toBe("ready");
   });
 

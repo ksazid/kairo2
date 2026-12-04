@@ -97,8 +97,12 @@ export type ContentReviewFinding = {
   claimId?: string;
   evidence?: { text: string; freshness: "fresh" | "aging" | "stale" | "unknown"; sources: Array<{ sourceUrl: string; sourceTitle: string; publishedAt?: string; retrievedAt: string }> };
 };
+export type EditorialReviewClaimView = NonNullable<ContentReviewFinding["evidence"]> & {
+  claimId: string;
+  verificationState: "supported" | "contradicted" | "unresolved";
+};
 export type ContentReviewStatusView = {
-  review: { versionId: string; status: "review" | "revision-required" | "passed" | "archived"; truth?: { findings: ContentReviewFinding[] }; critic?: { score: number; findings: ContentReviewFinding[] } } | null;
+  review: { versionId: string; status: "review" | "revision-required" | "passed" | "archived"; truth?: { findings: ContentReviewFinding[]; editorialClaims?: EditorialReviewClaimView[] }; critic?: { score: number; findings: ContentReviewFinding[] } } | null;
   approval: { versionId: string; approvedAt: string; destination?: { channel: "linkedin" | "instagram" | "facebook" | "manual"; accountRef: string } } | null;
 };
 

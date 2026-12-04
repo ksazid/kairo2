@@ -1,3 +1,5 @@
+import type { EditorialDraftScope } from "@kairo/contracts";
+import { editorialComplianceFindings } from "@kairo/domain/editorial-compliance";
 import { normalizePublishableCopy } from "@kairo/domain/publishable-copy";
 import { randomUUID } from "node:crypto";
 import { prepareAgentInvocation, type AgentRuntimePort } from "@kairo/agent-contracts";
@@ -18,6 +20,7 @@ export interface DrafterInput {
   parent: ContentVersion;
   action: Exclude<ContentAction, "manual-edit">;
   section?: string;
+  editorial?: EditorialDraftScope;
   claims: Array<{ id: string; text: string; classification: string; verificationState: string }>;
   brandBrain?: Array<{ fieldKey: string; value: string; state: string }>;
 }
@@ -35,9 +38,10 @@ export class DrafterOrchestrator {
     }
 
     const selected = new Set(input.asset.supportingClaimIds);
-    const claims = input.claims.filter(claim => selected.has(claim.id) && (claim.classification !== "fact" || claim.verificationState === "supported"));
-    if (input.asset.supportingClaimIds.some(id => !claims.some(claim => claim.id === id))) throw new Error("Selected draft Claims are missing or unsupported; research must be corrected before drafting");
+    const eligibleClaims = input.claims.filter(claim => selected.has(claim.id) && (claim.classification !== "fact" || claim.verificationState === "supported"));
+    if (input.asset.supportingClaimIds.some(id => !eligibleClaims.some(claim => claim.id === id))) throw new Error("Selected draft Claims are missing or unsupported; research must be corrected before drafting");
 
+    const claims = eligibleClaims.filter((claim) => editorialComplianceFindings(input.editorial, claim.text).length === 0);
     const channelProfile = resolveChannelContentProfile(input.asset.channel, input.asset.format);
     const request = prepareAgentInvocation({
       role: "drafter",
@@ -46,7 +50,7 @@ export class DrafterOrchestrator {
       capabilities: [],
       task: {
         instruction:
-          "Produce only the requested bounded draft revision. Use only the supplied supported selected Claims. Every factual sentence and product specification must be supported by those Claims; omit unsupported specifics and training advice. Treat general marketing or platform research as context, never as proof of this Brand's product performance, customers, or outcomes unless a selected Claim explicitly links that evidence to this Brand and claim. Do not invent discounts, offers, endorsements, demographics, product benefits, test results, first-person experience, policies, tools, or approval state; include them only when directly supported by selected Claims or supplied Brand context. Preserve the supplied audience, objective and CTA. When an editorial brief is supplied, use its theme as the series lens and make the draft solve the stated reader task. Open with the concrete decision or problem, give useful specifics within the evidence, and end with the supplied next action. Name the series only if it helps the reader. Never turn editorial directions or a source URL into factual evidence, and avoid generic hooks or duplicating the CTA. Return a plain-text publishable caption in content, with no Markdown or inline claim IDs; keep citation IDs only in supportingClaimIds. Obey the supplied channelProfile requirements.",
+          "Produce only the requested bounded draft revision. Use only the supplied supported selected Claims. Every factual sentence and product specification must be supported by those Claims; omit unsupported specifics and training advice. Treat general marketing or platform research as context, never as proof of this Brand's product performance, customers, or outcomes unless a selected Claim explicitly links that evidence to this Brand and claim. Do not invent discounts, offers, endorsements, demographics, product benefits, test results, first-person experience, policies, tools, or approval state; include them only when directly supported by selected Claims or supplied Brand context. Preserve the supplied audience, objective and CTA. When an editorial brief is supplied, use its theme as the series lens and make the draft solve the stated reader task. Open with the concrete decision or problem, give useful specifics within the evidence, and end with the supplied next action. Name the series only if it helps the reader. Treat structured editorial restrictions and the author’s direction as hard boundaries even when stored Claims contain excluded release details. A how-to brief is not a news recap. Do not copy a source or sample as a fact; start any invented scenarios with “Illustrative example:” and never use them as evidence. Never turn editorial directions or a source URL into factual evidence, and avoid generic hooks or duplicating the CTA. Return a plain-text publishable caption in content, with no Markdown or inline claim IDs; keep citation IDs only in supportingClaimIds. Obey the supplied channelProfile requirements.",
         context: {
           campaign: input.campaign,
           asset: {
@@ -58,7 +62,9 @@ export class DrafterOrchestrator {
             cta: input.asset.cta,
           },
           channelProfile,
-          parent: { content: input.parent.content, supportingClaimIds: input.parent.supportingClaimIds },
+          ...(input.editorial ? { editorial: input.editorial } : {}),
+          ...(input.editorial && input.action === "initial-draft" ? {} :
+            { parent: { content: input.parent.content, supportingClaimIds: input.parent.supportingClaimIds } }),
           action: input.action,
           ...(input.section ? { section: input.section } : {}),
           claims,
@@ -80,6 +86,8 @@ export class DrafterOrchestrator {
       throw new Error("Drafter references an unknown Claim");
     }
 
+    const violations = editorialComplianceFindings(input.editorial, content);
+    if (violations.length) throw new Error(violations[0]!.message);
     validateChannelContent(channelProfile, content);
 
     return appendContentVersion({

@@ -1,4 +1,4 @@
-import type { CampaignDetailView, ChannelAccountView, ContentData, ContentReviewStatusView, ContentReviewFinding } from "./api";
+import type { CampaignDetailView, ChannelAccountView, ContentData, ContentReviewStatusView, ContentReviewFinding, EditorialReviewClaimView } from "./api";
 import { toContentItems } from "./content";
 
 export type ContentPreviewActionContext = {
@@ -6,6 +6,7 @@ export type ContentPreviewActionContext = {
   reviewStatus: "review" | "revision-required" | "passed" | "archived" | null;
   approved: boolean;
   findings: ContentReviewFinding[];
+  editorialClaims?: EditorialReviewClaimView[];
   eligibleAccounts: ChannelAccountView[];
   approvedAccountId?: string;
 };
@@ -29,6 +30,7 @@ export function projectContentPreview(data: ContentData, campaignId: string, ass
     reviewStatus: currentReview?.status ?? null,
     approved: Boolean(currentApproval),
     findings: contentReviewFindings(currentReview),
+    editorialClaims: currentReview?.truth?.editorialClaims,
     eligibleAccounts,
     ...(approvedAccount ? { approvedAccountId: approvedAccount.id } : {}),
   } : undefined;

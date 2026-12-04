@@ -391,7 +391,7 @@ export interface CommandSearchResponse {
   results: CommandSearchResultDto[];
 }
 
-export { formatEditorialBrief, normalizeEditorialBrief, readEditorialBrief, type EditorialBrief } from "./editorial-brief";
+export { formatEditorialBrief, normalizeEditorialBrief, readEditorialBrief, readEditorialBriefFromPremise, type EditorialBrief, type EditorialDraftScope, type EditorialRestrictions } from "./editorial-brief";
 
 export type HunterDiagnosticStage = "no-source-plan" | "search-empty" | "judgment-unavailable" | "no-candidates" | "quality-filter" | "ranking-filter" | "record-filter" | "found";
 export type HunterQualityExclusion = "missing-evidence" | "brand-boundary" | "repeat" | "below-quality-floor" | "diversity-or-limit";

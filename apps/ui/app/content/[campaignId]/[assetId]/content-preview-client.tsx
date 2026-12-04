@@ -62,6 +62,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     setScheduledFor(zonedWallTime(new Date(Date.now() + 60 * 60 * 1000), zone));
   }, [publishingBrand]);
   const [reviewFindings, setReviewFindings] = useState(actionContext?.findings ?? []);
+  const [editorialClaims, setEditorialClaims] = useState(actionContext?.editorialClaims);
   const [recovery, setRecovery] = useState<ClaimRecoveryOptionsView | null>(null);
   const [recoveryChoice, setRecoveryChoice] = useState("");
   const staleClaimBlocks = reviewFindings.some(({ code, severity }) => code === "stale-evidence" && severity === "hard-fail");
@@ -152,6 +153,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     if (!preserveCaption) setCaption(nextItem.caption);
     setReviewStatus(context?.reviewStatus ?? null);
     setReviewFindings(context?.findings ?? []);
+    setEditorialClaims(context?.editorialClaims);
     setRecovery(null);
     setRecoveryChoice("");
     setApproved(nextItem.status === "published" || nextItem.status === "scheduled" || Boolean(context?.approved));
@@ -241,7 +243,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       return;
     }
     if ((action === "save" || action === "generate-image" || action === "recover-claim") && !(await bindAppendedVersion(result?.version, action === "generate-image" && copyChanged))) return;
-    if (action === "review") { setReviewStatus(result?.review?.status ?? null); setReviewFindings(contentReviewFindings(result?.review)); }
+    if (action === "review") { setReviewStatus(result?.review?.status ?? null); setReviewFindings(contentReviewFindings(result?.review)); setEditorialClaims(result?.review?.truth?.editorialClaims); }
     if (action === "approve") {
       setApproved(true);
       setSnapshot((current) => ({ ...current, actionContext: current.actionContext ? { ...current.actionContext, approved: true, approvedAccountId: accountId } : undefined }));
@@ -376,6 +378,14 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     </div>
 
     {authenticated && (reviewFindings.length > 0 || missingMedia || !accountId || copyChanged || (item.format === "reel" && !approved)) ? <section aria-label="Required changes" className="content-review-findings"><h2>Before approval</h2><ul>{reviewFindings.map((finding,index) => <li key={`${finding.code ?? "finding"}:${finding.claimId ?? index}:${index}`}><strong>{finding.severity === "advisory" ? "Suggestion" : finding.severity ? "Blocks approval" : "Review finding"}:</strong> {finding.message}{finding.evidence ? <div><p>{finding.evidence.text}</p><small>Evidence freshness: {finding.evidence.freshness}.{finding.code === "stale-evidence" ? " An exact expiry date was not recorded." : ""}</small>{finding.evidence.sources.length ? <ul aria-label="Recorded sources">{finding.evidence.sources.map((source,index) => {const link = evidenceLink(source.sourceUrl);return <li key={`${source.sourceUrl}:${index}`}>{link ? <a href={link} target="_blank" rel="noopener noreferrer">{source.sourceTitle}</a> : <span>{source.sourceTitle}</span>}{source.publishedAt ? <> · Published <time dateTime={source.publishedAt}>{source.publishedAt.slice(0,10)}</time></> : null} · Retrieved <time dateTime={source.retrievedAt}>{source.retrievedAt.slice(0,10)}</time></li>;})}</ul> : null}</div> : null}</li>)}{missingMedia ? <li>Production media is missing. Choose approved media from the Brand library to complete this post.</li> : null}{!accountId ? <li>Connect a publishing account in Settings before approving.</li> : null}{copyChanged ? <li>Save the cleaned caption as a new version, then run readiness review.</li> : null}</ul>{(missingMedia || item.format === "reel") && item.format !== "carousel" && actionContext && !approved ? <div className="content-media-picker"><button type="button" disabled={mediaLoading || pending} onClick={() => void openMediaLibrary()}><ImagePlus aria-hidden="true"/>{mediaLoading ? "Loading media…" : missingMedia ? "Choose media" : "Replace video"}</button><label>Upload an approved {mediaKind}<input aria-label={`Upload an approved ${mediaKind}`} type="file" accept={mediaKind === "video" ? "video/mp4" : "image/jpeg,image/png,image/webp"} disabled={mediaLoading || pending} onChange={(event) => void uploadMedia(event.target.files?.[0])}/></label>{mediaLibrary ? <><p>{mediaLibrary.assets.length ? `Select production ${mediaKind}${mediaLibrary.assets.length === 1 ? "" : "s"} from the Brand library.` : `No indexed ${mediaKind} assets are available in the Brand library.`}</p><div role="group" aria-label="Production media library">{mediaLibrary.assets.filter((asset) => asset.kind === mediaKind && asset.previewRef).map((asset) => <label key={asset.id}><input type="checkbox" checked={selectedMedia.includes(asset.id)} disabled={mediaLoading || pending} onChange={(event) => setSelectedMedia((current) => event.target.checked ? [...current, asset.id] : current.filter((id) => id !== asset.id))}/>{asset.previewRef ? (mediaKind === "video" ? <video src={asset.previewRef} preload="metadata" aria-label={asset.name}/> : <img src={asset.previewRef} alt=""/>) : null}<span>{asset.name}</span></label>)}</div>{mediaLibrary.libraries.length === 0 ? <small>No media libraries are configured. Upload approved media or connect Google Drive from Settings.</small> : null}{mediaLibrary.assets.some((asset) => asset.kind === mediaKind && asset.previewRef) ? <button type="button" disabled={mediaLoading || pending || selectedMedia.length === 0 || (mediaKind === "video" ? selectedMedia.length !== 1 : selectedMedia.length > 12)} onClick={() => void attachMedia()}>{mediaLoading ? "Attaching…" : `Attach ${selectedMedia.length || "selected"} ${mediaKind}${selectedMedia.length === 1 ? "" : "s"}`}</button> : null}</> : null}{mediaLibrary?.uploadsAvailable === false ? <small>Private media uploads are unavailable right now.</small> : null}</div> : null}</section> : null}
+    {authenticated && editorialClaims ? <section className="content-review-findings" aria-label="Editorial evidence">
+      <h2>Sources for this draft</h2>
+      <p>These are the claims recorded for this reviewed version, not citations for every sentence. Text labelled “Illustrative example” is not presented as a fact.</p>
+      {editorialClaims.length ? <ul>{editorialClaims.map((claim) => <li key={claim.claimId}><p>{claim.text}</p><small>{claim.verificationState} · Evidence freshness: {claim.freshness}</small>{claim.sources.length ? <ul>{claim.sources.map((source, index) => {
+        const link = evidenceLink(source.sourceUrl);
+        return <li key={`${source.sourceUrl}:${index}`}>{link ? <a href={link} target="_blank" rel="noopener noreferrer">{source.sourceTitle}</a> : <span>{source.sourceTitle}</span>}</li>;
+      })}</ul> : null}</li>)}</ul> : <p>No factual claims were cited for this version.</p>}
+    </section> : null}
     {authenticated && staleClaimBlocks && !approved ? <section className="content-review-findings" aria-label="Fix stale claim">
       <h2>Fix stale claims</h2>
       {item.format !== "image" ? <p>This draft uses Studio media. Review the recorded source and update the underlying slides or video before requesting approval; changing the caption alone is not enough.</p> : <>
