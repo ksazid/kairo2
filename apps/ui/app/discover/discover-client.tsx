@@ -31,7 +31,7 @@ import {
   type DiscoverCard,
   type DiscoverFilter,
 } from "../../lib/discover";
-import { discoveryEmptyState, discoveryRefreshMessage } from "../../lib/discovery-status";
+import { discoveryEmptyState, discoveryRefreshMessage, explainHunterResult, formatHunterRunTime, hunterExclusionLabels } from "../../lib/discovery-status";
 import { DEFAULT_LISTING_VIEW, normalizeListingView, type ListingView } from "../../lib/listing-view";
 import type { HomeOpportunity, ManualHunterRun } from "../../lib/api";
 import type { HunterRunStatus } from "../../lib/hunter-run-status";
@@ -52,6 +52,8 @@ export function DiscoverClient({
   brandId,
   authenticated,
   latestRun,
+  snapshotVersion,
+  planVersion,
   initialDataState,
   hunterReady,
   readinessScore,
@@ -60,6 +62,8 @@ export function DiscoverClient({
   brandId?: string;
   authenticated: boolean;
   latestRun?: HunterRunStatus | null;
+  snapshotVersion?: string;
+  planVersion?: string;
   initialDataState: DataModeState;
   hunterReady?: boolean;
   readinessScore?: number;
@@ -76,13 +80,23 @@ export function DiscoverClient({
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
   const [refreshMessage, setRefreshMessage] = useState("");
+  const [returnedRun, setReturnedRun] = useState<HunterRunStatus | null | undefined>();
+  // The persisted record returned with refresh shows diagnostics immediately,
+  // while routing revalidation brings in the authoritative history.
+  const run = returnedRun && (!latestRun || returnedRun.startedAt >= latestRun.startedAt) ? returnedRun : latestRun;
+  const completedLabel = formatHunterRunTime(run?.completedAt);
+  const runOutdated = Boolean(run?.status !== "running" && (
+    (run?.snapshotVersion && snapshotVersion && run.snapshotVersion !== snapshotVersion)
+      || (run?.planVersion && planVersion && run.planVersion !== planVersion)
+  ));
   const visible = useMemo(() => filterDiscoverCards(cards, { query, filter, format, channel, source }), [cards, channel, filter, format, query, source]);
   const savedCount = cards.filter((card) => card.status === "saved").length;
   const developingCount = cards.filter((card) => card.status === "developing").length;
   const sources = useMemo(() => [...new Set(cards.map((card) => card.source))], [cards]);
-  const emptyState = discoveryEmptyState({ authenticated, brandId, latestRun });
+  const emptyState = discoveryEmptyState({ authenticated, brandId, latestRun: run });
 
   useEffect(() => setView(normalizeListingView(window.localStorage.getItem(listingPreferenceKey))), []);
+  useEffect(() => { setReturnedRun(undefined); setCards(initialCards); setDataState(initialDataState); }, [brandId]);
 
   function chooseView(next: ListingView) {
     setView(next);
@@ -114,9 +128,10 @@ export function DiscoverClient({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ brandId }),
       });
-      const body = await response.json().catch(() => ({})) as { run?: ManualHunterRun; opportunities?: HomeOpportunity[]; error?: string };
+      const body = await response.json().catch(() => ({})) as { run?: ManualHunterRun; latestRun?: HunterRunStatus | null; opportunities?: HomeOpportunity[]; error?: string };
       if (!response.ok || !body.opportunities) throw new Error(body.error ?? "Kairo could not refresh discovery.");
       setCards(toDiscoverCards(body.opportunities));
+      if (body.latestRun) setReturnedRun(body.latestRun);
       setDataState(body.opportunities.length ? {
         mode: "live",
         label: "Brand opportunities",
@@ -126,7 +141,7 @@ export function DiscoverClient({
       } : {
         mode: "empty",
         label: "No strong opportunities yet",
-        message: "Hunter completed without a strong opportunity. Try a more specific Discovery topic or refresh later.",
+        message: body.run ? explainHunterResult(body.run) : "This refresh did not return run details. Check the latest Hunter status below.",
         usesSampleData: false,
         isLive: false,
       });
@@ -139,6 +154,7 @@ export function DiscoverClient({
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Kairo could not refresh discovery.");
+      router.refresh();
     } finally {
       setPending("");
     }
@@ -194,11 +210,19 @@ export function DiscoverClient({
     <div className="discover-result-line"><p>Showing <strong>{visible.length}</strong> of {cards.length} {dataState.usesSampleData ? "sample opportunities" : "opportunities"}</p><span>{view === "table" ? "Detailed view" : "Visual view"} · {dataState.usesSampleData ? "examples only — not Brand evidence" : "grounded in Hunter results and your Brand fit"}</span></div>
     {error ? <p className="discover-inline-error" role="alert">{error}</p> : null}
     {refreshMessage ? <p className="discover-inline-status" role="status">{refreshMessage}</p> : null}
-    {latestRun ? <div className="discover-run-status" role="status" aria-label="Latest Hunter run status">
+    {run ? <div className="discover-run-status" role="status" aria-label="Latest Hunter run status">
       <strong>Latest Hunter</strong>
-      <span>{latestRun.status} · {latestRun.evidenceCount} evidence · {latestRun.candidateCount} candidates · {latestRun.opportunityCount} opportunities</span>
-      <span>Sources: {latestRun.sourcesScanned?.length ? latestRun.sourcesScanned.map(sourceLabel).join(", ") : "no source telemetry recorded"}</span>
-      {latestRun.degradedSources?.length ? <span>Unavailable: {latestRun.degradedSources.map(sourceLabel).join(", ")}</span> : null}
+      <span>{run.status === "running" ? "Running" : run.status === "failed" ? "Failed" : "Completed"}{completedLabel ? <> · <time dateTime={run.completedAt}>{completedLabel}</time></> : null}</span>
+      {run.status === "succeeded" ? <span>{run.evidenceCount} evidence shortlisted · {run.candidateCount} candidates proposed · {run.opportunityCount} opportunities saved</span> : null}
+      {run.status === "succeeded" && run.diagnostics ? <>
+        <span>{run.diagnostics.fetchedCount} search hits fetched · {run.diagnostics.scoredCount} candidates scored · {run.diagnostics.qualityFilteredCount + run.diagnostics.rankingFilteredCount + run.diagnostics.recordFilteredCount} candidates filtered</span>
+        {Object.keys(run.diagnostics.qualityExclusions ?? {}).length ? <span>{Object.entries(run.diagnostics.qualityExclusions ?? {}).map(([key, count]) => `${hunterExclusionLabels[key as keyof typeof hunterExclusionLabels]}: ${count}`).join(" · ")}</span> : null}
+      </> : run.status === "succeeded" ? <span>Detailed counts were not recorded for this run.</span> : null}
+      <span>Sources: {run.sourcesScanned?.length ? run.sourcesScanned.map(sourceLabel).join(", ") : "no source telemetry recorded"}</span>
+      {run.degradedSources?.length ? <span>Unavailable: {run.degradedSources.map(sourceLabel).join(", ")}</span> : null}
+      {runOutdated ? <span>This run used an earlier Brand Brain or Discovery Plan. Refresh to use your current settings.</span> : null}
+      {run.status === "succeeded" && run.opportunityCount === 0 && cards.length > 0 ? <span>{explainHunterResult(run)} Older opportunities below are still available.</span> : null}
+      {run.status === "succeeded" && run.opportunityCount === 0 && brandId ? <Link href={`/brand?brand=${encodeURIComponent(brandId)}`}>Review Brand sources and topics</Link> : null}
     </div> : null}
 
     {visible.length ? view === "table" ? <DiscoverTable cards={visible} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : <DiscoverGrid cards={visible} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : cards.length === 0 ? <section className="discover-empty" aria-live="polite"><RefreshCw aria-hidden="true"/><h2>{emptyState.title}</h2><p>{emptyState.message}</p>{brandId ? <button type="button" onClick={() => void refreshDiscovery()} disabled={pending === "refresh"}>{pending === "refresh" ? "Refreshing…" : "Refresh discovery"}</button> : null}</section> : <section className="discover-empty" aria-live="polite"><Search aria-hidden="true"/><h2>No ideas match these filters</h2><p>Clear a filter or try a broader search. Kairo will not fill Discover with weak matches.</p><button type="button" onClick={resetDiscovery}>Clear filters</button></section>}

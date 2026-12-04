@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getHomeOpportunities, runManualHunter } from "../../../../lib/api";
+import { getLatestHunterRun } from "../../../../lib/hunter-run-status";
 import { getBrandBrainActivation } from "../../../../lib/brand-brain-api";
 
 export async function POST(request: Request) {
@@ -9,11 +10,12 @@ export async function POST(request: Request) {
 
   try {
     const run = await runManualHunter(brandId);
-    const [opportunities, activation] = await Promise.all([
+    const [opportunities, activation, latestRun] = await Promise.all([
       getHomeOpportunities(brandId),
       getBrandBrainActivation(brandId),
+      getLatestHunterRun(brandId).catch(() => undefined),
     ]);
-    return NextResponse.json({ run, opportunities, activation });
+    return NextResponse.json({ run, opportunities, activation, latestRun });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Kairo could not refresh discovery." }, { status: 400 });
   }

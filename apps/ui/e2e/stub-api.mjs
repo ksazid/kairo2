@@ -46,6 +46,11 @@ let approval = null;
 const commands = [];
 let sectorReviewRequired = false;
 let confirmedSector = null;
+let hunterZeroResult = false;
+const zeroDiagnostics = {
+  stage: "quality-filter", fetchedCount: 12, scoredCount: 4, qualityFilteredCount: 4,
+  rankingFilteredCount: 0, recordFilteredCount: 0, qualityExclusions: { "below-quality-floor": 4 },
+};
 
 function resetState() {
   brands.splice(1);
@@ -56,6 +61,7 @@ function resetState() {
   commands.splice(0, commands.length);
   sectorReviewRequired = false;
   confirmedSector = null;
+  hunterZeroResult = false;
 }
 
 const campaign = {
@@ -221,6 +227,10 @@ const server = http.createServer(async (req, res) => {
     resetState();
     return send(res, 200, { ok: true });
   }
+  if (path === "/__e2e/hunter-zero-results" && req.method === "POST") {
+    hunterZeroResult = true;
+    return send(res, 200, { ok: true });
+  }
   if (path === "/__e2e/require-sector-review" && req.method === "POST") {
     sectorReviewRequired = true;
     confirmedSector = null;
@@ -267,18 +277,21 @@ const server = http.createServer(async (req, res) => {
       startedAt: "2026-10-02T00:00:00Z",
       completedAt: "2026-10-02T00:00:10Z",
       evidenceCount: 8,
-      candidateCount: 5,
-      opportunityCount: opportunitiesFor(brandId).length,
+      candidateCount: hunterZeroResult ? 4 : 5,
+      opportunityCount: hunterZeroResult ? 0 : opportunitiesFor(brandId).length,
       sourcesScanned: ["web"],
-      degradedSources: []
+      degradedSources: [],
+      ...(hunterZeroResult ? { diagnostics: zeroDiagnostics } : {})
     });
   }
 
   if (/\/recommendations$/.test(path) && req.method === "POST") {
-    return send(res, 200, { evidenceCount: 8, candidateCount: 5, opportunityCount: opportunitiesFor(brandId).length, degradedSources: [] });
+    return send(res, 200, hunterZeroResult
+      ? { evidenceCount: 8, candidateCount: 4, opportunityCount: 0, degradedSources: [], diagnostics: zeroDiagnostics }
+      : { evidenceCount: 8, candidateCount: 5, opportunityCount: opportunitiesFor(brandId).length, degradedSources: [] });
   }
 
-  if (/\/opportunities$/.test(path) && req.method === "GET") return send(res, 200, opportunitiesFor(brandId));
+  if (/\/opportunities$/.test(path) && req.method === "GET") return send(res, 200, hunterZeroResult ? [] : opportunitiesFor(brandId));
   if (/\/performance\/instagram-insights$/.test(path) && req.method === "GET") {
     return send(res, 200, brandId === "brand-1" ? [{
       id: "metric-job-1",

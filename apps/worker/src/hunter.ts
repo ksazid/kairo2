@@ -1,3 +1,4 @@
+import type { HunterRunDiagnostics, HunterDiagnosticStage, HunterQualityExclusion } from "@kairo/contracts";
 import {
   prepareAgentInvocation,
   prepareToolRequest,
@@ -93,6 +94,7 @@ export interface HunterRunResult {
   opportunityCount: number;
   sourcesScanned: string[];
   degradedSources?: string[];
+  diagnostics?: HunterRunDiagnostics;
 }
 
 export interface HunterFailureDiagnostic {
@@ -161,7 +163,8 @@ export class HunterOrchestrator {
   async runForAuthorizedBrand(input: HunterRunInput): Promise<HunterRunResult> {
     const maxEvidence = normalizeMaxEvidence(input.maxEvidence);
     const plans = executablePlans(input, this.sourceRegistry);
-    if (!plans.length) return { evidenceCount: 0, candidateCount: 0, opportunityCount: 0, sourcesScanned: [] };
+    if (!plans.length) return { evidenceCount: 0, candidateCount: 0, opportunityCount: 0, sourcesScanned: [],
+      diagnostics: emptyDiagnostics("no-source-plan", 0) };
     const sourcesScanned = new Set<string>();
 
     // Source Registry/query planning owns the provider request ceilings. maxEvidence bounds the
@@ -206,7 +209,8 @@ export class HunterOrchestrator {
         evidence.push(enrichDiscoveryEvidence(item, fetched.output.document));
       } catch (error) { this.diagnose("enrichment", "public-content-fetch", error); evidence.push(item); }
     }
-    if (!evidence.length) return withDegraded({ evidenceCount: 0, candidateCount: 0, opportunityCount: 0 }, degradedSources, sourcesScanned);
+    if (!evidence.length) return withDegraded({ evidenceCount: 0, candidateCount: 0, opportunityCount: 0,
+      diagnostics: emptyDiagnostics("search-empty", discovered.length) }, degradedSources, sourcesScanned);
 
     const invocation = prepareAgentInvocation({
       role: "hunter",
@@ -233,6 +237,7 @@ export class HunterOrchestrator {
         evidenceCount: evidence.length,
         candidateCount: 0,
         opportunityCount: 0,
+        diagnostics: emptyDiagnostics("judgment-unavailable", discovered.length),
       }, new Set([...degradedSources, "hunter-model"]), sourcesScanned);
     }
     if (!isHunterJudgmentOutput(judgment.output)) {
@@ -241,6 +246,7 @@ export class HunterOrchestrator {
         evidenceCount: evidence.length,
         candidateCount: 0,
         opportunityCount: 0,
+        diagnostics: emptyDiagnostics("judgment-unavailable", discovered.length),
       }, new Set([...degradedSources, "hunter-model"]), sourcesScanned);
     }
 
@@ -291,7 +297,8 @@ export class HunterOrchestrator {
       ...calibration,
     }));
 
-    const qualityQualified = rankAndFilterHunterCandidates(judgmentOutput.candidates, qualityContext);
+    const qualityDiagnostics = { scoredCount: 0, exclusions: {} as Partial<Record<HunterQualityExclusion, number>> };
+    const qualityQualified = rankAndFilterHunterCandidates(judgmentOutput.candidates, { ...qualityContext, qualityDiagnostics });
     const qualified = applyHunterEEIRerank(qualityQualified, { maxCandidates: 12 });
 
     console.info(JSON.stringify({
@@ -369,6 +376,16 @@ export class HunterOrchestrator {
       evidenceCount: evidence.length,
       candidateCount: judgmentOutput.candidates.length,
       opportunityCount,
+      diagnostics: {
+        stage: opportunityCount > 0 ? "found" : !judgmentOutput.candidates.length ? "no-candidates"
+          : !qualityQualified.length ? "quality-filter" : !qualified.length ? "ranking-filter" : "record-filter",
+        fetchedCount: discovered.length,
+        scoredCount: qualityDiagnostics.scoredCount,
+        qualityFilteredCount: judgmentOutput.candidates.length - qualityQualified.length,
+        rankingFilteredCount: qualityQualified.length - qualified.length,
+        recordFilteredCount: qualified.length - opportunityCount,
+        qualityExclusions: qualityDiagnostics.exclusions,
+      },
     }, degradedSources, sourcesScanned);
   }
 }
@@ -553,6 +570,10 @@ function canonicalEvidenceKey(sourceUrl: string): string {
   } catch {
     return sourceUrl.trim();
   }
+}
+
+function emptyDiagnostics(stage: HunterDiagnosticStage, fetchedCount: number): HunterRunDiagnostics {
+  return { stage, fetchedCount, scoredCount: 0, qualityFilteredCount: 0, rankingFilteredCount: 0, recordFilteredCount: 0 };
 }
 
 function withDegraded(

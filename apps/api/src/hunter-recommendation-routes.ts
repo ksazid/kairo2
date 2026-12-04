@@ -252,6 +252,7 @@ async function executeRecordedHunterRun(options: {
         opportunityCount: result.opportunityCount,
         sourcesScanned: authoritativeSources(result),
         degradedSources: result.degradedSources ?? [],
+        ...(result.diagnostics ? { diagnostics: result.diagnostics } : {}),
       });
     }
     return result;

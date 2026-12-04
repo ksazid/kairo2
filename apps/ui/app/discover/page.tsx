@@ -34,6 +34,8 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Sea
       brandId={data.brandId}
       authenticated={data.authenticated}
       latestRun={latestRun}
+      snapshotVersion={activation?.intelligenceSnapshot?.snapshotVersion}
+      planVersion={activation?.discoveryPlan?.planVersion}
       initialDataState={dataState}
       hunterReady={activation?.hunterReady}
       readinessScore={activation?.readiness.brandIntelligenceScore}

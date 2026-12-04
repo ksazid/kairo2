@@ -1,3 +1,4 @@
+import type { HunterQualityExclusion } from "@kairo/contracts";
 import type { DiscoveryEvidence, NormalizedSourceDocument } from "@kairo/agent-contracts";
 import type { BrandIntelligenceTopicGraph } from "@kairo/domain/brand-intelligence";
 import {
@@ -62,6 +63,7 @@ export interface HunterQualityContext {
   existingOpportunityTitles?: readonly string[];
   referenceTime?: string;
   maxCandidates?: number;
+  qualityDiagnostics?: { scoredCount: number; exclusions: Partial<Record<HunterQualityExclusion, number>> };
 }
 
 export interface RankedHunterCandidate<TCandidate extends HunterQualityCandidate = HunterQualityCandidate> {
@@ -87,20 +89,29 @@ export function rankAndFilterHunterCandidates<TCandidate extends HunterQualityCa
   const maxCandidates = boundedMaxCandidates(context.maxCandidates);
   const referenceMs = referenceTimeMs(context.referenceTime);
   const prepared: RankedHunterCandidate<TCandidate>[] = [];
+  const count = (reason: HunterQualityExclusion, n = 1) => {
+    const stats = context.qualityDiagnostics;
+    if (stats && n > 0) stats.exclusions[reason] = (stats.exclusions[reason] ?? 0) + n;
+  };
+  count("diversity-or-limit", Math.max(0, candidates.length - 36));
 
   for (const candidate of candidates.slice(0, 36)) {
     const source = context.evidenceByUrl.get(candidate.sourceUrl);
-    if (!source) continue;
-    if (matchesExcludedTopic(candidate, context.intelligenceProfile)) continue;
-    if (isMotorcycleCyclingMismatch(source, context)) continue;
+    if (!source) { count("missing-evidence"); continue; }
+    if (matchesExcludedTopic(candidate, context.intelligenceProfile) || isMotorcycleCyclingMismatch(source, context)) {
+      count("brand-boundary"); continue;
+    }
 
     const previousSimilarity = maxPreviousSimilarity(candidate.title, context.existingOpportunityTitles);
-    if (previousSimilarity >= 0.72) continue;
+    if (previousSimilarity >= 0.72) { count("repeat"); continue; }
 
     const signals = deterministicSignals(candidate, source, context, referenceMs);
     const scores = adjustScores(candidate.scores, signals, previousSimilarity, Boolean(context.intelligenceProfile));
     const evaluation = evaluateOpportunity(scores);
-    if (!passesHunterQualityFloor(evaluation, signals.brandFit, Boolean(context.intelligenceProfile))) continue;
+    if (context.qualityDiagnostics) context.qualityDiagnostics.scoredCount++;
+    if (!passesHunterQualityFloor(evaluation, signals.brandFit, Boolean(context.intelligenceProfile))) {
+      count("below-quality-floor"); continue;
+    }
 
     prepared.push({
       candidate,
@@ -124,18 +135,22 @@ export function rankAndFilterHunterCandidates<TCandidate extends HunterQualityCa
   const sourceCounts = new Map<string, number>();
   const topicCounts = new Map<string, number>();
 
-  for (const item of prepared) {
-    if (accepted.some((existing) => materiallyDuplicate(item, existing))) continue;
+  for (const [index, item] of prepared.entries()) {
+    if (accepted.some((existing) => materiallyDuplicate(item, existing))) { count("repeat"); continue; }
 
     const sourceKey = canonicalEvidenceKey(item.source.sourceUrl);
     const topicKey = normalizedKey(item.topic);
-    if ((sourceCounts.get(sourceKey) ?? 0) >= 2) continue;
-    if (topicKey && (topicCounts.get(topicKey) ?? 0) >= 3) continue;
+    if ((sourceCounts.get(sourceKey) ?? 0) >= 2 || (topicKey && (topicCounts.get(topicKey) ?? 0) >= 3)) {
+      count("diversity-or-limit"); continue;
+    }
 
     accepted.push(item);
     sourceCounts.set(sourceKey, (sourceCounts.get(sourceKey) ?? 0) + 1);
     if (topicKey) topicCounts.set(topicKey, (topicCounts.get(topicKey) ?? 0) + 1);
-    if (accepted.length >= maxCandidates) break;
+    if (accepted.length >= maxCandidates) {
+      count("diversity-or-limit", prepared.length - index - 1);
+      break;
+    }
   }
 
   return accepted;

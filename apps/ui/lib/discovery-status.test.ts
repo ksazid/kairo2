@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { discoveryEmptyState, discoveryRefreshMessage } from "./discovery-status";
+import { discoveryEmptyState, discoveryRefreshMessage, explainHunterResult } from "./discovery-status";
 
 describe("Discover status", () => {
   it("does not imply discoveries exist before Hunter has run", () => {
@@ -47,6 +47,21 @@ describe("Discover status", () => {
     });
     expect(state.title).toBe("Last discovery run failed");
     expect(state.message).not.toContain("parameter $1");
+  });
+
+  it.each([
+    ["no-source-plan", "No enabled source"],
+    ["search-empty", "Add a current source"],
+    ["judgment-unavailable", "could not score it"],
+    ["no-candidates", "found no supported new angle"],
+    ["quality-filter", "did not meet the evidence or Brand-fit bar"],
+    ["ranking-filter", "none passed final ranking"],
+    ["record-filter", "none became new opportunities"],
+  ] as const)("gives a specific next step for %s", (stage, expected) => {
+    expect(explainHunterResult({
+      evidenceCount: 2, candidateCount: 1, opportunityCount: 0,
+      diagnostics: { stage, fetchedCount: 4, scoredCount: 1, qualityFilteredCount: 1, rankingFilteredCount: 0, recordFilteredCount: 0 },
+    })).toContain(expected);
   });
 
   it("reports degraded sources after a zero-opportunity refresh", () => {
