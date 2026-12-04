@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { addBrandBrainSource, saveBrandBrainField, saveBrandDiscoveryTopic, setBrandBrainSourceStatus } from "../../../lib/brand-brain-api";
+import { addBrandBrainSource, refreshBrandBrainSource, saveBrandBrainField, saveBrandDiscoveryTopic, setBrandBrainSourceStatus } from "../../../lib/brand-brain-api";
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
@@ -23,6 +23,12 @@ export async function POST(request: Request) {
       if (!url) return NextResponse.json({ error: "Enter a valid public HTTP(S) URL." }, { status: 400 });
       const activation = await addBrandBrainSource({ brandId, url });
       return NextResponse.json(activation);
+    }
+
+    if (action === "refresh-source") {
+      const sourceId = text(body?.sourceId, 200);
+      if (!sourceId) return NextResponse.json({ error: "Select a saved source." }, { status: 400 });
+      return NextResponse.json(await refreshBrandBrainSource({ brandId, sourceId }));
     }
 
     if (action === "set-source-status") {
@@ -77,7 +83,7 @@ function stringList(value: unknown, maxItems: number, maxLength: number): string
 }
 
 function publicHttpUrl(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string" || value.trim().length > 2_048) return undefined;
   try {
     const url = new URL(value.trim());
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return undefined;

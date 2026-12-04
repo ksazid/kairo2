@@ -1,3 +1,4 @@
+import type { BrandBrainBuildResponse, KnowledgeSourceDto } from "@kairo/contracts";
 import { cookies } from "next/headers";
 import { getHomeData } from "./api";
 import type { BrandBrainRuntimeData } from "./brand-brain-runtime";
@@ -68,19 +69,48 @@ export async function saveBrandBrainField(input: {
   return bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand Brain.");
 }
 
-export async function addBrandBrainSource(input: { brandId: string; url: string }): Promise<BrandBrainRuntimeData> {
+export interface SourceAnalysisResult {
+  source?: KnowledgeSourceDto;
+  runtime?: BrandBrainRuntimeData;
+  analysis: "analyzed" | "unavailable";
+}
+
+async function analyzeSavedSource(
+  token: string, brand: string, sourceId: string,
+): Promise<Omit<SourceAnalysisResult, "source">> {
+  let analysis: SourceAnalysisResult["analysis"] = "unavailable";
+  try {
+    const result = await bodyOrError<BrandBrainBuildResponse>(await api(token, `/api/v1/brands/${brand}/brain/bootstrap`, {
+      method: "POST",
+      body: JSON.stringify({ publicReferenceSourceId: sourceId }),
+    }), "The public page could not be analyzed.");
+    if (result.sourceIds.includes(sourceId) && result.generatorStatus === "generated") analysis = "analyzed";
+  } catch {
+    // Saving a source and being able to inspect it are separate outcomes.
+  }
+  try {
+    const runtime = await bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand Brain.");
+    return { runtime, analysis };
+  } catch {
+    return { analysis };
+  }
+}
+
+export async function addBrandBrainSource(input: { brandId: string; url: string }): Promise<SourceAnalysisResult> {
   const token = await accessToken();
   if (!token) throw new Error("Sign in to add a Brand source.");
   const brand = encodeURIComponent(input.brandId);
-  await bodyOrError(await api(token, `/api/v1/brands/${brand}/sources`, {
+  const source = await bodyOrError<KnowledgeSourceDto>(await api(token, `/api/v1/brands/${brand}/sources`, {
     method: "POST",
-    body: JSON.stringify({ type: "url", url: input.url }),
+    body: JSON.stringify({ type: "website", url: input.url }),
   }), "Kairo could not add this source.");
-  await bodyOrError(await api(token, `/api/v1/brands/${brand}/brain/bootstrap`, {
-    method: "POST",
-    body: JSON.stringify({ publicReferenceUrl: input.url }),
-  }), "The source was saved, but Kairo could not recalculate Brand Brain from it.");
-  return bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand Brain.");
+  return { source, ...(await analyzeSavedSource(token, brand, source.id)) };
+}
+
+export async function refreshBrandBrainSource(input: { brandId: string; sourceId: string }): Promise<SourceAnalysisResult> {
+  const token = await accessToken();
+  if (!token) throw new Error("Sign in to refresh a Brand source.");
+  return analyzeSavedSource(token, encodeURIComponent(input.brandId), input.sourceId);
 }
 
 export async function setBrandBrainSourceStatus(input: { brandId: string; sourceId: string; status: "active" | "disabled" }): Promise<BrandBrainRuntimeData> {

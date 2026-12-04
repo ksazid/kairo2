@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { SourceAnalysisResult } from "../../lib/brand-brain-api";
 import {
   ArrowRight,
   BookOpenCheck,
@@ -44,6 +45,7 @@ import {
   projectRuntimeFields,
   projectRuntimeLearnings,
   projectRuntimeSources,
+  projectBrandSource,
   projectRuntimeTopics,
   BRAND_SECTOR_OPTIONS,
   brandSectorLabel,
@@ -155,13 +157,8 @@ export function BrandBrainClient({ brandId, activation }: { brandId?: string; ac
     }
   }
 
-  async function addSource() {
-    if (!brandId) {
-      setNotice("Choose a Brand before adding a source.");
-      return;
-    }
-    const url = window.prompt("Public website or profile URL");
-    if (!url?.trim()) return;
+  async function addSource(url: string): Promise<string | undefined> {
+    if (!brandId) return "Choose a Brand before adding a source.";
     setSaving(true);
     try {
       const response = await fetch("/api/brain", {
@@ -169,12 +166,40 @@ export function BrandBrainClient({ brandId, activation }: { brandId?: string; ac
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ action: "add-source", brandId, url }),
       });
-      const body = await response.json() as BrandBrainRuntimeData & { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Kairo could not add this source.");
-      applyRuntime(body);
-      setNotice("Source added. Brand DNA, readiness, evidence coverage and the Discovery Plan were recalculated.");
+      const body = await response.json() as SourceAnalysisResult & { error?: string };
+      if (!response.ok || !body.source) return body.error ?? "Kairo could not confirm the source was saved. Check the list before trying again.";
+      if (body.runtime) applyRuntime(body.runtime);
+      if (!body.runtime?.sources.some(source => source.id === body.source?.id)) {
+        const saved = projectBrandSource(body.source);
+        setSources(current => current.some(source => source.id === saved.id) ? current : [...current, saved]);
+      }
+      setNotice(body.analysis === "analyzed"
+        ? "Source saved and analyzed. Confirmed Brand DNA was kept."
+        : "Source saved, but Kairo could not analyze that page. Check the link or refresh the source later.");
+    } catch {
+      return "Kairo could not confirm the source was saved. Check the list before trying again.";
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function refreshSource(source: BrandSourceUi) {
+    if (!brandId || source.status !== "active" || !source.sourceUrl || !["url", "website"].includes(source.type)) return;
+    setSaving(true);
+    setNotice(`Analyzing ${source.title}…`);
+    try {
+      const response = await fetch("/api/brain", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "refresh-source", brandId, sourceId: source.id }),
+      });
+      const body = await response.json() as SourceAnalysisResult & { error?: string };
+      if (!response.ok) throw new Error(body.error ?? "Kairo could not refresh this source.");
+      if (body.runtime) applyRuntime(body.runtime);
+      setNotice(body.analysis === "analyzed" ? `${source.title} analyzed. Confirmed Brand DNA was kept.`
+        : `Kairo could not analyze ${source.title}. The saved source was not changed.`);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Kairo could not add this source.");
+      setNotice(error instanceof Error ? error.message : "Kairo could not refresh this source.");
     } finally {
       setSaving(false);
     }
@@ -285,12 +310,12 @@ export function BrandBrainClient({ brandId, activation }: { brandId?: string; ac
       </button>)}
     </div>
 
-    <p className="brand-sr-status" role="status" aria-live="polite">{notice}</p>
+    {activeTab !== "sources" ? <p className="brand-sr-status" role="status" aria-live="polite">{notice}</p> : null}
 
     {activeTab === "overview" ? <OverviewPanel runtime={runtime} fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} cancelEdit={() => setEditingField(null)} reviewSuggestions={reviewSuggestions} brandId={brandId} saving={saving}/> : null}
     {activeTab === "dna" ? <DnaPanel fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} confirmNoBoundaries={confirmNoBoundaries} cancelEdit={() => setEditingField(null)} saving={saving}/> : null}
     {activeTab === "discovery" ? <DiscoveryPanel runtime={runtime} topics={topics} brandId={brandId} onEditTopic={editTopic} saving={saving}/> : null}
-    {activeTab === "sources" ? <SourcesPanel runtime={runtime} sources={sources} onAddSource={addSource} onSetStatus={setSourceStatus} saving={saving}/> : null}
+    {activeTab === "sources" ? <SourcesPanel runtime={runtime} sources={sources} onAddSource={addSource} onRefresh={refreshSource} onSetStatus={setSourceStatus} saving={saving} notice={notice} brandId={brandId}/> : null}
     {activeTab === "learning" ? <LearningPanel learnings={learnings} brandId={brandId}/> : null}
   </section>;
 }
@@ -375,11 +400,57 @@ function DiscoveryPanel({ runtime, topics, brandId, onEditTopic, saving }: { run
   </div>;
 }
 
-function SourcesPanel({ runtime, sources, onAddSource, onSetStatus, saving }: { runtime?: BrandBrainRuntimeData; sources: BrandSourceUi[]; onAddSource: () => void; onSetStatus: (source: BrandSourceUi) => void; saving: boolean }) {
+function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, saving, notice, brandId }: {
+  runtime?: BrandBrainRuntimeData; sources: BrandSourceUi[]; onAddSource: (url: string) => Promise<string | undefined>;
+  onRefresh: (source: BrandSourceUi) => void; onSetStatus: (source: BrandSourceUi) => void; saving: boolean; notice: string; brandId?: string;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (adding) inputRef.current?.focus(); }, [adding]);
+
+  function closeForm() {
+    setAdding(false);
+    setUrl("");
+    setError("");
+    requestAnimationFrame(() => addButton.current?.focus());
+  }
+
   return <div id="brand-panel-sources" role="tabpanel" aria-labelledby="brand-tab-sources" className="brand-section-panel">
-    <header className="brand-section-header"><div><span><Globe2 aria-hidden="true"/>Evidence coverage</span><h2>Sources</h2><p>Manage where Kairo learns this Brand. Publishing destinations remain separate.</p></div><button className="brand-primary-button" type="button" onClick={onAddSource} disabled={saving}><Plus aria-hidden="true"/>{saving ? "Updating…" : "Add source"}</button></header>
-    <div className="brand-source-summary"><div><strong>{sources.filter((source) => source.status === "active").length}</strong><span>Active sources</span></div><div><strong>{runtime?.readiness.evidenceCoverage ?? 0}%</strong><span>Evidence coverage</span></div><div><strong>{runtime?.updatedAt ? formatTimestamp(runtime.updatedAt) : "—"}</strong><span>Most recent sync</span></div></div>
-    <div className="brand-source-list">{sources.length ? sources.map((source) => { const Icon = sourceIcon(source); return <article key={source.id}><span className="brand-source-icon"><Icon aria-hidden="true"/></span><div><small>{source.type}</small><strong>{source.title}</strong><p>{source.detail}</p></div><span className="brand-source-sync"><small>Last updated</small><strong>{source.synced}</strong></span><span className="brand-source-health"><CheckCircle2 aria-hidden="true"/>{source.status}</span><div className="brand-source-actions"><button type="button" disabled title="Source-specific refresh is not available yet"><RefreshCw aria-hidden="true"/>Refresh</button>{source.status === "active" || source.status === "disabled" ? <button type="button" disabled={saving} onClick={() => onSetStatus(source)} aria-label={`${source.status === "active" ? "Pause" : "Enable"} ${source.title}`}>{source.status === "active" ? "Pause" : "Enable"}</button> : null}</div></article>; }) : <div className="brand-review-complete"><CircleAlert aria-hidden="true"/><span><strong>No active sources yet.</strong><small>Add a public website or profile to build Brand Intelligence.</small></span></div>}</div>
+    <header className="brand-section-header"><div><span><Globe2 aria-hidden="true"/>Evidence coverage</span><h2>Sources</h2><p>Manage where Kairo learns this Brand. Publishing destinations remain separate.</p></div><button ref={addButton} className="brand-primary-button" type="button" aria-expanded={adding} aria-controls="brand-add-source" onClick={() => adding ? closeForm() : setAdding(true)} disabled={saving || !brandId}><Plus aria-hidden="true"/>Add source</button></header>
+    {adding ? <form id="brand-add-source" className="brand-inline-editor" onSubmit={async event => {
+      event.preventDefault();
+      if (saving) return;
+      setError("");
+      const failure = await onAddSource(url.trim());
+      if (failure) { setError(failure); inputRef.current?.focus(); return; }
+      closeForm();
+    }}>
+      <label htmlFor="brand-source-url">Public website or profile URL</label>
+      <input id="brand-source-url" ref={inputRef} type="url" required maxLength={2048} value={url}
+        placeholder="https://example.com/about" aria-invalid={Boolean(error)} aria-describedby={error ? "brand-source-help brand-source-error" : "brand-source-help"}
+        onChange={event => { setUrl(event.target.value); setError(""); }}/>
+      <p id="brand-source-help">Use a public HTTP(S) page that opens without signing in. Manage connected accounts in <Link href={`/settings?tab=channels&brand=${encodeURIComponent(brandId ?? "")}`}>Channels &amp; Publishing</Link>.</p>
+      {error ? <p id="brand-source-error" role="alert">{error}</p> : null}
+      <div className="brand-editor-actions"><button type="submit" disabled={saving}>{saving ? "Saving and analyzing…" : "Save source"}</button><button type="button" onClick={closeForm} disabled={saving}>Cancel</button></div>
+    </form> : null}
+    <p className="brand-source-note" role="status" aria-live="polite">{notice}</p>
+    <div className="brand-source-summary"><div><strong>{sources.filter((source) => source.status === "active").length}</strong><span>Active sources</span></div><div><strong>{runtime?.readiness.evidenceCoverage ?? 0}%</strong><span>Evidence coverage</span></div><div><strong>{runtime?.updatedAt ? formatTimestamp(runtime.updatedAt) : "—"}</strong><span>Brand Brain updated</span></div></div>
+    <div className="brand-source-list">{sources.length ? sources.map(source => {
+      const Icon = sourceIcon(source);
+      const publicLink = Boolean(source.sourceUrl && ["url", "website"].includes(source.type));
+      return <article key={source.id} aria-label={source.title}><span className="brand-source-icon"><Icon aria-hidden="true"/></span>
+        <div><small>{publicLink ? "Public link" : source.type}</small><strong>{source.title}</strong>
+          {source.sourceUrl ? <p><a href={source.sourceUrl} target="_blank" rel="noopener noreferrer">{source.detail}</a></p> : <p>{source.detail}</p>}</div>
+        <span className="brand-source-sync"><small>Source record updated</small><strong>{source.synced}</strong></span>
+        <span className="brand-source-health">{source.status === "active" ? <CheckCircle2 aria-hidden="true"/> : null}{source.status === "disabled" ? "Paused" : source.status}</span>
+        <div className="brand-source-actions">
+          {publicLink && source.status === "active" ? <button type="button" disabled={saving} onClick={() => onRefresh(source)} aria-label={`Refresh ${source.title}`}><RefreshCw aria-hidden="true"/>Refresh</button> : <small>{source.status === "disabled" ? "Enable to refresh" : "Refresh unavailable for this source"}</small>}
+          {source.status === "active" || source.status === "disabled" ? <button type="button" disabled={saving} onClick={() => onSetStatus(source)} aria-label={`${source.status === "active" ? "Pause" : "Enable"} ${source.title}`}>{source.status === "active" ? "Pause" : "Enable"}</button> : null}
+        </div></article>;
+    }) : <div className="brand-review-complete"><CircleAlert aria-hidden="true"/><span><strong>No sources yet.</strong><small>Add a public website or profile to build Brand Intelligence.</small></span></div>}</div>
     <p className="brand-source-note"><ShieldCheck aria-hidden="true"/>Private notes stay inside this Brand. Credentials and provider details are never exposed here.</p>
   </div>;
 }

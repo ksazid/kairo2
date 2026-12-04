@@ -1,3 +1,4 @@
+import { canonicalizeHttpUrl } from "./brand-brain-evidence-sanitizer";
 import type {
   BrandBrainBuildResponse,
   BrandBrainSection,
@@ -124,6 +125,10 @@ export class BrandBrainBootstrapService {
     const brand = await this.repository.getBrandForAccount(accountId, brandId);
     if (!brand) throw new DomainValidationError("Brand is not available for guided setup");
 
+    const scopedSourceId = optionalText(input.publicReferenceSourceId, 200, "Source ID");
+    if (scopedSourceId && (input.publicReferenceUrl || objective || input.ownerBoundary)) {
+      throw new DomainValidationError("Analyze one saved source without changing Brand settings.");
+    }
     const before = await this.repository.listBrandBrainFields(accountId, brandId);
     const existingByKey = new Map(before.map((field) => [field.fieldKey, field]));
 
@@ -145,13 +150,20 @@ export class BrandBrainBootstrapService {
       });
     }
 
-    const successfulReferences = await this.readReferences(accountId, brandId, [
-      brand.publicSourceUrl,
-      brand.publicProfileUrl,
-      optionalUrl(input.publicReferenceUrl),
-    ]);
-    const privateExtracts = await this.readActiveKnowledgeExtracts(accountId, brandId, new Set(successfulReferences.map((item) => item.sourceId)));
-    successfulReferences.push(...privateExtracts);
+    const successfulReferences = scopedSourceId
+      ? await this.readSavedReference(accountId, brandId, scopedSourceId)
+      : await this.readReferences(accountId, brandId, [
+        brand.publicSourceUrl,
+        brand.publicProfileUrl,
+        optionalUrl(input.publicReferenceUrl),
+      ]);
+    if (scopedSourceId && !successfulReferences.length) {
+      return { brain: before, generatorStatus: "unavailable", proposedCount: 0, skippedConfirmedCount: 0, sourceIds: [] };
+    }
+    if (!scopedSourceId) {
+      const privateExtracts = await this.readActiveKnowledgeExtracts(accountId, brandId, new Set(successfulReferences.map((item) => item.sourceId)));
+      successfulReferences.push(...privateExtracts);
+    }
     let syntheticFallback = false;
     const fallbackUrl = brand.publicProfileUrl || brand.publicSourceUrl;
     const fallbackHost = publicHostname(fallbackUrl);
@@ -159,7 +171,9 @@ export class BrandBrainBootstrapService {
       || fallbackHost === "facebook.com" || fallbackHost === "www.facebook.com";
     const isSubstackFallback = fallbackHost === "substack.com" || fallbackHost === "www.substack.com"
       || fallbackHost === "on.substack.com" || fallbackHost.endsWith(".substack.com");
-    if (!successfulReferences.length && fallbackUrl && fallbackHost) {
+    const fallbackPaused = !successfulReferences.length && fallbackUrl && (await this.repository.listKnowledgeSources(accountId, brandId)).some(
+      source => source.status === "disabled" && canonicalizeHttpUrl(source.sourceUrl) === canonicalizeHttpUrl(fallbackUrl));
+    if (!successfulReferences.length && fallbackUrl && fallbackHost && !fallbackPaused) {
       try {
         const fallbackReference = sanitizeBrandEvidenceAtBoundary({
           url: fallbackUrl,
@@ -348,6 +362,27 @@ export class BrandBrainBootstrapService {
       });
   }
 
+  private async readSavedReference(
+    accountId: string,
+    brandId: string,
+    sourceId: string,
+  ): Promise<Array<PublicBrandReference & { sourceId: string }>> {
+    const readSource = async () => (await this.repository.listKnowledgeSources(accountId, brandId)).find((candidate) =>
+      candidate.id === sourceId && candidate.status === "active" && (candidate.type === "website" || candidate.type === "url") && candidate.sourceUrl);
+    const source = await readSource();
+    if (!source?.sourceUrl) throw new DomainValidationError("Only active public links on this Brand can be analyzed.");
+    let reference: PublicBrandReference;
+    try {
+      reference = sanitizeBrandEvidenceAtBoundary(await this.referenceReader.read(source.sourceUrl));
+    } catch {
+      return [];
+    }
+    const current = await readSource();
+    if (!current || current.sourceUrl !== source.sourceUrl) return [];
+    // The provider may resolve a public redirect; keep the saved reference and its evidence ID.
+    return [{ ...reference, sourceId: source.id }];
+  }
+
   private async readReferences(
     accountId: string,
     brandId: string,
@@ -359,7 +394,10 @@ export class BrandBrainBootstrapService {
 
     for (const candidate of unique.slice(0, 3)) {
       try {
+        const requested = canonicalizeHttpUrl(candidate);
+        if (existingSources.some(source => source.status === "disabled" && canonicalizeHttpUrl(source.sourceUrl) === requested)) continue;
         const reference = sanitizeBrandEvidenceAtBoundary(await this.referenceReader.read(candidate));
+        if (existingSources.some(source => source.status === "disabled" && canonicalizeHttpUrl(source.sourceUrl) === reference.url)) continue;
         const source = await this.ensureSource(accountId, brandId, reference, existingSources);
         result.push({ ...reference, sourceId: source.id });
       } catch {
@@ -375,7 +413,7 @@ export class BrandBrainBootstrapService {
     reference: PublicBrandReference,
     existingSources: KnowledgeSourceDto[],
   ): Promise<KnowledgeSourceDto> {
-    const existing = existingSources.find((source) => source.status === "active" && source.sourceUrl === reference.url);
+    const existing = existingSources.find((source) => source.status === "active" && canonicalizeHttpUrl(source.sourceUrl) === reference.url);
     if (existing) return existing;
     const isPdf = reference.contentType?.toLowerCase() === "application/pdf";
     const created = await this.repository.createKnowledgeSource(accountId, brandId, {
@@ -396,12 +434,12 @@ function objectiveLabel(value: unknown): string {
   return OBJECTIVE_LABELS[value as GuidedBrandObjective];
 }
 
-function optionalText(value: unknown, maxLength: number): string | undefined {
+function optionalText(value: unknown, maxLength: number, label = "ownerBoundary"): string | undefined {
   if (value === undefined || value === null || value === "") return undefined;
-  if (typeof value !== "string") throw new DomainValidationError("ownerBoundary must be text");
+  if (typeof value !== "string") throw new DomainValidationError(`${label} must be text`);
   const normalized = value.trim();
   if (!normalized) return undefined;
-  if (normalized.length > maxLength) throw new DomainValidationError("ownerBoundary is too long");
+  if (normalized.length > maxLength) throw new DomainValidationError(`${label} is too long`);
   return normalized;
 }
 

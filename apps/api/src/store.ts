@@ -1,3 +1,4 @@
+import { canonicalizeHttpUrl } from "@kairo/domain/brand-brain-evidence-sanitizer";
 import { randomUUID } from "node:crypto";
 import type {
   AccountDto,
@@ -167,6 +168,12 @@ export class MemoryKairoRepository implements KairoRepository {
 
   async createKnowledgeSource(accountId: string, brandId: string, input: PreparedKnowledgeSourceInput): Promise<KnowledgeSourceDto> {
     const brand = await this.requireBrand(accountId, brandId);
+    if (input.type === "website" && input.sourceUrl && [...this.sources.values()].some(source =>
+      source.brandId === brandId && (source.type === "website" || source.type === "url") &&
+      source.status !== "removed" && source.status !== "replaced" &&
+      canonicalizeHttpUrl(source.sourceUrl) === canonicalizeHttpUrl(input.sourceUrl))) {
+      throw new ConcurrencyConflictError("This website is already saved for this Brand. Use its existing source row.");
+    }
     const now = new Date().toISOString();
     const source: StoredSource = {
       id: randomUUID(),

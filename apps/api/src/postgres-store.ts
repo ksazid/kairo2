@@ -1,3 +1,4 @@
+import { canonicalizeHttpUrl } from "@kairo/domain/brand-brain-evidence-sanitizer";
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type {
@@ -195,6 +196,19 @@ export class PgKairoRepository implements KairoRepository {
     try {
       await client.query("begin");
       const workspaceId = await requireBrandWorkspace(client, accountId, brandId);
+      if (input.type === "website" && input.sourceUrl) {
+        // Serialize intake for the same Brand; do not make a duplicate active
+        // source when a second browser submits concurrently or a URL is paused.
+        await client.query("select id from brands where workspace_id=$1 and id=$2 for update", [workspaceId, brandId]);
+        const saved = await client.query<{ source_url: string }>(
+          `select source_url from knowledge_sources where workspace_id=$1 and brand_id=$2
+             and source_type in ('url','website') and status not in ('removed','replaced') and source_url is not null`,
+          [workspaceId, brandId],
+        );
+        if (saved.rows.some(row => canonicalizeHttpUrl(row.source_url) === canonicalizeHttpUrl(input.sourceUrl))) {
+          throw new ConcurrencyConflictError("This website is already saved for this Brand. Use its existing source row.");
+        }
+      }
       const sourceId = randomUUID();
       await client.query(
         `insert into knowledge_sources (id,workspace_id,brand_id,source_type,status,title,source_url,raw_content,content_type,size_bytes,content_hash,created_by_account_id)

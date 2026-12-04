@@ -11,7 +11,7 @@ export interface BrandBrainFieldInput extends BrandDnaFieldInput {
 
 export interface BrandBrainActivationInput {
   brain: BrandBrainFieldInput[];
-  sources: Array<{ id: string; type: string; status: string; title?: string; sourceUrl?: string }>;
+  sources: Array<{ id: string; type: string; status: string; title?: string; sourceUrl?: string; updatedAt?: string; hasPrivateContent?: boolean }>;
   status: BrainActivationStatus;
   hunterReady: boolean;
   sectorClassification?: {

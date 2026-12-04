@@ -90,6 +90,8 @@ export type GuidedBrandObjective =
 export interface BuildBrandBrainRequest {
   primaryObjective?: GuidedBrandObjective;
   publicReferenceUrl?: string;
+  /** Inspect only this stored public source, using its original Brand lineage. */
+  publicReferenceSourceId?: string;
   ownerBoundary?: string;
 }
 
