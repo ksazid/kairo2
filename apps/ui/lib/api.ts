@@ -59,6 +59,7 @@ export type CampaignView = {
   objective: string;
   status: "draft" | "in-progress" | "scheduled" | "published";
   createdAt: string;
+  plannedAssetCount?: number;
 };
 
 export type ContentAssetView = {
@@ -429,6 +430,7 @@ export async function linkExternalInstagramPost(brandId: string, campaignId: str
 
 export async function startHomeCreation(input: {
   brandId: string;
+  plannedAssetCount?: number;
   format: CreationFormat;
   opportunityId?: string;
   title?: string;
@@ -451,6 +453,7 @@ export async function startHomeCreation(input: {
   const body = {
     goal: input.format === "campaign" ? "Build a coordinated campaign" : "Create useful Brand content",
     contentPreference: input.format,
+    ...(input.plannedAssetCount === undefined ? {} : { plannedAssetCount: input.plannedAssetCount }),
     ...([input.title, input.direction].filter(Boolean).length ? { input: [input.title, input.direction].filter(Boolean).join("\n\n") } : {}),
     ...(input.source ? { source: input.source } : {}),
     ...(ideaId ? { ideaId } : {}),

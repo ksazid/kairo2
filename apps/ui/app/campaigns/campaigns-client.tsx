@@ -17,7 +17,7 @@ import {
   Plus,
   Search,
 } from "lucide-react";
-import { campaignHref, filterCampaigns, type CampaignItem, type CampaignStatus } from "../../lib/campaigns";
+import { campaignHref, campaignReadiness, filterCampaigns, type CampaignItem, type CampaignStatus } from "../../lib/campaigns";
 import { DEFAULT_LISTING_VIEW, normalizeListingView, type ListingView } from "../../lib/listing-view";
 import { ListingViewToggle } from "../listing-view-toggle";
 
@@ -27,7 +27,10 @@ const statuses: Array<{ value: "all" | CampaignStatus; label: string }> = [
   { value: "draft", label: "Draft" },
   { value: "in-progress", label: "In progress" },
   { value: "scheduled", label: "Scheduled" },
+  { value: "publishing", label: "Publishing" },
+  { value: "partially-published", label: "Partially published" },
   { value: "published", label: "Published" },
+  { value: "needs-attention", label: "Needs attention" },
 ];
 
 export function CampaignsClient({ initialCampaigns, brandId }: { initialCampaigns: CampaignItem[]; brandId?: string }) {
@@ -39,7 +42,7 @@ export function CampaignsClient({ initialCampaigns, brandId }: { initialCampaign
     const filtered = filterCampaigns(initialCampaigns, { query, status });
     if (dateFilter === "all") return filtered;
     const now = Date.now();
-    return filtered.filter((item) => dateFilter === "upcoming" ? new Date(item.endsAt).getTime() >= now : new Date(item.endsAt).getTime() < now);
+    return filtered.filter((item) => item.endsAt !== undefined && (dateFilter === "upcoming" ? Date.parse(item.endsAt) >= now : Date.parse(item.endsAt) < now));
   }, [initialCampaigns, query, status, dateFilter]);
 
   useEffect(() => setView(normalizeListingView(window.localStorage.getItem(preferenceKey))), []);
@@ -62,7 +65,7 @@ export function CampaignsClient({ initialCampaigns, brandId }: { initialCampaign
     </section>
 
     <section id="campaign-list" aria-label="Campaigns">
-      {visible.length ? view === "table" ? <CampaignTable items={visible} brandId={brandId}/> : <CampaignGrid items={visible} brandId={brandId}/> : <div className="content-empty"><Search aria-hidden="true"/><h2>{initialCampaigns.length ? "No campaigns match these filters" : "No campaigns yet"}</h2><p>{initialCampaigns.length ? "Clear the search or choose another status." : "Create a campaign from Home when you are ready."}</p>{initialCampaigns.length ? <button type="button" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</button> : null}</div>}
+      {visible.length ? view === "table" ? <CampaignTable items={visible} brandId={brandId}/> : <CampaignGrid items={visible} brandId={brandId}/> : <div className="content-empty"><Search aria-hidden="true"/><h2>{initialCampaigns.length ? "No campaigns match these filters" : "No campaigns yet"}</h2><p>{initialCampaigns.length ? "Clear the search or choose another status." : "Create a campaign from Home when you are ready."}</p>{initialCampaigns.length ? <button type="button" onClick={() => { setQuery(""); setStatus("all"); setDateFilter("all"); }}>Clear filters</button> : null}</div>}
     </section>
 
     <footer className="content-pagination"><span>Showing 1–{visible.length} of {visible.length} campaigns</span><nav aria-label="Campaign pages"><button type="button" disabled aria-label="Previous page"><ChevronLeft/></button><button className="active" type="button" aria-current="page">1</button><button type="button" disabled aria-label="Next page"><ChevronRight/></button></nav></footer>
@@ -71,12 +74,12 @@ export function CampaignsClient({ initialCampaigns, brandId }: { initialCampaign
 
 function CampaignTable({ items, brandId }: { items: CampaignItem[]; brandId?: string }) {
   return <div className="campaign-table" role="table" aria-label="Campaign library" data-testid="campaign-table-view">
-    <div className="campaign-table-head" role="row"><span role="columnheader">Campaign</span><span role="columnheader">Objective</span><span role="columnheader">Progress</span><span role="columnheader">Date range</span><span role="columnheader">Status</span><span role="columnheader">Actions</span></div>
+    <div className="campaign-table-head" role="row"><span role="columnheader">Campaign</span><span role="columnheader">Objective</span><span role="columnheader">Progress</span><span role="columnheader">Scheduled dates</span><span role="columnheader">Status</span><span role="columnheader">Actions</span></div>
     <div role="rowgroup">{items.map((item) => <article className="campaign-table-row" role="row" key={item.id}>
       <CampaignIdentity item={item} role="cell"/>
       <p className="campaign-objective" role="cell">{item.objective}</p>
       <CampaignProgress item={item} role="cell"/>
-      <div className="campaign-dates" role="cell"><time dateTime={item.startsAt}>{datePart(item.startsAt)}</time><span>–</span><time dateTime={item.endsAt}>{datePart(item.endsAt, true)}</time></div>
+      <div className="campaign-dates" role="cell"><CampaignDates item={item}/></div>
       <span className={`campaign-status campaign-status-${item.status}`} role="cell"><i/>{item.statusLabel}</span>
       <CampaignActions item={item} brandId={brandId} role="cell"/>
     </article>)}</div>
@@ -86,7 +89,7 @@ function CampaignTable({ items, brandId }: { items: CampaignItem[]; brandId?: st
 function CampaignGrid({ items, brandId }: { items: CampaignItem[]; brandId?: string }) {
   return <div className="campaign-grid" data-testid="campaign-grid-view">{items.map((item) => <article className="campaign-card" key={item.id}>
     <Link className="campaign-card-media" href={campaignHref(item.id, brandId)}><img src={item.image} alt={item.name}/><span className={`campaign-status campaign-status-${item.status}`}><i/>{item.statusLabel}</span></Link>
-    <div className="campaign-card-body"><div><h2><Link href={campaignHref(item.id, brandId)}>{item.name}</Link></h2><p>{item.objective}</p></div><CampaignProgress item={item}/><CampaignBadges item={item}/><div className="campaign-card-dates"><CalendarDays/>{datePart(item.startsAt)} – {datePart(item.endsAt, true)}</div><CampaignActions item={item} brandId={brandId}/></div>
+    <div className="campaign-card-body"><div><h2><Link href={campaignHref(item.id, brandId)}>{item.name}</Link></h2><p>{item.objective}</p></div><CampaignProgress item={item}/><CampaignBadges item={item}/><div className="campaign-card-dates"><CalendarDays/><CampaignDates item={item}/></div><CampaignActions item={item} brandId={brandId}/></div>
   </article>)}</div>;
 }
 
@@ -95,12 +98,25 @@ function CampaignIdentity({ item, role }: { item: CampaignItem; role?: "cell" })
 }
 
 function CampaignBadges({ item }: { item: CampaignItem }) {
-  return <div className="campaign-badges"><span><FileImage/>Post</span><span><PlaySquare/>Reel</span><span><Grid2X2/>Carousel</span><span className="campaign-channel"><Instagram/>Instagram</span><span className="campaign-channel linkedin"><Linkedin/>LinkedIn</span></div>;
+  const icons = { Post: FileImage, Reel: PlaySquare, Carousel: Grid2X2 };
+  return <div className="campaign-badges">
+    {item.formats.map((format) => { const Icon = icons[format]; return <span key={format}><Icon/>{format}</span>; })}
+    {item.channels.map((channel) => <span key={channel} className={`campaign-channel ${channel.toLowerCase()}`}>{channel === "Instagram" ? <Instagram/> : channel === "LinkedIn" ? <Linkedin/> : null}{channel}</span>)}
+  </div>;
+}
+
+function CampaignDates({ item }: { item: CampaignItem }) {
+  if (!item.startsAt || !item.endsAt) return <div>No scheduled dates</div>;
+  if (datePart(item.startsAt, true) === datePart(item.endsAt, true)) return <time dateTime={item.startsAt}>{datePart(item.startsAt, true)}</time>;
+  return <><time dateTime={item.startsAt}>{datePart(item.startsAt, true)}</time><span>–</span><time dateTime={item.endsAt}>{datePart(item.endsAt, true)}</time></>;
 }
 
 function CampaignProgress({ item, role }: { item: CampaignItem; role?: "cell" }) {
-  const percentage = Math.min(100, Math.round((item.readyAssets / Math.max(1, item.totalAssets)) * 100));
-  return <div className="campaign-progress" role={role}><span style={{ "--campaign-progress": `${percentage}%` } as React.CSSProperties}><b>{item.readyAssets}/{item.totalAssets}</b></span><small>{item.readyAssets} of {item.totalAssets} assets ready</small></div>;
+  const percentage = Math.round((item.readyAssets / Math.max(1, item.totalAssets)) * 100);
+  return <div className="campaign-progress" role={role}>
+    {item.totalAssets ? <span style={{ "--campaign-progress": `${percentage}%` } as React.CSSProperties}><b>{item.readyAssets}/{item.totalAssets}</b></span> : null}
+    <small>{campaignReadiness(item)}{item.plannedAssetCount !== undefined ? ` · ${item.plannedAssetCount} planned` : ""}</small>
+  </div>;
 }
 
 function CampaignActions({ item, brandId, role }: { item: CampaignItem; brandId?: string; role?: "cell" }) {

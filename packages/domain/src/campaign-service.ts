@@ -28,12 +28,12 @@ export function validateBrandDnaForGeneration(fields: readonly { fieldKey: strin
 
 export class CampaignService {
   constructor(private readonly campaigns: CampaignRepository, private readonly research: ResearchRepository, private readonly generator?:ContentGenerationPort, private readonly now: () => Date = () => new Date(), private readonly brandBrain?: (accountId:string, brandId:string) => Promise<Array<{fieldKey:string;value:string;state:string}>>) {}
-  async createFromSelectedAngle(accountId: string, brandId: string, ideaId: string, input: { name: string; objective: string }): Promise<Campaign> {
+  async createFromSelectedAngle(accountId: string, brandId: string, ideaId: string, input: { name: string; objective: string; plannedAssetCount?: number }): Promise<Campaign> {
     const bundle = await this.research.getIdeaBundle(accountId, brandId, ideaId);
     if (!bundle?.research) throw new ResourceNotFoundError("Research-ready Idea not found");
     const angle = bundle.angles.find((item) => item.status === "selected");
     if (!angle) throw new DomainValidationError("Campaign requires a selected Angle");
-    return this.campaigns.saveCampaign(accountId, createCampaign({ id: randomUUID(), name: input.name, objective: input.objective, createdAt: this.now().toISOString(), lineage: { workspaceId: bundle.idea.workspaceId, brandId, ideaId, researchId: bundle.research.id, angleId: angle.id, angleStatus: angle.status, supportingClaimIds: angle.supportingClaimIds } }));
+    return this.campaigns.saveCampaign(accountId, createCampaign({ id: randomUUID(), name: input.name, objective: input.objective, plannedAssetCount: input.plannedAssetCount, createdAt: this.now().toISOString(), lineage: { workspaceId: bundle.idea.workspaceId, brandId, ideaId, researchId: bundle.research.id, angleId: angle.id, angleStatus: angle.status, supportingClaimIds: angle.supportingClaimIds } }));
   }
   list(accountId: string, brandId: string): Promise<Campaign[]> { return this.campaigns.listCampaigns(accountId, brandId); }
   get(accountId: string, brandId: string, campaignId: string): Promise<CampaignDetail | null> { return this.campaigns.getCampaign(accountId, brandId, campaignId); }

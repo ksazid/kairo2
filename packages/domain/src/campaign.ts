@@ -9,7 +9,7 @@ export interface CampaignLineage {
   workspaceId: string; brandId: string; ideaId: string; researchId: string; angleId: string;
   angleStatus: "candidate" | "selected"; supportingClaimIds: string[];
 }
-export interface Campaign { id: string; workspaceId: string; brandId: string; ideaId: string; researchId: string; angleId: string; name: string; objective: string; supportingClaimIds: string[]; status: "draft"; createdAt: string }
+export interface Campaign { id: string; workspaceId: string; brandId: string; ideaId: string; researchId: string; angleId: string; name: string; objective: string; supportingClaimIds: string[]; status: "draft"; createdAt: string; plannedAssetCount?: number }
 export interface ContentAsset { id: string; workspaceId: string; brandId: string; campaignId: string; channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; supportingClaimIds: string[]; currentVersion: number; status: "draft"; createdAt: string }
 export interface ContentVersionProvenance { runtime: string; provider?: string; model?: string; skillVersion?: string; inputTokens?: number; outputTokens?: number; costUsd?: number; latencyMs: number }
 export interface ContentLibraryAssetReference {
@@ -27,9 +27,18 @@ export interface ContentLibraryAssetReference {
 }
 export interface ContentVersion { id: string; workspaceId: string; brandId: string; campaignId: string; assetId: string; version: number; parentVersionId: string | null; content: string; supportingClaimIds: string[]; actor: ContentActor; action: ContentAction; createdAt: string; libraryAssetRefs?: ContentLibraryAssetReference[]; provenance?: ContentVersionProvenance }
 
-export function createCampaign(input: { id: string; name: string; objective: string; lineage: CampaignLineage; createdAt: string }): Campaign {
+export function normalizePlannedAssetCount(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 100) {
+    throw new DomainValidationError("Planned assets must be a whole number from 1 to 100");
+  }
+  return value;
+}
+
+export function createCampaign(input: { id: string; name: string; objective: string; lineage: CampaignLineage; createdAt: string; plannedAssetCount?: number }): Campaign {
+  const plannedAssetCount = normalizePlannedAssetCount(input.plannedAssetCount);
   if (input.lineage.angleStatus !== "selected") throw new DomainValidationError("Campaign requires a selected Angle");
-  return { id: text(input.id, "id", 200), workspaceId: text(input.lineage.workspaceId, "workspaceId", 200), brandId: text(input.lineage.brandId, "brandId", 200), ideaId: text(input.lineage.ideaId, "ideaId", 200), researchId: text(input.lineage.researchId, "researchId", 200), angleId: text(input.lineage.angleId, "angleId", 200), name: text(input.name, "name", 300), objective: text(input.objective, "objective", 1_000), supportingClaimIds: uniqueIds(input.lineage.supportingClaimIds, "supportingClaimIds"), status: "draft", createdAt: timestamp(input.createdAt, "createdAt") };
+  return { id: text(input.id, "id", 200), workspaceId: text(input.lineage.workspaceId, "workspaceId", 200), brandId: text(input.lineage.brandId, "brandId", 200), ideaId: text(input.lineage.ideaId, "ideaId", 200), researchId: text(input.lineage.researchId, "researchId", 200), angleId: text(input.lineage.angleId, "angleId", 200), name: text(input.name, "name", 300), objective: text(input.objective, "objective", 1_000), supportingClaimIds: uniqueIds(input.lineage.supportingClaimIds, "supportingClaimIds"), status: "draft", createdAt: timestamp(input.createdAt, "createdAt"), ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) };
 }
 
 export function createContentAsset(input: { id: string; campaign: Campaign; channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; createdAt: string }): ContentAsset {

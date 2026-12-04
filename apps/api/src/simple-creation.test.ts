@@ -28,6 +28,14 @@ describe("simple creation", () => {
     expect(store.mediaCalls.at(-1)).toEqual({ accountId: "a", brandId: "b", ids: ["media-a", "media-b"] });
   });
 
+  it("keeps a declared count in the campaign creation job and rejects it for other formats", async () => {
+    const store = new MemoryStore();
+    const service = new SimpleCreationService(store, {} as never, {} as never, { develop: async () => {} });
+    await expect(service.start("a", "w", "b", { goal: "Create a series", contentPreference: "campaign", plannedAssetCount: 3 })).resolves.toMatchObject({ plannedAssetCount: 3 });
+    await expect(service.start("a", "w", "b", { goal: "Create a post", contentPreference: "image", plannedAssetCount: 3 })).rejects.toThrow(/only for campaign/);
+    await expect(service.start("a", "w", "b", { goal: "Invalid count", contentPreference: "campaign", plannedAssetCount: 2.5 })).rejects.toThrow(/whole number/);
+  });
+
   it("rejects unsupported formats before creating an Idea or reserving media", async () => {
     const store = new MemoryStore();
     const service = new SimpleCreationService(store, {} as never, {} as never, { develop: async () => {} });

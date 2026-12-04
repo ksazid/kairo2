@@ -559,8 +559,8 @@ main { min-width: 0; margin-left: 218px; }
 .campaigns-search svg { width: 19px; color: #9da7b4; }
 .campaigns-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 13px; }
 .campaigns-search input::placeholder { color: #778394; }
-.campaigns-status-tabs { min-width: 0; height: 52px; border: 1px solid #2d3949; border-radius: 9px; background: #0d151f; padding: 5px; display: flex; align-items: center; }
-.campaigns-status-tabs button { min-width: 0; height: 40px; flex: 1; border: 0; border-radius: 7px; background: transparent; color: #a7b0bd; padding: 0 12px; white-space: nowrap; cursor: pointer; font-size: 12px; }
+.campaigns-status-tabs { min-width: 0; overflow-x: auto; height: 52px; border: 1px solid #2d3949; border-radius: 9px; background: #0d151f; padding: 5px; display: flex; align-items: center; }
+.campaigns-status-tabs button { min-width: max-content; height: 40px; flex: 1; border: 0; border-radius: 7px; background: transparent; color: #a7b0bd; padding: 0 12px; white-space: nowrap; cursor: pointer; font-size: 12px; }
 .campaigns-status-tabs button[aria-pressed="true"] { background: rgba(108, 72, 221, .36); color: #fff; box-shadow: inset 0 0 0 1px #5a458e; }
 .campaigns-date-filter { height: 52px; border: 1px solid #334052; border-radius: 9px; background: #0d151f; color: #d7dce3; padding: 0 14px; display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 13px; }
 .campaigns-date-filter svg { width: 19px; }
@@ -697,8 +697,8 @@ main { min-width: 0; margin-left: 218px; }
 .campaign-schedule nav button { height: 48px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #929dac; padding: 0 10px; display: flex; align-items: center; gap: 7px; cursor: pointer; font-size: 11px; }
 .campaign-schedule nav button[aria-pressed="true"] { border-color: #9a72ff; color: #c5adff; }
 .campaign-schedule nav svg { width: 16px; }
-.campaign-schedule > header > button { height: 33px; border: 1px solid #344153; border-radius: 7px; background: #101925; color: #d3d8df; padding: 0 11px; display: flex; align-items: center; gap: 7px; cursor: pointer; font-size: 9px; }
-.campaign-schedule > header > button svg { width: 14px; }
+.campaign-schedule > header > :is(button, a) { height: 33px; border: 1px solid #344153; border-radius: 7px; background: #101925; color: #d3d8df; padding: 0 11px; display: flex; align-items: center; gap: 7px; cursor: pointer; font-size: 9px; }
+.campaign-schedule > header > :is(button, a) svg { width: 14px; }
 .campaign-timeline { min-height: 101px; padding: 14px 18px 12px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 25px; }
 .campaign-timeline-item { min-width: 0; position: relative; }
 .campaign-timeline-item time { display: block; margin-bottom: 8px; color: #9da7b4; font-size: 8px; }
@@ -1471,7 +1471,7 @@ main { min-width: 0; margin-left: 218px; }
   .campaign-content-set article > a { position: absolute; opacity: 0; pointer-events: none; }
   .campaign-asset-image { height: 72px; }
   .campaign-schedule > header { align-items: stretch; flex-direction: column; padding-bottom: 10px; }
-  .campaign-schedule > header > button { justify-content: center; }
+  .campaign-schedule > header > :is(button, a) { justify-content: center; }
   .campaign-publish-actions { grid-template-columns: 1fr; }
   .campaign-publish-actions button { min-height: 58px; }
   .calendar-workspace, .insights-workspace { padding-top: 22px; }
@@ -1683,3 +1683,9 @@ main { min-width: 0; margin-left: 218px; }
 .editorial-creation .viral-error { grid-column: 1 / -1; }
 
 .content-publishing-time { display: grid; gap: .25rem; font-size: .75rem; }
+
+.campaign-status-partially-published i, .campaign-status-publishing i { background: #e6ba71; }
+.campaign-status-needs-attention i { background: #f18277; }
+.campaign-preview-state.state-partially-published, .campaign-preview-state.state-publishing { color: #e6ba71; border-color: #725637; }
+.campaign-preview-state.state-needs-attention { color: #f18277; border-color: #754040; }
+.campaign-schedule > p { padding: 18px; }

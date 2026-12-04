@@ -1,8 +1,16 @@
-import type { CampaignDetailView, ContentReviewStatusView, PublishCommandView } from "./api";
+import type { CampaignDetailView, ContentAssetView, ContentReviewStatusView, PublishCommandView } from "./api";
 import { presentCampaignCopy } from "./ai-presentation";
-import { contentFallback, toContentItems, type ContentItem } from "./content";
+import { publishingStatusLabel, toContentItems, type ContentItem } from "./content";
 
-export type CampaignStatus = "draft" | "in-progress" | "scheduled" | "published";
+export type CampaignStatus = "draft" | "in-progress" | "scheduled" | "publishing" | "partially-published" | "published" | "needs-attention";
+export type CampaignChannel = "Instagram" | "LinkedIn" | "Facebook" | "Manual";
+export type CampaignAsset = ContentItem & {
+  destination: CampaignChannel;
+  readinessLabel: string;
+  ready: boolean;
+  scheduledAt?: string;
+  previouslyPublished: boolean;
+};
 
 export type CampaignItem = {
   id: string;
@@ -12,97 +20,27 @@ export type CampaignItem = {
   status: CampaignStatus;
   statusLabel: string;
   image: string;
-  formats: Array<"Post" | "Reel" | "Carousel">;
-  channels: Array<"Instagram" | "LinkedIn" | "Facebook">;
+  formats: ContentItem["formatLabel"][];
+  channels: CampaignChannel[];
   readyAssets: number;
   totalAssets: number;
-  startsAt: string;
-  endsAt: string;
-  previewEndsAt: string;
+  plannedAssetCount?: number;
+  publishedAssets: number;
+  startsAt?: string;
+  endsAt?: string;
   audience: string;
   message: string;
   cta: string;
-  assets: ContentItem[];
+  assets: CampaignAsset[];
 };
 
-const fallbackDates = [
-  ["2024-05-20T10:00:00Z", "2024-06-30T10:00:00Z"],
-  ["2024-06-10T10:00:00Z", "2024-07-15T10:00:00Z"],
-  ["2024-07-01T10:00:00Z", "2024-07-31T10:00:00Z"],
-] as const;
-
-function campaignAssets(campaignId: string, campaignName: string, offset = 0): ContentItem[] {
-  const base = contentFallback();
-  const previewTitles = ["Malta Rental Guide Carousel", "Malta Road Trip Reel", "Malta Scenic Spots Post", "Malta Summer Wrap-up"];
-  const previewStatuses: Array<Pick<ContentItem, "status" | "statusLabel">> = [
-    { status: "scheduled", statusLabel: "Scheduled" },
-    { status: "in-review", statusLabel: "In review" },
-    { status: "draft", statusLabel: "Draft" },
-    { status: "draft", statusLabel: "Draft" },
-  ];
-  return base.map((item, index) => ({
-    ...item,
-    id: `${campaignId}-asset-${index + 1}`,
-    campaignId,
-    campaignName,
-    ...(campaignId === "malta-summer" ? { title: previewTitles[index] ?? item.title, ...previewStatuses[index] } : {}),
-    image: base[(index + offset) % base.length]?.image ?? item.image,
-    media: item.media.map((_, mediaIndex) => base[(index + mediaIndex + offset) % base.length]?.image ?? item.image),
-  }));
-}
-
-export function campaignFallback(): CampaignItem[] {
-  const definitions = [
-    {
-      id: "malta-summer",
-      name: "Malta Summer Rental Guide",
-      objective: "Drive bookings for summer rentals in Malta",
-      previewObjective: "Build trust and generate more bookings",
-      status: "in-progress" as const,
-      audience: "Travelers planning a summer trip to Malta, interested in car rentals, road trips and local experiences.",
-      message: "Reliable cars. Local tips. Unforgettable summer in Malta.",
-      cta: "Book early and drive more.",
-    },
-    {
-      id: "summer-travel",
-      name: "Summer Travel Tips",
-      objective: "Increase engagement with travel content",
-      previewObjective: "Increase engagement with practical Malta travel content",
-      status: "scheduled" as const,
-      audience: "Independent travelers looking for practical local advice and memorable routes.",
-      message: "See more of Malta with useful, locally informed travel guidance.",
-      cta: "Save this guide for your trip.",
-    },
-    {
-      id: "local-car-hire",
-      name: "Local Car Hire Launch",
-      objective: "Launch local car hire service in Malta",
-      previewObjective: "Introduce a simpler local car hire experience",
-      status: "draft" as const,
-      audience: "Visitors who value flexible transport and straightforward local service.",
-      message: "A simpler way to explore Malta on your own schedule.",
-      cta: "Reserve your Malta car today.",
-    },
-  ];
-
-  return definitions.map((campaign, index) => {
-    const assets = campaignAssets(campaign.id, campaign.name, index);
-    const dates = fallbackDates[index] ?? fallbackDates[0];
-    return {
-      ...campaign,
-      statusLabel: statusLabel(campaign.status),
-      image: assets[0]?.image ?? "/kairo-media-placeholder.svg",
-      formats: ["Post", "Reel", "Carousel"],
-      channels: ["Instagram", "LinkedIn"],
-      readyAssets: 2,
-      totalAssets: 4,
-      startsAt: dates[0],
-      endsAt: dates[1],
-      previewEndsAt: index === 0 ? "2024-05-31T10:00:00Z" : dates[1],
-      assets,
-    };
-  });
-}
+const channels: Record<ContentAssetView["channel"], CampaignChannel> = {
+  instagram: "Instagram", linkedin: "LinkedIn", facebook: "Facebook", manual: "Manual",
+};
+const active = new Set(["scheduled", "dispatching"]);
+const issue = new Set(["failed", "unknown", "manual-required"]);
+const commandOrder = (a: PublishCommandView, b: PublishCommandView) =>
+  b.createdAt.localeCompare(a.createdAt) || (b.id ?? "").localeCompare(a.id ?? "");
 
 export function toCampaignItems(
   details: CampaignDetailView[],
@@ -110,59 +48,74 @@ export function toCampaignItems(
   commands: PublishCommandView[],
   mediaPreviews: Record<string, string> = {},
 ): CampaignItem[] {
+  const commandsByAsset = new Map<string, PublishCommandView[]>();
+  for (const command of commands) {
+    const bucket = commandsByAsset.get(command.assetId) ?? [];
+    bucket.push(command);
+    commandsByAsset.set(command.assetId, bucket);
+  }
   return details.map((detail) => {
-    const assets = toContentItems([detail], reviews, commands, mediaPreviews);
-    const created = new Date(detail.campaign.createdAt);
-    const end = new Date(created);
-    end.setUTCDate(end.getUTCDate() + 30);
-    const commandStates = commands.filter((command) => assets.some((asset) => asset.id === command.assetId)).map((command) => command.status);
-    const inferred: CampaignStatus = commandStates.includes("published")
-      ? "published"
-      : commandStates.some((status) => status === "scheduled" || status === "dispatching")
-        ? "scheduled"
-        : assets.length
-          ? "in-progress"
-          : "draft";
-    const status = detail.campaign.status === "draft" ? inferred : detail.campaign.status;
-    const readyAssets = assets.filter((asset) => asset.status !== "draft").length;
-    const formats = Array.from(new Set(assets.map((asset) => asset.formatLabel))) as CampaignItem["formats"];
-    const channels = Array.from(new Set(assets.map((asset) => asset.channel))) as CampaignItem["channels"];
+    const entries = new Map(detail.assets.map((entry) => [entry.asset.id, entry]));
+    const assets: CampaignAsset[] = toContentItems([detail], reviews, [], mediaPreviews).map((item) => {
+      const entry = entries.get(item.id)!;
+      const current = entry.versions.find((version) => version.version === entry.asset.currentVersion);
+      const review = reviews[item.id];
+      const scoped = (commandsByAsset.get(item.id) ?? []).filter((command) =>
+        entry.versions.some((version) => version.id === command.versionId));
+      const exact = scoped.filter((command) => command.versionId === current?.id).sort(commandOrder);
+      const confirmed = exact.find((command) => command.status === "published");
+      const command = confirmed ?? exact[0];
+      const approved = Boolean(current && (review?.approval?.versionId === current.id || (command && active.has(command.status))));
+      const currentReview = current && review?.review?.versionId === current.id ? review.review : undefined;
+      const scheduledAt = command?.status === "scheduled" && Number.isFinite(Date.parse(command.scheduledFor)) ? command.scheduledFor : undefined;
+      const readinessLabel = publishingStatusLabel(command)
+        ?? (approved ? "Approved" : currentReview?.status === "revision-required" ? "Changes needed"
+          : currentReview?.status === "passed" ? "Ready for approval" : currentReview ? "In review" : "Draft");
+      return {
+        ...item,
+        destination: channels[entry.asset.channel],
+        readinessLabel,
+        ready: Boolean(confirmed || approved),
+        previouslyPublished: scoped.some((candidate) => candidate.status === "published" && candidate.versionId !== current?.id),
+        ...(command ? { publishCommand: command } : {}),
+        ...(scheduledAt ? { scheduledAt } : {}),
+      };
+    });
+    const dates = assets.flatMap((asset) => asset.scheduledAt ? [asset.scheduledAt] : []).sort((a, b) => Date.parse(a) - Date.parse(b));
+    const totalAssets = assets.length;
+    const plannedAssetCount = detail.campaign.plannedAssetCount;
+    const publishedAssets = assets.filter((asset) => asset.publishCommand?.status === "published").length;
+    const fullyPublished = totalAssets > 0 && publishedAssets === totalAssets && publishedAssets >= (plannedAssetCount ?? 0);
+    const status: CampaignStatus = fullyPublished ? "published"
+      : publishedAssets > 0 || assets.some((asset) => asset.previouslyPublished) ? "partially-published"
+      : assets.some((asset) => asset.publishCommand && issue.has(asset.publishCommand.status)) ? "needs-attention"
+      : assets.some((asset) => asset.publishCommand?.status === "dispatching") ? "publishing"
+      : dates.length > 0 ? "scheduled" : totalAssets ? "in-progress" : "draft";
     const copy = presentCampaignCopy({
-      name: detail.campaign.name,
-      objective: detail.campaign.objective,
-      audience: assets[0]?.audience,
-      message: assets[0]?.summary ?? detail.campaign.objective,
-      cta: assets[0]?.cta,
+      name: detail.campaign.name, objective: detail.campaign.objective, audience: assets[0]?.audience,
+      message: assets[0]?.summary ?? detail.campaign.objective, cta: assets[0]?.cta,
     });
     return {
-      id: detail.campaign.id,
-      name: copy.name,
-      objective: copy.objective,
-      previewObjective: copy.objective,
-      status,
-      statusLabel: statusLabel(status),
-      image: assets[0]?.image ?? "/malta-car.webp",
-      formats: formats.length ? formats : ["Post", "Reel", "Carousel"],
-      channels: channels.length ? channels : ["Instagram", "LinkedIn"],
-      readyAssets,
-      totalAssets: Math.max(assets.length, 4),
-      startsAt: created.toISOString(),
-      endsAt: end.toISOString(),
-      previewEndsAt: end.toISOString(),
-      audience: copy.audience,
-      message: copy.message,
-      cta: copy.cta,
-      assets,
+      id: detail.campaign.id, name: copy.name, objective: copy.objective, previewObjective: copy.objective, status, statusLabel: statusLabel(status),
+      image: assets[0]?.image ?? "/kairo-media-placeholder.svg",
+      formats: [...new Set(assets.map((asset) => asset.formatLabel))],
+      channels: [...new Set(assets.map((asset) => asset.destination))],
+      readyAssets: assets.filter((asset) => asset.ready).length, totalAssets, publishedAssets,
+      ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }),
+      ...(dates.length ? { startsAt: dates[0], endsAt: dates.at(-1) } : {}),
+      audience: copy.audience, message: copy.message, cta: copy.cta, assets,
     };
   });
 }
 
+export function campaignReadiness(item: Pick<CampaignItem, "readyAssets" | "totalAssets">) {
+  return item.totalAssets ? `${item.readyAssets} of ${item.totalAssets} assets ready` : "No assets yet";
+}
+
 export function filterCampaigns(items: CampaignItem[], input: { query: string; status: "all" | CampaignStatus }) {
   const query = input.query.trim().toLowerCase();
-  return items.filter((item) => {
-    if (input.status !== "all" && item.status !== input.status) return false;
-    return !query || [item.name, item.objective, ...item.channels, ...item.formats].some((value) => value.toLowerCase().includes(query));
-  });
+  return items.filter((item) => (input.status === "all" || item.status === input.status) &&
+    (!query || [item.name, item.objective, ...item.channels, ...item.formats].some((value) => value.toLowerCase().includes(query))));
 }
 
 export function campaignHref(campaignId: string, brandId?: string) {
@@ -171,6 +124,6 @@ export function campaignHref(campaignId: string, brandId?: string) {
 }
 
 export function statusLabel(status: CampaignStatus) {
-  if (status === "in-progress") return "In progress";
-  return status.charAt(0).toUpperCase() + status.slice(1);
+  return ({ draft: "Draft", "in-progress": "In progress", scheduled: "Scheduled", publishing: "Publishing",
+    "partially-published": "Partially published", published: "Published", "needs-attention": "Needs attention" })[status];
 }

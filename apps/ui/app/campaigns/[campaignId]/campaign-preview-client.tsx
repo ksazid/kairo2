@@ -7,15 +7,12 @@ import {
   ArrowLeft,
   Bookmark,
   CalendarDays,
-  Check,
   ChevronRight,
   CircleHelp,
   Crosshair,
   FileCheck2,
   Grid2X2,
   Instagram,
-  Linkedin,
-  Megaphone,
   MessageSquareText,
   MousePointer2,
   Play,
@@ -23,25 +20,20 @@ import {
   Plus,
   Rocket,
   Save,
-  Sparkles,
   Users,
 } from "lucide-react";
-import type { CampaignItem } from "../../../lib/campaigns";
+import { campaignReadiness, type CampaignAsset as CampaignAssetItem, type CampaignChannel, type CampaignItem } from "../../../lib/campaigns";
 import { contentPreviewHref, type ContentItem } from "../../../lib/content";
-
-type CampaignPhase = "draft" | "scheduled" | "published";
 
 export function CampaignPreviewClient({ campaign, brandId, authenticated, campaignsHref }: { campaign: CampaignItem; brandId?: string; authenticated: boolean; campaignsHref: string }) {
   const router = useRouter();
   const [saved, setSaved] = useState(false);
-  const [channel, setChannel] = useState<"Instagram" | "LinkedIn">("Instagram");
-  const [phase, setPhase] = useState<CampaignPhase>(campaign.status === "published" ? "published" : campaign.status === "scheduled" ? "scheduled" : "draft");
-  const [recommendations, setRecommendations] = useState(false);
+  const [channel, setChannel] = useState<CampaignChannel | "All">("All");
   const [notice, setNotice] = useState("");
-  const visibleAssets = campaign.assets.slice(0, 3);
+  const scheduledAssets = campaign.assets.filter((asset) => asset.scheduledAt && (channel === "All" || asset.destination === channel));
 
   function openCampaignContent(action: "continue" | "schedule" | "publish") {
-    const asset = campaign.assets[0];
+    const asset = campaign.assets.find((entry) => entry.publishCommand?.status !== "published") ?? campaign.assets[0];
     if (!asset) {
       setNotice("Add content before continuing this campaign.");
       return;
@@ -65,7 +57,10 @@ export function CampaignPreviewClient({ campaign, brandId, authenticated, campai
   return <>
     <Link className="campaign-preview-back" href={campaignsHref}><ArrowLeft aria-hidden="true"/>Back to Campaigns</Link>
     <header className="campaign-preview-header">
-      <div><span className={`campaign-preview-state state-${phase}`}>{phase === "draft" ? "DRAFT" : phase.toUpperCase()}</span><h1>{campaign.name}</h1><p><Crosshair aria-hidden="true"/>{campaign.previewObjective}</p><div><span><CalendarDays aria-hidden="true"/>{formatDate(campaign.startsAt)} – {formatDate(campaign.previewEndsAt)}</span><i>•</i><span className="campaign-preview-readiness"><b style={{ "--campaign-progress": `${Math.round((campaign.readyAssets / campaign.totalAssets) * 100)}%` } as React.CSSProperties}/>{campaign.readyAssets} of {campaign.totalAssets} assets ready</span></div></div>
+      <div><span className={`campaign-preview-state state-${campaign.status}`}>{campaign.statusLabel}</span><h1>{campaign.name}</h1><p><Crosshair aria-hidden="true"/>{campaign.previewObjective}</p>
+        <div><span className="campaign-preview-readiness">{campaign.totalAssets ? <b style={{ "--campaign-progress": `${Math.round((campaign.readyAssets / campaign.totalAssets) * 100)}%` } as React.CSSProperties}/> : null}{campaignReadiness(campaign)}</span>
+        {campaign.plannedAssetCount !== undefined ? <span>{campaign.plannedAssetCount} planned</span> : null}</div>
+      </div>
       <aside><button className="campaign-continue" type="button" onClick={() => openCampaignContent("continue")}><Rocket/>Continue campaign</button><button type="button" aria-pressed={saved} onClick={() => setSaved((value) => !value)}>{saved ? <Save/> : <Bookmark/>}{saved ? "Saved" : "Save"}</button></aside>
     </header>
 
@@ -80,23 +75,32 @@ export function CampaignPreviewClient({ campaign, brandId, authenticated, campai
           <OverviewRow Icon={MessageSquareText} label="Shared message" value={campaign.message}/>
           <OverviewRow Icon={MousePointer2} label="Call to action" value={campaign.cta}/>
         </dl>
-        <div className="campaign-quality"><header><h3>Campaign quality</h3><CircleHelp aria-label="Campaign quality information"/></header><div><span className="campaign-quality-score"><b>86</b><small>High</small></span><div><p>Great start! You’re on track for a high-performing campaign.</p><ul><li><Check/>Clear objective</li><li><Check/>Audience defined</li><li><Check/>Message aligned</li><li><Check/>At least 2 assets ready</li></ul></div><button type="button" onClick={() => setRecommendations((value) => !value)}>View recommendations</button></div>{recommendations ? <p className="campaign-recommendation"><Sparkles/>Add one channel-specific CTA and complete the final asset before publishing.</p> : null}</div>
+        <div className="campaign-quality"><header><h3>Publishing progress</h3></header>
+          <p>{campaign.publishedAssets} of {campaign.totalAssets} current assets published.</p>
+          {campaign.plannedAssetCount !== undefined && campaign.plannedAssetCount > campaign.totalAssets
+            ? <p>{campaign.plannedAssetCount - campaign.totalAssets} planned assets not yet created.</p> : null}
+        </div>
       </section>
 
-      <section className="campaign-content-set">
-        <header><div><h2>Content set</h2><p>Coordinated assets for this campaign</p></div><span>{visibleAssets.length} assets</span></header>
-        <div>{visibleAssets.map((asset) => <CampaignAsset key={asset.id} item={asset} brandId={brandId}/>)}</div>
+      <section className="campaign-content-set" id="campaign-content-set">
+        <header><div><h2>Content set</h2><p>Coordinated assets for this campaign</p></div><span>{campaign.totalAssets} {campaign.totalAssets === 1 ? "asset" : "assets"}</span></header>
+        <div>{campaign.assets.map((asset) => <CampaignAsset key={asset.id} item={asset} brandId={brandId}/>)}</div>
         <Link className="campaign-add-asset" href={brandId ? `/?brand=${encodeURIComponent(brandId)}` : "/"}><Plus/>Add asset</Link>
       </section>
     </div>
 
-    <section className="campaign-schedule">
-      <header><nav aria-label="Campaign channel"><button type="button" aria-pressed={channel === "Instagram"} onClick={() => setChannel("Instagram")}><Instagram/>Instagram</button><button type="button" aria-pressed={channel === "LinkedIn"} onClick={() => setChannel("LinkedIn")}><Linkedin/>LinkedIn</button></nav><button type="button" onClick={() => setNotice(`${channel} schedule expanded.`)}><CalendarDays/>View full schedule</button></header>
-      <div className="campaign-timeline">{visibleAssets.map((asset, index) => <div className="campaign-timeline-item" key={asset.id}><time>{timelineDate(index)}</time><Link href={contentPreviewHref(asset, brandId)}><FormatIcon item={asset}/><span><strong>{asset.title}</strong><small>{timelineTime(index)}</small></span></Link>{index < visibleAssets.length - 1 ? <i/> : null}</div>)}<div className="campaign-timeline-item add"><time>{timelineDate(3)}</time><Link href={brandId ? `/?brand=${encodeURIComponent(brandId)}` : "/"}><Plus/>Add content</Link></div></div>
+    <section className="campaign-schedule" aria-label="Scheduled campaign assets">
+      <header><nav aria-label="Campaign channel">
+        {(["All", ...campaign.channels] as const).map((destination) => <button key={destination} type="button" aria-pressed={channel === destination} onClick={() => setChannel(destination)}>{destination}</button>)}
+      </nav><Link href={brandId ? `/calendar?brand=${encodeURIComponent(brandId)}` : "/calendar"}><CalendarDays/>View Calendar</Link></header>
+      {scheduledAssets.length ? <div className="campaign-timeline">{scheduledAssets.map((asset) => <div className="campaign-timeline-item" key={asset.id}>
+        <time dateTime={asset.scheduledAt}>{formatDate(asset.scheduledAt!)}</time>
+        <Link href={contentPreviewHref(asset, brandId)}><FormatIcon item={asset}/><span><strong>{asset.title}</strong><small>{asset.destination}</small></span></Link>
+      </div>)}</div> : <p>No scheduled assets{channel === "All" ? "." : ` for ${channel}.`}</p>}
     </section>
 
     <section className="campaign-publish-actions" aria-label="Campaign publishing actions">
-      <button type="button" onClick={() => setNotice("All campaign assets are open for review.")}><FileCheck2/><span><strong>Review all</strong><small>Review assets and details</small></span></button>
+      <button type="button" onClick={() => router.push("#campaign-content-set")}><FileCheck2/><span><strong>Review all</strong><small>Review assets and details</small></span></button>
       <button type="button" onClick={schedule}><CalendarDays/><span><strong>Schedule assets</strong><small>Review and schedule each approved asset</small></span></button>
       <button className="publish" type="button" onClick={publish}><Rocket/><span><strong>Publish assets</strong><small>Open each asset's publishing workflow</small></span></button>
     </section>
@@ -107,8 +111,8 @@ function OverviewRow({ Icon, label, value }: { Icon: typeof Crosshair; label: st
   return <div><dt><span><Icon aria-hidden="true"/></span>{label}</dt><dd>{value}</dd></div>;
 }
 
-function CampaignAsset({ item, brandId }: { item: ContentItem; brandId?: string }) {
-  return <article><div className="campaign-asset-image"><img src={item.image} alt=""/>{item.format === "reel" ? <span><Play/></span> : null}</div><FormatIcon item={item}/><div><strong>{item.title}</strong><small>{item.formatLabel}</small><em className={`asset-state asset-${item.status}`}><i/>{item.status === "in-review" ? "Draft" : item.status === "draft" ? "Not started" : "Ready"}</em></div><Link href={contentPreviewHref(item, brandId)}>Open</Link><ChevronRight/></article>;
+function CampaignAsset({ item, brandId }: { item: CampaignAssetItem; brandId?: string }) {
+  return <article><div className="campaign-asset-image"><img src={item.image} alt=""/>{item.format === "reel" ? <span><Play/></span> : null}</div><FormatIcon item={item}/><div><strong>{item.title}</strong><small>{item.formatLabel} · {item.destination}</small><em className={`asset-state asset-${item.ready ? "published" : item.status}`}><i/>{item.readinessLabel}</em>{item.previouslyPublished ? <small>Earlier version published</small> : null}</div><Link href={contentPreviewHref(item, brandId)}>Open</Link><ChevronRight/></article>;
 }
 
 function FormatIcon({ item }: { item: ContentItem }) {
@@ -117,13 +121,5 @@ function FormatIcon({ item }: { item: ContentItem }) {
 }
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(value));
-}
-
-function timelineDate(index: number) {
-  return ["May 20, Mon", "May 24, Fri", "May 28, Tue", "May 31, Fri"][index] ?? "May 31, Fri";
-}
-
-function timelineTime(index: number) {
-  return ["10:00 AM", "12:00 PM", "9:00 AM"][index] ?? "10:00 AM";
+  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" }).format(new Date(value));
 }
