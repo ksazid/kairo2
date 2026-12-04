@@ -3,6 +3,7 @@ import { contentFallback, toContentItems } from "../../lib/content";
 import { resolveInsightsDataMode } from "../../lib/data-mode";
 import { hasSufficientLiveMetrics } from "../../lib/insights-live";
 import { getInsightsMetricData, getInstagramInsightCollectionStatus } from "../../lib/insights-status";
+import { instagramCollectionEvidence } from "../../lib/instagram-collection-evidence";
 import { publishingActivity } from "../../lib/publishing-activity";
 import { requirePageAuthentication } from "../../lib/page-auth";
 import { KairoShell } from "../kairo-shell";
@@ -41,6 +42,21 @@ export default async function InsightsPage({ searchParams }: { searchParams: Sea
     proTipHref="#insights-top-content"
   >
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
+    {statuses?.some(job => job.id && job.publishedPostId) ? <section className="insights-top-content" aria-label="Instagram collection evidence">
+      <header><div><h2>Instagram collection evidence</h2><p>Real provider checks on published posts, not sample metrics.</p></div></header>
+      <ul>{instagramCollectionEvidence(statuses, liveRows, projected).map(check => <li key={check.id}>
+        <strong>{check.permalink ? <a href={check.permalink} target="_blank" rel="noopener noreferrer">{check.title}</a> : check.title}</strong>
+        <p>{check.windowLabel}: {check.state}{check.freshness ? ` (${check.freshness})` : ""}</p>
+        {check.scheduledFor ? <p>Scheduled check: <time dateTime={check.scheduledFor}>{utcText(check.scheduledFor)}</time></p> : null}
+        {check.capturedAt ? <p>Metrics captured: <time dateTime={check.capturedAt}>{utcText(check.capturedAt)}</time></p> : null}
+        {check.metrics.length ? <ul>{check.metrics.map(metric => <li key={metric.name}>{metric.name}: {metric.value === undefined ? "Unavailable" : metric.value.toLocaleString("en")}</li>)}</ul> : null}
+      </li>)}</ul>
+    </section> : null}
     <InsightsClient items={items} brandId={data.brandId} dataState={dataState} liveRows={liveRows} activity={publishingActivity(projected, data.brandId)}/>
   </KairoShell>;
+}
+
+function utcText(value: string) {
+  return new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })
+    .format(new Date(value)) + " UTC";
 }

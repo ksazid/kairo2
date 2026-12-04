@@ -9,6 +9,10 @@ export type LiveMetricRow = {
   assetId: string;
   versionId?: string;
   channel: string;
+  publishedUrl?: string;
+  collectionWindow?: string;
+  collectionScheduledFor?: string;
+  collectionFreshness?: string;
   name: LiveMetricName;
   capturedAt: string;
   status: "available" | "unavailable";

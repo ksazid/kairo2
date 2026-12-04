@@ -17,8 +17,19 @@ export class PgInstagramInsightsStatusStore {
       const workspaceId = await scope(client, accountId, brandId),
         rows = (
           await client.query(
-            `select j.id,j.published_post_id,j.collection_window,j.scheduled_for,j.status,j.attempt,j.next_attempt_at,j.failure_code,j.unavailable_reason,j.completed_at from metric_collection_jobs j where j.workspace_id=$1 and j.brand_id=$2 and j.provider='instagram' order by j.scheduled_for desc,j.id`,
-            [workspaceId, brandId],
+            `select j.id,j.published_post_id,j.collection_window,j.scheduled_for,j.status,j.attempt,j.next_attempt_at,j.failure_code,j.unavailable_reason,j.completed_at,
+                    j.credential_ref is distinct from ca.insights_credential_ref
+                    and cc.credential_ref is not null and ca.status='connected'
+                    and (ca.token_expires_at is null or ca.token_expires_at > $3)
+                    and ca.granted_scopes ? (case when ca.auth_method='instagram-login' then 'instagram_business_manage_insights' else 'instagram_manage_insights' end) as newer_analytics_access,
+                    pp.asset_id,pp.version_id,pp.published_url
+               from metric_collection_jobs j
+               join published_posts pp on pp.id=j.published_post_id and pp.workspace_id=j.workspace_id and pp.brand_id=j.brand_id
+               left join channel_accounts ca on ca.workspace_id=j.workspace_id and ca.brand_id=j.brand_id and ca.channel='instagram' and ca.account_ref=j.account_ref
+               left join channel_credentials cc on cc.credential_ref=ca.insights_credential_ref and cc.workspace_id=j.workspace_id and cc.brand_id=j.brand_id and cc.revoked_at is null
+              where j.workspace_id=$1 and j.brand_id=$2 and j.provider='instagram'
+              order by j.scheduled_for desc,j.id`,
+            [workspaceId, brandId, this.now().toISOString()],
           )
         ).rows,
         now = this.now().getTime();
@@ -28,7 +39,7 @@ export class PgInstagramInsightsStatusStore {
             ? Date.parse(iso(row.completed_at))
             : undefined,
           permission =
-            row.unavailable_reason === "permission-required"
+            row.unavailable_reason === "permission-required" && row.newer_analytics_access !== true
               ? "required"
               : row.status === "complete"
                 ? "granted"
@@ -48,6 +59,10 @@ export class PgInstagramInsightsStatusStore {
         return {
           id: row.id,
           publishedPostId: row.published_post_id,
+          assetId: row.asset_id,
+          versionId: row.version_id,
+          ...(row.published_url ? { publishedUrl: row.published_url } : {}),
+          ...(row.newer_analytics_access === true && (row.status === "queued" || row.unavailable_reason === "permission-required") ? { newerAnalyticsAccess: true } : {}),
           window: row.collection_window,
           scheduledFor: iso(row.scheduled_for),
           status: row.status,
@@ -76,7 +91,10 @@ export class PgInstagramInsightsStatusStore {
       const rows = (
         await client.query(
           `select n.published_post_id,n.name,n.captured_at,n.status,n.value,n.unavailable_reason,
-                  s.campaign_id,s.asset_id,s.channel,p.version_id
+                  s.campaign_id,s.asset_id,s.channel,p.version_id,p.published_url,
+                  s.raw #>> '{_kairoCollection,window}' as collection_window,
+                  s.raw #>> '{_kairoCollection,scheduledFor}' as collection_scheduled_for,
+                  s.raw #>> '{_kairoCollection,freshness}' as collection_freshness
              from normalized_metrics n
              join metric_snapshots s on s.id=n.source_snapshot_id
              join published_posts p on p.id=n.published_post_id and p.workspace_id=n.workspace_id and p.brand_id=n.brand_id
@@ -91,6 +109,10 @@ export class PgInstagramInsightsStatusStore {
         assetId: String(row.asset_id),
         versionId: String(row.version_id),
         channel: String(row.channel),
+        ...(row.published_url ? { publishedUrl: String(row.published_url) } : {}),
+        ...(row.collection_window ? { collectionWindow: String(row.collection_window) } : {}),
+        ...(typeof row.collection_scheduled_for === "string" && Number.isFinite(Date.parse(row.collection_scheduled_for)) ? { collectionScheduledFor: iso(row.collection_scheduled_for) } : {}),
+        ...(row.collection_freshness ? { collectionFreshness: String(row.collection_freshness) } : {}),
         name: String(row.name),
         capturedAt: iso(row.captured_at),
         status: row.status,

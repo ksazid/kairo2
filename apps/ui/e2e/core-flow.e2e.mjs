@@ -94,6 +94,10 @@ test("Insights switches to normalized live metrics when evidence gate passes", a
   await expect(page.getByRole("region", { name: "Performance summary" }).getByText("14.0%")).toBeVisible();
   await expect(page.getByRole("region", { name: "Performance summary" }).getByText("80")).toBeVisible();
   await expect(page.getByText("Current evidence")).toBeVisible();
+  const evidence = page.getByRole("region", { name: "Instagram collection evidence" });
+  await expect(evidence.getByText("24-hour check: Collected", { exact: true })).toBeVisible();
+  await expect(evidence.getByText(/Metrics captured:/)).toBeVisible();
+  await expect(evidence.getByRole("link")).toHaveAttribute("href", "https://www.instagram.com/p/E2EPublishReceipt/");
   await expect(page.getByText("100%", { exact: true })).toBeVisible();
   await expect(page.getByText("SAMPLE")).toHaveCount(0);
 });

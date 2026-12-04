@@ -195,7 +195,8 @@ function isUnsupportedMetric(body: unknown) {
     (error as { message?: unknown }).message ?? "",
   ).toLowerCase();
   return (
-    code === 100 && (message.includes("metric") || message.includes("insight"))
+    Number(code) === 100 && message.includes("metric") &&
+    /not supported|unsupported|invalid|must be (one|a valid)|valid metrics|not available/.test(message)
   );
 }
 function graphError(body: unknown): Record<string, unknown> | undefined {
@@ -222,13 +223,11 @@ function isPermissionError(body: unknown) {
   const error = (body as { error?: unknown }).error;
   if (!error || typeof error !== "object") return false;
   const code = Number((error as { code?: unknown }).code),
-    type = String((error as { type?: unknown }).type ?? "").toLowerCase(),
     message = String(
       (error as { message?: unknown }).message ?? "",
     ).toLowerCase();
   return (
     [10, 190, 200].includes(code) ||
-    type.includes("oauth") ||
     message.includes("permission") ||
     message.includes("access token")
   );
