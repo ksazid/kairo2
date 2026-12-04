@@ -38,12 +38,14 @@ test("website onboarding creates a Brand and lands in Brand Brain", async ({ pag
   await page.goto("/brands/new");
 
   await expect(page.getByRole("heading", { name: "Build a Brand Brain in Kairo v2." })).toBeVisible();
-  await page.getByLabel("Public website").fill("https://nike.com");
+  await page.getByLabel("Brand name", { exact: true }).fill("Dukeman");
+  await page.getByLabel("Public website or profile URL").fill("https://www.instagram.com/_dukeman390/");
   await page.getByRole("button", { name: "Analyse website and build Brand Brain" }).click();
 
   await expect(page).toHaveURL(/\/brand\?brand=brand-\d+&setup=created&runtime=e2e-stub/);
   await expect(page.getByRole("heading", { name: "Brand Brain", exact: true })).toBeVisible();
   await expect(page.getByText("Brand Brain loaded from live Brand intelligence.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Dukeman/ })).toBeVisible();
 });
 
 test("not-ready Brand sees non-actionable sample Discover data with real readiness", async ({ page, request }) => {
@@ -102,4 +104,29 @@ test("protected routes still redirect when the access token is missing", async (
   expect([307, 308]).toContain(response.status());
   const redirect = new URL(response.headers().location, appUrl);
   expect(`${redirect.pathname}${redirect.search}`).toBe("/auth/login?returnTo=%2Fdiscover");
+});
+
+test("a format switch and Instagram editorial brief reach the intended draft preview", async ({ page }) => {
+  await page.goto("/?format=reel");
+  const area = page.getByRole("region", { name: "Create your own idea" });
+  await area.getByRole("button", { name: "Add an Instagram editorial brief" }).click();
+  await area.getByLabel("Idea title").fill("Will the 390 Duke fit you?");
+  await area.getByLabel("Series theme").fill("Duke 390 Owner Lab");
+  await area.getByLabel("Who it's for").fill("First-time buyers");
+  await area.getByLabel("What the reader should be able to do").fill("Check their fit at the dealership");
+  await area.getByLabel("Call to action").fill("Save this checklist");
+  const create = area.getByRole("button", { name: "Create idea", exact: true });
+  await expect(create).toBeDisabled();
+  await area.getByLabel("Evidence link").fill("https://www.ktm.com/en-gb/models/naked-bike/2026-ktm-390-duke/technical-specifications.html");
+
+  const started = page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/api/home/generate"));
+  await page.getByRole("button", { name: "Carousel", exact: true }).click();
+  await create.click();
+  const body = (await started).postDataJSON();
+  expect(body).toMatchObject({
+    format: "carousel",
+    title: "Will the 390 Duke fit you?",
+    editorialBrief: { theme: "Duke 390 Owner Lab", audience: "First-time buyers", useCase: "Check their fit at the dealership", callToAction: "Save this checklist" },
+  });
+  await expect(page).toHaveURL(/\/content\/[^/]+\/[^?]+\?brand=/);
 });

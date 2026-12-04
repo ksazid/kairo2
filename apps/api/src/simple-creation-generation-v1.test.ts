@@ -1,3 +1,4 @@
+import { formatEditorialBrief } from "@kairo/contracts";
 import { describe, expect, it } from "vitest";
 import { appendContentVersion, type Campaign, type ContentAsset, type ContentVersion } from "@kairo/domain/campaign";
 import type { CampaignDetail, CampaignRepository, ContentGenerationPort } from "@kairo/domain/campaign-service";
@@ -60,6 +61,28 @@ describe("Create with Kairo generation v1", () => {
     expect(harness.generator.seeds[0]).toContain("Creative brief:\nExplain why reliable AI workflows need evidence");
     expect(harness.generator.seeds[0]).toContain("Input: Make it useful for software architects");
     expect(harness.generator.seeds[0]).toContain("Source: https://example.com/reference");
+    expect(harness.store.row(created.id)?.status).toBe("ready");
+  });
+
+  it("persists the selected theme, reader task, audience, evidence and CTA through Instagram draft creation", async () => {
+    const harness = createHarness({ critic: "passed" });
+    const theme = {
+      theme: "Duke 390 Owner Lab",
+      audience: "First-time 390 Duke buyers",
+      useCase: "Check fit, controls and low-speed feel before choosing a first bike",
+      callToAction: "Save this for your dealership visit",
+    };
+    const source = "https://www.ktm.com/en-gb/models/naked-bike/2026-ktm-390-duke/technical-specifications.html";
+    const original = { goal: "Create useful Brand content", input: `Will the 390 Duke fit me?\n\n${formatEditorialBrief(theme)}`, contentPreference: "carousel" as const };
+    await expect(harness.service.start("account-a", "workspace-a", "brand-a", original)).rejects.toThrow("public evidence link");
+    const created = await harness.service.start("account-a", "workspace-a", "brand-a", { ...original, source });
+
+    expect(await harness.service.runOnce("worker-a")).toBe(true);
+    const [draft] = harness.generator.inputs;
+    expect(draft?.campaign).toMatchObject({ name: "Duke 390 Owner Lab: Will the 390 Duke fit me?", objective: theme.useCase });
+    expect(draft?.asset).toMatchObject({ channel: "instagram", format: "carousel", audience: theme.audience, topic: "Will the 390 Duke fit me?", cta: theme.callToAction });
+    expect(draft?.parent.content).toContain(`Source: ${source}`);
+    expect(draft?.parent.content).toContain("Reader task: Check fit");
     expect(harness.store.row(created.id)?.status).toBe("ready");
   });
 
@@ -258,9 +281,11 @@ class MemoryCampaignRepository implements CampaignRepository {
 
 class CapturingGenerator implements ContentGenerationPort {
   seeds: string[] = [];
+  inputs: Array<Parameters<ContentGenerationPort["generate"]>[0]> = [];
   private sequence = 0;
   async generate(input: Parameters<ContentGenerationPort["generate"]>[0]) {
     this.seeds.push(input.parent.content);
+    this.inputs.push(input);
     this.sequence += 1;
     return appendContentVersion({
       id: `generated-${this.sequence}`,

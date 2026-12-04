@@ -1,3 +1,4 @@
+import { formatEditorialBrief, normalizeEditorialBrief } from "../../../../../../packages/contracts/src/editorial-brief";
 import { NextResponse } from "next/server";
 import { getHomeCreation, startHomeCreation } from "../../../../lib/api";
 import { creationDestination, normalizeCreationFormat, viralConcept } from "../../../../lib/home";
@@ -10,12 +11,22 @@ export async function POST(request: Request) {
   try {
     if (source) viralConcept(source);
     const opportunityId = text(body?.opportunityId, 200);
+    const title = text(body?.title, 4000);
+    const notes = text(body?.direction, 4000);
+    const themed = body?.editorialBrief != null;
+    if (themed && (opportunityId || !title || /[\r\n]/.test(title) || title.length > 240)) {
+      throw new Error("Use a single-line idea title for an original editorial brief.");
+    }
+    if (themed && !source) throw new Error("Add a public evidence link for the editorial brief.");
+    const direction = themed
+      ? [formatEditorialBrief(normalizeEditorialBrief(body?.editorialBrief)), notes.slice(0, 1000)].filter(Boolean).join("\n\n")
+      : notes;
     const creation = await startHomeCreation({
       brandId,
       format: normalizeCreationFormat(text(body?.format, 30)),
       ...(opportunityId ? { opportunityId } : {}),
-      ...(text(body?.title, 4000) ? { title: text(body?.title, 4000) } : {}),
-      ...(text(body?.direction, 4000) ? { direction: text(body?.direction, 4000) } : {}),
+      ...(title ? { title } : {}),
+      ...(direction ? { direction } : {}),
       ...(source ? { source } : {}),
     });
     return NextResponse.json({ creationId: creation.id, status: creation.status }, { status: 202 });

@@ -1671,3 +1671,13 @@ main { min-width: 0; margin-left: 218px; }
   font-size: 10px;
   line-height: 1.45;
 }
+
+.editorial-creation { row-gap: 12px; }
+.editorial-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.editorial-main button { padding: 0 12px; }
+.editorial-toggle { grid-column: 1 / -1; justify-self: start; color: var(--text); background: transparent; border: 1px solid var(--line); padding: 8px 12px; border-radius: 8px; cursor: pointer; }
+.editorial-brief { grid-column: 1 / -1; min-inline-size: 0; border: 1px solid var(--line); padding: 12px; border-radius: 9px; display: grid; gap: 10px; }
+.editorial-brief legend { color: var(--text); padding: 0 6px; }
+.editorial-brief .viral-input { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+@media (max-width: 720px) { .editorial-main { grid-template-columns: 1fr; } }
+.editorial-creation .viral-error { grid-column: 1 / -1; }

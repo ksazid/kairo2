@@ -36,8 +36,18 @@ export class CarouselRenderService {
       colors: [theme.background ?? [247, 247, 244], theme.foreground ?? [24, 24, 24], theme.accent ?? [72, 92, 75]],
       logoRequired: Boolean(theme.logoAssetId),
     });
-    const blockingErrorCount = quality.findings.filter((item) => item.severity === "blocking").length;
-    if (blockingErrorCount) throw new DomainValidationError(`Carousel render has ${blockingErrorCount} blocking quality finding(s)`);
+    const blockers = quality.findings.filter((item) => item.severity === "blocking");
+    const blockingErrorCount = blockers.length;
+    if (blockingErrorCount) {
+      const firstFindings = blockers.slice(0, 3).map((finding) => {
+        const index = source.project.slides.findIndex((slide) => slide.id === finding.slideId);
+        return `${index >= 0 ? `Slide ${index + 1}` : "Carousel"}: ${finding.message}`;
+      });
+      const remaining = blockingErrorCount - firstFindings.length;
+      throw new DomainValidationError(
+        `Carousel render has ${blockingErrorCount} blocking quality finding(s). ${firstFindings.join(" ")}${remaining > 0 ? ` ${remaining} more.` : ""}`,
+      );
+    }
 
     const rendered = await production.produce({ workspaceId: source.workspaceId, brandId }, plan, theme);
     const slideAssets = rendered.assets.filter((item) => item.role === "carousel-slide").sort((a, b) => a.index - b.index);

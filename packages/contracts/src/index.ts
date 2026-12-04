@@ -390,3 +390,5 @@ export interface CommandSearchResponse {
   scope: { brandId?: string };
   results: CommandSearchResultDto[];
 }
+
+export { formatEditorialBrief, normalizeEditorialBrief, readEditorialBrief, type EditorialBrief } from "./editorial-brief";

@@ -2,8 +2,9 @@
 
 import { BarChart3, FileImage, LayoutGrid, Link2, Megaphone, PlaySquare, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { creationFormatLabel, type CreationFormat, type ViralConcept } from "../lib/home";
+import { useState, useTransition } from "react";
+import type { EditorialBrief } from "../../../packages/contracts/src/editorial-brief";
+import { creationFormatLabel, normalizeCreationFormat, type CreationFormat, type ViralConcept } from "../lib/home";
 
 const formats = [
   { label: "Post", value: "image", Icon: FileImage },
@@ -19,22 +20,52 @@ type GenerationInput = {
   title?: string;
   direction?: string;
   source?: string;
+  editorialBrief?: EditorialBrief;
 };
 
 export function HeroControls({ brandId, selectedFormat }: { brandId?: string; selectedFormat: CreationFormat }) {
   const router = useRouter();
+  const [switchingFormat, startFormatSwitch] = useTransition();
   const [url, setUrl] = useState("");
   const [concept, setConcept] = useState<ViralConcept | null>(null);
   const [analysing, setAnalysing] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
+  const [ownError, setOwnError] = useState("");
+  const [ownProgress, setOwnProgress] = useState("");
   const [ownTitle, setOwnTitle] = useState("");
   const [ownDirection, setOwnDirection] = useState("");
+  const [themeEnabled, setThemeEnabled] = useState(false);
+  const [ownSource, setOwnSource] = useState("");
+  const [brief, setBrief] = useState<EditorialBrief>({ theme: "", audience: "", useCase: "", callToAction: "" });
+  const ownReady = Boolean(ownTitle.trim()) && (themeEnabled
+    ? Object.values(brief).every(value => value.trim()) && Boolean(ownSource.trim())
+    : Boolean(ownDirection.trim()));
+
+  async function createOwnIdea() {
+    if (!brandId) { window.location.assign("/auth/login"); return; }
+    if (!ownReady || generating || switchingFormat) return;
+    setGenerating(true);
+    setOwnError("");
+    setOwnProgress("Starting your creation…");
+    try {
+      // Use the committed URL selection, rather than a stale server prop at the click boundary.
+      const currentFormat = normalizeCreationFormat(new URL(window.location.href).searchParams.get("format") ?? selectedFormat);
+      await generateAndOpen({
+        brandId, format: currentFormat, title: ownTitle.trim(), direction: ownDirection.trim(),
+        ...(themeEnabled ? { editorialBrief: brief, source: ownSource.trim() } : {}),
+      }, setOwnProgress);
+    } catch (caught) {
+      setOwnProgress("");
+      setOwnError(friendlyError(caught, "Kairo could not create this content."));
+      setGenerating(false);
+    }
+  }
 
   function selectFormat(format: CreationFormat) {
     const next = new URL(window.location.href);
     next.searchParams.set("format", format);
-    router.replace(`${next.pathname}${next.search}`);
+    startFormatSwitch(() => router.replace(`${next.pathname}${next.search}`));
   }
 
   async function analyse() {
@@ -84,9 +115,24 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
       {error ? <p className="viral-error" role="alert">{error}</p> : null}
       {concept ? <div className="viral-concept" role="status"><span><Sparkles aria-hidden="true"/><small>Concept preview · {concept.sourceLabel}</small><strong>{concept.title}</strong><em>{creationFormatLabel(concept.format)} · {concept.reason}</em></span><button type="button" disabled={generating} onClick={() => void createFromConcept()}><Sparkles aria-hidden="true"/>{generating ? "Creating…" : "Create with Kairo"}</button></div> : null}
     </section>
-    <section className="viral-strip" aria-label="Create your own idea">
+    <section className="viral-strip editorial-creation" aria-label="Create your own idea">
       <div className="viral-copy"><Sparkles aria-hidden="true"/><span><strong>Your idea</strong><small>Use a specific Brand topic when Hunter has no relevant signal.</small></span></div>
-      <div className="viral-input"><input aria-label="Idea title" value={ownTitle} maxLength={240} onChange={event => setOwnTitle(event.target.value)} placeholder="What should this carousel explain?"/><input aria-label="Idea direction" value={ownDirection} maxLength={1000} onChange={event => setOwnDirection(event.target.value)} placeholder="Audience and evidence boundary"/><button type="button" disabled={!ownTitle.trim() || !ownDirection.trim() || generating} onClick={() => { if (!brandId) { window.location.assign("/auth/login"); return; } setGenerating(true); setError(""); void generateAndOpen({ brandId, format: selectedFormat, title: ownTitle.trim(), direction: ownDirection.trim() }, () => undefined).catch(caught => { setError(friendlyError(caught, "Kairo could not create this content.")); setGenerating(false); }); }}>{generating ? "Creating…" : "Create idea"}</button></div>
+      <div className="viral-input editorial-main"><input aria-label="Idea title" value={ownTitle} maxLength={240} onChange={event => setOwnTitle(event.target.value)} placeholder="What should this post explain?"/><input aria-label="Idea direction" value={ownDirection} maxLength={1000} onChange={event => setOwnDirection(event.target.value)} placeholder={themeEnabled ? "Optional extra direction" : "Audience and evidence boundary"}/><button type="button" disabled={!ownReady || generating || switchingFormat} onClick={() => void createOwnIdea()}>{generating ? "Creating…" : "Create idea"}</button></div>
+      <button className="editorial-toggle" type="button" aria-expanded={themeEnabled} aria-controls="editorial-brief" onClick={() => setThemeEnabled(value => !value)}>{themeEnabled ? "Hide editorial brief" : "Add an Instagram editorial brief"}</button>
+      {themeEnabled ? <fieldset id="editorial-brief" className="editorial-brief">
+        <legend>Instagram editorial brief</legend>
+        <div className="viral-input">
+          <input aria-label="Series theme" maxLength={100} placeholder="Series theme" value={brief.theme} onChange={event => setBrief({ ...brief, theme: event.target.value })}/>
+          <input aria-label="Who it's for" maxLength={180} placeholder="Who it's for" value={brief.audience} onChange={event => setBrief({ ...brief, audience: event.target.value })}/>
+        </div>
+        <div className="viral-input">
+          <input aria-label="What the reader should be able to do" maxLength={300} placeholder="What should the reader be able to do?" value={brief.useCase} onChange={event => setBrief({ ...brief, useCase: event.target.value })}/>
+          <input aria-label="Call to action" maxLength={160} placeholder="One call to action" value={brief.callToAction} onChange={event => setBrief({ ...brief, callToAction: event.target.value })}/>
+        </div>
+        <div className="viral-input"><input aria-label="Evidence link" type="url" inputMode="url" maxLength={2000} placeholder="Public evidence link" value={ownSource} onChange={event => setOwnSource(event.target.value)}/></div>
+      </fieldset> : null}
+      {ownProgress ? <p role="status">{ownProgress}</p> : null}
+      {ownError ? <p className="viral-error" role="alert">{ownError}</p> : null}
     </section>
   </>;
 }

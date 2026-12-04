@@ -3,7 +3,7 @@ import { requirePageAuthentication } from "../../lib/page-auth";
 import { KairoShell } from "../kairo-shell";
 import { BrandBrainClient } from "./brand-brain-client";
 
-type SearchParams = Promise<{ brand?: string; authError?: string }>;
+type SearchParams = Promise<{ brand?: string; authError?: string; setup?: string }>;
 
 export default async function BrandBrainPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
@@ -28,6 +28,7 @@ export default async function BrandBrainPage({ searchParams }: { searchParams: S
     statusLabel={statusLabel}
   >
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
+    {params.setup === "created-needs-enrichment" && data.brandId ? <p role="status">Your Brand was saved, but Kairo could not finish analysing the source. Review or add sources in Brand Brain before running Discovery.</p> : null}
     <BrandBrainClient brandId={data.brandId} activation={data.activation}/>
   </KairoShell>;
 }

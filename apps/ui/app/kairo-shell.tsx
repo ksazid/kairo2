@@ -65,7 +65,7 @@ export async function KairoShell({
     <main>
       <header className="topbar">
         <BrandSwitcher authenticated={authenticated} brandId={brandId} brandName={brandName} brands={brandOptions}/>
-        <span className="ready-dot"><i/>{statusLabel ?? (authenticated ? "Brand ready" : "Preview mode")}</span>
+        <span className="ready-dot"><i/>{statusLabel ?? (authenticated ? (brandId ? "Brand selected" : "Choose a Brand") : "Preview mode")}</span>
         <div className="top-spacer"/>
         <Notifications/>
         {authenticated ? <UserMenu brandId={brandId}/> : <a className="profile auth-profile" href="/auth/login"><span>SK</span><strong>Sign in</strong></a>}

@@ -83,7 +83,7 @@ describe("production carousel adaptive layout", () => {
     expect(maxCta.length).toBeLessThanOrEqual(500);
     await expect(
       new CarouselRenderService(projects, objects, "s3-private").render("account-1", "brand-1", "project-1", 1),
-    ).rejects.toThrow(/blocking quality finding/i);
+    ).rejects.toThrow(/blocking quality finding.*Slide 2:.*safe content bounds|blocking quality finding.*Slide 2:.*too much copy/i);
     expect(objects.putPrivateObject).not.toHaveBeenCalled();
     expect(projects.saveRenderedVersion).not.toHaveBeenCalled();
   });
