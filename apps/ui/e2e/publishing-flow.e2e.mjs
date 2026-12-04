@@ -90,3 +90,53 @@ test("Content Preview schedules in the same explicitly selected zone as Calendar
   expect(response.request().postDataJSON()).toMatchObject({ scheduledFor: "2099-12-09T23:20:00.000Z" });
   await expect(page.getByText("2099-12-10 00:20 (Europe/Malta)", { exact: true })).toBeVisible();
 });
+
+test("Immediate request notice clears when its receipt becomes unknown and then published", async ({ page, request }) => {
+  await approveOpportunity(page);
+  const mutate = async status => expect((await request.post(`${stubUrl}/__e2e/publish-state`, { data: { status } })).ok()).toBe(true);
+  await mutate("scheduled");
+  const controls = page.getByRole("region", { name: "Approval actions" });
+  page.once("dialog", dialog => dialog.accept());
+  await controls.getByRole("button", { name: "Publish now" }).click();
+  const queued = page.getByText("Queued for immediate publishing. Kairo will show the result here.", { exact: true });
+  await expect(queued).toBeVisible();
+  await mutate("unknown");
+  await expect(controls.getByText("Awaiting confirmation", { exact: true })).toBeVisible({ timeout: 12_000 });
+  await expect(queued).toHaveCount(0);
+  await expect(controls.getByRole("button", { name: "Schedule", exact: true })).toBeDisabled();
+  await mutate("published");
+  await expect(controls.getByRole("link", { name: "View on Instagram" })).toBeVisible({ timeout: 12_000 });
+  await expect(queued).toHaveCount(0);
+});
+
+test("A failed receipt stays visible in Content, Campaigns, Calendar, notices and Insights", async ({ page, request }) => {
+  await approveOpportunity(page);
+  const mutate = async status => expect((await request.post(`${stubUrl}/__e2e/publish-state`, { data: { status } })).ok()).toBe(true);
+  await mutate("scheduled");
+  const controls = page.getByRole("region", { name: "Approval actions" });
+  page.once("dialog", dialog => dialog.accept());
+  await controls.getByRole("button", { name: "Publish now" }).click();
+  await expect(page.getByText("Queued for immediate publishing. Kairo will show the result here.", { exact: true })).toBeVisible();
+  await mutate("failed");
+  await expect(controls.getByText("Publishing failed", { exact: true })).toBeVisible({ timeout: 12_000 });
+  await expect(controls.getByRole("link", { name: "View on Instagram" })).toHaveCount(0);
+
+  await page.goto("/content?brand=brand-1");
+  await expect(page.getByRole("row").filter({ hasText: "AI workflows your team can use this week" }).getByText("Publishing failed", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Notifications", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Notifications" }).getByText("Publishing failed", { exact: true })).toBeVisible();
+
+  await page.goto("/campaigns?brand=brand-1");
+  await page.getByRole("link", { name: "Open campaign", exact: true }).click();
+  await expect(page.getByText("Publishing failed", { exact: true })).toBeVisible();
+
+  await page.goto("/calendar?brand=brand-1");
+  const activity = page.getByRole("region", { name: "Publishing activity" });
+  await expect(activity.getByText("Publishing failed", { exact: true })).toBeVisible();
+  await activity.getByRole("button", { name: /AI workflows/ }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Save schedule" })).toBeDisabled();
+
+  await page.goto("/insights?brand=brand-1");
+  await page.getByText("Publishing activity", { exact: true }).click();
+  await expect(page.getByText(/: Publishing failed/)).toBeVisible();
+});

@@ -1,6 +1,7 @@
 import { zonedWallTime } from "./publishing-time";
 import type { ChannelAccountView, ContentReviewStatusView, PublishCommandView } from "./api";
 import { contentFallback, type ContentItem } from "./content";
+import { isImmediateCommand } from "./publishing-state";
 
 export type CalendarView = "month" | "week" | "list";
 export type CalendarChannel = "all" | ContentItem["channel"];
@@ -69,7 +70,12 @@ export function toCalendarItems(items: ContentItem[]): CalendarItem[] {
 }
 
 export function calendarScheduledAt(command?: PublishCommandView): string | null {
-  return command && ["scheduled", "dispatching", "published", "unknown", "manual-required"].includes(command.status) ? command.scheduledFor : null;
+  return command && ["scheduled", "dispatching"].includes(command.status) && !isImmediateCommand(command)
+    ? calendarUtcTimestamp(command.scheduledFor) ?? null : null;
+}
+
+export function calendarPublishingActivity(item: CalendarItem): boolean {
+  return Boolean(item.publishCommand && !item.scheduledAt);
 }
 
 export function calendarCanSchedule(item?: CalendarItem): boolean {

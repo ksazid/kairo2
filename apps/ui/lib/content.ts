@@ -2,7 +2,13 @@ import type { CampaignDetailView, ContentReviewStatusView, PublishCommandView } 
 import { normalizePublishableCopy } from "@kairo/domain/publishable-copy";
 import { presentAiText } from "./ai-presentation";
 
-export type ContentStatus = "draft" | "in-review" | "scheduled" | "published";
+import { choosePublishCommand, publishingLabels, publishingState, type PublishingState } from "./publishing-state";
+export { publishingStatusLabel } from "./publishing-state";
+
+export type ContentStatus = "draft" | "in-review" | PublishingState;
+export const contentStatusLabels: Record<ContentStatus, string> = {
+  ...publishingLabels, draft: "Draft", "in-review": "In review",
+};
 export type ContentFormat = "image" | "reel" | "carousel";
 
 export type ContentItem = {
@@ -16,7 +22,7 @@ export type ContentItem = {
   format: ContentFormat;
   formatLabel: "Post" | "Reel" | "Carousel";
   status: ContentStatus;
-  statusLabel: "Draft" | "In review" | "Scheduled" | "Published";
+  statusLabel: string;
   updatedAt: string;
   image: string;
   media: string[];
@@ -27,6 +33,7 @@ export type ContentItem = {
   objective: string;
   cta: string;
   currentVersion: number;
+  versionId?: string;
   rawChannel: "linkedin" | "instagram" | "facebook" | "manual";
   rawContent: string;
   publishCommand?: PublishCommandView;
@@ -73,8 +80,8 @@ export function contentFallback(): ContentItem[] {
 
 export function toContentItems(details: CampaignDetailView[], reviews: Record<string, ContentReviewStatusView | null>, commands: PublishCommandView[], mediaPreviews: Record<string, string> = {}): ContentItem[] {
   return details.flatMap((detail) => detail.assets.map(({ asset, versions }, index) => {
-    const current = versions.at(-1);
-    const command = commands.filter((item) => item.assetId === asset.id && item.versionId === current?.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    const current = versions.find(version => version.version === asset.currentVersion);
+    const command = choosePublishCommand(commands, asset.id, current?.id);
     const review = reviews[asset.id];
     const status = statusFor(command, review, current?.id);
     const format = normalizeFormat(asset.format);
@@ -92,7 +99,7 @@ export function toContentItems(details: CampaignDetailView[], reviews: Record<st
       format,
       formatLabel: format === "image" ? "Post" : format === "carousel" ? "Carousel" : "Reel",
       status,
-      statusLabel: status === "in-review" ? "In review" : status === "scheduled" ? "Scheduled" : status === "published" ? "Published" : "Draft",
+      statusLabel: contentStatusLabels[status],
       updatedAt: command?.createdAt ?? current?.createdAt ?? asset.createdAt,
       image,
       media: libraryMedia.length ? libraryMedia : [image],
@@ -102,21 +109,12 @@ export function toContentItems(details: CampaignDetailView[], reviews: Record<st
       objective: presentAiText(detail.campaign.objective, "objective", "Build relevant engagement"),
       cta: presentAiText(asset.cta, "cta", "Learn more"),
       currentVersion: asset.currentVersion,
+      ...(current ? { versionId: current.id } : {}),
       rawChannel: asset.channel,
       rawContent: current?.content ?? "",
       ...(command ? { publishCommand: command } : {}),
     } satisfies ContentItem;
   })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-}
-
-const publishStatusLabels: Record<PublishCommandView["status"], string> = {
-  scheduled: "Scheduled", dispatching: "Publishing", published: "Published",
-  failed: "Publishing failed", unknown: "Awaiting confirmation",
-  "manual-required": "Publishing needs attention", cancelled: "Publishing cancelled",
-};
-
-export function publishingStatusLabel(command?: PublishCommandView): string | undefined {
-  return command ? publishStatusLabels[command.status] : undefined;
 }
 
 export function captionNeedsSave(rawContent: string, caption: string): boolean {
@@ -154,9 +152,9 @@ export function contentPreviewHref(item: Pick<ContentItem, "campaignId" | "id">,
 }
 
 function statusFor(command: PublishCommandView | undefined, review: ContentReviewStatusView | null | undefined, versionId?: string): ContentStatus {
-  if (command?.status === "published") return "published";
-  if (command && ["scheduled", "dispatching", "unknown"].includes(command.status)) return "scheduled";
-  if (review?.review?.versionId === versionId || review?.approval?.versionId === versionId) return "in-review";
+  const state = publishingState(command);
+  if (state) return state;
+  if (versionId && (review?.review?.versionId === versionId || review?.approval?.versionId === versionId)) return "in-review";
   return "draft";
 }
 

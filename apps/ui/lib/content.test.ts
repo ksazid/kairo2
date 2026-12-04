@@ -29,8 +29,8 @@ describe("Kairo UI v2 Content behavior", () => {
     const details = [{
       campaign: { id: "campaign", ideaId: "idea", name: "A Very Long Campaign Name for Maltese Food Stories and AI Video Experiments Across Social Media", objective: "Increase engagement by publishing useful local stories with clear practical value for readers across several channels.", status: "draft", createdAt: "2026-09-19T00:00:00Z" },
       assets: [{
-        asset: { id: "asset", campaignId: "campaign", topic: "A Very Long Generated Topic About Creating AI Cooking Videos With Gemini and Google Flow for Local Readers", format: "reel", channel: "instagram", audience: "Readers in Malta who enjoy local food, recipes, lifestyle stories and practical digital content.", cta: "Read the full story and share it with somebody who would enjoy it today.", createdAt: "2026-09-19T00:00:00Z" },
-        versions: [{ id: "version", assetId: "asset", content: rawCaption, createdAt: "2026-09-19T01:00:00Z" }],
+        asset: { id: "asset", currentVersion: 1, campaignId: "campaign", topic: "A Very Long Generated Topic About Creating AI Cooking Videos With Gemini and Google Flow for Local Readers", format: "reel", channel: "instagram", audience: "Readers in Malta who enjoy local food, recipes, lifestyle stories and practical digital content.", cta: "Read the full story and share it with somebody who would enjoy it today.", createdAt: "2026-09-19T00:00:00Z" },
+        versions: [{ id: "version", version: 1, assetId: "asset", content: rawCaption, createdAt: "2026-09-19T01:00:00Z" }],
       }],
     }] as CampaignDetailView[];
 
@@ -53,8 +53,8 @@ describe("Kairo UI v2 Content behavior", () => {
     const details = [{
       campaign: { id: "campaign", ideaId: "idea", name: "Restaurant Guide", objective: "Help diners", status: "draft", createdAt: "2026-09-19T00:00:00Z" },
       assets: [{
-        asset: { id: "asset", campaignId: "campaign", topic: "Seasonal menu", format: "carousel", channel: "instagram", audience: "Diners", cta: "View menu", createdAt: "2026-09-19T00:00:00Z" },
-        versions: [{ id: "version", assetId: "asset", content: "Try our seasonal menu.", createdAt: "2026-09-19T00:00:00Z" }],
+        asset: { id: "asset", currentVersion: 1, campaignId: "campaign", topic: "Seasonal menu", format: "carousel", channel: "instagram", audience: "Diners", cta: "View menu", createdAt: "2026-09-19T00:00:00Z" },
+        versions: [{ id: "version", version: 1, assetId: "asset", content: "Try our seasonal menu.", createdAt: "2026-09-19T00:00:00Z" }],
       }],
     }] as CampaignDetailView[];
     expect(toContentItems(details, {}, [])[0]?.image).toBe("/kairo-media-placeholder.svg");
@@ -64,8 +64,8 @@ describe("Kairo UI v2 Content behavior", () => {
     const details = [{
       campaign: { id: "campaign", ideaId: "idea", name: "Summer Guide", objective: "Drive bookings", status: "draft", createdAt: "2026-08-01T00:00:00Z" },
       assets: [{
-        asset: { id: "asset", campaignId: "campaign", topic: "Malta coast", format: "reel", channel: "linkedin", audience: "Visitors", cta: "Book now", createdAt: "2026-08-01T00:00:00Z" },
-        versions: [{ id: "version", assetId: "asset", content: JSON.stringify({ caption: "Take the coast road." }), libraryAssetRefs: [{ kind: "video", previewRef: "https://media.example/coast.mp4" }], createdAt: "2026-08-02T00:00:00Z" }],
+        asset: { id: "asset", currentVersion: 1, campaignId: "campaign", topic: "Malta coast", format: "reel", channel: "linkedin", audience: "Visitors", cta: "Book now", createdAt: "2026-08-01T00:00:00Z" },
+        versions: [{ id: "version", version: 1, assetId: "asset", content: JSON.stringify({ caption: "Take the coast road." }), libraryAssetRefs: [{ kind: "video", previewRef: "https://media.example/coast.mp4" }], createdAt: "2026-08-02T00:00:00Z" }],
       }],
     }] as CampaignDetailView[];
     const reviews: Record<string, ContentReviewStatusView> = { asset: { review: { versionId: "version", status: "review" }, approval: null } };
@@ -73,6 +73,7 @@ describe("Kairo UI v2 Content behavior", () => {
     const failed = { assetId: "asset", versionId: "version", scheduledFor: "2026-08-03T00:00:00Z", createdAt: "2026-08-02T10:00:00Z", status: "failed", failureReason: "provider-media-rejected" } as const;
     const queuedForOtherVersion = { ...failed, versionId: "older-version", status: "scheduled", createdAt: "2026-08-02T11:00:00Z" } as const;
     const [tracked] = toContentItems(details, reviews, [failed, queuedForOtherVersion]);
+    expect(tracked).toMatchObject({ status: "failed", statusLabel: "Publishing failed", versionId: "version" });
     expect(tracked?.publishCommand).toEqual(failed);
     expect(publishingStatusLabel(tracked?.publishCommand)).toBe("Publishing failed");
     expect(publishingStatusLabel({ ...failed, status: "unknown" })).toBe("Awaiting confirmation");
@@ -86,8 +87,8 @@ describe("Kairo UI v2 Content behavior", () => {
     const details = [{
       campaign: { id: "campaign", ideaId: "idea", name: "Summer Guide", objective: "Drive bookings", status: "draft", createdAt: "2026-08-01T00:00:00Z" },
       assets: [{
-        asset: { id: "asset", campaignId: "campaign", topic: "Malta coast", format: "image", channel: "instagram", audience: "Visitors", cta: "Book now", createdAt: "2026-08-01T00:00:00Z" },
-        versions: [{ id: "version", assetId: "asset", content: "Take the coast road.", libraryAssetRefs: [{ libraryAssetId: "generated-1", kind: "image" }], createdAt: "2026-08-02T00:00:00Z" }],
+        asset: { id: "asset", currentVersion: 1, campaignId: "campaign", topic: "Malta coast", format: "image", channel: "instagram", audience: "Visitors", cta: "Book now", createdAt: "2026-08-01T00:00:00Z" },
+        versions: [{ id: "version", version: 1, assetId: "asset", content: "Take the coast road.", libraryAssetRefs: [{ libraryAssetId: "generated-1", kind: "image" }], createdAt: "2026-08-02T00:00:00Z" }],
       }],
     }] as CampaignDetailView[];
     expect(toContentItems(details, {}, [], { "generated-1": "https://private-media.example/signed.png" })[0]?.media).toEqual(["https://private-media.example/signed.png"]);

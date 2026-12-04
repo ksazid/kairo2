@@ -76,9 +76,10 @@ export class PgInstagramInsightsStatusStore {
       const rows = (
         await client.query(
           `select n.published_post_id,n.name,n.captured_at,n.status,n.value,n.unavailable_reason,
-                  s.campaign_id,s.asset_id,s.channel
+                  s.campaign_id,s.asset_id,s.channel,p.version_id
              from normalized_metrics n
              join metric_snapshots s on s.id=n.source_snapshot_id
+             join published_posts p on p.id=n.published_post_id and p.workspace_id=n.workspace_id and p.brand_id=n.brand_id
             where n.workspace_id=$1 and n.brand_id=$2
             order by n.captured_at asc,n.published_post_id,n.name`,
           [workspaceId, brandId],
@@ -88,6 +89,7 @@ export class PgInstagramInsightsStatusStore {
         publishedPostId: String(row.published_post_id),
         campaignId: String(row.campaign_id),
         assetId: String(row.asset_id),
+        versionId: String(row.version_id),
         channel: String(row.channel),
         name: String(row.name),
         capturedAt: iso(row.captured_at),

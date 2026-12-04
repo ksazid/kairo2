@@ -53,6 +53,7 @@ let mediaDraft = false;
 let staleClaimDraft = false;
 let uploadComplete = false;
 let uploadReceived = false;
+let queueImmediatePublish = false;
 const zeroDiagnostics = {
   stage: "quality-filter", fetchedCount: 12, scoredCount: 4, qualityFilteredCount: 4,
   rankingFilteredCount: 0, recordFilteredCount: 0, qualityExclusions: { "below-quality-floor": 4 },
@@ -74,6 +75,7 @@ function resetState() {
   staleClaimDraft = false;
   uploadComplete = false;
   uploadReceived = false;
+  queueImmediatePublish = false;
   versions = [version];
 }
 
@@ -159,6 +161,7 @@ function liveMetricsFor(brandId) {
     publishedPostId: "post-ai",
     campaignId: campaign.id,
     assetId: asset.id,
+    versionId: version.id,
     channel: "instagram",
     status: "available"
   };
@@ -249,6 +252,15 @@ const server = http.createServer(async (req, res) => {
   if (path === "/health") return send(res, 200, { ok: true });
   if (path === "/__e2e/reset" && req.method === "POST") {
     resetState();
+    return send(res, 200, { ok: true });
+  }
+  if (path === "/__e2e/publish-state" && req.method === "POST") {
+    const { status } = await body(req);
+    queueImmediatePublish = true;
+    if (commands[0] && ["scheduled","dispatching","published","failed","unknown","cancelled"].includes(status)) {
+      commands[0].status = status;
+      if (status === "published") commands[0].publishedUrl = "https://www.instagram.com/p/E2EPublishReceipt/";
+    }
     return send(res, 200, { ok: true });
   }
   if (path === "/__e2e/stale-claim" && req.method === "POST") {
@@ -487,10 +499,10 @@ const server = http.createServer(async (req, res) => {
       id: "command-ai",
       attemptCount: 0,
       assetId: asset.id,
-      versionId: version.id,
+      versionId: latestVersion().id,
       scheduledFor: input.scheduledFor ?? "2026-10-02T00:12:00Z",
-      status: input.scheduledFor ? "scheduled" : "published",
-      ...(input.scheduledFor ? {} : { publishedUrl: "https://www.instagram.com/p/E2EPublishReceipt/" }),
+      status: input.scheduledFor || queueImmediatePublish ? "scheduled" : "published",
+      ...(input.scheduledFor || queueImmediatePublish ? {} : { publishedUrl: "https://www.instagram.com/p/E2EPublishReceipt/" }),
       createdAt: "2026-10-02T00:12:00Z"
     };
     commands.splice(0, commands.length, command);

@@ -1,6 +1,7 @@
 import type { CampaignDetailView, ContentAssetView, ContentReviewStatusView, PublishCommandView } from "./api";
 import { presentCampaignCopy } from "./ai-presentation";
-import { publishingStatusLabel, toContentItems, type ContentItem } from "./content";
+import { toContentItems, type ContentItem } from "./content";
+import { choosePublishCommand, publishingState } from "./publishing-state";
 
 export type CampaignStatus = "draft" | "in-progress" | "scheduled" | "publishing" | "partially-published" | "published" | "needs-attention";
 export type CampaignChannel = "Instagram" | "LinkedIn" | "Facebook" | "Manual";
@@ -39,8 +40,6 @@ const channels: Record<ContentAssetView["channel"], CampaignChannel> = {
 };
 const active = new Set(["scheduled", "dispatching"]);
 const issue = new Set(["failed", "unknown", "manual-required"]);
-const commandOrder = (a: PublishCommandView, b: PublishCommandView) =>
-  b.createdAt.localeCompare(a.createdAt) || (b.id ?? "").localeCompare(a.id ?? "");
 
 export function toCampaignItems(
   details: CampaignDetailView[],
@@ -56,19 +55,18 @@ export function toCampaignItems(
   }
   return details.map((detail) => {
     const entries = new Map(detail.assets.map((entry) => [entry.asset.id, entry]));
-    const assets: CampaignAsset[] = toContentItems([detail], reviews, [], mediaPreviews).map((item) => {
+    const assets: CampaignAsset[] = toContentItems([detail], reviews, detail.assets.flatMap(({ asset }) => commandsByAsset.get(asset.id) ?? []), mediaPreviews).map((item) => {
       const entry = entries.get(item.id)!;
       const current = entry.versions.find((version) => version.version === entry.asset.currentVersion);
       const review = reviews[item.id];
       const scoped = (commandsByAsset.get(item.id) ?? []).filter((command) =>
         entry.versions.some((version) => version.id === command.versionId));
-      const exact = scoped.filter((command) => command.versionId === current?.id).sort(commandOrder);
-      const confirmed = exact.find((command) => command.status === "published");
-      const command = confirmed ?? exact[0];
+      const command = choosePublishCommand(scoped, item.id, current?.id);
+      const confirmed = command?.status === "published";
       const approved = Boolean(current && (review?.approval?.versionId === current.id || (command && active.has(command.status))));
       const currentReview = current && review?.review?.versionId === current.id ? review.review : undefined;
-      const scheduledAt = command?.status === "scheduled" && Number.isFinite(Date.parse(command.scheduledFor)) ? command.scheduledFor : undefined;
-      const readinessLabel = publishingStatusLabel(command)
+      const scheduledAt = command && publishingState(command) === "scheduled" && Number.isFinite(Date.parse(command.scheduledFor)) ? command.scheduledFor : undefined;
+      const readinessLabel = (command ? item.statusLabel : undefined)
         ?? (approved ? "Approved" : currentReview?.status === "revision-required" ? "Changes needed"
           : currentReview?.status === "passed" ? "Ready for approval" : currentReview ? "In review" : "Draft");
       return {
@@ -89,7 +87,7 @@ export function toCampaignItems(
     const status: CampaignStatus = fullyPublished ? "published"
       : publishedAssets > 0 || assets.some((asset) => asset.previouslyPublished) ? "partially-published"
       : assets.some((asset) => asset.publishCommand && issue.has(asset.publishCommand.status)) ? "needs-attention"
-      : assets.some((asset) => asset.publishCommand?.status === "dispatching") ? "publishing"
+      : assets.some((asset) => asset.status === "dispatching" || asset.status === "pending") ? "publishing"
       : dates.length > 0 ? "scheduled" : totalAssets ? "in-progress" : "draft";
     const copy = presentCampaignCopy({
       name: detail.campaign.name, objective: detail.campaign.objective, audience: assets[0]?.audience,

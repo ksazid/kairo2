@@ -7,6 +7,7 @@ export type LiveMetricRow = {
   publishedPostId: string;
   campaignId: string;
   assetId: string;
+  versionId?: string;
   channel: string;
   name: LiveMetricName;
   capturedAt: string;
@@ -17,6 +18,7 @@ export type LiveMetricRow = {
 
 export type LiveTopContent = {
   assetId: string;
+  versionId?: string;
   reach: number;
   engagementRate?: number;
   saves?: number;
@@ -146,8 +148,9 @@ export function buildLiveInsights(
     description: "Latest available impressions across published content",
   });
 
-  const assetGroups = group(selected, (row) => row.assetId);
-  const topContent = [...assetGroups.entries()].filter(([, metricRows]) => metricRows.some((row) => row.name === "reach")).map(([assetId, metricRows]) => {
+  const assetGroups = group(selected, (row) => JSON.stringify([row.assetId, row.versionId ?? row.publishedPostId]));
+  const topContent = [...assetGroups.entries()].filter(([, metricRows]) => metricRows.some((row) => row.name === "reach")).map(([, metricRows]) => {
+    const { assetId, versionId } = metricRows[0]!;
     const total = aggregate(metricRows);
     const presentNames = new Set(metricRows.map((row) => row.name));
     const base = total.reach;
@@ -155,6 +158,7 @@ export function buildLiveInsights(
     const hasEngagement = ["likes", "comments", "shares", "saves", "reactions"].some((name) => presentNames.has(name as LiveMetricName));
     return {
       assetId,
+      ...(versionId ? { versionId } : {}),
       reach: base,
       ...(hasEngagement && base > 0 ? { engagementRate: engagement / base * 100 } : {}),
       ...(presentNames.has("saves") ? { saves: total.saves } : {}),

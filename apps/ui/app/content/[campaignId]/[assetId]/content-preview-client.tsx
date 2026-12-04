@@ -24,6 +24,7 @@ import type { ClaimRecoveryOptionsView, ContentReviewStatusView, ExternalInstagr
 import type { ContentItem } from "../../../../lib/content";
 import { contentReviewFindings, evidenceLink, type ContentPreviewActionContext, type ContentPreviewSnapshot } from "../../../../lib/content-preview";
 import { captionNeedsSave, contentWithCaption, publishingStatusLabel } from "../../../../lib/content";
+import { activePublishNotice, type PublishNotice } from "../../../../lib/publishing-state";
 import { fromWallTime, publishingTimeError, readPublishingZone, zonedWallTime } from "../../../../lib/publishing-time";
 import { CarouselStudio } from "./carousel-studio";
 
@@ -46,10 +47,22 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
   const pending = !editorReady || busy || transitionPending || needsLatest || serverAdvanced;
   const [slide, setSlide] = useState(0);
   const [caption, setCaption] = useState(item.caption);
-  const [notice, setNotice] = useState("");
+  const [generalNotice, setNotice] = useState("");
+  const [publishNotice, setPublishNotice] = useState<PublishNotice>();
   const [error, setError] = useState("");
   const [approved, setApproved] = useState(item.status === "published" || item.status === "scheduled" || Boolean(actionContext?.approved));
   const [publishCommand, setPublishCommand] = useState(item.publishCommand);
+  const currentPublishNotice = activePublishNotice(publishNotice, publishCommand);
+  const notice = generalNotice || currentPublishNotice?.message || "";
+  useEffect(() => {
+    if (!publishNotice) return;
+    if (!currentPublishNotice) {
+      setPublishNotice(undefined);
+      return;
+    }
+    const timer = window.setTimeout(() => setPublishNotice(undefined), 8_000);
+    return () => window.clearTimeout(timer);
+  }, [publishNotice, currentPublishNotice]);
   const [scheduled, setScheduled] = useState(item.status === "scheduled");
   const [reviewStatus, setReviewStatus] = useState(actionContext?.reviewStatus ?? null);
   const [accountId, setAccountId] = useState(actionContext?.approvedAccountId ?? actionContext?.eligibleAccounts[0]?.id ?? "");
@@ -122,6 +135,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     setBusy(true);
     setError("");
     setNotice("");
+    setPublishNotice(undefined);
     return true;
   }
 
@@ -249,8 +263,19 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       setSnapshot((current) => ({ ...current, actionContext: current.actionContext ? { ...current.actionContext, approved: true, approvedAccountId: accountId } : undefined }));
     }
     if (action === "schedule" || action === "publish-now") {
-      setPublishCommand(result?.command);
-      setScheduled(result?.command?.status === "scheduled");
+      const command = result?.command;
+      if (!command || command.assetId !== item.id || command.versionId !== item.versionId) {
+        setError("Kairo could not verify the publishing command for this version. Refresh before trying again.");
+        router.refresh();
+        return;
+      }
+      setPublishCommand(command);
+      setScheduled(command.status === "scheduled");
+      if (command.id && result?.message && command.status === "scheduled") {
+        setPublishNotice({ commandId: command.id, versionId: command.versionId, message: result.message });
+      }
+      router.refresh();
+      return;
     }
     if (action === "link-external-reel" && result?.link) setLinkedPost(result.link);
     setNotice(result?.message ?? "Content updated.");

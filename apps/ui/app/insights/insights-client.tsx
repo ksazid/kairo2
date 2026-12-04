@@ -24,6 +24,7 @@ import {
   WandSparkles,
 } from "lucide-react";
 import { contentPreviewHref, type ContentItem } from "../../lib/content";
+import type { PublishingActivityItem } from "../../lib/publishing-activity";
 import type { DataModeState } from "../../lib/data-mode";
 import {
   buildLiveInsights,
@@ -64,11 +65,13 @@ export function InsightsClient({
   brandId,
   dataState,
   liveRows,
+  activity,
 }: {
   items: ContentItem[];
   brandId?: string;
   dataState: DataModeState;
   liveRows: LiveMetricRow[];
+  activity: PublishingActivityItem[];
 }) {
   const [tab, setTab] = useState<InsightTab>("overview");
   const [range, setRange] = useState<InsightRange>("30");
@@ -100,6 +103,13 @@ export function InsightsClient({
         ? <span className="insights-preview-action" aria-disabled="true"><WandSparkles aria-hidden="true"/>Preview only</span>
         : <Link href={createFromInsightHref(brandId)}><WandSparkles aria-hidden="true"/>Create from insight</Link>}
     </header>
+
+    {activity.length ? <details className="kairo-data-mode-notice" aria-label="Publishing activity">
+      <summary>Publishing activity</summary>
+      <p>These are real delivery statuses for current versions, separate from performance metrics.</p>
+      <ul>{activity.map(item => <li key={item.key}><Link href={item.href}>{item.title}</Link>: {item.label}</li>)}</ul>
+    </details> : null}
+
 
     <section className={`kairo-data-mode-notice is-${dataState.mode}`} role="status" aria-label="Insights data mode">
       <div><strong>{dataState.label}</strong><p>{dataState.message}</p></div>
@@ -268,7 +278,7 @@ function SampleLearningCard() {
 
 function LiveEvidenceCard({ liveView, items }: { liveView?: LiveInsightsView; items: ContentItem[] }) {
   const top = liveView?.topContent[0];
-  const item = top ? items.find((entry) => entry.id === top.assetId) : undefined;
+  const item = top ? items.find((entry) => entry.id === top.assetId && entry.versionId === top.versionId && Boolean(top.versionId)) : undefined;
   const channel = liveView?.channels[0];
   return <article className="insights-learned">
     <header><h2><Sparkles aria-hidden="true"/>Current evidence</h2><span>LIVE METRICS</span></header>
@@ -305,8 +315,9 @@ function TopContent({
         <Link href={brandId ? `/content?brand=${encodeURIComponent(brandId)}` : "/content"}>View all</Link>
       </header>
       <div className="insights-top-head"><span>Content</span><span>Reach</span><span>Engagement</span><span>Result</span><span/></div>
-      {(liveTopContent ?? []).length ? (liveTopContent ?? []).map((metric) => {
-        const item = itemById.get(metric.assetId);
+      {(liveTopContent ?? []).length ? (liveTopContent ?? []).map((metric, index) => {
+        const current = itemById.get(metric.assetId);
+        const item = metric.versionId && current?.versionId === metric.versionId ? current : undefined;
         const result = metric.saves !== undefined
           ? `${compact(metric.saves)} saves`
           : metric.clicks !== undefined
@@ -314,8 +325,8 @@ function TopContent({
             : metric.views !== undefined
               ? `${compact(metric.views)} views`
               : "Live evidence";
-        return <div className="insights-top-row" key={metric.assetId}>
-          <div><img src={item?.image ?? "/kairo-media-placeholder.svg"} alt=""/><span><strong>{item?.title ?? "Published content"}</strong><small>{item ? <><FormatIcon item={item}/>{item.formatLabel} · <ChannelIcon item={item}/>{item.channel}</> : "Published asset"}</small></span></div>
+        return <div className="insights-top-row" key={`${metric.assetId}:${metric.versionId ?? index}`}>
+          <div><img src={item?.image ?? "/kairo-media-placeholder.svg"} alt=""/><span><strong>{item?.title ?? (current ? `${current.title} (published version)` : "Published content")}</strong><small>{item ? <><FormatIcon item={item}/>{item.formatLabel} · <ChannelIcon item={item}/>{item.channel}</> : "Published asset"}</small></span></div>
           <strong>{compact(metric.reach)}</strong>
           <strong>{metric.engagementRate !== undefined ? `${metric.engagementRate.toFixed(1)}%` : "Unavailable"}</strong>
           <span className="insights-result">{result}</span>
