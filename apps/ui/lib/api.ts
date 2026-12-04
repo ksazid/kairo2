@@ -1,3 +1,4 @@
+import type { HunterRunDiagnostics } from "@kairo/contracts";
 import { cookies } from "next/headers";
 import { loadAccessibleBrandDirectory, resolveAccessibleBrand, workspaceForBrand } from "./brand-access";
 import { buildContinueItems, type CampaignSummary, type ContinueItem, type CreationFormat, type IdeaSummary } from "./home";
@@ -137,6 +138,7 @@ export type ManualHunterRun = {
   candidateCount: number;
   opportunityCount: number;
   degradedSources?: string[];
+  diagnostics?: HunterRunDiagnostics;
 };
 
 export type CreatedBrand = {

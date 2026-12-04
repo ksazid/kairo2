@@ -145,6 +145,14 @@ describe("Hunter Chunk 2.1 multi-brand POC", () => {
         candidateCount: 0,
         opportunityCount: 0,
         sourcesScanned: [...testCase.expectedSources].sort(),
+        diagnostics: {
+          stage: "search-empty",
+          fetchedCount: 0,
+          scoredCount: 0,
+          qualityFilteredCount: 0,
+          rankingFilteredCount: 0,
+          recordFilteredCount: 0,
+        },
       });
       expect(runtime.calls).toBe(0);
 

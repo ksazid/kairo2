@@ -392,3 +392,16 @@ export interface CommandSearchResponse {
 }
 
 export { formatEditorialBrief, normalizeEditorialBrief, readEditorialBrief, type EditorialBrief } from "./editorial-brief";
+
+export type HunterDiagnosticStage = "no-source-plan" | "search-empty" | "judgment-unavailable" | "no-candidates" | "quality-filter" | "ranking-filter" | "record-filter" | "found";
+export type HunterQualityExclusion = "missing-evidence" | "brand-boundary" | "repeat" | "below-quality-floor" | "diversity-or-limit";
+/** Provider-agnostic counts only. No raw search text, errors or source addresses. */
+export interface HunterRunDiagnostics {
+  stage: HunterDiagnosticStage;
+  fetchedCount: number;
+  scoredCount: number;
+  qualityFilteredCount: number;
+  rankingFilteredCount: number;
+  recordFilteredCount: number;
+  qualityExclusions?: Partial<Record<HunterQualityExclusion, number>>;
+}

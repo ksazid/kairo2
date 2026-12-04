@@ -6,7 +6,7 @@ describe("PgHunterRunRepository", () => {
     const release = vi.fn();
     const query = vi.fn(async (sql: string, params?: unknown[]) => {
       if (sql === "begin" || sql === "commit") return { rows: [], rowCount: 0 };
-      if (sql.includes("select 1 from hunter_run_records")) return { rows: [{ ok: 1 }], rowCount: 1 };
+      if (sql.includes("as supports_diagnostics from hunter_run_records")) return { rows: [{ ok: 1 }], rowCount: 1 };
       if (sql.includes("update hunter_run_records")) {
         expect(sql).toContain("status=$2");
         expect(sql).toContain("where run_id=$1");
