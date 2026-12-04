@@ -257,6 +257,22 @@ describe.skipIf(!FIXTURE_CERTIFICATION)("Hunter Chunk 5 captured-page fixture co
     });
     expect(confirmNone.statusCode, confirmNone.body).toBe(200);
 
+    const blockedRun = await app.inject({ method: "POST", url: `/api/v1/brands/${created.brand.id}/recommendations`, headers: AUTH });
+    expect(blockedRun.statusCode, blockedRun.body).toBe(409);
+    expect(blockedRun.json()).toMatchObject({ code: "hunter_not_ready", gaps: expect.arrayContaining(["sector"]) });
+    expect(capturedInputs).toHaveLength(0);
+    expect(runs.records).toHaveLength(0);
+
+    // General vehicle rentals are not covered by a specialist sector pack.
+    const sector = await app.inject({
+      method: "PUT",
+      url: `/api/v1/brands/${created.brand.id}/brain/identity.sector-pack-id`,
+      headers: AUTH,
+      payload: { section: "identity", value: "generic" },
+    });
+    expect(sector.statusCode, sector.body).toBe(200);
+    expect(sector.json()).toMatchObject({ value: "generic", state: "confirmed" });
+
     const beforeRun = await app.inject({ method: "GET", url: `/api/v1/brands/${created.brand.id}/brain/activation`, headers: AUTH });
     expect(beforeRun.statusCode).toBe(200);
     expect(beforeRun.json()).toMatchObject({
