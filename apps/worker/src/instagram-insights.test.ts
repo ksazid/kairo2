@@ -93,21 +93,42 @@ describe("VS-17 Instagram Insights", () => {
     expect(instagramMetricTransformation.supported.videoViews).toBe("views");
   });
 
-  it("maps revoked/insufficient permissions to permission-required", async () => {
+  it.each([400, 401, 403])("recognizes explicit token rejection on HTTP %s", async (status) => {
     const collector = new InstagramMetricCollector(
-      {
-        async resolve() {
-          return "token";
-        },
-      },
+      { async resolve() { return "private-fixture-token"; } },
       "v99.0",
-      async () =>
-        new Response(
-          JSON.stringify({
-            error: { code: 190, message: "Invalid OAuth access token" },
-          }),
-          { status: 401 },
-        ),
+      async () => new Response(JSON.stringify({
+        error: { code: 190, error_subcode: 463, message: "Invalid OAuth access token" },
+      }), { status }),
+    );
+    await expect(collector.collect(job)).resolves.toEqual({
+      status: "unavailable",
+      reason: "permission-required",
+      credentialRejected: true,
+    });
+  });
+
+  it.each([
+    { status: 401, body: {} },
+    { status: 403, body: { error: { code: 200, type: "OAuthException" } } },
+    { status: 400, body: { error: { code: 190, is_transient: true } } },
+  ])("does not infer token rejection from an ambiguous HTTP $status", async ({ status, body }) => {
+    const collector = new InstagramMetricCollector(
+      { async resolve() { return "token"; } },
+      "v99.0",
+      async () => new Response(JSON.stringify(body), { status }),
+    );
+    await expect(collector.collect(job)).resolves.toEqual({
+      status: "unavailable",
+      reason: "permission-required",
+    });
+  });
+
+  it("does not treat a failed vault lookup as a provider rejection", async () => {
+    const collector = new InstagramMetricCollector(
+      { async resolve() { throw new Error("Vault unavailable"); } },
+      "v99.0",
+      async () => { throw new Error("Unexpected provider call"); },
     );
     await expect(collector.collect(job)).resolves.toEqual({
       status: "unavailable",

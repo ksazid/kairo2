@@ -85,8 +85,6 @@ export class InstagramMetricCollector implements MetricCollector {
         };
       }
       requestId ??= response.headers.get("x-fb-request-id") ?? undefined;
-      if (response.status === 401 || response.status === 403)
-        return { status: "unavailable", reason: "permission-required" };
       if (response.status === 404)
         return { status: "unavailable", reason: "post-not-eligible" };
       if (response.status === 429 || response.status >= 500)
@@ -97,8 +95,8 @@ export class InstagramMetricCollector implements MetricCollector {
         };
       const body = await safeJson(response);
       if (!response.ok) {
-        if (isPermissionError(body))
-          return { status: "unavailable", reason: "permission-required" };
+        const permissionFailure = classifyPermissionFailure(response, body);
+        if (permissionFailure) return permissionFailure;
         if (response.status === 400 && isUnsupportedMetric(body)) continue;
         return { status: "failed", failureCode: `provider-${response.status}` };
       }
@@ -125,18 +123,16 @@ export class InstagramMetricCollector implements MetricCollector {
     }
     requestId ??= engagement.headers.get("x-fb-request-id") ?? undefined;
     const engagementBody = await safeJson(engagement);
-    if (
-      engagement.status === 401 ||
-      engagement.status === 403 ||
-      isPermissionError(engagementBody)
-    )
-      return { status: "unavailable", reason: "permission-required" };
     if (engagement.status === 429 || engagement.status >= 500)
       return {
         status: "retry",
         failureCode: `provider-${engagement.status}`,
         retryAfterSeconds: retryAfter(engagement),
       };
+    if (!engagement.ok) {
+      const permissionFailure = classifyPermissionFailure(engagement, engagementBody);
+      if (permissionFailure) return permissionFailure;
+    }
     if (engagement.ok && engagementBody && typeof engagementBody === "object") {
       const likes = scalar(
           (engagementBody as Record<string, unknown>).like_count,
@@ -201,6 +197,25 @@ function isUnsupportedMetric(body: unknown) {
   return (
     code === 100 && (message.includes("metric") || message.includes("insight"))
   );
+}
+function graphError(body: unknown): Record<string, unknown> | undefined {
+  if (!body || typeof body !== "object") return undefined;
+  const error = (body as { error?: unknown }).error;
+  if (!error || typeof error !== "object") return undefined;
+  return error as Record<string, unknown>;
+}
+function classifyPermissionFailure(
+  response: Response,
+  body: unknown,
+): MetricCollectionResult | undefined {
+  // Meta error 190 identifies a rejected access token. HTTP status, generic
+  // OAuthException and Insights scope errors are not evidence of token rejection.
+  const error = graphError(body);
+  if ((error?.code === 190 || error?.code === "190") && error.is_transient !== true)
+    return { status: "unavailable", reason: "permission-required", credentialRejected: true };
+  if (response.status === 401 || response.status === 403 || isPermissionError(body))
+    return { status: "unavailable", reason: "permission-required" };
+  return undefined;
 }
 function isPermissionError(body: unknown) {
   if (!body || typeof body !== "object") return false;

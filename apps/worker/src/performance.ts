@@ -23,7 +23,12 @@ export type MetricCollectionResult =
       raw: Record<string, unknown>;
       providerRequestId?: string;
     }
-  | { status: "unavailable"; reason: MetricUnavailableReason }
+  | {
+      status: "unavailable";
+      reason: MetricUnavailableReason;
+      // Explicit rejection of the resolved credential, not an endpoint permission denial.
+      credentialRejected?: true;
+    }
   | { status: "retry"; failureCode: string; retryAfterSeconds: number }
   | { status: "failed"; failureCode: string };
 export interface MetricCollector {
