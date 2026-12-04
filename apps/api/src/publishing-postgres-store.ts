@@ -87,7 +87,11 @@ export class PgPublishingRepository implements PublishingRepository {
          from carousel_rendered_approvals a
          join carousel_projects p on p.id=a.project_id and p.workspace_id=a.workspace_id and p.brand_id=a.brand_id
          join carousel_rendered_asset_versions v on v.id=a.rendered_version_id and v.project_id=p.id
-         where a.workspace_id=$1 and a.brand_id=$2 and p.content_asset_id=$3`,
+         join content_assets ca on ca.workspace_id=p.workspace_id and ca.brand_id=p.brand_id and ca.campaign_id=p.campaign_id and ca.id=p.content_asset_id
+         join content_versions cv on cv.workspace_id=ca.workspace_id and cv.brand_id=ca.brand_id and cv.campaign_id=ca.campaign_id
+           and cv.asset_id=ca.id and cv.version=ca.current_version and cv.id=p.content_version_id
+         where a.workspace_id=$1 and a.brand_id=$2 and p.content_asset_id=$3
+         order by a.approved_at desc,a.id limit 1`,
         [workspaceId, brandId, assetId],
       );
       const row = query.rows[0];
