@@ -1,7 +1,13 @@
 import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import sharp from "sharp";
+import { PgApprovedMediaDelivery } from "./approved-media-delivery-postgres";
+import { CarouselRenderService } from "./carousel-render-service";
+import { PgCarouselStudioStore } from "./carousel-studio-postgres";
+import { ApprovedMediaPublishingWorker } from "@kairo/worker/publishing";
 import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { connectChannelAccount, createPublishCommand } from "@kairo/domain/publishing";
+import { connectChannelAccount, createVerifiedPublishCommand } from "@kairo/domain/publishing";
 import type { ContentApproval } from "@kairo/domain/review";
 import { DeterministicPublishingWorker, PublishingJobRunner } from "@kairo/worker/publishing";
 import { InstagramMetricCollector } from "@kairo/worker/instagram-insights";
@@ -58,6 +64,7 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
       const requestUrl = String(input);
       const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
       calls.push({ url: requestUrl, authorization: new Headers(init?.headers).get("authorization"), body });
+      if (requestUrl.endsWith("/parent-1?fields=status_code")) return jsonResponse({ status_code: "FINISHED" });
       if (requestUrl.endsWith("/media_publish")) return jsonResponse({ id: "ig-post-1" });
       if (requestUrl.endsWith("/ig-post-1?fields=permalink")) return jsonResponse({ permalink: "https://www.instagram.com/p/kairo-e2e/" });
       if (body.is_carousel_item === true) return jsonResponse({ id: `child-${++child}` });
@@ -69,13 +76,19 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
     expect(await seeded.runner.runOnce()).toBe(true);
     expect(await seeded.runner.runOnce()).toBe(false);
 
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(6);
     expect(calls.every(call => call.authorization === "Bearer test-page-token")).toBe(true);
-    expect(calls[0]?.body).toEqual({ image_url: "https://cdn.example.com/slide-1.png", is_carousel_item: true });
-    expect(calls[1]?.body).toEqual({ image_url: "https://cdn.example.com/slide-2.png", is_carousel_item: true });
+    for (const [i, slide] of seeded.slides.entries()) {
+      const expected = `https://cdn.example.com/${slide.objectKey}?expires=900`;
+      expect(calls[i]?.body).toEqual({ image_url: expected, is_carousel_item: true });
+      const stored = seeded.objects.get(slide.objectKey)!;
+      expect(stored.type).toBe("image/jpeg");
+      expect(await sharp(stored.bytes).metadata()).toMatchObject({ format: "jpeg", width: 1080, height: 1350 });
+      expect(createHash("sha256").update(stored.bytes).digest("hex")).toBe(slide.sha256);
+    }
     expect(calls[2]?.body).toEqual({ media_type: "CAROUSEL", children: "child-1,child-2", caption: "Carousel caption" });
-    expect(calls[3]?.body).toEqual({ creation_id: "parent-1" });
-    expect(calls[4]).toMatchObject({ url: "https://graph.facebook.com/v24.0/ig-post-1?fields=permalink", body: {} });
+    expect(calls[4]?.body).toEqual({ creation_id: "parent-1" });
+    expect(calls[5]).toMatchObject({ url: "https://graph.facebook.com/v24.0/ig-post-1?fields=permalink", body: {} });
 
     const credential = await pool.query<{ ciphertext: string }>("select ciphertext from channel_credentials where credential_ref=$1", [seeded.credentialRef]);
     expect(credential.rows[0]?.ciphertext).toBeTruthy();
@@ -111,7 +124,7 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
     expect(command.rows[0]?.lease_owner).toBeNull();
 
     const attempt = await pool.query("select status,failure_code,external_post_id from publish_attempts where command_id='cmd'");
-    expect(attempt.rows[0]).toMatchObject({ status: "failed", failure_code: "provider-http-500", external_post_id: null });
+    expect(attempt.rows[0]).toMatchObject({ status: "failed", failure_code: "instagram-carousel-child-http-500", external_post_id: null });
     expect((await pool.query("select count(*)::int count from published_posts where publish_command_id='cmd'")).rows[0]?.count).toBe(0);
   });
 
@@ -123,6 +136,7 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
   ])("keeps analytics settlement isolated: $label", async ({ code, separate, rotated, status }) => {
     const seeded = await seedCarousel(async (input, init) => {
       const url = String(input);
+      if (url.endsWith("/parent?fields=status_code")) return jsonResponse({ status_code: "FINISHED" });
       if (url.endsWith("/media_publish")) return jsonResponse({ id: "ig-post-1" });
       if (url.includes("?fields=permalink")) return jsonResponse({ permalink: "https://www.instagram.com/p/kairo-e2e/" });
       const body = JSON.parse(String(init?.body));
@@ -156,7 +170,31 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
     expect((await pool.query("select count(*)::int as count from published_posts")).rows[0].count).toBe(1);
   });
 
-  async function seedCarousel(fetchImpl: FetchLike) {
+  it("blocks an already-approved legacy PNG before making any Meta request", async () => {
+    const seeded = await seedCarousel(async () => { throw new Error("Meta must not be called"); }, true);
+    expect(await seeded.runner.runOnce()).toBe(true);
+    expect(await seeded.runner.runOnce()).toBe(false);
+    expect((await pool.query("select status,failure_reason from publish_commands where id='cmd'")).rows[0])
+      .toEqual({ status: "failed", failure_reason: "carousel-jpeg-rerender-required" });
+  });
+
+  it("persists an ambiguous final write as unknown and never reclaims it", async () => {
+    let writes = 0;
+    const seeded = await seedCarousel(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("?fields=status_code")) return jsonResponse({ status_code: "FINISHED" });
+      if (url.endsWith("/media_publish")) { writes++; throw new Error("lost response"); }
+      const body = JSON.parse(String(init?.body));
+      return jsonResponse({ id: body.is_carousel_item ? "child-" + body.image_url.split("/").pop() : "parent" });
+    });
+    expect(await seeded.runner.runOnce()).toBe(true);
+    expect(await seeded.runner.runOnce()).toBe(false);
+    expect(writes).toBe(1);
+    expect((await pool.query("select status,failure_reason from publish_commands where id='cmd'")).rows[0])
+      .toEqual({ status: "unknown", failure_reason: "instagram-carousel-publish-unconfirmed" });
+  });
+
+  async function seedCarousel(fetchImpl: FetchLike, legacyPng = false) {
     const user = await core.resolveAccount({ provider: "test", subject: "vs63-e2e-user" });
     const made = await core.createWorkspaceWithBrand(user.id, { workspaceName: "Studio", brandName: "Kairo" });
     const workspaceId = made.workspace.id;
@@ -202,15 +240,32 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
       destination: { channel: "instagram", accountRef: "123456" },
       approvedAt: "2026-08-17T03:00:00.000Z",
     };
-    const command = createPublishCommand({
+    await pool.query(`insert into carousel_projects(id,workspace_id,brand_id,campaign_id,content_asset_id,content_version_id,schema_version,structure,cover_hook,caption,cta,supporting_claim_ids,template_id,created_at,updated_at)
+      values('pr',$1,$2,'c','a','v',1,'comparison','Choose with evidence','Carousel caption','Save this','["fixture-claim"]','comparison',now(),now())`, [workspaceId, brandId]);
+    await pool.query(`insert into carousel_project_slides(project_id,id,position,role,headline,body,supporting_claim_ids,updated_at)
+      values ('pr','first',0,'comparison','Compare practical tradeoffs','Check both options before deciding.','["fixture-claim"]',now()),
+             ('pr','second',1,'cta','Your next step','Save this comparison for later.','["fixture-claim"]',now())`);
+    const studio = new PgCarouselStudioStore(pool);
+    const objects = new Map<string, { bytes: Uint8Array; type: string }>();
+    const render = await new CarouselRenderService(studio, { async putPrivateObject(item) {
+      objects.set(item.objectKey, { bytes: item.bytes, type: item.contentType });
+      return { objectId: item.objectKey };
+    } }, "s3-private").render(user.id, brandId, "pr", 1);
+    if (legacyPng) await pool.query("update carousel_rendered_slide_assets set mime_type='image/png' where rendered_version_id=$1", [render.id]);
+    const mediaApproval = await studio.approve(user.id, brandId, "c", "a", 1, render.id);
+    const slides = (await pool.query<{objectKey:string; sha256:string}>(
+      'select object_key as "objectKey",sha256 from carousel_rendered_slide_assets where rendered_version_id=$1 order by position', [render.id],
+    )).rows;
+    const command = createVerifiedPublishCommand({
       id: "cmd",
       approval,
+      renderedApproval: { id: mediaApproval.id, approvedAt: approval.approvedAt, workspaceId, brandId, assetId: "a", contentVersionId: "v", assetVersionId: render.id, mediaFingerprint: render.mediaFingerprint },
       currentVersionId: "v",
       channelAccount: channel,
       contentType: "carousel",
       mediaItems: [
-        { kind: "image", url: "https://cdn.example.com/slide-1.png" },
-        { kind: "image", url: "https://cdn.example.com/slide-2.png" },
+        { kind: "image", url: "https://cdn.example.com/stale-1.jpg?expires=0" },
+        { kind: "image", url: "https://cdn.example.com/stale-2.jpg?expires=0" },
       ],
       scheduledFor: scheduledAt,
       createdAt: "2026-08-17T03:00:00.000Z",
@@ -221,8 +276,13 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
     const worker = new DeterministicPublishingWorker([
       new InstagramProfessionalAdapter(vault, "v24.0", fetchImpl),
     ]);
-    const runner = new PublishingJobRunner(store, worker, "worker-vs63-e2e", 60, () => new Date(scheduledAt));
-    return { runner, credentialRef };
+    const signer = { async sign({ objectKey, expiresInSeconds }: { objectKey: string; expiresInSeconds: number }) {
+      expect(objects.get(objectKey)?.type).toBe("image/jpeg");
+      return `https://cdn.example.com/${objectKey}?expires=${expiresInSeconds}`;
+    } };
+    const delivery = new PgApprovedMediaDelivery(pool, signer, 900, () => new Date(scheduledAt));
+    const runner = new PublishingJobRunner(store, new ApprovedMediaPublishingWorker(worker, delivery, () => new Date(scheduledAt)), "worker-vs63-e2e", 60, () => new Date(scheduledAt));
+    return { runner, credentialRef, objects, slides };
   }
 });
 

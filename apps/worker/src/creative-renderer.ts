@@ -44,7 +44,7 @@ export type CreativeArtifactRole = "carousel-slide" | "carousel-thumbnail" | "re
 export interface RenderedCreativeArtifact {
   role: CreativeArtifactRole;
   filename: string;
-  contentType: "image/png" | "application/vnd.kairo.reel-render+json";
+  contentType: "image/png" | "image/jpeg" | "application/vnd.kairo.reel-render+json";
   bytes: Uint8Array;
   sha256: string;
   supportingClaimIds: string[];
@@ -75,6 +75,7 @@ export interface StoredCreativeAsset {
   filename: string;
   contentType: string;
   contentHash: string;
+  sourceContentHash?: string;
   sizeBytes: number;
   supportingClaimIds: string[];
   index: number;
@@ -114,7 +115,12 @@ export class CreativeAssetProductionService {
   private readonly maxArtifactBytes: number;
   private readonly maxPackageBytes: number;
   private readonly carouselRenderer: CarouselRendererPort;
-  constructor(private readonly store: CreativeObjectStorePort, options: { maxArtifactBytes?: number; maxPackageBytes?: number; carouselRenderer?: CarouselRendererPort } = {}) {
+  constructor(private readonly store: CreativeObjectStorePort, private readonly options: {
+    maxArtifactBytes?: number;
+    maxPackageBytes?: number;
+    carouselRenderer?: CarouselRendererPort;
+    encodeCarouselSlideJpeg?: (sourcePng: Uint8Array) => Promise<Uint8Array>;
+  } = {}) {
     this.maxArtifactBytes = boundedPositive(options.maxArtifactBytes ?? 12 * 1024 * 1024, "maxArtifactBytes", 128 * 1024 * 1024);
     this.maxPackageBytes = boundedPositive(options.maxPackageBytes ?? 80 * 1024 * 1024, "maxPackageBytes", 512 * 1024 * 1024);
     this.carouselRenderer = validateCarouselRenderer(options.carouselRenderer ?? DEFAULT_CAROUSEL_RENDERER);
@@ -125,7 +131,27 @@ export class CreativeAssetProductionService {
       ? this.carouselRenderer.render(validateCarouselPlan(plan), normalizeTheme("carousel", theme))
       : renderCreativePlan(plan, theme);
     if (plan.format === "carousel") validateCarouselRendererOutput(rendered, validateCarouselPlan(plan), normalizeTheme("carousel", theme), this.carouselRenderer.version);
-    const artifacts=[...rendered.artifacts,thumbnailArtifact(rendered)];
+    const useJpeg = rendered.format === "carousel" && !!this.options.encodeCarouselSlideJpeg;
+    const sourceFingerprint = useJpeg
+      ? sha256(Buffer.from(`${rendered.sourceFingerprint}:instagram-jpeg-v1`))
+      : rendered.sourceFingerprint;
+    const originalHashes = new Map<number, string>();
+    const artifacts: RenderedCreativeArtifact[] = [];
+    for (const artifact of rendered.artifacts) {
+      if (!useJpeg) {
+        artifacts.push(artifact);
+        continue;
+      }
+      const bytes = await this.options.encodeCarouselSlideJpeg!(artifact.bytes);
+      if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 ||
+          bytes.at(-2) !== 0xff || bytes.at(-1) !== 0xd9 || bytes.length > 8_000_000) {
+        throw new Error("Encoded carousel slide is not a supported JPEG");
+      }
+      originalHashes.set(artifact.index, artifact.sha256);
+      artifacts.push({ ...artifact, filename: artifact.filename.replace(/\.png$/, ".jpg"),
+        contentType: "image/jpeg", bytes, sha256: sha256(bytes) });
+    }
+    artifacts.push(thumbnailArtifact(rendered));
     let total = 0;
     for (const artifact of artifacts) {
       if (artifact.bytes.byteLength > this.maxArtifactBytes) throw new Error("Generated artifact size exceeds configured artifact size bound");
@@ -136,7 +162,7 @@ export class CreativeAssetProductionService {
     const assets: StoredCreativeAsset[] = [];
     const objectKeys = new Set<string>();
     for (const artifact of artifacts) {
-      const objectKey = `generated/${scopeKey}/${rendered.format}/${rendered.sourceFingerprint}/${artifact.filename}`;
+      const objectKey = `generated/${scopeKey}/${rendered.format}/${sourceFingerprint}/${artifact.filename}`;
       if (objectKeys.has(objectKey)) throw new Error("Generated creative object keys must be unique");
       objectKeys.add(objectKey);
       const stored = await this.store.putPrivateObject({
@@ -155,13 +181,14 @@ export class CreativeAssetProductionService {
         filename: artifact.filename,
         contentType: artifact.contentType,
         contentHash: artifact.sha256,
+        ...(artifact.role === "carousel-slide" && useJpeg ? { sourceContentHash: originalHashes.get(artifact.index)! } : {}),
         sizeBytes: artifact.bytes.byteLength,
         supportingClaimIds: [...artifact.supportingClaimIds],
         index: artifact.index,
         ...(artifact.layoutMetrics ? { layoutMetrics: artifact.layoutMetrics } : {}),
       });
     }
-    return { format: rendered.format, rendererVersion: rendered.rendererVersion, sourceFingerprint: rendered.sourceFingerprint, assets };
+    return { format: rendered.format, rendererVersion: rendered.rendererVersion, sourceFingerprint, assets };
   }
 }
 

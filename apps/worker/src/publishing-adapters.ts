@@ -188,38 +188,63 @@ export class InstagramProfessionalAdapter implements PublishingAdapter {
 
   private async publishCarousel(base: string, token: string, job: PublishingJob): Promise<ProviderPublishResult> {
     let parent: string | undefined;
+    let stage: CarouselStage = "child";
+    const signal = AbortSignal.timeout(25_000);
     try {
       const children: string[] = [];
       for (const item of media(job)) {
         const create = await this.post(base, token, job.accountRef, "media", {
           image_url: item.url,
           is_carousel_item: true,
-        });
-        if (!create.ok) return instagramFailure(create);
+        }, signal);
+        if (!create.ok) return await instagramFailure(create, undefined, stage);
         const id = (await create.json() as { id?: string }).id;
-        if (!id) return { status: "unknown" };
+        if (typeof id !== "string" || !id) return { status: "failed", failureCode: "instagram-carousel-child-no-id", retryable: false };
         children.push(id);
       }
 
+      stage = "parent";
       const createParent = await this.post(base, token, job.accountRef, "media", {
         media_type: "CAROUSEL",
         children: children.join(","),
         caption: job.content,
-      });
-      if (!createParent.ok) return instagramFailure(createParent);
+      }, signal);
+      if (!createParent.ok) return await instagramFailure(createParent, undefined, stage);
       parent = (await createParent.json() as { id?: string }).id;
-      if (!parent) return { status: "unknown" };
-      return this.publishContainer(base, token, job.accountRef, parent);
+      if (typeof parent !== "string" || !parent) return { status: "failed", failureCode: "instagram-carousel-parent-no-id", retryable: false };
+      stage = "readiness";
+      for (let check = 0; check < this.processing.maxChecks; check += 1) {
+        const status = await this.fetchImpl(`${base}/${encodeURIComponent(parent)}?fields=status_code`, {
+          headers: { authorization: `Bearer ${token}` }, signal,
+        });
+        if (!status.ok) return await instagramFailure(status, parent, stage);
+        const data = await status.json() as { status_code?: string };
+        if (data.status_code === "FINISHED") {
+          stage = "publish";
+          return await this.publishContainer(base, token, job.accountRef, parent, signal, true);
+        }
+        if (data.status_code === "PUBLISHED")
+          return { status: "unknown", providerCorrelationId: parent, failureCode: "instagram-carousel-already-published-unconfirmed" };
+        if (data.status_code === "ERROR" || data.status_code === "EXPIRED")
+          return { status: "failed", failureCode: data.status_code === "ERROR" ? "instagram-carousel-processing-error" : "instagram-carousel-container-expired", retryable: false, providerCorrelationId: parent };
+        if (data.status_code !== "IN_PROGRESS")
+          return { status: "failed", failureCode: "instagram-carousel-readiness-unrecognized", retryable: false, providerCorrelationId: parent };
+        if (check < this.processing.maxChecks - 1) await this.processing.sleep(this.processing.intervalMs);
+      }
+      return { status: "failed", failureCode: "instagram-carousel-processing-pending", retryable: true, providerCorrelationId: parent };
     } catch {
-      return { status: "unknown", ...(parent ? { providerCorrelationId: parent } : {}) };
+      const correlation = parent ? { providerCorrelationId: parent } : {};
+      if (stage === "publish") return { status: "unknown", failureCode: "instagram-carousel-publish-unconfirmed", ...correlation };
+      return { status: "failed", failureCode: `instagram-carousel-${stage}-unavailable`, retryable: true, ...correlation };
     }
   }
 
-  private post(base: string, token: string, accountRef: string, path: string, body: unknown) {
+  private post(base: string, token: string, accountRef: string, path: string, body: unknown, signal?: AbortSignal) {
     return this.fetchImpl(`${base}/${accountRef}/${path}`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(body),
+      ...(signal ? { signal } : {}),
     });
   }
 
@@ -228,12 +253,14 @@ export class InstagramProfessionalAdapter implements PublishingAdapter {
     token: string,
     accountRef: string,
     container: string,
+    signal?: AbortSignal,
+    carousel = false,
   ): Promise<ProviderPublishResult> {
-    const publish = await this.post(base, token, accountRef, "media_publish", { creation_id: container });
-    if (!publish.ok) return instagramFailure(publish, container);
+    const publish = await this.post(base, token, accountRef, "media_publish", { creation_id: container }, signal);
+    if (!publish.ok) return instagramFailure(publish, container, carousel ? "publish" : undefined);
     const id = (await publish.json() as { id?: string }).id;
-    if(!id)return { status: "unknown", providerCorrelationId: container };
-    try{const response=await this.fetchImpl(`${base}/${encodeURIComponent(id)}?fields=permalink`,{headers:{authorization:`Bearer ${token}`}});if(response.ok){const data=await response.json() as{permalink?:unknown};if(typeof data.permalink==="string"&&data.permalink.startsWith("https://"))return{status:"published",externalPostId:id,providerCorrelationId:container,publishedUrl:data.permalink}}}catch{}
+    if(!id)return { status: "unknown", providerCorrelationId: container, ...(carousel ? { failureCode: "instagram-carousel-publish-unconfirmed" } : {}) };
+    try{const response=await this.fetchImpl(`${base}/${encodeURIComponent(id)}?fields=permalink`,{headers:{authorization:`Bearer ${token}`},...(signal?{signal}:{})});if(response.ok){const data=await response.json() as{permalink?:unknown};if(typeof data.permalink==="string"&&data.permalink.startsWith("https://"))return{status:"published",externalPostId:id,providerCorrelationId:container,publishedUrl:data.permalink}}}catch{}
     return { status: "published", externalPostId: id, providerCorrelationId: container };
   }
 }
@@ -280,11 +307,19 @@ function failure(response: Response, correlation?: string): ProviderPublishResul
   };
 }
 
-async function instagramFailure(response: Response, correlation?: string): Promise<ProviderPublishResult> {
+type CarouselStage = "child" | "parent" | "readiness" | "publish";
+
+async function instagramFailure(response: Response, correlation?: string, stage?: CarouselStage): Promise<ProviderPublishResult> {
   const providerError = await instagramProviderError(response);
   const rateLimited = response.status === 429 || (providerError?.code !== undefined && INSTAGRAM_RATE_LIMIT_CODES.has(providerError.code));
   const transient = rateLimited || response.status >= 500 || providerError?.is_transient === true;
   const retryAfter = parseRetryAfter(response.headers.get("retry-after"));
+  const codeSuffix = providerError?.code === undefined ? "" : `-meta-${providerError.code}${providerError.subcode === undefined ? "" : `-${providerError.subcode}`}`;
+  const failureCode = stage ? `instagram-carousel-${stage}-http-${response.status}${codeSuffix}` : `provider-http-${response.status}`;
+  // A transient or server-side failure at the final write cannot prove that
+  // Instagram did not publish. Only retry before making the final write.
+  if (stage === "publish" && transient)
+    return { status: "unknown", failureCode, ...(correlation ? { providerCorrelationId: correlation } : {}) };
   const fallback = rateLimited
     ? INSTAGRAM_RATE_LIMIT_RETRY_SECONDS
     : transient
@@ -293,24 +328,29 @@ async function instagramFailure(response: Response, correlation?: string): Promi
 
   return {
     status: "failed",
-    failureCode: `provider-http-${response.status}`,
+    failureCode,
     retryable: transient,
     ...(retryAfter !== undefined ? { retryAfterSeconds: retryAfter } : fallback !== undefined ? { retryAfterSeconds: fallback } : {}),
     ...(correlation ? { providerCorrelationId: correlation } : {}),
   };
 }
 
-async function instagramProviderError(response: Response): Promise<{ code?: number; is_transient?: boolean } | null> {
+async function instagramProviderError(response: Response): Promise<{ code?: number; subcode?: number; is_transient?: boolean } | null> {
   try {
-    const body = await response.clone().json() as { error?: { code?: unknown; is_transient?: unknown } };
+    const body = await response.clone().json() as { error?: { code?: unknown; error_subcode?: unknown; is_transient?: unknown } };
     if (!body?.error || typeof body.error !== "object") return null;
     return {
-      ...(typeof body.error.code === "number" && Number.isFinite(body.error.code) ? { code: body.error.code } : {}),
+      ...(safeProviderNumber(body.error.code) ? { code: body.error.code } : {}),
+      ...(safeProviderNumber(body.error.error_subcode) ? { subcode: body.error.error_subcode } : {}),
       ...(typeof body.error.is_transient === "boolean" ? { is_transient: body.error.is_transient } : {}),
     };
   } catch {
     return null;
   }
+}
+
+function safeProviderNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 99_999_999;
 }
 
 function parseRetryAfter(value: string | null): number | undefined {

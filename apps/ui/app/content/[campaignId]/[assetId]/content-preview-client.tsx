@@ -63,8 +63,20 @@ export function ContentPreviewClient({ item, brandName = "Brand", authenticated,
   const publishingLocked = Boolean(publishCommand) || scheduled || item.status === "published";
   const publishStatus = publishCommand?.status;
   const publishMessage = publishingStatusLabel(publishCommand) ?? (scheduled ? "Scheduled" : null);
-  const publishDetail = publishStatus === "failed" ? "Kairo could not publish this post." : publishStatus === "unknown" ? "Instagram has not confirmed the result. Do not send a second copy." : publishStatus === "manual-required" ? "Check the connected destination before trying again." : publishStatus === "cancelled" ? "This publishing request was cancelled." : null;
   const failureCode = publishCommand?.failureReason;
+  const publishDetail = publishStatus === "failed"
+    ? failureCode === "carousel-jpeg-rerender-required"
+      ? "This older approval uses PNG slides. Make a new version, render the slides as JPEG, and approve them before publishing."
+      : failureCode?.startsWith("instagram-carousel-child-")
+        ? "Instagram could not accept a slide. Check the rendered slide files before trying again."
+        : failureCode?.startsWith("instagram-carousel-readiness-") || failureCode?.includes("carousel-processing-")
+          ? "Instagram did not finish preparing the carousel. No publish was confirmed."
+          : "Kairo could not publish this post."
+    : publishStatus === "unknown"
+      ? "Instagram has not confirmed the result. Check the account before sending a second copy."
+      : publishStatus === "manual-required"
+        ? "Check the connected destination before trying again."
+        : publishStatus === "cancelled" ? "This publishing request was cancelled." : null;
   const safeFailureCode = failureCode && /^[a-z][a-z0-9_-]{1,79}$/u.test(failureCode) ? failureCode : undefined;
   const liveLink = publishStatus === "published" && publishCommand?.publishedUrl && /^https:\/\/(?:www\.)?instagram\.com\//u.test(publishCommand.publishedUrl) ? publishCommand.publishedUrl : undefined;
   const copyChanged = captionNeedsSave(item.rawContent, caption);

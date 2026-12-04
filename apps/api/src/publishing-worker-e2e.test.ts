@@ -19,9 +19,9 @@ function carouselJob(overrides: Partial<PublishingJob> = {}): PublishingJob {
     content: "Three-slide motorcycle carousel caption",
     mediaUrls: [],
     mediaItems: [
-      { kind: "image", url: "https://media.kairo.test/carousel/slide-1.png" },
-      { kind: "image", url: "https://media.kairo.test/carousel/slide-2.png" },
-      { kind: "image", url: "https://media.kairo.test/carousel/slide-3.png" },
+      { kind: "image", url: "https://media.kairo.test/carousel/slide-1.jpg" },
+      { kind: "image", url: "https://media.kairo.test/carousel/slide-2.jpg" },
+      { kind: "image", url: "https://media.kairo.test/carousel/slide-3.jpg" },
     ],
     options: {},
     ...overrides,
@@ -73,6 +73,7 @@ describe("Instagram publishing end-to-end contract", () => {
       if (url.endsWith("/media") && body.media_type === "CAROUSEL") {
         return jsonResponse(200, { id: "parent-1" });
       }
+      if (url.endsWith("/parent-1?fields=status_code")) return jsonResponse(200, { status_code: "FINISHED" });
       if (url.endsWith("/media_publish")) {
         return jsonResponse(200, { id: "instagram-post-1" });
       }
@@ -101,21 +102,20 @@ describe("Instagram publishing end-to-end contract", () => {
     });
     expect(store.settlements[0]?.at).toBe(NOW);
 
-    expect(calls).toHaveLength(6);
-    expect(calls.slice(0,5).every((call) => call.method === "POST")).toBe(true);
-    expect(calls[5]?.method).toBe("GET");
+    expect(calls).toHaveLength(7);
+    expect(calls.map(call => call.method)).toEqual(["POST", "POST", "POST", "POST", "GET", "POST", "GET"]);
     expect(calls.every((call) => call.authorization === "Bearer test-page-token")).toBe(true);
     expect(calls.slice(0, 3).map((call) => call.body)).toEqual([
-      { image_url: "https://media.kairo.test/carousel/slide-1.png", is_carousel_item: true },
-      { image_url: "https://media.kairo.test/carousel/slide-2.png", is_carousel_item: true },
-      { image_url: "https://media.kairo.test/carousel/slide-3.png", is_carousel_item: true },
+      { image_url: "https://media.kairo.test/carousel/slide-1.jpg", is_carousel_item: true },
+      { image_url: "https://media.kairo.test/carousel/slide-2.jpg", is_carousel_item: true },
+      { image_url: "https://media.kairo.test/carousel/slide-3.jpg", is_carousel_item: true },
     ]);
     expect(calls[3]?.body).toEqual({
       media_type: "CAROUSEL",
       children: "child-1,child-2,child-3",
       caption: "Three-slide motorcycle carousel caption",
     });
-    expect(calls[4]?.body).toEqual({ creation_id: "parent-1" });
+    expect(calls[5]?.body).toEqual({ creation_id: "parent-1" });
   });
 
   it("fails closed before Meta when the encrypted credential cannot be resolved", async () => {
@@ -147,8 +147,8 @@ describe("Instagram publishing end-to-end contract", () => {
     let fetchCalls = 0;
     const store = new OneJobStore(carouselJob({
       mediaItems: [
-        { kind: "image", url: "http://127.0.0.1/slide-1.png" },
-        { kind: "image", url: "https://media.kairo.test/carousel/slide-2.png" },
+        { kind: "image", url: "http://127.0.0.1/slide-1.jpg" },
+        { kind: "image", url: "https://media.kairo.test/carousel/slide-2.jpg" },
       ],
     }));
     const adapter = new InstagramProfessionalAdapter(
