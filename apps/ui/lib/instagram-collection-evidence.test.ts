@@ -34,4 +34,12 @@ describe("Instagram collection evidence", () => {
     expect(result).toMatchObject({ state: "Analytics permission required", permalink: undefined,
       capturedAt: undefined, metrics: [] });
   });
+  it("shows only a recognized safe collection diagnostic", () => {
+    const [valid, invalid] = instagramCollectionEvidence([
+      { ...check, status: "failed", failureCode: "meta-reach-http-400-code-100-subcode-5" },
+      { ...check, status: "failed", failureCode: "provider-400 includes raw details" },
+    ], [], []);
+    expect(valid?.failureCode).toBe("meta-reach-http-400-code-100-subcode-5");
+    expect(invalid?.failureCode).toBeUndefined();
+  });
 });

@@ -22,6 +22,11 @@ export class PgInstagramInsightsStatusStore {
                     and cc.credential_ref is not null and ca.status='connected'
                     and (ca.token_expires_at is null or ca.token_expires_at > $3)
                     and ca.granted_scopes ? (case when ca.auth_method='instagram-login' then 'instagram_business_manage_insights' else 'instagram_manage_insights' end) as newer_analytics_access,
+                    j.credential_ref=ca.insights_credential_ref
+                    and cc.credential_ref is not null and ca.status='connected'
+                    and (ca.token_expires_at is null or ca.token_expires_at > $3)
+                    and ca.granted_scopes ? (case when ca.auth_method='instagram-login' then 'instagram_business_manage_insights' else 'instagram_manage_insights' end)
+                    and exists (select 1 from workspace_memberships m where m.workspace_id=j.workspace_id and m.account_id=$4 and m.active and m.role='owner') as current_owner_retry,
                     pp.asset_id,pp.version_id,pp.published_url
                from metric_collection_jobs j
                join published_posts pp on pp.id=j.published_post_id and pp.workspace_id=j.workspace_id and pp.brand_id=j.brand_id
@@ -29,7 +34,7 @@ export class PgInstagramInsightsStatusStore {
                left join channel_credentials cc on cc.credential_ref=ca.insights_credential_ref and cc.workspace_id=j.workspace_id and cc.brand_id=j.brand_id and cc.revoked_at is null
               where j.workspace_id=$1 and j.brand_id=$2 and j.provider='instagram'
               order by j.scheduled_for desc,j.id`,
-            [workspaceId, brandId, this.now().toISOString()],
+            [workspaceId, brandId, this.now().toISOString(), accountId],
           )
         ).rows,
         now = this.now().getTime();
@@ -67,6 +72,7 @@ export class PgInstagramInsightsStatusStore {
           scheduledFor: iso(row.scheduled_for),
           status: row.status,
           attempt: Number(row.attempt),
+          retryEligible: row.current_owner_retry === true && row.status === "failed" && row.failure_code === "provider-400" && Number(row.attempt) === 1,
           permission,
           freshness,
           ...(row.next_attempt_at
@@ -82,6 +88,30 @@ export class PgInstagramInsightsStatusStore {
     } finally {
       client.release();
     }
+  }
+
+  async retryLegacyFailure(accountId: string, brandId: string, jobId: string) {
+    // One exact read retry after the collector changed. This does not reset
+    // attempts or allow a retry of the new collector's classified failures.
+    const queued = await this.pool.query(
+      `update metric_collection_jobs j
+          set status='queued',next_attempt_at=$4,completed_at=null
+         from published_posts p, channel_accounts ca, channel_credentials cc, workspace_memberships m
+        where j.id=$3 and j.brand_id=$2 and j.provider='instagram'
+          and m.workspace_id=j.workspace_id and m.account_id=$1 and m.active=true and m.role='owner'
+          and p.id=j.published_post_id and p.workspace_id=j.workspace_id and p.brand_id=j.brand_id
+          and p.channel='instagram' and p.account_ref=j.account_ref and p.external_post_id=j.external_post_id
+          and ca.workspace_id=p.workspace_id and ca.brand_id=p.brand_id and ca.channel='instagram'
+          and ca.account_ref=p.account_ref and ca.status='connected'
+          and ca.insights_credential_ref=j.credential_ref and (ca.token_expires_at is null or ca.token_expires_at > $4)
+          and ca.granted_scopes ? (case when ca.auth_method='instagram-login'
+            then 'instagram_business_manage_insights' else 'instagram_manage_insights' end)
+          and cc.credential_ref=ca.insights_credential_ref and cc.workspace_id=ca.workspace_id and cc.brand_id=ca.brand_id and cc.revoked_at is null
+          and j.status='failed' and j.failure_code='provider-400' and j.attempt=1 and j.lease_owner is null
+        returning j.id`,
+      [accountId, brandId, jobId, this.now().toISOString()],
+    );
+    return queued.rowCount === 1;
   }
 
   async metrics(accountId: string, brandId: string) {
@@ -139,6 +169,19 @@ export function registerInstagramInsightsRoutes(
       const account = await auth(request, reply, core, deps.identityVerifier);
       if (!account) return;
       return deps.store.list(account.id, request.params.brandId);
+    },
+  );
+  app.post<{ Params: { brandId: string; jobId: string } }>(
+    "/api/v1/brands/:brandId/performance/instagram-insights/:jobId/retry",
+    async (request, reply) => {
+      const account = await auth(request, reply, core, deps.identityVerifier);
+      if (!account) return;
+      const { brandId, jobId } = request.params;
+      if (!brandId || brandId.length > 200 || !jobId || jobId.length > 240)
+        return reply.status(400).send({ message: "Invalid collection request." });
+      if (!(await deps.store.retryLegacyFailure(account.id, brandId, jobId)))
+        return reply.status(409).send({ message: "This metrics check cannot be retried." });
+      return reply.status(202).send({ queued: true });
     },
   );
   app.get<{ Params: { brandId: string } }>(

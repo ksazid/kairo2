@@ -12,8 +12,8 @@ type FetchLike = (
 ) => Promise<Response>;
 
 const INSIGHT_METRICS = [
-  "impressions",
   "reach",
+  "impressions",
   "shares",
   "saved",
   "views",
@@ -67,6 +67,7 @@ export class InstagramMetricCollector implements MetricCollector {
     const raw: Record<string, unknown> = {};
     let requestId: string | undefined;
     let successfulRequests = 0;
+    let badRequestCode: string | undefined;
     for (const metric of INSIGHT_METRICS) {
       let response: Response;
       try {
@@ -97,8 +98,13 @@ export class InstagramMetricCollector implements MetricCollector {
       if (!response.ok) {
         const permissionFailure = classifyPermissionFailure(response, body);
         if (permissionFailure) return permissionFailure;
-        if (response.status === 400 && isUnsupportedMetric(body)) continue;
-        return { status: "failed", failureCode: `provider-${response.status}` };
+        if (response.status === 400) {
+          if (!isUnsupportedMetric(body)) badRequestCode ??= providerDiagnostic(metric, response, body);
+          // Metrics are independent reads. A non-permission rejection for one
+          // counter is not evidence that the others are unavailable.
+          continue;
+        }
+        return { status: "failed", failureCode: providerDiagnostic(metric, response, body) };
       }
       const value = metricValue(body, metric);
       if (value !== undefined)
@@ -132,6 +138,7 @@ export class InstagramMetricCollector implements MetricCollector {
     if (!engagement.ok) {
       const permissionFailure = classifyPermissionFailure(engagement, engagementBody);
       if (permissionFailure) return permissionFailure;
+      badRequestCode ??= providerDiagnostic("engagement", engagement, engagementBody);
     }
     if (engagement.ok && engagementBody && typeof engagementBody === "object") {
       const likes = scalar(
@@ -144,6 +151,8 @@ export class InstagramMetricCollector implements MetricCollector {
       if (comments !== undefined) raw.comments = comments;
       successfulRequests++;
     }
+    if (Object.keys(raw).length === 0 && badRequestCode)
+      return { status: "failed", failureCode: badRequestCode };
     if (!successfulRequests)
       return { status: "unavailable", reason: "post-not-eligible" };
     return {
@@ -205,6 +214,20 @@ function graphError(body: unknown): Record<string, unknown> | undefined {
   if (!error || typeof error !== "object") return undefined;
   return error as Record<string, unknown>;
 }
+function providerDiagnostic(
+  stage: typeof INSIGHT_METRICS[number] | "engagement",
+  response: Response,
+  body: unknown,
+): string {
+  const err = graphError(body);
+  const numberCode = (value: unknown) =>
+    (typeof value === "number" || typeof value === "string") && /^[0-9]{1,9}$/.test(String(value))
+      ? String(value) : undefined;
+  const code = numberCode(err?.code);
+  const subcode = numberCode(err?.error_subcode);
+  return `meta-${stage}-http-${response.status}${code ? `-code-${code}` : ""}${subcode ? `-subcode-${subcode}` : ""}`;
+}
+
 function classifyPermissionFailure(
   response: Response,
   body: unknown,

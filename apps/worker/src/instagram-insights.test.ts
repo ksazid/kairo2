@@ -192,6 +192,27 @@ describe("VS-17 Instagram Insights", () => {
     ).toBe(true);
   });
 
+  it("keeps measured reach and engagement when an independent optional counter fails", async () => {
+    const collector = new InstagramMetricCollector({ async resolve() { return "token"; } }, "v99.0", async (input) => {
+      const metric = new URL(String(input)).searchParams.get("metric");
+      if (metric === "reach") return Response.json({ data: [{ name: "reach", values: [{ value: 17 }] }] });
+      if (metric) return Response.json({ error: { code: 100, error_subcode: 5, message: "Unsupported get request." } }, { status: 400 });
+      return Response.json({ like_count: 2, comments_count: 0 });
+    });
+    expect(await collector.collect(job)).toMatchObject({
+      status: "collected", raw: { reach: 17, likes: 2, comments: 0 },
+    });
+  });
+
+  it("keeps a safe stage/code when no numeric evidence comes back, without storing provider text", async () => {
+    const collector = new InstagramMetricCollector({ async resolve() { return "token"; } }, "v99.0", async (input) => {
+      const metric = new URL(String(input)).searchParams.get("metric");
+      if (metric === "reach") return Response.json({ error: { code: 100, error_subcode: 5, message: "Sensitive provider detail" } }, { status: 400 });
+      return Response.json({});
+    });
+    expect(await collector.collect(job)).toEqual({ status: "failed", failureCode: "meta-reach-http-400-code-100-subcode-5" });
+  });
+
   it("retries rate limits and ignores only provider-declared unsupported metric errors", async () => {
     let mode: "unsupported" | "rate" = "unsupported";
     const collector = new InstagramMetricCollector(

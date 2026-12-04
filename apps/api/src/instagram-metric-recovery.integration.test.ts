@@ -1,5 +1,6 @@
 import { Pool } from "pg";
 import { describe, expect, it } from "vitest";
+import { PgInstagramInsightsStatusStore } from "./instagram-insights-routes";
 import { recoverInstagramMetricJobs } from "./instagram-metric-runner";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -51,5 +52,38 @@ pg("Instagram credential recovery in PostgreSQL", () => {
       connection.release();
       await pool.end();
     }
+  });
+  it("allows one exact owner-authorized recovery read without resetting the existing attempt", async () => {
+    const pool = new Pool({ connectionString: url, max: 1 });
+    try {
+      await pool.query(`
+        set time zone 'UTC';
+        create temp table workspace_memberships(workspace_id text,account_id text,active boolean,role text);
+        create temp table published_posts(id text,workspace_id text,brand_id text,channel text,account_ref text,external_post_id text);
+        create temp table channel_accounts(workspace_id text,brand_id text,channel text,account_ref text,status text,insights_credential_ref text,token_expires_at timestamptz,granted_scopes jsonb,auth_method text);
+        create temp table channel_credentials(credential_ref text,workspace_id text,brand_id text,revoked_at timestamptz);
+        create temp table metric_collection_jobs(id text,published_post_id text,workspace_id text,brand_id text,account_ref text,external_post_id text,provider text,credential_ref text,scheduled_for timestamptz,status text,attempt int,next_attempt_at timestamptz,lease_owner text,failure_code text,completed_at timestamptz);
+        insert into workspace_memberships values ('ws','owner',true,'owner'),('ws','member',true,'member'),('ws','disabled',false,'owner');
+        insert into published_posts values ('post','ws','brand','instagram','account','provider-post');
+        insert into channel_accounts values ('ws','brand','instagram','account','connected','new','2027-01-01','["instagram_manage_insights"]','facebook-login');
+        insert into channel_credentials values ('new','ws','brand',null);
+        insert into metric_collection_jobs values
+        ('job','post','ws','brand','account','provider-post','instagram','new','2026-12-03','failed',1,null,null,'provider-400','2026-12-03'),
+        ('unrelated','post','ws','brand','account','other-post','instagram','new','2026-12-03','failed',1,null,null,'provider-400','2026-12-03'),
+        ('previous','post','ws','brand','account','provider-post','instagram','new','2026-12-03','failed',2,null,null,'provider-400','2026-12-03');
+      `);
+      const tick = "2026-12-04T10:00:00Z";
+      const store = new PgInstagramInsightsStatusStore(pool, () => new Date(tick));
+      expect(await store.retryLegacyFailure("member", "brand", "job")).toBe(false);
+      expect(await store.retryLegacyFailure("disabled", "brand", "job")).toBe(false);
+      expect(await store.retryLegacyFailure("owner", "wrong-brand", "job")).toBe(false);
+      expect(await store.retryLegacyFailure("owner", "brand", "unrelated")).toBe(false);
+      expect(await store.retryLegacyFailure("owner", "brand", "previous")).toBe(false);
+      const applied = await Promise.all([store.retryLegacyFailure("owner", "brand", "job"), store.retryLegacyFailure("owner", "brand", "job")]);
+      expect(applied.filter(Boolean)).toHaveLength(1);
+      const result = await pool.query("select status,attempt,scheduled_for,next_attempt_at from metric_collection_jobs where id='job'");
+      expect(result.rows[0]).toMatchObject({ status: "queued", attempt: 1,
+        scheduled_for: new Date("2026-12-03T00:00:00Z"), next_attempt_at: new Date(tick) });
+    } finally { await pool.end(); }
   });
 });

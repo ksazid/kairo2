@@ -40,6 +40,10 @@ export function instagramCollectionEvidence(
       permalink: instagramLink(job.publishedUrl),
       windowLabel: windows[job.window ?? ""] ?? "Collection window not recorded",
       state,
+      retryEligible: job.retryEligible === true,
+      failureCode: job.status === "failed" && job.failureCode &&
+        /^(?:attempt-limit|provider-[1-5][0-9]{2}|meta-(?:reach|impressions|shares|saved|views|plays|engagement)-http-[1-5][0-9]{2}(?:-code-[0-9]{1,9})?(?:-subcode-[0-9]{1,9})?)$/.test(job.failureCode)
+        ? job.failureCode : undefined,
       scheduledFor: job.scheduledFor,
       capturedAt,
       freshness: capturedAt && snapshot.some(row => row.collectionFreshness === "delayed") ? "collected late" : undefined,
