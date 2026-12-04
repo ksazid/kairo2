@@ -21,9 +21,15 @@ export async function POST(request: Request) {
     const direction = themed
       ? [formatEditorialBrief(normalizeEditorialBrief(body?.editorialBrief)), notes.slice(0, 1000)].filter(Boolean).join("\n\n")
       : notes;
+    const format = normalizeCreationFormat(text(body?.format, 30));
+    const count = body?.plannedAssetCount;
+    if (count !== undefined && (format !== "campaign" || typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 100)) {
+      throw new Error("Planned campaign assets must be a whole number from 1 to 100.");
+    }
     const creation = await startHomeCreation({
       brandId,
-      format: normalizeCreationFormat(text(body?.format, 30)),
+      format,
+      ...(typeof count === "number" ? { plannedAssetCount: count } : {}),
       ...(opportunityId ? { opportunityId } : {}),
       ...(title ? { title } : {}),
       ...(direction ? { direction } : {}),

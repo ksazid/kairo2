@@ -21,6 +21,7 @@ type GenerationInput = {
   direction?: string;
   source?: string;
   editorialBrief?: EditorialBrief;
+  plannedAssetCount?: number;
 };
 
 export function HeroControls({ brandId, selectedFormat }: { brandId?: string; selectedFormat: CreationFormat }) {
@@ -33,6 +34,7 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
   const [error, setError] = useState("");
   const [ownError, setOwnError] = useState("");
   const [ownProgress, setOwnProgress] = useState("");
+  const [plannedAssets, setPlannedAssets] = useState("");
   const [ownTitle, setOwnTitle] = useState("");
   const [ownDirection, setOwnDirection] = useState("");
   const [themeEnabled, setThemeEnabled] = useState(false);
@@ -44,7 +46,8 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
   const excluded = excludedTerms.split(",").map((term) => term.trim()).filter(Boolean);
   const validExclusions = excluded.length <= 12 && excluded.every((term) => term.length >= 2 && term.length <= 80 && /[\p{L}\p{N}]/u.test(term));
 
-  const ownReady = Boolean(ownTitle.trim()) && (themeEnabled
+  const validPlan = selectedFormat !== "campaign" || !plannedAssets || (/^\d{1,3}$/.test(plannedAssets) && Number(plannedAssets) >= 1 && Number(plannedAssets) <= 100);
+  const ownReady = validPlan && Boolean(ownTitle.trim()) && (themeEnabled
     ? [brief.theme, brief.audience, brief.useCase, brief.callToAction].every(value => value.trim()) && Boolean(ownSource.trim()) && validExclusions
     : Boolean(ownDirection.trim()));
 
@@ -59,6 +62,7 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
       const currentFormat = normalizeCreationFormat(new URL(window.location.href).searchParams.get("format") ?? selectedFormat);
       await generateAndOpen({
         brandId, format: currentFormat, title: ownTitle.trim(), direction: ownDirection.trim(),
+        ...(currentFormat === "campaign" && plannedAssets ? { plannedAssetCount: Number(plannedAssets) } : {}),
         ...(themeEnabled ? { editorialBrief: { ...brief,
           ...(omitDates || omitAnnouncements || excluded.length ? { restrictions: { omitDates, omitAnnouncements, excludedTerms: excluded } } : {})
         }, source: ownSource.trim() } : {}),
@@ -126,6 +130,7 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
     <section className="viral-strip editorial-creation" aria-label="Create your own idea">
       <div className="viral-copy"><Sparkles aria-hidden="true"/><span><strong>Your idea</strong><small>Use a specific Brand topic when Hunter has no relevant signal.</small></span></div>
       <div className="viral-input editorial-main"><input aria-label="Idea title" value={ownTitle} maxLength={240} onChange={event => setOwnTitle(event.target.value)} placeholder="What should this post explain?"/><input aria-label="Idea direction" value={ownDirection} maxLength={1000} onChange={event => setOwnDirection(event.target.value)} placeholder={themeEnabled ? "Optional extra direction" : "Audience and evidence boundary"}/><button type="button" disabled={!ownReady || generating || switchingFormat} onClick={() => void createOwnIdea()}>{generating ? "Creating…" : "Create idea"}</button></div>
+      {selectedFormat === "campaign" ? <div className="viral-input"><label>Planned assets (optional) <input type="number" min={1} max={100} step={1} value={plannedAssets} onChange={event => setPlannedAssets(event.target.value)} /></label>{!validPlan ? <p role="status">Enter a whole number from 1 to 100.</p> : null}</div> : null}
       <button className="editorial-toggle" type="button" aria-expanded={themeEnabled} aria-controls="editorial-brief" onClick={() => setThemeEnabled(value => !value)}>{themeEnabled ? "Hide editorial brief" : "Add an Instagram editorial brief"}</button>
       {themeEnabled ? <fieldset id="editorial-brief" className="editorial-brief">
         <legend>Instagram editorial brief</legend>

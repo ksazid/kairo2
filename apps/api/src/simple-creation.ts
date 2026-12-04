@@ -1,3 +1,4 @@
+import { normalizePlannedAssetCount } from "@kairo/domain/campaign";
 import { readEditorialBrief } from "@kairo/contracts";
 import { randomUUID } from "node:crypto";
 import { DomainValidationError, ResourceNotFoundError } from "@kairo/domain";
@@ -49,6 +50,7 @@ export interface SimpleCreationRequest {
   input?: string;
   source?: string;
   contentPreference: ContentPreference;
+  plannedAssetCount?: number;
   presenterId?: string;
   mediaAssetIds?: string[];
   status: SimpleCreationStatus;
@@ -76,6 +78,7 @@ export interface StartSimpleCreationInput {
   input?: string;
   source?: string;
   contentPreference?: ContentPreference;
+  plannedAssetCount?: number;
   presenterId?: string;
   mediaAssetIds?: string[];
   /** Existing Brand-scoped Idea to continue. Used by For You to preserve Opportunity lineage. */
@@ -108,8 +111,11 @@ export class SimpleCreationService {
     const input = optional(raw?.input, 4000);
     const source = optional(raw?.source, 2000);
     const preference = raw?.contentPreference ?? "auto";
+    const plannedAssetCount = normalizePlannedAssetCount(raw?.plannedAssetCount);
+    if (plannedAssetCount !== undefined && preference !== "campaign") throw new DomainValidationError("Set a planned count only for campaign creation");
     const presenterId = optional(raw?.presenterId, 200);
     const ideaId = optional(raw?.ideaId, 200);
+    if (plannedAssetCount !== undefined && ideaId) throw new DomainValidationError("Set the planned count when starting a new campaign from an original idea");
     const mediaAssetIds = normalizeHomeMediaIds(raw?.mediaAssetIds);
     let editorial;
     try { editorial = readEditorialBrief(input); }
@@ -138,7 +144,7 @@ export class SimpleCreationService {
     return this.store.create({
       id: randomUUID(), accountId, workspaceId, brandId, goal,
       ...(input ? { input } : {}), ...(source ? { source } : {}),
-      contentPreference: preference, ...(presenterId ? { presenterId } : {}),
+      contentPreference: preference, ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }), ...(presenterId ? { presenterId } : {}),
       ...(mediaAssetIds.length ? { mediaAssetIds } : {}), ...(ideaId ? { ideaId } : {}),
       status: "queued", attempt: 0, createdAt: at, updatedAt: at,
     });
@@ -183,7 +189,7 @@ export class SimpleCreationService {
       if (preferred.status !== "selected") await this.research.selectAngle(job.accountId, job.brandId, ideaId, preferred.id, preferred.version);
       await this.store.advance(job.id, workerId, "building-campaign", { ideaId, recommendedAngleId: preferred.id });
       const existingCampaign = job.campaignId ? undefined : (await this.campaigns.list(job.accountId, job.brandId)).find((item) => item.ideaId === ideaId && item.angleId === preferred.id);
-      const campaign = job.campaignId ? await this.campaigns.get(job.accountId, job.brandId, job.campaignId) : existingCampaign ?? (await this.campaigns.createFromSelectedAngle(job.accountId, job.brandId, ideaId, { name: editorial ? `${editorial.brief.theme}: ${editorial.topic}`.slice(0, 160) : creationTitle(job, 160), objective: editorial?.brief.useCase ?? preferred.objective }));
+      const campaign = job.campaignId ? await this.campaigns.get(job.accountId, job.brandId, job.campaignId) : existingCampaign ?? (await this.campaigns.createFromSelectedAngle(job.accountId, job.brandId, ideaId, { name: editorial ? `${editorial.brief.theme}: ${editorial.topic}`.slice(0, 160) : creationTitle(job, 160), objective: editorial?.brief.useCase ?? preferred.objective, plannedAssetCount: job.contentPreference === "campaign" ? job.plannedAssetCount : 1 }));
       if (!campaign) throw new Error("Campaign was not found");
       const campaignId = "campaign" in campaign ? campaign.campaign.id : campaign.id;
       const format = ["auto", "campaign"].includes(job.contentPreference) ? normalizedFormat(preferred.recommendedFormat) : job.contentPreference;

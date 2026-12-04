@@ -41,6 +41,7 @@ const baseOpportunities = [
 
 const opportunityStatus = new Map(baseOpportunities.map((item) => [item.id, item.status]));
 let creationStarted = false;
+let plannedAssetCount;
 let review = null;
 let approval = null;
 const commands = [];
@@ -61,6 +62,7 @@ function resetState() {
   brands.splice(1);
   for (const item of baseOpportunities) opportunityStatus.set(item.id, item.status);
   creationStarted = false;
+  plannedAssetCount = undefined;
   review = null;
   approval = null;
   commands.splice(0, commands.length);
@@ -148,7 +150,7 @@ function opportunitiesFor(brandId) {
 }
 
 function campaignDetail() {
-  return { campaign, assets: [{ asset: { ...asset, format: staleClaimDraft ? "text" : mediaDraft ? "image" : asset.format, ...(staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }] };
+  return { campaign: { ...campaign, ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: staleClaimDraft ? "text" : mediaDraft ? "image" : asset.format, ...(staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }] };
 }
 
 function liveMetricsFor(brandId) {
@@ -370,6 +372,7 @@ const server = http.createServer(async (req, res) => {
 
   if (/\/simple-creations$/.test(path) && req.method === "POST") {
     const request = await body(req);
+    plannedAssetCount = request.plannedAssetCount;
     editorialEvidenceRequested = typeof request.input === "string" && request.input.includes('Restrictions: {"omitDates":true,"omitAnnouncements":true,"excludedTerms":["BYOK","launch price"]}');
     creationStarted = true;
     return send(res, 202, {
