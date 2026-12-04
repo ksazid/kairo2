@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { appendedContentVersion } from "../../../../lib/content-preview";
 import { approveContentVersion, generateContentImage, getContentData, linkExternalInstagramPost, reviewContentVersion, saveContentVersion, scheduleContentVersion } from "../../../../lib/api";
 
 export async function POST(request: Request) {
@@ -16,8 +17,8 @@ export async function POST(request: Request) {
       const content = body.content;
       if (!content.trim()) return problem("Content cannot be empty.");
       const detail = await saveContentVersion(brandId, campaignId, assetId, { expectedVersion, content });
-      const version = detail.assets.find((entry) => entry.asset.id === assetId)?.versions.at(-1)?.version;
-      return NextResponse.json({ message: `Version ${version ?? expectedVersion + 1} saved.` });
+      const version = appendedContentVersion(detail, campaignId, assetId, expectedVersion);
+      return NextResponse.json({ message: version ? `Version ${version} saved.` : "Content saved.", version });
     }
 
     if (action === "review") {
@@ -30,8 +31,8 @@ export async function POST(request: Request) {
       if (!data.authenticated || data.brandId !== brandId) return problem("Sign in and choose this Brand before generating media.", 401);
       const entry = data.details.find((detail) => detail.campaign.id === campaignId)?.assets.find((candidate) => candidate.asset.id === assetId);
       if (!entry || entry.asset.currentVersion !== expectedVersion) return problem("Content Version is stale.", 409);
-      await generateContentImage(brandId, campaignId, assetId, expectedVersion);
-      return NextResponse.json({ message: "Kairo generated an image and saved it to this Brand’s media library. Review it and run readiness again." });
+      const generated = await generateContentImage(brandId, campaignId, assetId, expectedVersion);
+      return NextResponse.json({ message: "Kairo generated an image and saved it to this Brand’s media library. Review it and run readiness again.", version: generated.contentVersion });
     }
 
     if (action === "link-external-reel") {

@@ -47,6 +47,9 @@ const commands = [];
 let sectorReviewRequired = false;
 let confirmedSector = null;
 let hunterZeroResult = false;
+let mediaDraft = false;
+let uploadComplete = false;
+let uploadReceived = false;
 const zeroDiagnostics = {
   stage: "quality-filter", fetchedCount: 12, scoredCount: 4, qualityFilteredCount: 4,
   rankingFilteredCount: 0, recordFilteredCount: 0, qualityExclusions: { "below-quality-floor": 4 },
@@ -62,6 +65,10 @@ function resetState() {
   sectorReviewRequired = false;
   confirmedSector = null;
   hunterZeroResult = false;
+  mediaDraft = false;
+  uploadComplete = false;
+  uploadReceived = false;
+  versions = [version];
 }
 
 const campaign = {
@@ -108,6 +115,17 @@ const version = {
   libraryAssetRefs: [{ kind: "image", previewRef: "/malta-car.webp" }]
 };
 
+let versions = [version];
+const TEST_UPLOAD_ID = "media-kai-07";
+const uploadedImage = { id: TEST_UPLOAD_ID, name: "workflows.png", kind: "image", mimeType: "image/png", libraryId: "private-media", previewRef: "/malta-drive.webp" };
+function latestVersion() { return versions.at(-1); }
+function appendDraft(content, libraryAssetRefs) {
+  const parent = latestVersion();
+  const next = { ...parent, content, libraryAssetRefs, actor: "user", version: parent.version + 1, id: `version-ai-${parent.version + 1}` };
+  versions.push(next);
+  return next;
+}
+
 const account = {
   id: "channel-instagram-1",
   channel: "instagram",
@@ -126,7 +144,7 @@ function opportunitiesFor(brandId) {
 }
 
 function campaignDetail() {
-  return { campaign, assets: [{ asset, versions: [version] }] };
+  return { campaign, assets: [{ asset: { ...asset, format: mediaDraft ? "image" : asset.format, currentVersion: latestVersion().version }, versions }] };
 }
 
 function liveMetricsFor(brandId) {
@@ -226,6 +244,24 @@ const server = http.createServer(async (req, res) => {
   if (path === "/__e2e/reset" && req.method === "POST") {
     resetState();
     return send(res, 200, { ok: true });
+  }
+  if (path === "/__e2e/media-draft" && req.method === "POST") {
+    creationStarted = true;
+    mediaDraft = true;
+    versions = [{ ...version, libraryAssetRefs: [] }];
+    return send(res, 200, { ok: true });
+  }
+  if (path === "/__e2e/editor-state" && req.method === "GET") return send(res, 200, { version: latestVersion(), review, approval });
+  if (path === "/__e2e/upload" && req.method === "PUT") {
+    let count = 0;
+    for await (const chunk of req) count += chunk.length;
+    uploadReceived = count > 0;
+    res.writeHead(204, { "access-control-allow-origin": "*" });
+    return res.end();
+  }
+  if (path === "/__e2e/upload" && req.method === "OPTIONS") {
+    res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-methods": "PUT", "access-control-allow-headers": "content-type" });
+    return res.end();
   }
   if (path === "/__e2e/hunter-zero-results" && req.method === "POST") {
     hunterZeroResult = true;
@@ -345,7 +381,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (path.endsWith(`/campaigns/${campaign.id}`) && req.method === "GET") {
-    return send(res, 200, campaignDetail());
+    return brandId === campaign.brandId && creationStarted ? send(res, 200, campaignDetail()) : send(res, 404, { detail: "Campaign not found" });
   }
 
   if (/\/ideas$/.test(path) && req.method === "GET") return send(res, 200, []);
@@ -353,13 +389,40 @@ const server = http.createServer(async (req, res) => {
   if (/\/calendar$/.test(path) && req.method === "GET") return send(res, 200, commands);
   if (/\/channel-accounts$/.test(path) && req.method === "GET") return send(res, 200, [account]);
 
+  if (path.endsWith("/content-asset-libraries") && req.method === "GET") return send(res, 200, []);
+  if (path.endsWith("/content-assets") && req.method === "GET") return send(res, 200, uploadComplete ? [uploadedImage] : []);
+  if (path.endsWith("/home-media") && req.method === "GET") return send(res, 200, uploadComplete ? [{ id: TEST_UPLOAD_ID, previewUrl: uploadedImage.previewRef }] : []);
+  if (path.endsWith("/home-media/uploads") && req.method === "POST") {
+    return send(res, 200, { mediaAssetId: TEST_UPLOAD_ID, uploadUrl: `http://127.0.0.1:${PORT}/__e2e/upload`, headers: { "content-type": "image/png" } });
+  }
+  if (path.endsWith(`/home-media/uploads/${TEST_UPLOAD_ID}/complete`) && req.method === "POST") {
+    if (!uploadReceived) return send(res, 400, { detail: "Upload not found." });
+    uploadComplete = true;
+    return send(res, 200, { id: TEST_UPLOAD_ID });
+  }
+  if (path.endsWith(`/campaigns/${campaign.id}/assets/${asset.id}/library-assets`) && req.method === "POST") {
+    const input = await body(req);
+    if (input.expectedVersion !== latestVersion().version) return send(res, 409, { detail: "Content Version is stale" });
+    if (!uploadComplete || input.libraryAssetIds?.join() !== TEST_UPLOAD_ID) return send(res, 400, { detail: "Select the uploaded image." });
+    appendDraft(latestVersion().content, [{ kind: "image", libraryAssetId: TEST_UPLOAD_ID }]);
+    return send(res, 200, campaignDetail());
+  }
+  if (path.endsWith(`/campaigns/${campaign.id}/assets/${asset.id}/versions`) && req.method === "POST") {
+    const input = await body(req);
+    if (input.expectedVersion !== latestVersion().version) return send(res, 409, { detail: "Content Version is stale" });
+    appendDraft(input.content, latestVersion().libraryAssetRefs);
+    return send(res, 200, campaignDetail());
+  }
+
   if (path.endsWith(`/assets/${asset.id}/review-status`) && req.method === "GET") {
     return send(res, 200, { review, approval });
   }
 
   if (path.endsWith(`/campaigns/${campaign.id}/assets/${asset.id}/review`) && req.method === "POST") {
+    const input = await body(req);
+    if (input.expectedVersion !== latestVersion().version) return send(res, 409, { detail: "Content Version is stale" });
     review = {
-      versionId: version.id,
+      versionId: latestVersion().id,
       status: "passed",
       truth: { findings: [] },
       critic: { score: 0.96, findings: [] }
@@ -369,8 +432,9 @@ const server = http.createServer(async (req, res) => {
 
   if (path.endsWith(`/campaigns/${campaign.id}/assets/${asset.id}/approve`) && req.method === "POST") {
     const input = await body(req);
+    if (input.expectedVersion !== latestVersion().version || review?.versionId !== latestVersion().id) return send(res, 409, { detail: "Content Version is stale" });
     approval = {
-      versionId: version.id,
+      versionId: latestVersion().id,
       approvedAt: "2026-10-02T00:10:00Z",
       destination: input.destination ?? { channel: account.channel, accountRef: account.accountRef }
     };

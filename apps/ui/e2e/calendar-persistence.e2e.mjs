@@ -6,6 +6,12 @@ const topic = "AI workflows your team can use this week";
 const firstDate = "2099-12-10";
 const secondDate = "2099-12-11";
 
+async function approveFixture(request) {
+  const data = { expectedVersion: 1 };
+  expect((await request.post(publishAsset + "/review", { data })).ok()).toBe(true);
+  expect((await request.post(publishAsset + "/approve", { data })).ok()).toBe(true);
+}
+
 test.use({ timezoneId: "UTC" });
 
 test.beforeEach(async ({ request, context }) => {
@@ -16,6 +22,7 @@ test.beforeEach(async ({ request, context }) => {
 
 test("Calendar blocks unapproved drafts and makes no schedule", async ({ page, request }) => {
   await page.goto("/calendar?brand=brand-1");
+  await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
   await page.getByRole("button", { name: new RegExp(topic) }).click();
   const dialog=page.getByRole("dialog");
   await expect(dialog.getByRole("button",{name:"Save schedule"})).toBeDisabled();
@@ -24,9 +31,9 @@ test("Calendar blocks unapproved drafts and makes no schedule", async ({ page, r
 });
 
 test("Calendar persists schedule, move, cancellation and requeue without a second command", async ({ page,request }) => {
-  await request.post(publishAsset + "/review", { data:{} });
-  await request.post(publishAsset + "/approve", { data:{} });
+  await approveFixture(request);
   await page.goto("/calendar?brand=brand-1");
+  await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
   await page.getByRole("button",{name:"List",exact:true}).click();
   const slot = page.getByRole("dialog");
   await page.getByRole("button", { name: new RegExp(topic) }).click();
@@ -62,9 +69,9 @@ test("Calendar persists schedule, move, cancellation and requeue without a secon
 
 test("Calendar opens on today and shares Malta wall time across all publishing views", async ({ page, request }) => {
   await page.clock.setFixedTime(new Date("2026-12-31T23:15:00Z"));
-  await request.post(publishAsset + "/review", { data:{} });
-  await request.post(publishAsset + "/approve", { data:{} });
+  await approveFixture(request);
   await page.goto("/calendar?brand=brand-1");
+  await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
   const zone = page.getByLabel("Publishing time zone");
   await expect(zone).toBeEnabled();
   await zone.selectOption("Europe/Malta");
@@ -98,9 +105,9 @@ test("Calendar opens on today and shares Malta wall time across all publishing v
 
 test("Calendar rejects both Malta daylight-saving edge times without writing", async ({ page, request }) => {
   await page.clock.setFixedTime(new Date("2026-01-01T10:00:00Z"));
-  await request.post(publishAsset + "/review", { data:{} });
-  await request.post(publishAsset + "/approve", { data:{} });
+  await approveFixture(request);
   await page.goto("/calendar?brand=brand-1");
+  await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
   const zone = page.getByLabel("Publishing time zone");
   await expect(zone).toBeEnabled();
   await zone.selectOption("Europe/Malta");
