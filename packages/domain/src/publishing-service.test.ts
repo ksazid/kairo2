@@ -56,6 +56,8 @@ describe("PublishingService", () => {
     const service = new PublishingService(core, campaigns, reviews, repo, () => new Date("2026-08-14T10:00:00Z"));
     const account = await service.connect("human-1", "brand-1", { channel: "linkedin", accountRef: "page-1", displayName: "Kairo", credentialRef: "vault://1", capabilities: ["publish-text"] });
 
+    await expect(service.schedule("human-1", "brand-1", "campaign-1", "asset-1", { channelAccountId: account.id, contentType: "text", expectedVersion: 1 })).rejects.toThrow("Content Version is stale.");
+    expect(repo.commands.size).toBe(0);
     const immediate = await service.schedule("human-1", "brand-1", "campaign-1", "asset-1", {
       channelAccountId: account.id,
       contentType: "text",

@@ -54,13 +54,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: `Version ${expectedVersion} approved and locked for ${account.displayName}.` });
     }
 
-    if (action === "schedule") {
-      const scheduledFor = timestamp(body?.scheduledFor);
-      if (!scheduledFor || Date.parse(scheduledFor) <= Date.now()) return problem("Choose a future publishing time.");
+    if (action === "schedule" || action === "publish-now") {
+      const scheduledFor = action === "schedule" ? timestamp(body?.scheduledFor) : undefined;
+      if (action === "schedule" && (!scheduledFor || Date.parse(scheduledFor) <= Date.now())) return problem("Choose a future publishing time.");
       const contentType = publishType(entry.asset.format);
       const requiredCapability = contentType === "text" ? "publish-text" : contentType === "image" ? "publish-image" : contentType === "video" ? "publish-video" : "publish-carousel";
       if (!account.capabilities.includes(requiredCapability)) return problem(`${account.displayName} cannot publish this content format.`);
-      const command = await scheduleContentVersion(brandId, campaignId, assetId, { channelAccountId: account.id, contentType, scheduledFor });
+      const command = await scheduleContentVersion(brandId, campaignId, assetId, { channelAccountId: account.id, contentType, expectedVersion, ...(scheduledFor ? { scheduledFor } : {}) });
+      if (action === "publish-now") return NextResponse.json({ message: command.status === "scheduled" ? "Queued for immediate publishing. Kairo will show the result here." : "This content already has a publishing result.", command });
       return NextResponse.json({ message: `Scheduled for ${new Date(command.scheduledFor).toLocaleString("en", { timeZone: "UTC" })} UTC.`, command });
     }
 

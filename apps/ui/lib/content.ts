@@ -29,6 +29,7 @@ export type ContentItem = {
   currentVersion: number;
   rawChannel: "linkedin" | "instagram" | "facebook" | "manual";
   rawContent: string;
+  publishCommand?: PublishCommandView;
 };
 
 const fallbackContent: ContentItem[] = [
@@ -73,7 +74,7 @@ export function contentFallback(): ContentItem[] {
 export function toContentItems(details: CampaignDetailView[], reviews: Record<string, ContentReviewStatusView | null>, commands: PublishCommandView[], mediaPreviews: Record<string, string> = {}): ContentItem[] {
   return details.flatMap((detail) => detail.assets.map(({ asset, versions }, index) => {
     const current = versions.at(-1);
-    const command = commands.filter((item) => item.assetId === asset.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    const command = commands.filter((item) => item.assetId === asset.id && item.versionId === current?.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
     const review = reviews[asset.id];
     const status = statusFor(command, review, current?.id);
     const format = normalizeFormat(asset.format);
@@ -103,8 +104,19 @@ export function toContentItems(details: CampaignDetailView[], reviews: Record<st
       currentVersion: asset.currentVersion,
       rawChannel: asset.channel,
       rawContent: current?.content ?? "",
+      ...(command ? { publishCommand: command } : {}),
     } satisfies ContentItem;
   })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+const publishStatusLabels: Record<PublishCommandView["status"], string> = {
+  scheduled: "Scheduled", dispatching: "Publishing", published: "Published",
+  failed: "Publishing failed", unknown: "Awaiting confirmation",
+  "manual-required": "Publishing needs attention", cancelled: "Publishing cancelled",
+};
+
+export function publishingStatusLabel(command?: PublishCommandView): string | undefined {
+  return command ? publishStatusLabels[command.status] : undefined;
 }
 
 export function captionNeedsSave(rawContent: string, caption: string): boolean {

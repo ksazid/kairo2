@@ -54,6 +54,23 @@ describe("V2 content actions", () => {
     const future = new Date(Date.now() + 3_600_000).toISOString();
     api.scheduleContentVersion.mockResolvedValue({ scheduledFor: future });
     expect((await POST(request("schedule", { channelAccountId: "account-1", scheduledFor: future }))).status).toBe(200);
-    expect(api.scheduleContentVersion).toHaveBeenCalledWith("brand-1", "campaign-1", "asset-1", { channelAccountId: "account-1", contentType: "image", scheduledFor: future });
+    expect(api.scheduleContentVersion).toHaveBeenCalledWith("brand-1", "campaign-1", "asset-1", { channelAccountId: "account-1", contentType: "image", expectedVersion: 2, scheduledFor: future });
   });
+  it("publishes now through the worker queue without a user-supplied time", async () => {
+    api.scheduleContentVersion.mockResolvedValue({ status: "scheduled", scheduledFor: new Date().toISOString() });
+    const response = await POST(request("publish-now", { channelAccountId: "account-1", scheduledFor: "2099-12-01T10:00:00Z" }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ message: expect.stringContaining("Queued for immediate publishing"), command: { status: "scheduled" } });
+    expect(api.scheduleContentVersion).toHaveBeenCalledWith("brand-1", "campaign-1", "asset-1", { channelAccountId: "account-1", contentType: "image", expectedVersion: 2 });
+  });
+
+  it("does not queue a stale version, mismatched account, or unsupported format", async () => {
+    expect((await POST(request("publish-now", { channelAccountId: "account-1", expectedVersion: 1 }))).status).toBe(409);
+    expect((await POST(request("publish-now", { channelAccountId: "other" }))).status).toBe(400);
+    const data = await api.getContentData();
+    api.getContentData.mockResolvedValueOnce({ ...data, channelAccounts: [{ ...account, capabilities: [] }] });
+    expect((await POST(request("publish-now", { channelAccountId: "account-1" }))).status).toBe(400);
+    expect(api.scheduleContentVersion).not.toHaveBeenCalled();
+  });
+
 });

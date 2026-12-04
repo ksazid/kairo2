@@ -79,7 +79,7 @@ export class PublishingService {
     brandId: string,
     campaignId: string,
     assetId: string,
-    input: { channelAccountId: string; contentType: PublishContentType; mediaItems?: PublishMediaItem[]; options?: PublishOptions; scheduledFor?: string },
+    input: { channelAccountId: string; contentType: PublishContentType; mediaItems?: PublishMediaItem[]; options?: PublishOptions; scheduledFor?: string; expectedVersion?: number },
   ) {
     const detail = await this.campaigns.getCampaign(accountId, brandId, campaignId);
     if (!detail) throw new ResourceNotFoundError("Campaign not found");
@@ -87,6 +87,9 @@ export class PublishingService {
     if (!entry) throw new ResourceNotFoundError("Content Asset not found");
     const version = entry.versions.at(-1);
     if (!version) throw new ResourceNotFoundError("Content Version not found");
+    if (input.expectedVersion !== undefined && entry.asset.currentVersion !== input.expectedVersion) {
+      throw new ConcurrencyConflictError("Content Version is stale.");
+    }
     const channel = await this.account(accountId, brandId, input.channelAccountId);
     const approval = await this.reviews.getApprovalForDestination(accountId, brandId, assetId, {
       channel: channel.channel,
