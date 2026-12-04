@@ -238,7 +238,7 @@ function clip(value: string, max: number, field: EvidenceSanitizationIssue["fiel
   return value.slice(0, max).trimEnd();
 }
 
-function canonicalizeHttpUrl(value: unknown): string | undefined {
+export function canonicalizeHttpUrl(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   try {
     const url = new URL(value.trim());

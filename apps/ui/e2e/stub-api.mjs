@@ -54,6 +54,8 @@ let staleClaimDraft = false;
 let uploadComplete = false;
 let uploadReceived = false;
 let queueImmediatePublish = false;
+const initialSources = [{ id: "src-1", type: "website", status: "active", title: "Public website", sourceUrl: "https://example.com/" }];
+let brandSources = initialSources.map(source => ({ ...source }));
 let metricRetryState;
 const zeroDiagnostics = {
   stage: "quality-filter", fetchedCount: 12, scoredCount: 4, qualityFilteredCount: 4,
@@ -77,6 +79,7 @@ function resetState() {
   uploadComplete = false;
   uploadReceived = false;
   queueImmediatePublish = false;
+  brandSources = initialSources.map(source => ({ ...source }));
   metricRetryState = undefined;
   versions = [version];
 }
@@ -187,7 +190,7 @@ function activation(brandId) {
   const sector = confirmedSector ?? (sectorMissing ? null : "ai-technology");
   return {
     brain: sector ? [{ fieldKey: "identity.sector-pack-id", section: "identity", value: sector, state: "confirmed", sourceIds: [], version: 1, updatedAt: "2026-11-24T00:00:00Z" }] : [],
-    sources: [{ id: "src-1", type: "website", status: "active", title: "Public website", sourceUrl: "https://example.com" }],
+    sources: brandSources,
     status: ready ? "ready-for-hunter" : "needs-review",
     hunterReady: ready,
     sectorClassification: { status: sectorMissing ? "needs-confirmation" : "ready", ...(sector ? { sectorPackId: sector } : {}), candidatePackIds: ["ai-technology"], evidenceFieldKeys: ["content.pillars"], sourceIds: ["src-1"], reason: sectorMissing ? "Confirm the suggested Brand sector before running Hunter." : "Owner-confirmed Brand sector." },
@@ -334,8 +337,29 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, activation(brandId).brain[0]);
   }
 
+  if (/\/sources$/.test(path) && req.method === "POST") {
+    const input = await body(req);
+    const url = new URL(input.url);
+    url.hash = "";
+    if (brandSources.some(source => source.sourceUrl === url.href)) return send(res, 409, { detail: "This website is already saved for this Brand. Use its existing source row." });
+    const source = { id: `source-${brandSources.length+1}`, type: "website", status: "active", title: url.hostname, sourceUrl: url.href,
+      updatedAt: "2026-12-04T20:00:00Z" };
+    brandSources.push(source);
+    return send(res, 201, source);
+  }
+  const statusSource = path.match(/\/sources\/([^/]+)\/(enable|disable)$/);
+  if (statusSource && req.method === "POST") {
+    const source = brandSources.find(row => row.id === statusSource[1]);
+    if (!source) return send(res, 404, {});
+    source.status = statusSource[2] === "enable" ? "active" : "disabled";
+    return send(res, 200, source);
+  }
   if (/\/brain\/bootstrap$/.test(path) && req.method === "POST") {
-    return send(res, 200, activation(brandId), { "x-kairo-runtime": "e2e-stub" });
+    const input = await body(req);
+    if (!input.publicReferenceSourceId) return send(res, 200, activation(brandId), { "x-kairo-runtime": "e2e-stub" });
+    const source = brandSources.find(row => row.id === input.publicReferenceSourceId && row.status === "active");
+    const available = !!source && !source.sourceUrl.includes("unavailable");
+    return send(res, 200, { sourceIds: available ? [source.id] : [], generatorStatus: available ? "generated" : "unavailable" });
   }
   if (/\/brain\/activation$/.test(path) && req.method === "GET") return send(res, 200, activation(brandId));
   if (/\/hunter-runs\/latest$/.test(path) && req.method === "GET") {

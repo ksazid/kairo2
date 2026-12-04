@@ -122,16 +122,34 @@ export function projectRuntimeTopics(input?: BrandBrainRuntimeData): DiscoveryTo
 }
 
 export function projectRuntimeSources(input?: BrandBrainRuntimeData): BrandSourceUi[] {
-  return (input?.sources ?? []).map((source) => ({
+  return (input?.sources ?? []).map(projectBrandSource);
+}
+
+export function projectBrandSource(source: BrandBrainActivationInput["sources"][number]): BrandSourceUi {
+  const sourceUrl = source.hasPrivateContent ? undefined : publicSourceLink(source.sourceUrl);
+  return {
     id: source.id,
-    title: source.title?.trim() || host(source.sourceUrl) || `${source.type} source`,
+    title: source.title?.trim() || host(sourceUrl) || `${source.type} source`,
     type: source.type,
     status: source.status,
-    detail: source.sourceUrl ? source.sourceUrl : "Private Brand evidence",
-    synced: input?.updatedAt ? formatTimestamp(input.updatedAt) : "Not synced yet",
-    ...(source.sourceUrl ? { sourceUrl: source.sourceUrl } : {}),
-  }));
+    detail: sourceUrl ?? (source.hasPrivateContent ? "Private Brand evidence" : "No public link available"),
+    synced: source.updatedAt && Number.isFinite(Date.parse(source.updatedAt)) ? formatTimestamp(source.updatedAt) : "Not recorded",
+    ...(sourceUrl ? { sourceUrl } : {}),
+  };
 }
+
+function publicSourceLink(value?: string): string | undefined {
+  try {
+    const url = new URL(value ?? "");
+    const host = url.hostname.toLowerCase();
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return undefined;
+    // Keep evidence links to named public web hosts, not intranet or IP literals.
+    if (!host.includes(".") || /^[0-9.]+$/.test(host) || host === "localhost" || /\.(?:local|localhost|internal|test|invalid)$/.test(host)) return undefined;
+    url.hash = "";
+    return url.href;
+  } catch { return undefined; }
+}
+
 
 export function projectRuntimeLearnings(input?: BrandBrainRuntimeData): BrandLearningUi[] {
   return (input?.intelligenceSnapshot?.performanceMemory ?? []).map((learning) => ({

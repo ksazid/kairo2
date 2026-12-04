@@ -58,4 +58,15 @@ describe("Brand Brain runtime projection", () => {
     expect(projectRuntimeFields(selected).find((field) => field.key === "sector")).toMatchObject({ value: "motorcycles", state: "confirmed", version: 2 });
     expect(projectRuntimeFields({ ...selected, sectorClassification: { ...sectorClassification, status: "conflicting" } }).find((field) => field.key === "sector")?.state).toBe("review");
   });
+  it("does not display a Brand-wide timestamp as source freshness or expose private source links", () => {
+    const rows = projectRuntimeSources({ ...activation, sources: [
+      { id: "absent", type: "website", status: "active", sourceUrl: "https://example.com/" },
+      { id: "private", type: "note", status: "active", sourceUrl: "https://example.com/private", hasPrivateContent: true },
+      { id: "local", type: "website", status: "active", sourceUrl: "http://127.0.0.1/" },
+    ] });
+    expect(rows[0]).toMatchObject({ synced: "Not recorded", sourceUrl: "https://example.com/" });
+    expect(rows[1]).toMatchObject({ detail: "Private Brand evidence" });
+    expect(rows[1]).not.toHaveProperty("sourceUrl");
+    expect(rows[2]).not.toHaveProperty("sourceUrl");
+  });
 });

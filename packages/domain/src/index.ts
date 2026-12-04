@@ -1,3 +1,4 @@
+import { canonicalizeHttpUrl } from "./brand-brain-evidence-sanitizer";
 import type {
   AccountDto,
   BrandBrainFieldDto,
@@ -211,7 +212,7 @@ function prepareKnowledgeSource(input: CreateKnowledgeSourceRequest): PreparedKn
   const title = optionalText(input.title, "title", 200);
 
   if (type === "url" || type === "website") {
-    const sourceUrl = normalizePublicHttpUrl(requiredText(input.url, "url", 2_048), "url");
+    const sourceUrl = canonicalizeHttpUrl(normalizePublicHttpUrl(requiredText(input.url, "url", 2_048), "url"))!;
     if (input.content !== undefined) throw new DomainValidationError("URL source content is fetched only by an approved ingestion worker");
     return { type, status: "active", ...(title ? { title } : {}), sourceUrl };
   }

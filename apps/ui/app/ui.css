@@ -1696,3 +1696,9 @@ main { min-width: 0; margin-left: 218px; }
 .campaign-preview-state.state-partially-published, .campaign-preview-state.state-publishing { color: #e6ba71; border-color: #725637; }
 .campaign-preview-state.state-needs-attention { color: #f18277; border-color: #754040; }
 .campaign-schedule > p { padding: 18px; }
+
+#brand-add-source { margin-block: 0 16px; }
+#brand-add-source input { display: block; width: min(100%, 38rem); margin-block: 6px; padding: 9px 12px; color: inherit; background: transparent; border: 1px solid #728096; border-radius: 6px; }
+#brand-add-source input[aria-invalid="true"] { border-color: #ef767e; }
+#brand-add-source a, .brand-source-list a { text-decoration: underline; overflow-wrap: anywhere; }
+.brand-source-actions small { font-size: .75rem; }
