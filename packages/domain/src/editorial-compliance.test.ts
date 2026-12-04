@@ -21,8 +21,19 @@ describe("editorial limits", () => {
     expect(editorialComplianceFindings(scope, '{"caption":"Use this guide","slides":[{"body":"The November 12 update added a BYOK option"}]}')).toHaveLength(3);
   });
 
+  it.each([
+    "Spend 2 minutes, avoid weeks of unnecessary work.",
+    "Read it in two minutes.",
+    "Use this five-minute checklist.",
+    "Discuss it at your next sync.",
+    "Bring this to the next team check-in at 09:30.",
+    "Revisit at noon.",
+  ])("blocks forbidden timing in %s", (text) => {
+    expect(editorialComplianceFindings(scope, text).map(({ code }) => code)).toEqual(["editorial-date-excluded"]);
+  });
+
   it("allows evergreen instructions and labelled examples without citations or false positives", () => {
-    const good = 'Illustrative example: Compare two entries. Look for each entry’s date and match the summary to its details. Bookmark the checklist.';
+    const good = 'Illustrative example: Compare two entries. Look for each entry’s date and match the summary to its details. Write the next step. Bookmark the checklist.';
     expect(editorialComplianceFindings(scope, good)).toEqual([]);
     expect(editorialComplianceFindings(scope, '{"caption":"Read the entry headed Version 2.4","createdAt":"2026-03-01T10:00:00Z"}')).toEqual([]);
     expect(editorialComplianceFindings(undefined, "November 12: We launched BYOK.")).toEqual([]);

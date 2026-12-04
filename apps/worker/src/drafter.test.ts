@@ -168,6 +168,9 @@ describe("Selected evidence drafting", () => {
     }
     await expect(new DrafterOrchestrator(new Runtime({
       content: "The November 12 update added a BYOK option.", supportingClaimIds: [],
-    })).run(scoped)).rejects.toThrow(/excludes dates/);
+    })).run(scoped)).rejects.toThrow(/excludes them/);
+    await expect(new DrafterOrchestrator(new Runtime({
+      content: "Spend 2 minutes, avoid weeks of unnecessary work. Discuss one question at your next sync.", supportingClaimIds: [],
+    })).run(scoped)).rejects.toThrow(/time references/);
   });
 });
