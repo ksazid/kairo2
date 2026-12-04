@@ -20,9 +20,9 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import type { ExternalInstagramPostLink, PublishCommandView } from "../../../../lib/api";
+import type { ClaimRecoveryOptionsView, ContentReviewStatusView, ExternalInstagramPostLink, PublishCommandView } from "../../../../lib/api";
 import type { ContentItem } from "../../../../lib/content";
-import type { ContentPreviewActionContext, ContentPreviewSnapshot } from "../../../../lib/content-preview";
+import { contentReviewFindings, evidenceLink, type ContentPreviewActionContext, type ContentPreviewSnapshot } from "../../../../lib/content-preview";
 import { captionNeedsSave, contentWithCaption, publishingStatusLabel } from "../../../../lib/content";
 import { fromWallTime, publishingTimeError, readPublishingZone, zonedWallTime } from "../../../../lib/publishing-time";
 import { CarouselStudio } from "./carousel-studio";
@@ -30,7 +30,7 @@ import { CarouselStudio } from "./carousel-studio";
 type LibraryAsset = { id: string; name: string; kind: string; mimeType: string; previewRef?: string; libraryId: string };
 type MediaLibraryResponse = { libraries: Array<{ id: string; name: string; status: string; provider: string }>; assets: LibraryAsset[]; uploadsAvailable?: boolean };
 
-type ContentAction = "save" | "review" | "approve" | "schedule" | "publish-now" | "generate-image" | "link-external-reel";
+type ContentAction = "save" | "review" | "approve" | "schedule" | "publish-now" | "generate-image" | "link-external-reel" | "claim-recovery-options" | "recover-claim";
 
 export function ContentPreviewClient({ item: serverItem, brandName = "Brand", authenticated, actionContext: serverContext, externalPost }: { item: ContentItem; brandName?: string; authenticated: boolean; actionContext?: ContentPreviewActionContext; externalPost?: ExternalInstagramPostLink | null }) {
   const router = useRouter();
@@ -62,6 +62,9 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     setScheduledFor(zonedWallTime(new Date(Date.now() + 60 * 60 * 1000), zone));
   }, [publishingBrand]);
   const [reviewFindings, setReviewFindings] = useState(actionContext?.findings ?? []);
+  const [recovery, setRecovery] = useState<ClaimRecoveryOptionsView | null>(null);
+  const [recoveryChoice, setRecoveryChoice] = useState("");
+  const staleClaimBlocks = reviewFindings.some(({ code, severity }) => code === "stale-evidence" && severity === "hard-fail");
   const [mediaLibrary, setMediaLibrary] = useState<MediaLibraryResponse | null>(null);
   const [selectedMedia, setSelectedMedia] = useState<string[]>([]);
   const [mediaLoading, setMediaLoading] = useState(false);
@@ -149,6 +152,8 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     if (!preserveCaption) setCaption(nextItem.caption);
     setReviewStatus(context?.reviewStatus ?? null);
     setReviewFindings(context?.findings ?? []);
+    setRecovery(null);
+    setRecoveryChoice("");
     setApproved(nextItem.status === "published" || nextItem.status === "scheduled" || Boolean(context?.approved));
     setAccountId((current) => context?.approvedAccountId ??
       (context?.eligibleAccounts.some(({ id }) => id === current) ? current : context?.eligibleAccounts[0]?.id ?? ""));
@@ -220,14 +225,23 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action, brandId: actionContext.brandId, campaignId: item.campaignId, assetId: item.id, expectedVersion: item.currentVersion, ...extra }),
     });
-    const result = await response.json().catch(() => null) as { message?: string; error?: string; version?: number; command?: PublishCommandView; link?: ExternalInstagramPostLink; review?: { status?: typeof reviewStatus; truth?: { findings?: Array<{message:string}> }; critic?: { findings?: Array<{message:string}> } } } | null;
+    const result = await response.json().catch(() => null) as { message?: string; error?: string; version?: number; recovery?: ClaimRecoveryOptionsView; command?: PublishCommandView; link?: ExternalInstagramPostLink; review?: ContentReviewStatusView["review"] } | null;
     if (response.status === 409) {
       requireLatest("This content changed in another tab or session. Load the latest version before continuing.");
       return;
     }
     if (!response.ok) throw new Error(result?.error ?? "Kairo could not update this content.");
-    if ((action === "save" || action === "generate-image") && !(await bindAppendedVersion(result?.version, action !== "save" && copyChanged))) return;
-    if (action === "review") { setReviewStatus(result?.review?.status ?? null); setReviewFindings([...(result?.review?.truth?.findings ?? []), ...(result?.review?.critic?.findings ?? [])].map(finding => finding.message)); }
+    if (action === "claim-recovery-options") {
+      if (result?.recovery?.version !== item.currentVersion) {
+        requireLatest("Content changed before the recovery options loaded. Load the latest version to continue.");
+        return;
+      }
+      setRecovery(result.recovery);
+      setRecoveryChoice("");
+      return;
+    }
+    if ((action === "save" || action === "generate-image" || action === "recover-claim") && !(await bindAppendedVersion(result?.version, action === "generate-image" && copyChanged))) return;
+    if (action === "review") { setReviewStatus(result?.review?.status ?? null); setReviewFindings(contentReviewFindings(result?.review)); }
     if (action === "approve") {
       setApproved(true);
       setSnapshot((current) => ({ ...current, actionContext: current.actionContext ? { ...current.actionContext, approved: true, approvedAccountId: accountId } : undefined }));
@@ -361,7 +375,22 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       </aside>
     </div>
 
-    {authenticated && (reviewFindings.length > 0 || missingMedia || !accountId || copyChanged || (item.format === "reel" && !approved)) ? <section aria-label="Required changes" className="content-review-findings"><h2>Before approval</h2><ul>{reviewFindings.map((finding,index) => <li key={index}>{finding}</li>)}{missingMedia ? <li>Production media is missing. Choose approved media from the Brand library to complete this post.</li> : null}{!accountId ? <li>Connect a publishing account in Settings before approving.</li> : null}{copyChanged ? <li>Save the cleaned caption as a new version, then run readiness review.</li> : null}</ul>{(missingMedia || item.format === "reel") && item.format !== "carousel" && actionContext && !approved ? <div className="content-media-picker"><button type="button" disabled={mediaLoading || pending} onClick={() => void openMediaLibrary()}><ImagePlus aria-hidden="true"/>{mediaLoading ? "Loading media…" : missingMedia ? "Choose media" : "Replace video"}</button><label>Upload an approved {mediaKind}<input aria-label={`Upload an approved ${mediaKind}`} type="file" accept={mediaKind === "video" ? "video/mp4" : "image/jpeg,image/png,image/webp"} disabled={mediaLoading || pending} onChange={(event) => void uploadMedia(event.target.files?.[0])}/></label>{mediaLibrary ? <><p>{mediaLibrary.assets.length ? `Select production ${mediaKind}${mediaLibrary.assets.length === 1 ? "" : "s"} from the Brand library.` : `No indexed ${mediaKind} assets are available in the Brand library.`}</p><div role="group" aria-label="Production media library">{mediaLibrary.assets.filter((asset) => asset.kind === mediaKind && asset.previewRef).map((asset) => <label key={asset.id}><input type="checkbox" checked={selectedMedia.includes(asset.id)} disabled={mediaLoading || pending} onChange={(event) => setSelectedMedia((current) => event.target.checked ? [...current, asset.id] : current.filter((id) => id !== asset.id))}/>{asset.previewRef ? (mediaKind === "video" ? <video src={asset.previewRef} preload="metadata" aria-label={asset.name}/> : <img src={asset.previewRef} alt=""/>) : null}<span>{asset.name}</span></label>)}</div>{mediaLibrary.libraries.length === 0 ? <small>No media libraries are configured. Upload approved media or connect Google Drive from Settings.</small> : null}{mediaLibrary.assets.some((asset) => asset.kind === mediaKind && asset.previewRef) ? <button type="button" disabled={mediaLoading || pending || selectedMedia.length === 0 || (mediaKind === "video" ? selectedMedia.length !== 1 : selectedMedia.length > 12)} onClick={() => void attachMedia()}>{mediaLoading ? "Attaching…" : `Attach ${selectedMedia.length || "selected"} ${mediaKind}${selectedMedia.length === 1 ? "" : "s"}`}</button> : null}</> : null}{mediaLibrary?.uploadsAvailable === false ? <small>Private media uploads are unavailable right now.</small> : null}</div> : null}</section> : null}
+    {authenticated && (reviewFindings.length > 0 || missingMedia || !accountId || copyChanged || (item.format === "reel" && !approved)) ? <section aria-label="Required changes" className="content-review-findings"><h2>Before approval</h2><ul>{reviewFindings.map((finding,index) => <li key={`${finding.code ?? "finding"}:${finding.claimId ?? index}:${index}`}><strong>{finding.severity === "advisory" ? "Suggestion" : finding.severity ? "Blocks approval" : "Review finding"}:</strong> {finding.message}{finding.evidence ? <div><p>{finding.evidence.text}</p><small>Evidence freshness: {finding.evidence.freshness}.{finding.code === "stale-evidence" ? " An exact expiry date was not recorded." : ""}</small>{finding.evidence.sources.length ? <ul aria-label="Recorded sources">{finding.evidence.sources.map((source,index) => {const link = evidenceLink(source.sourceUrl);return <li key={`${source.sourceUrl}:${index}`}>{link ? <a href={link} target="_blank" rel="noopener noreferrer">{source.sourceTitle}</a> : <span>{source.sourceTitle}</span>}{source.publishedAt ? <> · Published <time dateTime={source.publishedAt}>{source.publishedAt.slice(0,10)}</time></> : null} · Retrieved <time dateTime={source.retrievedAt}>{source.retrievedAt.slice(0,10)}</time></li>;})}</ul> : null}</div> : null}</li>)}{missingMedia ? <li>Production media is missing. Choose approved media from the Brand library to complete this post.</li> : null}{!accountId ? <li>Connect a publishing account in Settings before approving.</li> : null}{copyChanged ? <li>Save the cleaned caption as a new version, then run readiness review.</li> : null}</ul>{(missingMedia || item.format === "reel") && item.format !== "carousel" && actionContext && !approved ? <div className="content-media-picker"><button type="button" disabled={mediaLoading || pending} onClick={() => void openMediaLibrary()}><ImagePlus aria-hidden="true"/>{mediaLoading ? "Loading media…" : missingMedia ? "Choose media" : "Replace video"}</button><label>Upload an approved {mediaKind}<input aria-label={`Upload an approved ${mediaKind}`} type="file" accept={mediaKind === "video" ? "video/mp4" : "image/jpeg,image/png,image/webp"} disabled={mediaLoading || pending} onChange={(event) => void uploadMedia(event.target.files?.[0])}/></label>{mediaLibrary ? <><p>{mediaLibrary.assets.length ? `Select production ${mediaKind}${mediaLibrary.assets.length === 1 ? "" : "s"} from the Brand library.` : `No indexed ${mediaKind} assets are available in the Brand library.`}</p><div role="group" aria-label="Production media library">{mediaLibrary.assets.filter((asset) => asset.kind === mediaKind && asset.previewRef).map((asset) => <label key={asset.id}><input type="checkbox" checked={selectedMedia.includes(asset.id)} disabled={mediaLoading || pending} onChange={(event) => setSelectedMedia((current) => event.target.checked ? [...current, asset.id] : current.filter((id) => id !== asset.id))}/>{asset.previewRef ? (mediaKind === "video" ? <video src={asset.previewRef} preload="metadata" aria-label={asset.name}/> : <img src={asset.previewRef} alt=""/>) : null}<span>{asset.name}</span></label>)}</div>{mediaLibrary.libraries.length === 0 ? <small>No media libraries are configured. Upload approved media or connect Google Drive from Settings.</small> : null}{mediaLibrary.assets.some((asset) => asset.kind === mediaKind && asset.previewRef) ? <button type="button" disabled={mediaLoading || pending || selectedMedia.length === 0 || (mediaKind === "video" ? selectedMedia.length !== 1 : selectedMedia.length > 12)} onClick={() => void attachMedia()}>{mediaLoading ? "Attaching…" : `Attach ${selectedMedia.length || "selected"} ${mediaKind}${selectedMedia.length === 1 ? "" : "s"}`}</button> : null}</> : null}{mediaLibrary?.uploadsAvailable === false ? <small>Private media uploads are unavailable right now.</small> : null}</div> : null}</section> : null}
+    {authenticated && staleClaimBlocks && !approved ? <section className="content-review-findings" aria-label="Fix stale claim">
+      <h2>Fix stale claims</h2>
+      {item.format !== "image" ? <p>This draft uses Studio media. Review the recorded source and update the underlying slides or video before requesting approval; changing the caption alone is not enough.</p> : <>
+        <p>Start a new version with a supported claim already in this research, or start with copy that makes no factual claim. The old version is kept.</p>
+        {copyChanged ? <p>Save your current caption and run readiness again before using recovery.</p> : null}
+        {recovery?.version !== item.currentVersion ? <button type="button" disabled={pending || copyChanged} onClick={() => void run("claim-recovery-options")}>See recovery options</button> : <>
+          <fieldset disabled={pending || copyChanged}><legend>Choose the basis of the new draft</legend>
+            <label><input type="radio" name="claim-recovery" checked={recoveryChoice === "remove"} onChange={() => setRecoveryChoice("remove")}/> Start a draft without factual claims</label>
+            {recovery.replacements.map((claim) => <label key={claim.id}><input type="radio" name="claim-recovery" checked={recoveryChoice === "replace:" + claim.id} onChange={() => setRecoveryChoice("replace:" + claim.id)}/> {claim.text}</label>)}
+          </fieldset>
+          <p>Recovery replaces the old copy.{recovery.clearsMedia ? " It also detaches the old media, which may contain the claim; the files stay in the Brand library." : ""} Nothing is approved or published automatically.</p>
+          <button type="button" disabled={pending || copyChanged || !recoveryChoice} onClick={() => void run("recover-claim", recoveryChoice === "remove" ? { mode: "remove" } : { mode: "replace", claimId: recoveryChoice.slice("replace:".length) })}>Create recovery version</button>
+        </>}
+      </>}
+    </section> : null}
     {authenticated && actionContext && item.status === "published" && item.channel === "Instagram" ? <section className="content-review-findings" aria-label="Campaign companion"><h2>Carousel companion</h2><p>Create a new carousel within this campaign and its reviewed Claim lineage.</p><textarea aria-label="Companion caption" value={companionCaption} onChange={event => setCompanionCaption(event.target.value)} placeholder="Write the carousel caption" maxLength={5000}/><button type="button" disabled={pending || !companionCaption.trim()} onClick={() => startTransition(async () => { try { setError(""); const response = await fetch("/api/content/companion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ brandId: actionContext.brandId, campaignId: item.campaignId, caption: companionCaption }) }); const result = await response.json() as { assetId?: string; error?: string }; if (!response.ok || !result.assetId) throw new Error(result.error ?? "Carousel creation failed."); router.push(`/content/${encodeURIComponent(item.campaignId)}/${encodeURIComponent(result.assetId)}?brand=${encodeURIComponent(actionContext.brandId)}`); } catch (failure) { setError(failure instanceof Error ? failure.message : "Carousel creation failed."); } })}>Create carousel companion</button>{error ? <p role="alert">{error}</p> : null}</section> : null}
     {authenticated && actionContext && item.format === "carousel" && !scheduled && item.status !== "published" ? <CarouselStudio key={item.currentVersion} brandId={actionContext.brandId} campaignId={item.campaignId} assetId={item.id} onImages={setCarouselImages}/> : null}
     {authenticated && actionContext && item.format === "reel" && item.channel === "Instagram" ? <section className="content-review-findings" aria-label="Existing Instagram post"><h2>Existing Instagram Reel</h2>{linkedPost ? <><a href={linkedPost.published_url} target="_blank" rel="noopener noreferrer">View the linked Reel</a><p>Published through Meta. Kairo has recorded the link; performance metrics are unavailable until external post sync is connected.</p></> : <><p>Already posted through Meta? Link the live Reel here to avoid publishing it twice.</p><label>Instagram Reel URL <input type="url" value={externalUrl} onChange={event => setExternalUrl(event.target.value)} placeholder="https://www.instagram.com/reel/…/"/></label><button type="button" disabled={pending || !/^https:\/\/(?:www\.)?instagram\.com\/(?:[A-Za-z0-9._]+\/)?reel\/[A-Za-z0-9_-]+\/?$/.test(externalUrl.trim())} onClick={() => run("link-external-reel", { publishedUrl: externalUrl, channelAccountId: accountId })}>Link existing Reel</button></>}</section> : null}

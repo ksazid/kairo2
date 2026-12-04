@@ -4,7 +4,12 @@ export type ReviewStatus = "review" | "revision-required" | "passed" | "archived
 export type TruthFindingCode = "unsupported-factual-claim" | "fabricated-first-person" | "stale-evidence" | "missing-attribution" | "prohibited-brand-language";
 export interface ContentScope { workspaceId: string; brandId: string; campaignId: string; assetId: string; versionId: string; version: number }
 export interface ClaimUse { claimId: string; factual: boolean; supported: boolean; fresh: boolean; firstPerson: boolean; brandAuthorized: boolean; attributionRequired: boolean; attributionPresent: boolean }
-export interface TruthFinding { code: TruthFindingCode; severity: "hard-fail"; claimId?: string; message: string }
+export interface ReviewClaimEvidence {
+  text: string;
+  freshness: "fresh" | "aging" | "stale" | "unknown";
+  sources: Array<{ sourceUrl: string; sourceTitle: string; publishedAt?: string; retrievedAt: string }>;
+}
+export interface TruthFinding { code: TruthFindingCode; severity: "hard-fail"; claimId?: string; message: string; evidence?: ReviewClaimEvidence }
 export interface TruthGateResult extends ContentScope { passed: boolean; findings: TruthFinding[] }
 export interface CriticFinding { code: string; severity: "advisory" | "revision"; message: string }
 export interface CriticResult { passed: boolean; score: number; findings: CriticFinding[] }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { appendedContentVersion } from "../../../../lib/content-preview";
-import { approveContentVersion, generateContentImage, getContentData, linkExternalInstagramPost, reviewContentVersion, saveContentVersion, scheduleContentVersion } from "../../../../lib/api";
+import { approveContentVersion, contentClaimRecoveryOptions, generateContentImage, getContentData, linkExternalInstagramPost, recoverContentClaim, reviewContentVersion, saveContentVersion, scheduleContentVersion } from "../../../../lib/api";
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
@@ -19,6 +19,19 @@ export async function POST(request: Request) {
       const detail = await saveContentVersion(brandId, campaignId, assetId, { expectedVersion, content });
       const version = appendedContentVersion(detail, campaignId, assetId, expectedVersion);
       return NextResponse.json({ message: version ? `Version ${version} saved.` : "Content saved.", version });
+    }
+
+    if (action === "claim-recovery-options") {
+      const recovery = await contentClaimRecoveryOptions(brandId, campaignId, assetId, expectedVersion);
+      return NextResponse.json({ recovery }, { headers: { "cache-control": "private, no-store" } });
+    }
+    if (action === "recover-claim") {
+      const mode = body?.mode;
+      const claimId = text(body?.claimId, 200);
+      if (mode !== "remove" && (mode !== "replace" || !claimId)) return problem("Choose how to recover this claim.");
+      const detail = await recoverContentClaim(brandId, campaignId, assetId, { expectedVersion, mode, ...(mode === "replace" ? { claimId } : {}) });
+      const version = appendedContentVersion(detail, campaignId, assetId, expectedVersion);
+      return NextResponse.json({ message: "Recovery draft saved as a new version. Review the new copy before approval.", version });
     }
 
     if (action === "review") {

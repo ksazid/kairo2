@@ -1,8 +1,11 @@
 import { publicCopyFindings } from "./publishable-copy";
 import { randomUUID } from "node:crypto";
-import { ConcurrencyConflictError, ResourceNotFoundError } from "./index";
+import { ConcurrencyConflictError, DomainValidationError, ResourceNotFoundError } from "./index";
 import type { CampaignRepository } from "./campaign-service";
+import { appendContentVersion } from "./campaign";
+import { buildClaimRecovery, claimRecoveryChoices, type ClaimRecoveryChoice } from "./claim-recovery";
 import type { ResearchRepository } from "./research-service";
+import type { ResearchDossier } from "./research";
 import { reviewableVideoProjectContent } from "./video-project";
 import {
   approveContentVersion,
@@ -13,6 +16,7 @@ import {
   type ContentApproval,
   type ContentReview,
   type CriticResult,
+  type TruthFinding,
 } from "./review";
 
 export interface ReviewRepository {
@@ -84,6 +88,7 @@ export class ReviewService {
       version: version.version,
     };
     const truth = evaluateTruthGate({ ...scope, claimUses, prohibitedBrandLanguage: [] });
+    truth.findings = explainClaimFindings(truth.findings, bundle.research);
     const requestedAt = this.now().toISOString();
     if (!truth.passed) {
       return this.reviews.saveReview(accountId, {
@@ -162,6 +167,47 @@ export class ReviewService {
     );
   }
 
+  async claimRecoveryOptions(accountId: string, brandId: string, campaignId: string, assetId: string, expectedVersion: number) {
+    const scope = await this.recoveryScope(accountId, brandId, campaignId, assetId, expectedVersion);
+    const choices = claimRecoveryChoices(scope);
+    if (!choices) throw new DomainValidationError("This draft does not have a supported claim-recovery workflow.");
+    return { version: scope.parent.version, ...choices };
+  }
+
+  async recoverClaims(accountId: string, brandId: string, campaignId: string, assetId: string, expectedVersion: number, choice: ClaimRecoveryChoice) {
+    const scope = await this.recoveryScope(accountId, brandId, campaignId, assetId, expectedVersion);
+    const proposed = buildClaimRecovery(scope, choice);
+    return this.campaigns.appendVersion(accountId, brandId, campaignId, assetId, expectedVersion, (asset, parent) => {
+      if (parent.id !== scope.parent.id) throw new ConcurrencyConflictError("Content Version is stale");
+      return appendContentVersion({
+        id: randomUUID(), asset, parent, expectedVersion, ...proposed,
+        actor: "user", action: "manual-edit", libraryAssetRefs: [], createdAt: this.now().toISOString(),
+      });
+    });
+  }
+
+  private async recoveryScope(accountId: string, brandId: string, campaignId: string, assetId: string, expectedVersion: number) {
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw new DomainValidationError("A current content version is required.");
+    const detail = await this.campaigns.getCampaign(accountId, brandId, campaignId);
+    if (!detail) throw new ResourceNotFoundError("Campaign not found");
+    const entry = detail.assets.find(({ asset }) => asset.id === assetId);
+    const parent = entry?.versions.at(-1);
+    if (!entry || !parent) throw new ResourceNotFoundError("Content Version not found");
+    if (entry.asset.currentVersion !== expectedVersion || parent.version !== expectedVersion) throw new ConcurrencyConflictError("Content Version is stale");
+    const [bundle, review, approvals] = await Promise.all([
+      this.research.getIdeaBundle(accountId, brandId, detail.campaign.ideaId),
+      this.reviews.getLatestReview(accountId, brandId, assetId),
+      this.reviews.listApprovals(accountId, brandId, assetId),
+    ]);
+    if (!bundle?.research) throw new ResourceNotFoundError("Campaign Research not found");
+    if (review?.versionId !== parent.id || review.status !== "revision-required" ||
+      !review.truth.findings.some(({ code, claimId }) => code === "stale-evidence" && claimId && parent.supportingClaimIds.includes(claimId)) ||
+      approvals.some(({ versionId }) => versionId === parent.id)) {
+      throw new DomainValidationError("Claim recovery requires an unapproved version with a blocking freshness finding.");
+    }
+    return { campaign: detail.campaign, asset: entry.asset, parent, dossier: bundle.research };
+  }
+
   async status(accountId: string, brandId: string, assetId: string) {
     const [review, allApprovals] = await Promise.all([
       this.reviews.getLatestReview(accountId, brandId, assetId),
@@ -170,4 +216,23 @@ export class ReviewService {
     const approvals = review ? allApprovals.filter((item) => item.versionId === review.versionId) : [];
     return { review, approval: approvals[0] ?? null, approvals };
   }
+}
+
+
+/** Snapshot what the gate actually evaluated. Research stores source dates and a
+ * freshness label, not a claim expiry timestamp; never derive one from retrieval. */
+export function explainClaimFindings(findings: TruthFinding[], dossier: ResearchDossier): TruthFinding[] {
+  const claims = new Map(dossier.claims.map((claim) => [claim.id, claim]));
+  const evidence = new Map(dossier.evidence.map((source) => [source.id, source]));
+  return findings.map((finding) => {
+    const claim = finding.claimId ? claims.get(finding.claimId) : undefined;
+    if (!claim) return finding;
+    const sources = claim.evidenceIds.flatMap((id) => {
+      const row = evidence.get(id);
+      if (!row) return [];
+      const { sourceUrl, sourceTitle, publishedAt, retrievedAt } = row;
+      return [{ sourceUrl, sourceTitle, ...(publishedAt ? { publishedAt } : {}), retrievedAt }];
+    });
+    return { ...finding, evidence: { text: claim.text, freshness: claim.freshness, sources } };
+  });
 }

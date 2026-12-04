@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ExternalIdentity } from "@kairo/contracts";
 import type { IdentityVerifier } from "./auth";
 import { buildApp } from "./app";
@@ -77,5 +77,60 @@ describe("VS-06 Review API", () => {
     const currentStatus = await app.inject({ method: "GET", url: `/api/v1/brands/${brand}/assets/${asset.id}/review-status`, headers });
     expect(currentStatus.json()).toMatchObject({ review: { version: 2 }, approval: null, approvals: [] });
     await app.close();
+  });
+  it("recovers a stale claim on a fresh version without mutating its research or approval", async () => {
+    const store = new MemoryKairoRepository();
+    const research = new MemoryResearchRepository(store);
+    const campaigns = new MemoryCampaignRepository(store);
+    const reviews = new MemoryReviewRepository(store);
+    const critic = vi.fn(async () => ({ passed: true, score: 90, findings: [] }));
+    const app = buildApp({ store, researchStore: research, campaignStore: campaigns, reviewStore: reviews, criticEvaluator: { evaluate: critic }, identityVerifier: new Verifier() });
+    try {
+      const headers = { authorization: "Bearer test:alice" };
+      async function post(url: string, payload: object) { return app.inject({ method: "POST", url, headers, payload }); }
+      const brand = (await post("/api/v1/workspaces", { workspaceName: "Studio", brandName: "Kairo" })).json().brand.id;
+      const base = `/api/v1/brands/${brand}`;
+      const idea = (await post(`${base}/ideas`, { title: "Evidence", premise: "Explain" })).json().id;
+      await research.seedReadyBundle(idea);
+      const realRead = research.getIdeaBundle.bind(research);
+      vi.spyOn(research, "getIdeaBundle").mockImplementation(async (...args) => {
+        const bundle = await realRead(...args);
+        if (!bundle?.research) return bundle;
+        const archive = bundle.research.claims[0]!;
+        bundle.research.claims = [
+          { ...archive, freshness: "stale", text: "The service costs ten euros." },
+          { ...archive, id: "fresh-claim", text: "The current price list separates labour from parts.", evidenceIds: ["fresh-evidence"] },
+        ];
+        bundle.research.evidence.push({ id: "fresh-evidence", sourceUrl: "https://example.com/current", sourceTitle: "Current price list", retrievedAt: "2026-09-10T08:00:00Z" });
+        bundle.angles = bundle.angles.map((angle) => ({ ...angle, supportingClaimIds: [archive.id, "fresh-claim"] }));
+        return bundle;
+      });
+      expect((await post(`${base}/ideas/${idea}/angles/angle-1/select`, { expectedVersion: 1 })).statusCode).toBe(200);
+      const campaign = (await post(`${base}/campaigns`, { ideaId: idea, name: "Campaign", objective: "Educate" })).json();
+      const asset = (await post(`${base}/campaigns/${campaign.id}/assets`, { channel: "linkedin", format: "text", audience: "Owners", topic: "Price lists", hookType: "question", cta: "Save this", content: "The service costs ten euros." })).json().assets[0].asset;
+      const path = `${base}/campaigns/${campaign.id}/assets/${asset.id}`;
+      const review = (version: number) => post(`${path}/review`, { expectedVersion: version, brandContextVersion: `${brand}@1`, revisionCycle: 0 });
+      const approve = (version: number) => post(`${path}/approve`, { expectedVersion: version, destination: { channel: "linkedin", accountRef: "company-page" } });
+      const rejected = await review(1);
+      expect(rejected.statusCode).toBe(201);
+      expect(rejected.json()).toMatchObject({ status: "revision-required", truth: { findings: [expect.objectContaining({ code: "stale-evidence", evidence: { text: "The service costs ten euros.", freshness: "stale", sources: [expect.objectContaining({ sourceTitle: "Report" })] } })] } });
+      expect(critic).not.toHaveBeenCalled();
+      expect((await approve(1)).statusCode).toBeGreaterThanOrEqual(400);
+      const options = await app.inject({ url: `${path}/claim-recovery?expectedVersion=1`, headers });
+      expect(options.json()).toMatchObject({ version: 1, replacements: [{ id: "fresh-claim" }] });
+      const foreign = await app.inject({ method: "POST", url: `${path}/claim-recovery`, headers: { authorization: "Bearer test:other" }, payload: { expectedVersion: 1, mode: "remove" } });
+      expect(foreign.statusCode).toBe(404);
+      expect((await post(`${path}/claim-recovery`, { expectedVersion: 1, mode: "replace", claimId: "claim-1" })).statusCode).toBeGreaterThanOrEqual(400);
+      const recovery = await post(`${path}/claim-recovery`, { expectedVersion: 1, mode: "replace", claimId: "fresh-claim" });
+      expect(recovery.statusCode).toBe(201);
+      const [old, next] = recovery.json().assets[0].versions;
+      expect(old).toMatchObject({ version: 1, content: "The service costs ten euros." });
+      expect(next).toMatchObject({ version: 2, parentVersionId: old.id, supportingClaimIds: ["fresh-claim"], libraryAssetRefs: [] });
+      expect(next.content).not.toMatch(/ten euros/);
+      expect((await post(`${path}/claim-recovery`, { expectedVersion: 1, mode: "remove" })).statusCode).toBe(409);
+      expect((await approve(2)).statusCode).toBeGreaterThanOrEqual(400);
+      expect((await review(2)).json()).toMatchObject({ version: 2, status: "passed" });
+      expect((await approve(2)).json()).toMatchObject({ version: 2, versionId: next.id });
+    } finally { await app.close(); }
   });
 });
