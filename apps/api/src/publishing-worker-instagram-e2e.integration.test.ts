@@ -4,6 +4,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectChannelAccount, createPublishCommand } from "@kairo/domain/publishing";
 import type { ContentApproval } from "@kairo/domain/review";
 import { DeterministicPublishingWorker, PublishingJobRunner } from "@kairo/worker/publishing";
+import { InstagramMetricCollector } from "@kairo/worker/instagram-insights";
+import { PerformanceCollectionWorker } from "@kairo/worker/performance";
+import { InstagramMetricCollectionRunner, PgMetricCollectionJobStore } from "./instagram-metric-runner";
 import { InstagramProfessionalAdapter } from "@kairo/worker/publishing-adapters";
 import { PgEncryptedChannelCredentialVault } from "./instagram-connection-postgres";
 import { PgKairoRepository } from "./postgres-store";
@@ -110,6 +113,47 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
     const attempt = await pool.query("select status,failure_code,external_post_id from publish_attempts where command_id='cmd'");
     expect(attempt.rows[0]).toMatchObject({ status: "failed", failure_code: "provider-http-500", external_post_id: null });
     expect((await pool.query("select count(*)::int count from published_posts where publish_command_id='cmd'")).rows[0]?.count).toBe(0);
+  });
+
+  it.each([
+    { label: "missing Insights scope on shared token", code: 10, separate: false, rotated: false, status: "connected" },
+    { label: "rejected analytics-only token", code: 190, separate: true, rotated: false, status: "connected" },
+    { label: "rejected shared token", code: 190, separate: false, rotated: false, status: "reconnect-required" },
+    { label: "stale rejection after reconnect", code: 190, separate: false, rotated: true, status: "connected" },
+  ])("keeps analytics settlement isolated: $label", async ({ code, separate, rotated, status }) => {
+    const seeded = await seedCarousel(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/media_publish")) return jsonResponse({ id: "ig-post-1" });
+      if (url.includes("?fields=permalink")) return jsonResponse({ permalink: "https://www.instagram.com/p/kairo-e2e/" });
+      const body = JSON.parse(String(init?.body));
+      return jsonResponse({ id: body.is_carousel_item ? "child-" + body.image_url.split("/").pop() : "parent" });
+    });
+    const row = (await pool.query("select workspace_id, brand_id from channel_accounts where id='ca'")).rows[0];
+    const vault = new PgEncryptedChannelCredentialVault(pool, encryptionKey);
+    const insightsRef = separate ? "meta-instagram:insights:vs63-e2e" : seeded.credentialRef;
+    if (separate) await vault.store(row.workspace_id, row.brand_id, insightsRef, "insights-token");
+    await pool.query("update channel_accounts set insights_credential_ref=$1 where id='ca'", [insightsRef]);
+    expect(await seeded.runner.runOnce()).toBe(true);
+    const replacement = "meta-instagram-login:replacement";
+    if (rotated) await vault.store(row.workspace_id, row.brand_id, replacement, "renewed-token");
+    const collector = new InstagramMetricCollector(vault, "v24.0", async (_input, req) => {
+      expect(new Headers(req?.headers).get("authorization")).toBe(separate ? "Bearer insights-token" : "Bearer test-page-token");
+      if (rotated) await pool.query("update channel_accounts set credential_ref=$1,insights_credential_ref=$1 where id='ca'", [replacement]);
+      return new Response(JSON.stringify({ error: { code } }), { status: 400 });
+    });
+    const metrics = new InstagramMetricCollectionRunner(
+      new PgMetricCollectionJobStore(pool),
+      new PerformanceCollectionWorker([collector]),
+      "worker-insights-e2e",
+      90,
+      () => new Date("2026-08-17T05:10:00.000Z"),
+    );
+    expect(await metrics.runOnce()).toBe(true);
+    expect((await pool.query("select status,unavailable_reason from metric_collection_jobs where collection_window='1h'")).rows)
+      .toEqual([{ status: "unavailable", unavailable_reason: "permission-required" }]);
+    expect((await pool.query("select status,credential_ref from channel_accounts where id='ca'")).rows)
+      .toEqual([{ status, credential_ref: rotated ? replacement : seeded.credentialRef }]);
+    expect((await pool.query("select count(*)::int as count from published_posts")).rows[0].count).toBe(1);
   });
 
   async function seedCarousel(fetchImpl: FetchLike) {

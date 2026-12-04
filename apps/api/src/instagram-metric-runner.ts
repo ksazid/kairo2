@@ -205,14 +205,17 @@ export class PgMetricCollectionJobStore implements MetricCollectionJobStore {
           `update metric_collection_jobs set status='unavailable',completed_at=$2,lease_owner=null,lease_expires_at=null,unavailable_reason=$3 where id=$1 and status='running'`,
           [claimed.job.id, at, result.reason],
         );
-        if (result.reason === "permission-required")
+        // Insights may use a different credential from the publisher. A stale
+        // job must not disconnect a reauthorized account even with a token error.
+        if (result.reason === "permission-required" && result.credentialRejected)
           await client.query(
-            `update channel_accounts set status='reconnect-required',last_verified_at=$4 where workspace_id=$1 and brand_id=$2 and channel='instagram' and account_ref=$3 and status='connected'`,
+            `update channel_accounts set status='reconnect-required',last_verified_at=$4 where workspace_id=$1 and brand_id=$2 and channel='instagram' and account_ref=$3 and status='connected' and credential_ref=$5 and insights_credential_ref=$5`,
             [
               claimed.job.workspaceId,
               claimed.job.brandId,
               claimed.job.accountRef,
               at,
+              claimed.job.credentialRef,
             ],
           );
       } else {
