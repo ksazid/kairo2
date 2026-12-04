@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captionNeedsSave, contentFallback, contentPreviewHref, contentWithCaption, filterContent, toContentItems } from "./content";
+import { captionNeedsSave, contentFallback, contentPreviewHref, contentWithCaption, filterContent, publishingStatusLabel, toContentItems } from "./content";
 import type { CampaignDetailView, ContentReviewStatusView, PublishCommandView } from "./api";
 
 describe("Kairo UI v2 Content behavior", () => {
@@ -70,6 +70,13 @@ describe("Kairo UI v2 Content behavior", () => {
     }] as CampaignDetailView[];
     const reviews: Record<string, ContentReviewStatusView> = { asset: { review: { versionId: "version", status: "review" }, approval: null } };
     const commands = [] as PublishCommandView[];
+    const failed = { assetId: "asset", versionId: "version", scheduledFor: "2026-08-03T00:00:00Z", createdAt: "2026-08-02T10:00:00Z", status: "failed", failureReason: "provider-media-rejected" } as const;
+    const queuedForOtherVersion = { ...failed, versionId: "older-version", status: "scheduled", createdAt: "2026-08-02T11:00:00Z" } as const;
+    const [tracked] = toContentItems(details, reviews, [failed, queuedForOtherVersion]);
+    expect(tracked?.publishCommand).toEqual(failed);
+    expect(publishingStatusLabel(tracked?.publishCommand)).toBe("Publishing failed");
+    expect(publishingStatusLabel({ ...failed, status: "unknown" })).toBe("Awaiting confirmation");
+
     expect(toContentItems(details, reviews, commands)).toEqual([
       expect.objectContaining({ id: "asset", caption: "Take the coast road.", channel: "LinkedIn", format: "reel", status: "in-review", image: "https://media.example/coast.mp4", mediaKind: "video" }),
     ]);

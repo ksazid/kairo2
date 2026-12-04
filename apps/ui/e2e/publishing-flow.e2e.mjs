@@ -12,7 +12,7 @@ test.beforeEach(async ({ context, request }) => {
   }]);
 });
 
-test("Hunter opportunity can become reviewed, approved, and scheduled content", async ({ page }) => {
+async function approveOpportunity(page) {
   await page.goto("/discover?brand=brand-1");
 
   await page.getByRole("button", { name: "Refresh discovery" }).click();
@@ -41,10 +41,33 @@ test("Hunter opportunity can become reviewed, approved, and scheduled content", 
   await approve.click();
   await expect(page.getByRole("button", { name: "Approved & Locked" })).toBeVisible();
 
+}
+
+test("Hunter opportunity can become reviewed, approved, and scheduled content", async ({ page }) => {
+  await approveOpportunity(page);
   const schedule = page.getByRole("button", { name: "Schedule" });
   await expect(schedule).toBeEnabled({ timeout: 8_000 });
   await schedule.click();
 
   await expect(page.getByRole("button", { name: "Scheduled" })).toBeVisible();
-  await expect(page.getByText("This content is ready for its publishing slot.")).toBeVisible();
+  await expect(page.getByText("Kairo has accepted the publishing request. It is not live yet.")).toBeVisible();
+});
+
+test("Publish now needs no future time and shows the provider result", async ({ page }) => {
+  await approveOpportunity(page);
+  const controls = page.getByRole("region", { name: "Approval actions" });
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toMatch(/Publish this approved version.*now\?/);
+    await dialog.accept();
+  });
+  const resultPromise = page.waitForResponse((response) =>
+    response.url().endsWith("/api/content/action") && response.request().method() === "POST");
+  await controls.getByRole("button", { name: "Publish now" }).click();
+  const response = await resultPromise;
+  expect(response.ok()).toBe(true);
+  expect(response.request().postDataJSON()).toMatchObject({ action: "publish-now" });
+  expect(response.request().postDataJSON()).not.toHaveProperty("scheduledFor");
+  await expect(controls.getByRole("link", { name: "View on Instagram" })).toHaveAttribute("href", "https://www.instagram.com/p/E2EPublishReceipt/");
+  await expect(controls.getByRole("button", { name: "Publish now" })).toHaveCount(0);
+  await expect(controls.getByRole("button", { name: "Schedule" })).toBeDisabled();
 });
