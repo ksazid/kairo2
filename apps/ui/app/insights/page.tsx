@@ -43,7 +43,7 @@ export default async function InsightsPage({ searchParams }: { searchParams: Sea
   >
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
     {statuses?.some(job => job.id && job.publishedPostId) ? <section className="insights-top-content" aria-label="Instagram collection evidence">
-      <header><div><h2>Instagram collection evidence</h2><p>Real provider checks on published posts, not sample metrics.</p></div></header>
+      <header><div><h2>Instagram collection evidence</h2><p>Collection results from Meta for individual published posts.</p></div></header>
       <ul>{instagramCollectionEvidence(statuses, liveRows, projected).map(check => <li key={check.id}>
         <strong>{check.permalink ? <a href={check.permalink} target="_blank" rel="noopener noreferrer">{check.title}</a> : check.title}</strong>
         <p>{check.windowLabel}: {check.state}{check.freshness ? ` (${check.freshness})` : ""}</p>
