@@ -1,3 +1,4 @@
+import type { ManualDraftService } from "./manual-draft";
 import type{FastifyInstance,FastifyReply,FastifyRequest}from"fastify";
 import{KairoService,type KairoRepository}from"@kairo/domain";
 import type{IdentityVerifier}from"./auth";
@@ -7,14 +8,29 @@ import{SimpleCreationService,type StartSimpleCreationInput}from"./simple-creatio
 export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
   coreStore:KairoRepository;
   identityVerifier:IdentityVerifier;
-  service:SimpleCreationService;
+  service?:SimpleCreationService;
+  manualDraft?:ManualDraftService;
   homeMedia?:HomeMediaService;
   trigger?:()=>void;
 }){
  const core=new KairoService(d.coreStore);
- app.post<{Params:{brandId:string};Body:StartSimpleCreationInput}>("/api/v1/brands/:brandId/simple-creations",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;const b=await core.getBrand(a.id,q.params.brandId);const value=await d.service.start(a.id,b.workspaceId,b.id,q.body??({}as StartSimpleCreationInput));d.trigger?.();return r.status(202).send(await d.service.get(a.id,b.id,value.id));});
- app.get<{Params:{brandId:string;creationId:string}}>("/api/v1/brands/:brandId/simple-creations/:creationId",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;return d.service.get(a.id,q.params.brandId,q.params.creationId);});
+ app.post<{Params:{brandId:string};Body:StartSimpleCreationInput}>("/api/v1/brands/:brandId/simple-creations",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;const b=await core.getBrand(a.id,q.params.brandId);if(!d.service)return r.status(503).send({detail:"AI creation is not configured. You can still save a written draft."});const value=await d.service.start(a.id,b.workspaceId,b.id,q.body??({}as StartSimpleCreationInput));d.trigger?.();return r.status(202).send(await d.service.get(a.id,b.id,value.id));});
+ app.get<{Params:{brandId:string;creationId:string}}>("/api/v1/brands/:brandId/simple-creations/:creationId",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;if(!d.service)return r.status(503).send({detail:"AI creation is not configured."});return d.service.get(a.id,q.params.brandId,q.params.creationId);});
 
+ app.get<{Params:{brandId:string;requestId:string}}>("/api/v1/brands/:brandId/simple-creation-requests/:requestId", async(q,r)=>{
+   const a=await auth(q,r,core,d.identityVerifier);if(!a)return;
+   const b=await core.getBrand(a.id,q.params.brandId);
+   if(!d.service)return r.status(503).send({detail:"AI creation is not configured."});
+   return d.service.getByRequestId(a.id,b.workspaceId,b.id,q.params.requestId);
+ });
+
+ app.post<{ Params: { brandId: string }; Body: Record<string, unknown> }>("/api/v1/brands/:brandId/manual-drafts", async (q, r) => {
+   const a = await auth(q, r, core, d.identityVerifier);
+   if (!a) return;
+   const brand = await core.getBrand(a.id, q.params.brandId);
+   if (!d.manualDraft) return r.status(503).send({ detail: "Manual draft saving is unavailable." });
+   return r.status(201).send(await d.manualDraft.save(a.id, brand.workspaceId, brand.id, q.body ?? {}));
+ });
  app.get<{Params:{brandId:string}}>("/api/v1/brands/:brandId/home-media",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;await core.getBrand(a.id,q.params.brandId);if(!d.homeMedia)return unavailable(r,q.id);return d.homeMedia.list(a.id,q.params.brandId);});
  app.post<{Params:{brandId:string};Body:BeginHomeMediaUploadInput}>("/api/v1/brands/:brandId/home-media/uploads",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;const b=await core.getBrand(a.id,q.params.brandId);if(!d.homeMedia)return unavailable(r,q.id);return r.status(201).send(await d.homeMedia.begin(a.id,b.workspaceId,b.id,q.body??({}as BeginHomeMediaUploadInput)));});
  app.post<{Params:{brandId:string;mediaAssetId:string}}>("/api/v1/brands/:brandId/home-media/uploads/:mediaAssetId/complete",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;await core.getBrand(a.id,q.params.brandId);if(!d.homeMedia)return unavailable(r,q.id);return d.homeMedia.complete(a.id,q.params.brandId,q.params.mediaAssetId);});

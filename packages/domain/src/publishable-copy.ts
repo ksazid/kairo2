@@ -22,6 +22,7 @@ export function publicCopyFindings(channel: string, content: string): Array<{cod
     }
   } catch {}
   const findings: Array<{code:string;severity:"revision";message:string}> = [];
+  if (/^(?:Draft generation pending\.|Creative brief:)(?:\s|$)/i.test(caption.trim())) findings.push({code:"draft-placeholder",severity:"revision",message:"Replace the draft placeholder with your caption and save a new version before approval."});
   const limit = channel === "instagram" ? 2200 : channel === "linkedin" ? 3000 : channel === "facebook" ? 5000 : undefined;
   if (limit && caption.length > limit) findings.push({code:"channel-copy-limit",severity:"revision",message:`Shorten the caption to ${limit} characters or fewer before approval.`});
   if (normalizePublishableCopy(caption) !== caption.trim()) findings.push({code:"public-copy-format",severity:"revision",message:"Remove internal claim references and Markdown from the public caption, save a new version, then review again."});

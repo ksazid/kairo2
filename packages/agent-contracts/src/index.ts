@@ -82,6 +82,7 @@ export interface ModelPolicy {
 }
 
 export interface ModelGatewayRequest {
+  timeoutMs?: number;
   role: AgentRole;
   scope: InvocationScope;
   policy: ModelPolicy;

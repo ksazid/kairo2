@@ -63,10 +63,21 @@ const zeroDiagnostics = {
   rankingFilteredCount: 0, recordFilteredCount: 0, qualityExclusions: { "below-quality-floor": 4 },
 };
 
+let manualDraftState = null;
+let creationBusy = false;
+let creationStatusLost = false;
+let creationPosts = 0;
+let manualDraftRequests = [];
+
 function resetState() {
   brands.splice(1);
   for (const item of baseOpportunities) opportunityStatus.set(item.id, item.status);
   creationStarted = false;
+  manualDraftState = null;
+  manualDraftRequests = [];
+  creationBusy = false;
+  creationStatusLost = false;
+  creationPosts = 0;
   plannedAssetCount = undefined;
   review = null;
   approval = null;
@@ -306,6 +317,10 @@ const server = http.createServer(async (req, res) => {
     hunterZeroResult = true;
     return send(res, 200, { ok: true });
   }
+  if (path === "/__e2e/creation-resume" && req.method === "POST") { creationStatusLost = true; return send(res, 200, { ok: true }); }
+  if (path === "/__e2e/creation-resume" && req.method === "GET") return send(res, 200, { posts: creationPosts });
+  if (path === "/__e2e/creation-busy" && req.method === "POST") { creationBusy = true; return send(res, 200, { ok: true }); }
+  if (path === "/__e2e/manual-draft-state" && req.method === "GET") return send(res, 200, { draft: manualDraftState, attempts: manualDraftRequests, commands: commands.length });
   if (path === "/__e2e/activation-unavailable" && req.method === "POST") {
     activationUnavailable = true;
     return send(res, 200, { ok: true });
@@ -432,6 +447,8 @@ const server = http.createServer(async (req, res) => {
 
   if (/\/simple-creations$/.test(path) && req.method === "POST") {
     const request = await body(req);
+    creationPosts++;
+    if (creationBusy) return send(res, 429, { detail: "Model provider returned 429" });
     plannedAssetCount = request.plannedAssetCount;
     editorialEvidenceRequested = typeof request.input === "string" && request.input.includes('Restrictions: {"omitDates":true,"omitAnnouncements":true,"excludedTerms":["BYOK","launch price"]}');
     creationStarted = true;
@@ -443,6 +460,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (/\/simple-creations\/creation-ai$/.test(path) && req.method === "GET") {
+    if (creationStatusLost) {
+      creationStatusLost = false;
+      return send(res, 502, { detail: "The creation status could not be checked." });
+    }
     return send(res, 200, {
       id: "creation-ai",
       status: "ready",
@@ -450,6 +471,21 @@ const server = http.createServer(async (req, res) => {
       campaignId: campaign.id,
       assetId: asset.id
     });
+  }
+
+  if (/\/manual-drafts$/.test(path) && req.method === "POST") {
+    const input = await body(req);
+    manualDraftRequests.push(input.requestId);
+    if (!uploadComplete || input.mediaAssetIds?.join() !== TEST_UPLOAD_ID) return send(res, 400, { detail: "Select the uploaded image." });
+    if (!manualDraftState) {
+      manualDraftState = input;
+      creationStarted = true;
+      mediaDraft = true;
+      versions = [{ ...version, content: input.caption, libraryAssetRefs: [{ kind: "image", libraryAssetId: TEST_UPLOAD_ID }] }];
+      return send(res, 502, { detail: "Kairo could not confirm the save. Retry to check the same draft." });
+    }
+    if (manualDraftState.requestId !== input.requestId) return send(res, 409, { detail: "Duplicate attempt used another ID." });
+    return send(res, 201, { campaignId: campaign.id, assetId: asset.id });
   }
 
   if (/\/campaigns$/.test(path) && req.method === "GET") {

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { ManualDraftService } from "./manual-draft";
 import { Pool } from "pg";
 import type { DiscoveryEvidence } from "@kairo/agent-contracts";
 import { buildApp } from "./app";
@@ -204,8 +206,10 @@ const imageGenerator=imageGeneratorFromEnv();
 const simpleCreationReviewer=criticEvaluator?new ReviewService(campaignStore,researchStore,reviewStore,criticEvaluator):undefined;
 registerBrandPresenterRoutes(app,{coreStore,identityVerifier,service:new BrandPresenterService(simpleCreationStore)});
 registerContentImageGenerationRoutes(app,{coreStore,campaignStore,libraryStore:contentAssetLibraryStore,identityVerifier,...(homeMediaService?{homeMedia:homeMediaService}:{}),...(imageGenerator?{imageGenerator}:{})});
+const simpleCreationWorkerId = `api-${randomUUID()}`;
 let simpleCreationService:SimpleCreationService|undefined;let simpleCreationRunning=false;
-if(ideaDeveloper){simpleCreationService=new SimpleCreationService(simpleCreationStore,researchStore,campaignStore,ideaDeveloper,undefined,undefined,contentGenerator,(accountId,brandId)=>coreStore.listBrandBrainFields(accountId,brandId),simpleCreationReviewer);registerSimpleCreationRoutes(app,{coreStore,identityVerifier,service:simpleCreationService,...(homeMediaService?{homeMedia:homeMediaService}:{}),trigger:()=>void collectSimpleCreationTick()});}
+if(ideaDeveloper){simpleCreationService=new SimpleCreationService(simpleCreationStore,researchStore,campaignStore,ideaDeveloper,undefined,undefined,contentGenerator,(accountId,brandId)=>coreStore.listBrandBrainFields(accountId,brandId),simpleCreationReviewer);}
+registerSimpleCreationRoutes(app,{coreStore,identityVerifier,service:simpleCreationService,manualDraft:new ManualDraftService(campaignStore,simpleCreationStore.homeMedia),...(homeMediaService?{homeMedia:homeMediaService}:{}),trigger:()=>void collectSimpleCreationTick()});
 registerBrandRoutes(app,{store:coreStore,creator:brandCreator,identityVerifier});
 registerCommandSearchRoutes(app,{coreStore,identityVerifier,search:new PgCommandSearchRepository(pool)});
 registerOperationsRoutes(app,{store:operationsStore,coreStore,identityVerifier});
@@ -343,7 +347,7 @@ try {
   await pool.end();
   process.exit(1);
 }
-async function collectSimpleCreationTick(){if(simpleCreationRunning||!simpleCreationService)return;simpleCreationRunning=true;try{for(let i=0;i<3&&await simpleCreationService.runOnce(`api-${process.pid}`);i++);}catch(error){app.log.error({err:error},"simple creation runner failed");}finally{simpleCreationRunning=false;}}
+async function collectSimpleCreationTick(){if(simpleCreationRunning||!simpleCreationService)return;simpleCreationRunning=true;try{for(let i=0;i<3&&await simpleCreationService.runOnce(simpleCreationWorkerId);i++);}catch(error){app.log.error({err:error},"simple creation runner failed");}finally{simpleCreationRunning=false;}}
 
 async function collectMetricTick(){
   if(metricTickRunning||!instagramMetricRunner)return;

@@ -76,11 +76,13 @@ export class OpenAICompatibleModelGateway implements ModelGatewayPort {
       throw new ModelGatewayError(`Provider ${this.provider} is not allowed by this invocation policy`);
     }
     const started = performance.now();
+    const signal = request.timeoutMs ? AbortSignal.timeout(boundedInteger(request.timeoutMs, "request timeout", 1, 180_000)) : undefined;
     const response = await fetchWithRetry(
       this.fetchImpl,
       `${this.baseUrl}/chat/completions`,
       {
         method: "POST",
+        signal,
         headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` },
         body: JSON.stringify({
           model: this.model,
@@ -102,7 +104,10 @@ export class OpenAICompatibleModelGateway implements ModelGatewayPort {
         ? await safeProviderFailureCode(response) : undefined;
       throw new ModelGatewayError(`Model provider returned ${response.status}`, statusFailureKind(response.status), response.status, providerCode, rateLimit);
     }
-    const payload = await response.json() as {
+    const payload = await response.json().catch(error => {
+      if (signal?.aborted) throw new ModelGatewayError("Model provider timed out", "timeout");
+      throw error;
+    }) as {
       model?: string;
       choices?: Array<{ message?: { content?: string } }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
@@ -200,10 +205,12 @@ async function fetchWithRetry(
   sleep: SleepLike,
 ): Promise<Response> {
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    if (init.signal?.aborted) throw new ModelGatewayError("Model provider timed out", "timeout");
     let response: Response;
     try {
       response = await fetchImpl(input, init);
     } catch {
+      if (init.signal?.aborted) throw new ModelGatewayError("Model provider timed out", "timeout");
       if (attempt >= maxAttempts) throw new ModelGatewayError("Model provider request failed", "upstream");
       await sleep(Math.min(maxRetryDelayMs, 250 * (2 ** (attempt - 1))));
       continue;

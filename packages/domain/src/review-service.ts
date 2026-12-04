@@ -67,9 +67,9 @@ export class ReviewService {
     const version = entry.versions.at(-1);
     if (!version) throw new ResourceNotFoundError("Content Version not found");
 
-    const bundle = await this.research.getIdeaBundle(accountId, brandId, detail.campaign.ideaId);
-    if (!bundle?.research) throw new ResourceNotFoundError("Campaign Research not found");
-    const claims = new Map(bundle.research.claims.map((claim) => [claim.id, claim]));
+    const bundle = detail.campaign.ideaId ? await this.research.getIdeaBundle(accountId, brandId, detail.campaign.ideaId) : null;
+    if (detail.campaign.ideaId && !bundle?.research) throw new ResourceNotFoundError("Campaign Research not found");
+    const claims = new Map((bundle?.research?.claims ?? []).map((claim) => [claim.id, claim]));
     const claimUses = version.supportingClaimIds.map((id) => {
       const claim = claims.get(id);
       return {
@@ -92,9 +92,10 @@ export class ReviewService {
       version: version.version,
     };
     const truth = evaluateTruthGate({ ...scope, claimUses, prohibitedBrandLanguage: [] });
-    truth.findings = explainClaimFindings(truth.findings, bundle.research);
-    const editorial = readEditorialBriefFromPremise(bundle.idea.premise);
-    if (editorial) truth.editorialClaims = reviewClaimProvenance(version.supportingClaimIds, bundle.research);
+    const research = bundle?.research;
+    if (research) truth.findings = explainClaimFindings(truth.findings, research);
+    const editorial = bundle ? readEditorialBriefFromPremise(bundle.idea.premise) : undefined;
+    if (editorial && research) truth.editorialClaims = reviewClaimProvenance(version.supportingClaimIds, research);
     const requestedAt = this.now().toISOString();
     if (!truth.passed) {
       return this.reviews.saveReview(accountId, {
@@ -130,7 +131,7 @@ export class ReviewService {
           verificationState: claim?.verificationState ?? "unresolved",
           freshness: claim?.freshness ?? "unknown",
           evidence: (claim?.evidenceIds ?? []).flatMap((evidenceId) => {
-            const source = bundle.research!.evidence.find((item) => item.id === evidenceId);
+            const source = research?.evidence.find((item) => item.id === evidenceId);
             return source ? [{ sourceUrl: source.sourceUrl, sourceTitle: source.sourceTitle }] : [];
           }),
         };
@@ -202,7 +203,7 @@ export class ReviewService {
     if (!entry || !parent) throw new ResourceNotFoundError("Content Version not found");
     if (entry.asset.currentVersion !== expectedVersion || parent.version !== expectedVersion) throw new ConcurrencyConflictError("Content Version is stale");
     const [bundle, review, approvals] = await Promise.all([
-      this.research.getIdeaBundle(accountId, brandId, detail.campaign.ideaId),
+      detail.campaign.ideaId ? this.research.getIdeaBundle(accountId, brandId, detail.campaign.ideaId) : null,
       this.reviews.getLatestReview(accountId, brandId, assetId),
       this.reviews.listApprovals(accountId, brandId, assetId),
     ]);

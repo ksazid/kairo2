@@ -9,7 +9,7 @@ export interface CampaignLineage {
   workspaceId: string; brandId: string; ideaId: string; researchId: string; angleId: string;
   angleStatus: "candidate" | "selected"; supportingClaimIds: string[];
 }
-export interface Campaign { id: string; workspaceId: string; brandId: string; ideaId: string; researchId: string; angleId: string; name: string; objective: string; supportingClaimIds: string[]; status: "draft"; createdAt: string; plannedAssetCount?: number }
+export interface Campaign { id: string; workspaceId: string; brandId: string; ideaId: string | null; researchId: string | null; angleId: string | null; name: string; objective: string; supportingClaimIds: string[]; status: "draft"; createdAt: string; plannedAssetCount?: number }
 export interface ContentAsset { id: string; workspaceId: string; brandId: string; campaignId: string; channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; supportingClaimIds: string[]; currentVersion: number; status: "draft"; createdAt: string }
 export interface ContentVersionProvenance { runtime: string; provider?: string; model?: string; skillVersion?: string; inputTokens?: number; outputTokens?: number; costUsd?: number; latencyMs: number }
 export interface ContentLibraryAssetReference {
@@ -39,6 +39,14 @@ export function createCampaign(input: { id: string; name: string; objective: str
   const plannedAssetCount = normalizePlannedAssetCount(input.plannedAssetCount);
   if (input.lineage.angleStatus !== "selected") throw new DomainValidationError("Campaign requires a selected Angle");
   return { id: text(input.id, "id", 200), workspaceId: text(input.lineage.workspaceId, "workspaceId", 200), brandId: text(input.lineage.brandId, "brandId", 200), ideaId: text(input.lineage.ideaId, "ideaId", 200), researchId: text(input.lineage.researchId, "researchId", 200), angleId: text(input.lineage.angleId, "angleId", 200), name: text(input.name, "name", 300), objective: text(input.objective, "objective", 1_000), supportingClaimIds: uniqueIds(input.lineage.supportingClaimIds, "supportingClaimIds"), status: "draft", createdAt: timestamp(input.createdAt, "createdAt"), ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) };
+}
+
+export function createManualCampaign(input: { id: string; workspaceId: string; brandId: string; name: string; objective: string; createdAt: string }): Campaign {
+  return {
+    id: text(input.id, "id", 200), workspaceId: text(input.workspaceId, "workspaceId", 200), brandId: text(input.brandId, "brandId", 200),
+    ideaId: null, researchId: null, angleId: null, name: text(input.name, "name", 300), objective: text(input.objective, "objective", 1000),
+    supportingClaimIds: [], status: "draft", createdAt: timestamp(input.createdAt, "createdAt"), plannedAssetCount: 1,
+  };
 }
 
 export function createContentAsset(input: { id: string; campaign: Campaign; channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; createdAt: string }): ContentAsset {

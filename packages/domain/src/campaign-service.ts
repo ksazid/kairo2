@@ -45,13 +45,15 @@ export class CampaignService {
     const version = createInitialContentVersion({ id: randomUUID(), asset, content: input.content, supportingClaimIds: detail.campaign.supportingClaimIds, actor: "user", action: "manual-edit", createdAt: this.now().toISOString(), libraryAssetRefs: normalizeLibraryAssetRefs(input.libraryAssetRefs ?? []) });
     return this.campaigns.saveAssetWithVersion(accountId, { ...asset, currentVersion: 1 }, version);
   }
-  async createGeneratedAsset(accountId: string, brandId: string, campaignId: string, input: { channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; seedContent: string; brandContextVersion: string; libraryAssetRefs?: ContentLibraryAssetReference[] }): Promise<{ detail: CampaignDetail; assetId: string }> {
+  async prepareGeneratedAsset(accountId: string, brandId: string, campaignId: string, input: { channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; seedContent: string; assetId?: string; libraryAssetRefs?: ContentLibraryAssetReference[] }): Promise<ContentAsset> {
     if (!this.generator) throw new DomainValidationError("Content generation is not configured");
     const detail = await this.campaigns.getCampaign(accountId, brandId, campaignId);
     if (!detail) throw new ResourceNotFoundError("Campaign not found");
+    const existing = input.assetId ? detail.assets.find(({ asset }) => asset.id === input.assetId)?.asset : undefined;
+    if (existing) return existing;
     if (videoProjectOrNull(input.seedContent)) throw new DomainValidationError("Generated content seed must be plain content");
     const asset = createContentAsset({
-      id: randomUUID(),
+      id: input.assetId ?? randomUUID(),
       campaign: detail.campaign,
       channel: input.channel,
       format: input.format,
@@ -71,13 +73,9 @@ export class CampaignService {
       createdAt: this.now().toISOString(),
       libraryAssetRefs: normalizeLibraryAssetRefs(input.libraryAssetRefs ?? []),
     });
-    await this.campaigns.saveAssetWithVersion(accountId, { ...asset, currentVersion: 1 }, version);
-    const generated = await this.generateVersion(accountId, brandId, campaignId, asset.id, {
-      expectedVersion: 1,
-      action: "initial-draft",
-      brandContextVersion: input.brandContextVersion,
-    });
-    return { detail: generated, assetId: asset.id };
+    const seeded = { ...asset, currentVersion: 1 };
+    await this.campaigns.saveAssetWithVersion(accountId, seeded, version);
+    return seeded;
   }
   appendManualEdit(accountId: string, brandId: string, campaignId: string, assetId: string, input: { expectedVersion: number; content: string }): Promise<CampaignDetail> {
     if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1) throw new DomainValidationError("expectedVersion must be a positive integer");
@@ -96,13 +94,15 @@ export class CampaignService {
     if(!this.generator)throw new DomainValidationError("Content generation is not configured");
     if(!Number.isInteger(input.expectedVersion)||input.expectedVersion<1)throw new DomainValidationError("expectedVersion must be a positive integer");
     const detail=await this.campaigns.getCampaign(accountId,brandId,campaignId);if(!detail)throw new ResourceNotFoundError("Campaign not found");
-    const bundle=await this.research.getIdeaBundle(accountId,brandId,detail.campaign.ideaId);if(!bundle?.research)throw new ResourceNotFoundError("Campaign Research not found");const research=bundle.research;
+    const bundle=detail.campaign.ideaId ? await this.research.getIdeaBundle(accountId,brandId,detail.campaign.ideaId) : null;
+    if(detail.campaign.ideaId && !bundle?.research)throw new ResourceNotFoundError("Campaign Research not found");
+    const research=bundle?.research;
     const entry=detail.assets.find(item=>item.asset.id===assetId);if(!entry)throw new ResourceNotFoundError("Content Asset not found");if(entry.asset.currentVersion!==input.expectedVersion)throw new ConcurrencyConflictError("Content Version is stale");const parent=entry.versions.at(-1);if(!parent)throw new ResourceNotFoundError("Content Version not found");
     const parentProject=videoProjectOrNull(parent.content);if(parentProject){assertProjectForAsset(parentProject,entry.asset);throw new DomainValidationError("Structured Reel Video Projects must be edited through Video Studio; generic AI transformations are not timeline-aware")}
     const brandBrain = this.brandBrain ? await this.brandBrain(accountId, brandId) : undefined;
     if (brandBrain?.length) validateBrandDnaForGeneration(brandBrain, entry.asset.format);
-    const editorial = readEditorialBriefFromPremise(bundle.idea.premise);
-    const generated=await this.generator.generate({workspaceId:detail.campaign.workspaceId,brandId,brandContextVersion:input.brandContextVersion,campaign:detail.campaign,asset:entry.asset,parent,action:input.action,...(input.section?{section:input.section}:{}),...(editorial ? { editorial } : {}),claims:research.claims.map(c=>({id:c.id,text:c.text,classification:c.classification,verificationState:c.verificationState})),...(brandBrain ? {brandBrain} : {})});
+    const editorial = bundle ? readEditorialBriefFromPremise(bundle.idea.premise) : undefined;
+    const generated=await this.generator.generate({workspaceId:detail.campaign.workspaceId,brandId,brandContextVersion:input.brandContextVersion,campaign:detail.campaign,asset:entry.asset,parent,action:input.action,...(input.section?{section:input.section}:{}),...(editorial ? { editorial } : {}),claims:(research?.claims ?? []).map(c=>({id:c.id,text:c.text,classification:c.classification,verificationState:c.verificationState})),...(brandBrain ? {brandBrain} : {})});
     const violations = editorialComplianceFindings(editorial, generated.content);
     if (violations.length) throw new DomainValidationError(violations[0]!.message);
     const inherited={...generated,libraryAssetRefs:normalizeLibraryAssetRefs(parent.libraryAssetRefs??[])};

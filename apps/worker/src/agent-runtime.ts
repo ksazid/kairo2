@@ -142,6 +142,7 @@ export class DirectModelRuntime implements AgentRuntimePort {
       role: request.role,
       scope: request.scope,
       policy: this.options.policy(request),
+      timeoutMs: request.budget.timeoutMs,
       input: JSON.stringify({
         instruction: request.task.instruction,
         context: request.task.context,
