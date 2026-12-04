@@ -310,28 +310,29 @@ export async function saveSettingsPresenter(brandId: string, body: Record<string
   );
 }
 
-export async function getContentData(requestedBrandId?: string): Promise<ContentData> {
+export async function getContentData(requestedBrandId?: string, scope?: { campaignId: string; assetId: string }): Promise<ContentData> {
   const identity = await getHomeData(requestedBrandId);
   if (!identity.authenticated || !identity.brandId) return { ...identity, details: [], reviews: {}, commands: [], channelAccounts: [], mediaPreviews: {} };
   const token = await accessToken();
   if (!token) return { ...identity, details: [], reviews: {}, commands: [], channelAccounts: [], mediaPreviews: {} };
   const brand = encodeURIComponent(identity.brandId);
   const [campaignsResponse, commandsResponse, accountsResponse, mediaResponse] = await Promise.all([
-    api(token, `/api/v1/brands/${brand}/campaigns`),
+    api(token, `/api/v1/brands/${brand}/campaigns${scope ? `/${encodeURIComponent(scope.campaignId)}` : ""}`),
     api(token, `/api/v1/brands/${brand}/calendar`),
     api(token, `/api/v1/brands/${brand}/channel-accounts`),
     api(token, `/api/v1/brands/${brand}/home-media`),
   ]);
-  const campaigns = campaignsResponse.ok ? await campaignsResponse.json() as CampaignView[] : [];
+  const campaignPayload = campaignsResponse.ok ? await campaignsResponse.json() as CampaignView[] | CampaignDetailView : null;
   const commands = commandsResponse.ok ? await commandsResponse.json() as PublishCommandView[] : [];
   const channelAccounts = accountsResponse.ok ? await accountsResponse.json() as ChannelAccountView[] : [];
   const mediaAssets = mediaResponse.ok ? await mediaResponse.json() as Array<{ id: string; previewUrl: string }> : [];
   const mediaPreviews = Object.fromEntries(mediaAssets.map((asset) => [asset.id, asset.previewUrl]));
-  const details = await Promise.all(campaigns.map(async (campaign) => {
-    const response = await api(token, `/api/v1/brands/${brand}/campaigns/${encodeURIComponent(campaign.id)}`);
-    return response.ok ? await response.json() as CampaignDetailView : { campaign, assets: [] };
-  }));
-  const assets = details.flatMap((detail) => detail.assets.map((entry) => entry.asset));
+  const details = scope ? (campaignPayload && !Array.isArray(campaignPayload) ? [campaignPayload] : []) :
+    await Promise.all((Array.isArray(campaignPayload) ? campaignPayload : []).map(async (campaign) => {
+      const response = await api(token, `/api/v1/brands/${brand}/campaigns/${encodeURIComponent(campaign.id)}`);
+      return response.ok ? await response.json() as CampaignDetailView : { campaign, assets: [] };
+    }));
+  const assets = details.flatMap((detail) => detail.assets.map((entry) => entry.asset)).filter((asset) => !scope || asset.id === scope.assetId);
   const reviews = Object.fromEntries(await Promise.all(assets.map(async (asset) => {
     const response = await api(token, `/api/v1/brands/${brand}/assets/${encodeURIComponent(asset.id)}/review-status`);
     return [asset.id, response.ok ? await response.json() as ContentReviewStatusView : null] as const;

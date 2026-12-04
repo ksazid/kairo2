@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { appendedContentVersion } from "../../../../lib/content-preview";
 
 const apiBase = (process.env.KAIRO_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
 
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
     });
     const payload = await response.json().catch(() => null);
     if (!response.ok) return NextResponse.json({ error: payload?.detail ?? payload?.message ?? "Kairo could not attach these assets." }, { status: response.status });
-    return NextResponse.json({ message: "Production media attached as a new version." });
+    return NextResponse.json({ message: "Production media attached as a new version.", version: appendedContentVersion(payload, campaignId, assetId, Number(expectedVersion)) });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Kairo could not attach media." }, { status: 502 });
   }
