@@ -6,12 +6,40 @@ import type { CampaignDetail, CampaignRepository } from "@kairo/domain/campaign-
 export class PgCampaignRepository implements CampaignRepository {
   constructor(private readonly pool: Pool) {}
   async saveCampaign(accountId: string, c: Campaign): Promise<Campaign> { const client=await this.pool.connect(); try { const ws=await scope(client,accountId,c.brandId); if(ws!==c.workspaceId) throw new ResourceNotFoundError("Brand not found"); await client.query(`insert into campaigns(id,workspace_id,brand_id,idea_id,research_id,angle_id,name,objective,supporting_claim_ids,status,created_at,planned_asset_count) values($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12)`,[c.id,c.workspaceId,c.brandId,c.ideaId,c.researchId,c.angleId,c.name,c.objective,JSON.stringify(c.supportingClaimIds),c.status,c.createdAt,c.plannedAssetCount??null]); return c; } finally { client.release(); } }
+  async saveManualDraft(accountId: string, c: Campaign, a: ContentAsset, v: ContentVersion, fingerprint: string): Promise<{ campaignId: string; assetId: string }> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("begin");
+      const ws = await scope(client, accountId, c.brandId);
+      if (ws !== c.workspaceId) throw new ResourceNotFoundError("Brand not found");
+      const result = await client.query(
+        `insert into campaigns(id,workspace_id,brand_id,name,objective,supporting_claim_ids,status,created_at,planned_asset_count,manual_request_fingerprint)
+         values($1,$2,$3,$4,$5,'[]','draft',$6,1,$7) on conflict(id) do nothing`,
+        [c.id, ws, c.brandId, c.name, c.objective, c.createdAt, fingerprint],
+      );
+      if (!result.rowCount) {
+        const existing = await client.query<{ manual_request_fingerprint: string }>(
+          "select manual_request_fingerprint from campaigns where id=$1 and workspace_id=$2 and brand_id=$3", [c.id, ws, c.brandId],
+        );
+        if (existing.rows[0]?.manual_request_fingerprint !== fingerprint) throw new ConcurrencyConflictError("This draft was already saved with different details.");
+      } else {
+        await client.query(
+          `insert into content_assets(id,workspace_id,brand_id,campaign_id,channel,format,audience,topic,hook_type,cta,supporting_claim_ids,current_version,status,created_at)
+           values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'[]',1,'draft',$11)`,
+          [a.id, ws, c.brandId, c.id, a.channel, a.format, a.audience, a.topic, a.hookType, a.cta, a.createdAt],
+        );
+        await insertVersion(client, v);
+      }
+      await client.query("commit");
+      return { campaignId: c.id, assetId: a.id };
+    } catch (e) { await rollback(client); throw e; } finally { client.release(); }
+  }
   async listCampaigns(accountId:string,brandId:string):Promise<Campaign[]>{const client=await this.pool.connect();try{const ws=await scope(client,accountId,brandId);const r=await client.query<CampaignRow>(campaignSelect+` where workspace_id=$1 and brand_id=$2 order by created_at desc,id`,[ws,brandId]);return r.rows.map(toCampaign);}finally{client.release();}}
   async getCampaign(accountId:string,brandId:string,id:string):Promise<CampaignDetail|null>{const client=await this.pool.connect();try{const ws=await scope(client,accountId,brandId);return loadDetail(client,ws,brandId,id);}finally{client.release();}}
   async saveAssetWithVersion(accountId:string,a:ContentAsset,v:ContentVersion):Promise<CampaignDetail>{const client=await this.pool.connect();try{await client.query("begin");const ws=await scope(client,accountId,a.brandId);const campaign=await loadDetail(client,ws,a.brandId,a.campaignId);if(!campaign)throw new ResourceNotFoundError("Campaign not found");await client.query(`insert into content_assets(id,workspace_id,brand_id,campaign_id,channel,format,audience,topic,hook_type,cta,supporting_claim_ids,current_version,status,created_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14)`,[a.id,ws,a.brandId,a.campaignId,a.channel,a.format,a.audience,a.topic,a.hookType,a.cta,JSON.stringify(a.supportingClaimIds),a.currentVersion,a.status,a.createdAt]);await insertVersion(client,v);await client.query("commit");return (await loadDetail(client,ws,a.brandId,a.campaignId))!;}catch(e){await rollback(client);throw e;}finally{client.release();}}
   async appendVersion(accountId:string,brandId:string,campaignId:string,assetId:string,expectedVersion:number,build:(a:ContentAsset,p:ContentVersion)=>ContentVersion):Promise<CampaignDetail>{const client=await this.pool.connect();try{await client.query("begin");const ws=await scope(client,accountId,brandId);const ar=await client.query<AssetRow>(assetSelect+` where workspace_id=$1 and brand_id=$2 and campaign_id=$3 and id=$4 for update`,[ws,brandId,campaignId,assetId]);const row=ar.rows[0];if(!row)throw new ResourceNotFoundError("Content Asset not found");if(row.current_version!==expectedVersion)throw new ConcurrencyConflictError("Content Version is stale");const vr=await client.query<VersionRow>(versionSelect+` where asset_id=$1 and version=$2`,[assetId,expectedVersion]);if(!vr.rows[0])throw new ResourceNotFoundError("Content Version not found");const next=build(toAsset(row),toVersion(vr.rows[0]));await insertVersion(client,next);await client.query(`update content_assets set current_version=$1 where id=$2`,[next.version,assetId]);await client.query("commit");return (await loadDetail(client,ws,brandId,campaignId))!;}catch(e){await rollback(client);throw e;}finally{client.release();}}
 }
-type CampaignRow={id:string;workspace_id:string;brand_id:string;idea_id:string;research_id:string;angle_id:string;name:string;objective:string;supporting_claim_ids:string[];status:"draft";created_at:Date|string;planned_asset_count:number|null};
+type CampaignRow={id:string;workspace_id:string;brand_id:string;idea_id:string|null;research_id:string|null;angle_id:string|null;name:string;objective:string;supporting_claim_ids:string[];status:"draft";created_at:Date|string;planned_asset_count:number|null};
 type AssetRow={id:string;workspace_id:string;brand_id:string;campaign_id:string;channel:ContentAsset["channel"];format:string;audience:string;topic:string;hook_type:string;cta:string;supporting_claim_ids:string[];current_version:number;status:"draft";created_at:Date|string};
 type VersionRow={id:string;workspace_id:string;brand_id:string;campaign_id:string;asset_id:string;version:number;parent_version_id:string|null;content:string;supporting_claim_ids:string[];actor:ContentVersion["actor"];action:ContentVersion["action"];library_asset_refs:NonNullable<ContentVersion["libraryAssetRefs"]>;provenance:ContentVersion["provenance"]|null;created_at:Date|string};
 const campaignSelect=`select id,workspace_id,brand_id,idea_id,research_id,angle_id,name,objective,supporting_claim_ids,status,created_at,planned_asset_count from campaigns`;

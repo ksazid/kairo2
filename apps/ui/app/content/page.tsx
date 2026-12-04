@@ -1,3 +1,4 @@
+import { ManualDraftComposer } from "./manual-draft-composer";
 import { getContentData } from "../../lib/api";
 import { toContentItems } from "../../lib/content";
 import { requirePageAuthentication } from "../../lib/page-auth";
@@ -23,6 +24,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Sear
     proTipHref="#content-list"
   >
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
+    {data.brandId ? <ManualDraftComposer key={data.brandId} brandId={data.brandId}/> : null}
     <ContentClient initialItems={items} brandId={data.brandId}/>
   </KairoShell>;
 }

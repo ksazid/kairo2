@@ -2,7 +2,8 @@
 
 import { BarChart3, FileImage, LayoutGrid, Link2, Megaphone, PlaySquare, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
+import { ManualDraftComposer } from "./content/manual-draft-composer";
 import type { EditorialBrief } from "../../../packages/contracts/src/editorial-brief";
 import { creationFormatLabel, normalizeCreationFormat, type CreationFormat, type ViralConcept } from "../lib/home";
 
@@ -151,6 +152,8 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
         {!validExclusions ? <p role="status">Enter up to 12 exclusions, each 2–80 characters.</p> : null}
         <div className="viral-input"><input aria-label="Evidence link" type="url" inputMode="url" maxLength={2000} placeholder="Public evidence link" value={ownSource} onChange={event => setOwnSource(event.target.value)}/></div>
       </fieldset> : null}
+      {brandId ? <ManualDraftComposer key={`draft:${brandId}`} brandId={brandId} initial={{ title: ownTitle, intent: [brief.theme, brief.useCase, ownDirection, ownSource, omitDates && "No dates", omitAnnouncements && "No announcement language", excluded.length && `Exclude: ${excluded.join(", ")}`].filter(Boolean).join(" · ").slice(0,1000), audience: brief.audience, cta: brief.callToAction, format: selectedFormat === "campaign" ? "image" : selectedFormat }}/> : null}
+      {brandId ? <ResumeCreation key={`resume:${brandId}`} brandId={brandId}/> : null}
       {ownProgress ? <p role="status">{ownProgress}</p> : null}
       {ownError ? <p className="viral-error" role="alert">{ownError}</p> : null}
     </section>
@@ -183,32 +186,81 @@ export function CreateButton({ brandId, opportunityId, title, direction, format 
   return <div className="create-action"><button type="button" className="create-button" disabled={busy} onClick={() => void create()}><Sparkles aria-hidden="true"/>{busy ? "Creating…" : "Create with Kairo"}</button>{message ? <span role="status">{message}</span> : null}{error ? <span className="create-error" role="alert">{error}</span> : null}</div>;
 }
 
+type SavedRequest = { requestId: string; signature: string; creationId?: string };
+type Progress = { creationId?: string; status?: string; message?: string; destination?: string | null; error?: string };
+const savedKey = (brandId: string) => `kairo:creation:${brandId}`;
+function latestRequest(brandId: string): SavedRequest | undefined {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(savedKey(brandId)) ?? "null") as SavedRequest | null;
+    return saved?.requestId ? saved : undefined;
+  } catch { return undefined; }
+}
+function remember(brandId: string, item?: SavedRequest) {
+  try {
+    if (item) sessionStorage.setItem(savedKey(brandId), JSON.stringify(item));
+    else sessionStorage.removeItem(savedKey(brandId));
+    window.dispatchEvent(new Event("kairo-creation-changed"));
+  } catch { /* Saving on the server does not depend on storage permissions. */ }
+}
+
+function ResumeCreation({ brandId }: { brandId: string }) {
+  const [saved, setSaved] = useState<SavedRequest>();
+  const [progress, setProgress] = useState<Progress>();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const sync = () => setSaved(latestRequest(brandId));
+    sync();
+    window.addEventListener("kairo-creation-changed", sync);
+    return () => window.removeEventListener("kairo-creation-changed", sync);
+  }, [brandId]);
+  if (!saved) return null;
+  return <div className="manual-draft-composer">
+    <button className="editorial-toggle" type="button" disabled={busy} onClick={() => {
+      setBusy(true);
+      void checkCreation(brandId, saved).then(setProgress).catch(error => setProgress({ error: friendlyError(error, "Kairo could not check this creation.") })).finally(() => setBusy(false));
+    }}>{busy ? "Checking…" : "Check latest AI creation"}</button>
+    {progress?.error ? <p role="alert">{progress.error}</p> : null}
+    {progress?.message ? <p role="status">{progress.message}</p> : null}
+    {progress?.destination ? <a href={progress.destination}>{progress.status === "ready" ? "Open finished draft" : "Open saved draft and finish it manually"}</a> : null}
+  </div>;
+}
+
+async function checkCreation(brandId: string, item: SavedRequest) {
+  const lookup = item.creationId ? `creationId=${encodeURIComponent(item.creationId)}` : `requestId=${encodeURIComponent(item.requestId)}`;
+  const response = await fetch(`/api/home/generate?brandId=${encodeURIComponent(brandId)}&${lookup}`, { cache: "no-store" });
+  const result = await response.json().catch(() => ({})) as Progress;
+  if (!response.ok) throw new Error(result.error ?? "Kairo could not read this creation.");
+  return result;
+}
+
 async function generateAndOpen(input: GenerationInput & { brandId: string }, onProgress: (message: string) => void) {
-  const response = await fetch("/api/home/generate", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(input),
-  });
-  const started = await response.json().catch(() => ({})) as { creationId?: string; error?: string };
-  if (!response.ok || !started.creationId) throw new Error(started.error ?? "Kairo could not start this creation.");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(input)));
+  const signature = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+  const existing = latestRequest(input.brandId);
+  let item = existing?.signature === signature ? existing : { requestId: crypto.randomUUID(), signature };
+  remember(input.brandId, item);
+  if (!item.creationId) {
+    const response = await fetch("/api/home/generate", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...input, requestId: item.requestId }),
+    });
+    const started = await response.json().catch(() => ({})) as { creationId?: string; error?: string };
+    if (!response.ok || !started.creationId) throw new Error(started.error ?? "Kairo could not start this creation.");
+    item = { ...item, creationId: started.creationId };
+    remember(input.brandId, item);
+  }
   const deadline = Date.now() + 120_000;
   while (Date.now() < deadline) {
     await delay(1100);
-    const progressResponse = await fetch(`/api/home/generate?brandId=${encodeURIComponent(input.brandId)}&creationId=${encodeURIComponent(started.creationId)}`, { cache: "no-store" });
-    const progress = await progressResponse.json().catch(() => ({})) as { status?: string; message?: string; destination?: string | null; error?: string };
-    if (!progressResponse.ok) throw new Error(progress.error ?? "Kairo could not read this creation.");
+    const progress = await checkCreation(input.brandId, item);
     onProgress(progress.message ?? "Creating your content…");
     if (progress.status === "ready" && progress.destination) {
       if (input.opportunityId) {
         await fetch("/api/discover/feedback", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            brandId: input.brandId,
-            opportunityId: input.opportunityId,
-            action: "generated",
-            surface: "content-generation",
-          }),
+          body: JSON.stringify({brandId: input.brandId, opportunityId: input.opportunityId, action: "generated", surface: "content-generation"}),
         }).catch(() => undefined);
       }
       window.location.assign(progress.destination);
@@ -216,7 +268,7 @@ async function generateAndOpen(input: GenerationInput & { brandId: string }, onP
     }
     if (progress.status === "needs-attention") throw new Error(progress.message ?? "Kairo could not finish this creation.");
   }
-  throw new Error("Generation is taking longer than expected. Your draft may still appear in Content.");
+  throw new Error("This creation is still pending. Use Check latest AI creation to see the same request.");
 }
 
 function friendlyError(error: unknown, fallback: string) {

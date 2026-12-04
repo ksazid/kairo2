@@ -296,3 +296,17 @@ describe("OpenAICompatibleModelGateway", () => {
     })).resolves.toMatchObject({ output });
   });
 });
+
+it("stops a timed-out model invocation without new provider attempts", async () => {
+  const fetchImpl = vi.fn((_input: string | URL | Request, options?: RequestInit) => new Promise<Response>((_, reject) => {
+    options?.signal?.addEventListener("abort", () => reject(new DOMException("Timed out", "AbortError")), { once: true });
+  }));
+  const gateway = new OpenAICompatibleModelGateway({
+    apiKey: "test-key", baseUrl: "https://example.com/v1", provider: "openai", model: "test-model", pricing, fetchImpl,
+  });
+  const result = gateway.generate({ ...request, timeoutMs: 20 });
+  const guard = setTimeout(() => {}, 500);
+  try { await expect(result).rejects.toMatchObject({ kind: "timeout" }); }
+  finally { clearTimeout(guard); }
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+});

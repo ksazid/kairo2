@@ -5,6 +5,8 @@ import { createCampaign, createContentAsset, createInitialContentVersion } from 
 import { PgKairoRepository } from "./postgres-store";
 import { PgResearchRepository } from "./research-postgres-store";
 import { PgSimpleCreationStore } from "./simple-creation-postgres";
+import { ManualDraftService } from "./manual-draft";
+import { PgHomeMediaRepository } from "./home-media";
 import { PgCampaignRepository } from "./campaign-postgres-store";
 import { createIdea, createResearchDossier, type Angle } from "@kairo/domain/research";
 
@@ -30,6 +32,58 @@ describePg("PostgreSQL VS-05 Campaign repository",()=>{
      attempt:0,createdAt:"2026-08-13T10:00:00Z",updatedAt:"2026-08-13T10:00:00Z"};
    await store.create(request);
    expect(await store.get(account.id,made.brand.id,request.id)).toMatchObject({plannedAssetCount:4});
+ });
+ it("commits an owner draft and scoped artwork once without AI, lineage or publish commands", async () => {
+   const a = await core.resolveAccount({ provider: "test", subject: "manual-draft" });
+   const b = await core.resolveAccount({ provider: "test", subject: "another-account" });
+   const first = await core.createWorkspaceWithBrand(a.id, { workspaceName: "Manual", brandName: "Test Brand" });
+   const other = await core.createWorkspaceWithBrand(b.id, { workspaceName: "Other", brandName: "Other Brand" });
+   const media = new PgHomeMediaRepository(pool);
+   const at = "2026-12-01T10:00:00Z";
+   const uploaded = {
+     id: "image-draft-1", accountId: a.id, workspaceId: first.workspace.id, brandId: first.brand.id,
+     source: "uploaded" as const, objectKey: "test/qa.png", fileName: "QA.png", kind: "image" as const, mimeType: "image/png", sizeBytes: 200,
+     status: "uploading" as const, uploadExpiresAt: "2099-12-01T10:00:00Z", createdAt: at, updatedAt: at,
+   };
+   await media.createUploading(uploaded);
+   await media.markReady(uploaded, at);
+   const service = new ManualDraftService(repo, media, () => new Date(at));
+   const input = {
+     requestId: "55d01524-6582-42de-9faa-934eb3bb0e84", title: "Owner draft",
+     caption: "Caption already written.\n\nKeep these paragraphs.", intent: "Compare two options with no fabricated evidence",
+     audience: "First-time buyers", cta: "Save this", format: "image", mediaAssetIds: ["image-draft-1"],
+   };
+   const submit = (body: typeof input) => service.save(a.id, first.workspace.id, first.brand.id, body);
+   const [one, two] = await Promise.all([submit(input), submit(input)]);
+   expect(two).toEqual(one);
+   expect(await repo.listCampaigns(a.id, first.brand.id)).toHaveLength(1);
+   const saved = await repo.getCampaign(a.id, first.brand.id, one.campaignId);
+   expect(saved?.campaign).toMatchObject({ ideaId: null, researchId: null, angleId: null, objective: input.intent, supportingClaimIds: [] });
+   expect(saved?.assets).toHaveLength(1);
+   expect(saved?.assets[0]?.versions).toMatchObject([{ actor: "user", action: "manual-edit", version: 1, content: input.caption, libraryAssetRefs: [{ libraryAssetId: "image-draft-1" }] }]);
+   await expect(submit({ ...input, caption: "Different" })).rejects.toThrow("different details");
+   await expect(service.save(b.id, other.workspace.id, other.brand.id, input)).rejects.toThrow("unavailable for this Brand");
+   expect(await repo.listCampaigns(b.id, other.brand.id)).toHaveLength(0);
+   const commands = await pool.query("select id from publish_commands where asset_id=$1", [one.assetId]);
+   expect(commands.rowCount).toBe(0);
+ });
+
+ it("leases a recoverable AI request once and does not claim it before retry is due", async () => {
+   const account=await core.resolveAccount({provider:"test",subject:"retry-creation"});
+   const made=await core.createWorkspaceWithBrand(account.id,{workspaceName:"Retry",brandName:"Brand"});
+   const store = new PgSimpleCreationStore(pool);
+   const timestamp = new Date().toISOString();
+   const input = { id:"retry-job", accountId:account.id, brandId:made.brand.id, workspaceId:made.workspace.id,
+     status:"queued" as const, goal:"Retry safely", contentPreference:"image" as const, attempt:0,
+     requestFingerprint:"same-request", createdAt:timestamp, updatedAt:timestamp };
+   await Promise.all([store.create(input), store.create(input)]);
+   const claims = await Promise.all([store.claim("worker-a", 30), store.claim("worker-b", 30)]);
+   expect(claims.filter(Boolean)).toHaveLength(1);
+   const owner = claims[0] ? "worker-a" : "worker-b";
+   await store.advance(input.id, owner, "queued", { retryAfter: new Date(Date.now()+60_000).toISOString() });
+   expect(await store.claim("worker-c", 30)).toBeNull();
+   await pool.query("update simple_creation_requests set retry_after=now()-interval '1 second' where id=$1", [input.id]);
+   expect(await store.claim("worker-c", 30)).toMatchObject({ id:input.id, attempt:2 });
  });
  it("persists scoped lineage and rejects stale version appends",async()=>{const account=await core.resolveAccount({provider:"test",subject:"alice"});const made=await core.createWorkspaceWithBrand(account.id,{workspaceName:"Studio",brandName:"Brand"});const idea=createIdea({id:"idea-1",workspaceId:made.workspace.id,brandId:made.brand.id,title:"Idea",premise:"Explain evidence",source:{type:"user"},createdAt:"2026-08-13T10:00:00Z"});await research.createIdea(account.id,idea);const dossier=createResearchDossier({id:"research-1",workspaceId:made.workspace.id,brandId:made.brand.id,ideaId:idea.id,summary:"Supported research",evidence:[{id:"evidence-1",sourceUrl:"https://example.com",sourceTitle:"Source",retrievedAt:"2026-08-13T10:00:00Z"}],claims:[{id:"claim-1",text:"Supported",classification:"fact",confidence:.9,evidenceStrength:"strong",verificationState:"supported",freshness:"fresh",evidenceIds:["evidence-1"],firstPersonAuthorization:"not-applicable"}],unresolvedUncertainties:[],createdAt:"2026-08-13T10:01:00Z"});await research.saveResearchDossier(account.id,dossier);const angle:Angle={id:"angle-1",workspaceId:made.workspace.id,brandId:made.brand.id,ideaId:idea.id,title:"Angle",framing:"Frame",audience:"Founders",objective:"Educate",hookDirection:"Evidence",expectedValue:"Clarity",effort:"low",recommendedFormat:"text",recommendedChannel:"linkedin",supportingClaimIds:["claim-1"],status:"selected",version:1};await research.saveCandidateAngles(account.id,[angle]);const campaign=createCampaign({id:"campaign-1",name:"Campaign",objective:"Educate",plannedAssetCount:3,lineage:{workspaceId:made.workspace.id,brandId:made.brand.id,ideaId:idea.id,researchId:dossier.id,angleId:angle.id,angleStatus:"selected",supportingClaimIds:["claim-1"]},createdAt:"2026-08-13T10:02:00Z"});await repo.saveCampaign(account.id,campaign);const asset=createContentAsset({id:"asset-1",campaign,channel:"linkedin",format:"text",audience:"Founders",topic:"Evidence",hookType:"data-led",cta:"Read",createdAt:"2026-08-13T10:03:00Z"});const version=createInitialContentVersion({id:"version-1",asset,content:"First",supportingClaimIds:["claim-1"],actor:"user",action:"manual-edit",createdAt:"2026-08-13T10:04:00Z"});await repo.saveAssetWithVersion(account.id,{...asset,currentVersion:1},version);const detail=await repo.getCampaign(account.id,made.brand.id,campaign.id);expect(detail?.assets[0]?.versions).toHaveLength(1);expect(detail?.campaign.plannedAssetCount).toBe(3);expect(detail?.assets).toHaveLength(1);await expect(repo.appendVersion(account.id,made.brand.id,campaign.id,asset.id,0,()=>version)).rejects.toThrow(/stale/i);});
 });

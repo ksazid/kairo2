@@ -2,7 +2,7 @@ export type CreationFormat = "image" | "reel" | "carousel" | "campaign";
 
 export type CampaignSummary = {
   id: string;
-  ideaId: string;
+  ideaId: string | null;
   name: string;
   status: "draft";
   createdAt: string;

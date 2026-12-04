@@ -1,7 +1,7 @@
 import { normalizePlannedAssetCount } from "@kairo/domain/campaign";
 import { readEditorialBrief } from "@kairo/contracts";
-import { randomUUID } from "node:crypto";
-import { DomainValidationError, ResourceNotFoundError } from "@kairo/domain";
+import { createHash, randomUUID } from "node:crypto";
+import { ConcurrencyConflictError, DomainValidationError, ResourceNotFoundError } from "@kairo/domain";
 import type { ContentChannel, ContentLibraryAssetReference } from "@kairo/domain/campaign";
 import { ResearchService, type ResearchRepository } from "@kairo/domain/research-service";
 import { CampaignService, type CampaignRepository, type ContentGenerationPort } from "@kairo/domain/campaign-service";
@@ -60,6 +60,8 @@ export interface SimpleCreationRequest {
   assetId?: string;
   recommendation?: Record<string, unknown>;
   failureReason?: string;
+  retryAfter?: string;
+  requestFingerprint?: string;
   attempt: number;
   createdAt: string;
   updatedAt: string;
@@ -74,6 +76,7 @@ export interface SimpleCreationStore extends BrandPresenterStore {
 }
 
 export interface StartSimpleCreationInput {
+  requestId?: string;
   goal: string;
   input?: string;
   source?: string;
@@ -107,6 +110,8 @@ export class SimpleCreationService {
   }
 
   async start(accountId: string, workspaceId: string, brandId: string, raw: StartSimpleCreationInput) {
+    const key = optional(raw?.requestId, 36);
+    if (key && !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(key)) throw new DomainValidationError("Creation request ID is invalid");
     const goal = text(raw?.goal, "goal", 500);
     const input = optional(raw?.input, 4000);
     const source = optional(raw?.source, 2000);
@@ -141,13 +146,22 @@ export class SimpleCreationService {
       }
     }
     const at = this.now().toISOString();
-    return this.store.create({
-      id: randomUUID(), accountId, workspaceId, brandId, goal,
+    const fingerprint = key ? digest([goal, input, source, preference, plannedAssetCount, presenterId, mediaAssetIds, ideaId]) : undefined;
+    const id = key ? `creation-${digest([accountId, workspaceId, brandId, key.toLowerCase()])}` : randomUUID();
+    const stored = await this.store.create({
+      id, accountId, workspaceId, brandId, goal, ...(fingerprint ? { requestFingerprint: fingerprint } : {}),
       ...(input ? { input } : {}), ...(source ? { source } : {}),
       contentPreference: preference, ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }), ...(presenterId ? { presenterId } : {}),
       ...(mediaAssetIds.length ? { mediaAssetIds } : {}), ...(ideaId ? { ideaId } : {}),
       status: "queued", attempt: 0, createdAt: at, updatedAt: at,
     });
+    if (fingerprint && stored.requestFingerprint !== fingerprint) throw new ConcurrencyConflictError("This creation already has different details.");
+    return stored;
+  }
+
+  getByRequestId(accountId: string, workspaceId: string, brandId: string, requestId: string) {
+    if (!/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(requestId)) throw new DomainValidationError("Creation request ID is invalid");
+    return this.get(accountId, brandId, `creation-${digest([accountId, workspaceId, brandId, requestId.toLowerCase()])}`);
   }
 
   async get(accountId: string, brandId: string, id: string) {
@@ -184,20 +198,22 @@ export class SimpleCreationService {
       if (!bundle?.research || !bundle.angles.length) throw new Error("Research did not produce a recommendation");
       await this.store.advance(job.id, workerId, "choosing-angle", { ideaId });
       const matchesFormat = (angle: typeof bundle.angles[number]) => ["auto", "campaign"].includes(job.contentPreference) || formatMatches(angle.recommendedFormat, job.contentPreference);
-      const preferred = (editorial ? bundle.angles.find((angle) => matchesFormat(angle) && supportedChannel(angle.recommendedChannel) === "instagram") : undefined) ??
+      const preferred = bundle.angles.find((angle) => angle.id === job.recommendedAngleId) ?? (editorial ? bundle.angles.find((angle) => matchesFormat(angle) && supportedChannel(angle.recommendedChannel) === "instagram") : undefined) ??
         bundle.angles.find(matchesFormat) ?? bundle.angles[0]!;
-      if (preferred.status !== "selected") await this.research.selectAngle(job.accountId, job.brandId, ideaId, preferred.id, preferred.version);
+      if (!job.campaignId && preferred.status !== "selected") await this.research.selectAngle(job.accountId, job.brandId, ideaId, preferred.id, preferred.version);
       await this.store.advance(job.id, workerId, "building-campaign", { ideaId, recommendedAngleId: preferred.id });
       const existingCampaign = job.campaignId ? undefined : (await this.campaigns.list(job.accountId, job.brandId)).find((item) => item.ideaId === ideaId && item.angleId === preferred.id);
       const campaign = job.campaignId ? await this.campaigns.get(job.accountId, job.brandId, job.campaignId) : existingCampaign ?? (await this.campaigns.createFromSelectedAngle(job.accountId, job.brandId, ideaId, { name: editorial ? `${editorial.brief.theme}: ${editorial.topic}`.slice(0, 160) : creationTitle(job, 160), objective: editorial?.brief.useCase ?? preferred.objective, plannedAssetCount: job.contentPreference === "campaign" ? job.plannedAssetCount : 1 }));
       if (!campaign) throw new Error("Campaign was not found");
       const campaignId = "campaign" in campaign ? campaign.campaign.id : campaign.id;
+      await this.store.advance(job.id, workerId, "building-campaign", { campaignId });
       const format = ["auto", "campaign"].includes(job.contentPreference) ? normalizedFormat(preferred.recommendedFormat) : job.contentPreference;
       let assetId = job.assetId;
       let critic: SimpleCreationCriticSummary | undefined;
-      if (job.contentPreference !== "campaign" && !assetId) {
+      if (job.contentPreference !== "campaign") {
         const media = job.mediaAssetIds?.length && this.store.homeMedia ? await this.store.homeMedia.requireAssets(job.accountId, job.brandId, job.mediaAssetIds) : [];
-        const generated = await this.campaigns.createGeneratedAsset(job.accountId, job.brandId, campaignId, {
+        const seeded = await this.campaigns.prepareGeneratedAsset(job.accountId, job.brandId, campaignId, {
+          assetId: assetId ?? `seed-${job.id}`,
           channel: editorial ? "instagram" : supportedChannel(preferred.recommendedChannel),
           format,
           audience: editorial?.brief.audience ?? preferred.audience,
@@ -205,7 +221,6 @@ export class SimpleCreationService {
           hookType: preferred.hookDirection.slice(0, 120) || "opening",
           cta: editorial?.brief.callToAction ?? "Learn more",
           seedContent: editorial ? "Draft generation pending." : creationSeed(bundle.idea.premise),
-          brandContextVersion,
           libraryAssetRefs: media.map((item): ContentLibraryAssetReference => ({
             libraryId: item.libraryId,
             libraryAssetId: item.id,
@@ -218,17 +233,18 @@ export class SimpleCreationService {
             indexedAt: item.indexedAt,
           })),
         });
-        assetId = generated.assetId;
-        const generatedAsset = generated.detail.assets.find((item) => item.asset.id === generated.assetId);
-        if (!generatedAsset) throw new Error("Generated Content Asset was not found");
-        critic = await this.evaluateCritic(
-          job.accountId,
-          job.brandId,
-          campaignId,
-          generated.assetId,
-          generatedAsset.asset.currentVersion,
-          brandContextVersion,
-        );
+        assetId = seeded.id;
+        await this.store.advance(job.id, workerId, "building-campaign", { assetId });
+        // The latest version may already have been written before a job went away,
+        // or the owner may have edited the saved seed. Never overwrite either.
+        if (seeded.currentVersion === 1) {
+          const generated = await this.campaigns.generateVersion(job.accountId, job.brandId, campaignId, assetId, {
+            expectedVersion: 1, action: "initial-draft", brandContextVersion,
+          });
+          const asset = generated.assets.find((item) => item.asset.id === assetId)?.asset;
+          if (!asset) throw new Error("Generated Content Asset was not found");
+          critic = await this.evaluateCritic(job.accountId, job.brandId, campaignId, assetId, asset.currentVersion, brandContextVersion);
+        }
       }
       const recommendation = {
         title: preferred.title, framing: preferred.framing, format, channel: editorial ? "instagram" : preferred.recommendedChannel,
@@ -239,7 +255,15 @@ export class SimpleCreationService {
       await this.store.advance(job.id, workerId, "ready", { ideaId, recommendedAngleId: preferred.id, campaignId, ...(assetId ? { assetId } : {}), recommendation });
       return true;
     } catch (error) {
-      await this.store.advance(job.id, workerId, "needs-attention", { failureReason: safeError(error) });
+      const transient = transientCreationFailure(error);
+      if (transient && job.attempt < 3) {
+        const retryAfter = new Date(this.now().getTime() + (job.attempt <= 1 ? 15_000 : 45_000)).toISOString();
+        await this.store.advance(job.id, workerId, "queued", { retryAfter });
+      } else {
+        await this.store.advance(job.id, workerId, "needs-attention", {
+          failureReason: transient ? "The AI provider is still unavailable. Open your saved draft if one was created, or save your own caption without AI." : safeError(error),
+        });
+      }
       return true;
     }
   }
@@ -273,11 +297,11 @@ export class SimpleCreationService {
 
 function publicView(value: SimpleCreationRequest, presenter?: SimpleCreationPresenterDto) {
   return {
-    id: value.id, status: value.status, progress: { stage: value.status, message: messages[value.status] },
+    id: value.id, status: value.status, progress: { stage: value.status, message: value.status === "queued" && value.retryAfter ? "The AI provider is temporarily unavailable. Kairo will retry this same creation." : messages[value.status] },
     contentPreference: value.contentPreference, mediaAssetIds: value.mediaAssetIds ?? [],
     ...(presenter ? { presenter } : {}), ...(value.recommendation ? { recommendation: value.recommendation } : {}),
     ...(value.campaignId ? { campaignId: value.campaignId } : {}), ...(value.assetId ? { assetId: value.assetId } : {}),
-    ...(value.status === "needs-attention" ? { canRetry: true, failureReason: value.failureReason ?? "Creation could not be completed" } : {}),
+    ...(value.status === "needs-attention" ? { canRetry: false, failureReason: value.failureReason ?? "Creation could not be completed" } : {}),
     createdAt: value.createdAt, updatedAt: value.updatedAt,
   };
 }
@@ -294,3 +318,18 @@ function creationSeed(premise: string) { return `Creative brief:\n${premise.trim
 function text(value: unknown, name: string, max: number) { const normalized = typeof value === "string" ? value.trim() : ""; if (!normalized) throw new DomainValidationError(`${name} is required`); if (normalized.length > max) throw new DomainValidationError(`${name} is too long`); return normalized; }
 function optional(value: unknown, max: number) { if (value == null) return undefined; const normalized = typeof value === "string" ? value.trim() : ""; if (normalized.length > max) throw new DomainValidationError("Input is too long"); return normalized || undefined; }
 function safeError(error: unknown) { return error instanceof Error ? error.message.slice(0, 500) : "Creation failed"; }
+
+function digest(values: unknown[]) { return createHash("sha256").update(JSON.stringify(values)).digest("hex"); }
+
+export function transientCreationFailure(error: unknown): boolean {
+  if (!(error instanceof Error) || error instanceof DomainValidationError || error instanceof ConcurrencyConflictError || error instanceof ResourceNotFoundError) return false;
+  const details = error as Error & { status?: number; statusCode?: number; kind?: string; providerCode?: string; code?: string };
+  if (details.providerCode === "quota-exhausted" || details.providerCode === "model-unavailable") return false;
+  const status = details.status ?? details.statusCode;
+  const candidates = [408, 429, 500, 502, 503, 504];
+  if (typeof status === "number") return candidates.includes(status);
+  return ["TimeoutError", "AbortError"].includes(error.name)
+    || details.code === "model_gateway_error" && ["upstream", "timeout", "rate-limited"].includes(details.kind ?? "")
+    || /Hermes (?:invocation timed out|bridge returned (?:429|50[0234]))/i.test(error.message)
+    || /(?:provider|service|gateway|request|api|completion).{0,80}(?:\b429\b|\b50[0234]\b|rate[- ]limit|timed?\s*out|timeout|overloaded|temporarily unavailable)/i.test(error.message);
+}

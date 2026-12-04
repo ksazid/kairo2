@@ -110,6 +110,63 @@ describe("Create with Kairo generation v1", () => {
     expect(harness.reviewer.calls).toHaveLength(1);
   });
 
+  it("reuses the persisted job, campaign, seed version and intent after a provider 429 and timeout", async () => {
+    const harness = createHarness({ critic: "passed" });
+    harness.generator.failures.push(Object.assign(new Error("Model provider returned 429"), { statusCode: 429 }), new DOMException("timeout", "TimeoutError"));
+    const input = {
+      goal: "Keep editorial purpose after temporary failure", input: "Specific audience and copy direction",
+      contentPreference: "image" as const, requestId: "55d01524-6582-42de-9faa-934eb3bb0e84",
+    };
+    const job = await harness.service.start("account-a", "workspace-a", "brand-a", input);
+    expect((await harness.service.start("account-a", "workspace-a", "brand-a", input)).id).toBe(job.id);
+    await expect(harness.service.start("account-a", "workspace-a", "brand-a", { ...input, goal: "Different job" })).rejects.toThrow("different details");
+    expect((await harness.service.getByRequestId("account-a", "workspace-a", "brand-a", input.requestId)).id).toBe(job.id);
+    await expect(harness.service.getByRequestId("other-account", "workspace-a", "brand-a", input.requestId)).rejects.toThrow("not found");
+    await harness.service.runOnce("worker-a");
+    const first = harness.store.row(job.id)!;
+    expect(first).toMatchObject({ status: "queued", retryAfter: "2026-09-05T12:00:15.000Z" });
+    expect(first.assetId).toBeTruthy();
+    await harness.service.runOnce("worker-a");
+    expect(harness.store.row(job.id)).toMatchObject({ status: "queued", retryAfter: "2026-09-05T12:00:45.000Z", assetId: first.assetId });
+    await harness.service.runOnce("worker-a");
+    expect(harness.store.row(job.id)).toMatchObject({ status: "ready", attempt: 3, campaignId: first.campaignId, assetId: first.assetId });
+    const detail = await harness.campaigns.getCampaign("account-a", "brand-a", first.campaignId!);
+    expect(harness.store.rows).toHaveLength(1);
+    expect(harness.developedIdeas).toHaveLength(1);
+    expect(detail?.assets).toHaveLength(1);
+    expect(detail?.assets[0]?.versions).toHaveLength(2);
+    expect(harness.generator.seeds).toHaveLength(3);
+    expect(new Set(harness.generator.seeds).size).toBe(1);
+    expect(harness.generator.seeds[0]).toContain(input.input);
+  });
+
+  it("does not overwrite a caption the owner edited while generation was waiting", async () => {
+    const harness = createHarness({ critic: "passed" });
+    harness.generator.failures.push(new DOMException("timeout", "TimeoutError"));
+    const job = await harness.service.start("account-a", "workspace-a", "brand-a", { goal: "Keep manual work", contentPreference: "image" });
+    await harness.service.runOnce("worker-a");
+    const seed = harness.store.row(job.id)!;
+    await harness.campaigns.appendVersion("account-a", "brand-a", seed.campaignId!, seed.assetId!, 1, (asset, parent) => appendContentVersion({
+      id: "owner-version", asset, parent, expectedVersion: 1, content: "My saved caption",
+      actor: "user", action: "manual-edit", supportingClaimIds: [], createdAt: now().toISOString(),
+    }));
+    await harness.service.runOnce("worker-b");
+    const detail = await harness.campaigns.getCampaign("account-a", "brand-a", seed.campaignId!);
+    expect(detail?.assets[0]?.versions).toHaveLength(2);
+    expect(detail?.assets[0]?.versions[1]?.content).toBe("My saved caption");
+    expect(harness.generator.inputs).toHaveLength(1);
+    expect(harness.store.row(job.id)?.status).toBe("ready");
+  });
+
+  it("backs off twice and stops after the third transient failure", async () => {
+    const harness = createHarness({ critic: "passed" });
+    harness.generator.failures.push(...Array.from({ length: 3 }, () => Object.assign(new Error("Model provider returned 503"), { statusCode: 503 })));
+    const job = await harness.service.start("account-a", "workspace-a", "brand-a", { goal: "Original work", contentPreference: "image" });
+    for (let i = 0; i < 3; i++) await harness.service.runOnce("worker-a");
+    expect(await harness.service.runOnce("worker-a")).toBe(false);
+    expect(harness.store.row(job.id)).toMatchObject({ status: "needs-attention", attempt: 3, assetId: expect.any(String) });
+  });
+
   it("rejects an Opportunity Idea owned by another account before creating any request", async () => {
     const harness = createHarness({ critic: "passed" });
     harness.research.seedOpportunity({ accountId: "account-owner", premise: "Private concept brief" });
@@ -155,9 +212,9 @@ function createHarness(options: { critic: "passed" | "revision-required" | "runt
 
 class MemoryCreationStore implements SimpleCreationStore {
   rows: SimpleCreationRequest[] = [];
-  async create(value: SimpleCreationRequest) { this.rows.push(structuredClone(value)); return value; }
+  async create(value: SimpleCreationRequest) { const found = this.row(value.id); if (found) return found; this.rows.push(structuredClone(value)); return value; }
   async get(accountId: string, brandId: string, id: string) { return this.rows.find((row) => row.accountId === accountId && row.brandId === brandId && row.id === id) ?? null; }
-  async claim() { return this.rows.find((row) => row.status !== "ready" && row.status !== "needs-attention") ?? null; }
+  async claim() { const found = this.rows.find((row) => row.status !== "ready" && row.status !== "needs-attention"); return found ? { ...found, attempt: ++found.attempt } : null; }
   async advance(id: string, _workerId: string, status: SimpleCreationRequest["status"], patch: Partial<SimpleCreationRequest> = {}) {
     const index = this.rows.findIndex((row) => row.id === id);
     if (index < 0) throw new Error("Creation not found");
@@ -282,11 +339,14 @@ class MemoryCampaignRepository implements CampaignRepository {
 class CapturingGenerator implements ContentGenerationPort {
   seeds: string[] = [];
   inputs: Array<Parameters<ContentGenerationPort["generate"]>[0]> = [];
+  failures: Error[] = [];
   private sequence = 0;
   async generate(input: Parameters<ContentGenerationPort["generate"]>[0]) {
     this.seeds.push(input.parent.content);
     this.inputs.push(input);
     this.sequence += 1;
+    const failure = this.failures.shift();
+    if (failure) throw failure;
     return appendContentVersion({
       id: `generated-${this.sequence}`,
       asset: input.asset,

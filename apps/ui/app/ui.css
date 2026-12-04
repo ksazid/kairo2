@@ -1705,3 +1705,11 @@ main { min-width: 0; margin-left: 218px; }
 #brand-add-source input[aria-invalid="true"] { border-color: #ef767e; }
 #brand-add-source a, .brand-source-list a { text-decoration: underline; overflow-wrap: anywhere; }
 .brand-source-actions small { font-size: .75rem; }
+
+.manual-draft-composer { margin-block: 12px; }
+.editorial-creation .manual-draft-composer { grid-column: 1 / -1; }
+.manual-draft-composer form { padding: 14px; max-width: 720px; margin-top: 8px; }
+.manual-draft-composer fieldset { border: 0; margin: 0 0 12px; padding: 0; min-width: 0; display: grid; gap: 10px; }
+.manual-draft-composer label { display: grid; gap: 5px; font-size: 13px; }
+.manual-draft-composer input, .manual-draft-composer select, .manual-draft-composer textarea { width: 100%; max-width: 100%; border: 1px solid var(--line); background: #0c141e; color: #d7deea; border-radius: 6px; padding: 8px; font: inherit; }
+.manual-draft-composer p { font-size: 13px; overflow-wrap: anywhere; }
