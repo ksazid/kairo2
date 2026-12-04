@@ -71,3 +71,22 @@ test("Publish now needs no future time and shows the provider result", async ({ 
   await expect(controls.getByRole("button", { name: "Publish now" })).toHaveCount(0);
   await expect(controls.getByRole("button", { name: "Schedule" })).toBeDisabled();
 });
+
+test("Content Preview schedules in the same explicitly selected zone as Calendar", async ({ page }) => {
+  await page.goto("/calendar?brand=brand-1");
+  const zone = page.getByLabel("Publishing time zone");
+  await expect(zone).toBeEnabled();
+  await zone.selectOption("Europe/Malta");
+  await approveOpportunity(page);
+  const control = page.getByLabel("Publishing time", { exact: true });
+  await expect(control).toBeEnabled();
+  await expect(page.getByText("Publishing time (Europe/Malta)", { exact: true })).toBeVisible();
+  await control.fill("2099-12-10T00:20");
+  const posted = page.waitForResponse(response => response.url().endsWith("/api/content/action") &&
+    response.request().postDataJSON()?.action === "schedule");
+  await page.getByRole("button", { name: "Schedule", exact: true }).click();
+  const response = await posted;
+  expect(response.ok()).toBe(true);
+  expect(response.request().postDataJSON()).toMatchObject({ scheduledFor: "2099-12-09T23:20:00.000Z" });
+  await expect(page.getByText("2099-12-10 00:20 (Europe/Malta)", { exact: true })).toBeVisible();
+});

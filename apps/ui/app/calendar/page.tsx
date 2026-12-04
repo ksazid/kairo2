@@ -29,6 +29,6 @@ export default async function CalendarPage({ searchParams }: { searchParams: Sea
     proTipHref="#calendar-board"
   >
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
-    <CalendarClient initialItems={items} brandId={data.brandId}/>
+    <CalendarClient initialItems={items} brandId={data.brandId} initialNow={new Date().toISOString()}/>
   </KairoShell>;
 }
