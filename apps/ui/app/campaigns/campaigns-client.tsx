@@ -106,7 +106,7 @@ function CampaignBadges({ item }: { item: CampaignItem }) {
 }
 
 function CampaignDates({ item }: { item: CampaignItem }) {
-  if (!item.startsAt || !item.endsAt) return <span>No scheduled dates</span>;
+  if (!item.startsAt || !item.endsAt) return <div>No scheduled dates</div>;
   if (datePart(item.startsAt, true) === datePart(item.endsAt, true)) return <time dateTime={item.startsAt}>{datePart(item.startsAt, true)}</time>;
   return <><time dateTime={item.startsAt}>{datePart(item.startsAt, true)}</time><span>–</span><time dateTime={item.endsAt}>{datePart(item.endsAt, true)}</time></>;
 }
