@@ -65,6 +65,34 @@ describe("Brand Discovery Plan", () => {
     expect(repository.versions).toHaveLength(2);
   });
 
+  it("persists the owner-confirmed audience on inherited topics without overwriting explicit topic audiences", async () => {
+    const repo = new MemoryPlanRepository();
+    const service = new BrandDiscoveryPlanService(repo);
+    const first = await service.ensure("owner", snapshot);
+    await service.updateTopic("owner", snapshot.brandId, first.topics[0]!.id, {
+      expectedRevision: first.revision, audience: "Independently chosen readers",
+    });
+    const newer: BrandIntelligenceSnapshot = {
+      ...snapshot, snapshotVersion: "audience-confirmed",
+      fields: snapshot.fields.map(field => field.fieldKey === "audience.primary" ? { ...field, value: "Product operations leads" } : field),
+    };
+    const refreshed = await new BrandDiscoveryPlanService(repo).ensure("owner", newer);
+    expect(refreshed.topics.map(topic => [topic.audience, topic.audienceOrigin])).toEqual([
+      ["Independently chosen readers", "topic"], ["Product operations leads", "brand"],
+    ]);
+    const subsequent = { ...newer, snapshotVersion: "source-intake-complete" };
+    expect((await service.ensure("owner", subsequent)).revision).toBe(refreshed.revision);
+    expect((await service.get("owner", snapshot.brandId))?.topics[1]?.audience).toBe("Product operations leads");
+  });
+
+  it("does not pass the unknown audience placeholder through as a real segment", () => {
+    const unknown: BrandIntelligenceSnapshot = {
+      ...snapshot, fields: snapshot.fields.map(item => item.fieldKey === "audience.primary"
+        ? { ...item, value: "Primary audience to be confirmed from public source evidence", state: "inferred" } : item),
+    };
+    expect(projectInitialBrandDiscoveryPlan(unknown).topics[0]?.audience).toBe("Audience not yet confirmed");
+  });
+
   it("appends customized topic and source-policy revisions and never silently overwrites them after a later Brain snapshot", async () => {
     const repository = new MemoryPlanRepository();
     const service = new BrandDiscoveryPlanService(repository);
