@@ -33,6 +33,12 @@ class Repo implements PublishingRepository {
   async getCommand(_: string, __: string, id: string) { return this.commands.get(id) ?? null; }
   async getCommandByApproval(_: string, __: string, approvalId: string) { return [...this.commands.values()].find((command) => command.approvalId === approvalId) ?? null; }
   async listCommands() { return [...this.commands.values()]; }
+  async rescheduleCommand(_: string, before: PublishCommand, after: PublishCommand) {
+    const current = this.commands.get(before.id);
+    if (current?.scheduledFor !== before.scheduledFor || current?.status !== before.status) throw new Error("Schedule changed");
+    this.commands.set(after.id, after);
+    return after;
+  }
   async cancelCommand(_: string, __: string, id: string) { const command = this.commands.get(id)!; const next = { ...command, status: "cancelled" as const }; this.commands.set(id, next); return next; }
   async recordDispatch(_: string, command: PublishCommand, attempt: PublishAttempt) { this.commands.set(command.id, command); this.attempts.set(attempt.id, attempt); return attempt; }
   async getLatestAttempt(_: string, __: string, id: string) { return [...this.attempts.values()].find((attempt) => attempt.commandId === id) ?? null; }
@@ -78,6 +84,23 @@ describe("PublishingService", () => {
     const duplicate = await service.schedule("human-1", "brand-1", "campaign-1", "asset-1", request);
     expect(duplicate.id).toBe(command.id);
     await expect(service.schedule("human-1", "brand-1", "campaign-1", "asset-1", { ...request, scheduledFor: "2026-08-14T11:00:00Z" })).rejects.toThrow(/different publish command/i);
+    expect(repo.commands.size).toBe(1);
+    const moved = await service.reschedule("human-1", "brand-1", command.id, {
+      scheduledFor: "2026-08-14T11:00:00Z", expectedScheduledFor: command.scheduledFor, expectedStatus: "scheduled",
+    });
+    expect(moved).toMatchObject({ id: command.id, approvalId: command.approvalId, scheduledFor: "2026-08-14T11:00:00.000Z" });
+    await expect(service.cancel("human-1", "brand-1", command.id, command.scheduledFor)).rejects.toThrow("Schedule changed");
+    const cancelled = await service.cancel("human-1", "brand-1", command.id, moved.scheduledFor);
+    expect(cancelled.status).toBe("cancelled");
+    await expect(service.reschedule("human-1", "brand-1", command.id, {
+      scheduledFor: "2026-08-14T12:00:00Z", expectedScheduledFor: moved.scheduledFor, expectedStatus: "scheduled",
+    })).rejects.toThrow("Schedule changed");
+    await expect(service.reschedule("human-1", "brand-1", command.id, {
+      scheduledFor: "2026-02-31T12:00:00Z", expectedScheduledFor: moved.scheduledFor, expectedStatus: "cancelled",
+    })).rejects.toThrow("valid UTC");
+    await service.reschedule("human-1", "brand-1", command.id, {
+      scheduledFor: "2026-08-14T12:00:00Z", expectedScheduledFor: moved.scheduledFor, expectedStatus: "cancelled",
+    });
     expect(repo.commands.size).toBe(1);
     await service.begin("human-1", "brand-1", command.id);
     const completed = await service.reconcile("human-1", "brand-1", command.id, { outcome: "published", externalPostId: "urn:li:share:1" });

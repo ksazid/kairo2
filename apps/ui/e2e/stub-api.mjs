@@ -367,6 +367,8 @@ const server = http.createServer(async (req, res) => {
   if (path.endsWith(`/campaigns/${campaign.id}/assets/${asset.id}/schedule`) && req.method === "POST") {
     const input = await body(req);
     const command = {
+      id: "command-ai",
+      attemptCount: 0,
       assetId: asset.id,
       versionId: version.id,
       scheduledFor: input.scheduledFor ?? "2026-10-02T00:12:00Z",
@@ -375,6 +377,16 @@ const server = http.createServer(async (req, res) => {
       createdAt: "2026-10-02T00:12:00Z"
     };
     commands.splice(0, commands.length, command);
+    return send(res, 200, command);
+  }
+
+  const move = /^\/api\/v1\/brands\/brand-1\/publish-commands\/command-ai\/(reschedule|cancel)$/.exec(path);
+  if (move && req.method === "POST") {
+    const input = await body(req);
+    const command = commands[0];
+    if (!command || command.scheduledFor !== input.expectedScheduledFor || (move[1] === "reschedule" && command.status !== input.expectedStatus)) return send(res, 409, { detail: "Schedule changed. Refresh Calendar." });
+    if (move[1] === "cancel") command.status = "cancelled";
+    else { command.status = "scheduled"; command.scheduledFor = input.scheduledFor; }
     return send(res, 200, command);
   }
 

@@ -104,6 +104,8 @@ export type ChannelAccountView = {
 };
 
 export type PublishCommandView = {
+  id?: string;
+  attemptCount?: number;
   assetId: string;
   versionId: string;
   scheduledFor: string;
@@ -366,6 +368,14 @@ export async function scheduleContentVersion(brandId: string, campaignId: string
   const token = await accessToken();
   if (!token) throw new Error("Sign in to publish or schedule this content.");
   return bodyOrError<PublishCommandView>(await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/campaigns/${encodeURIComponent(campaignId)}/assets/${encodeURIComponent(assetId)}/schedule`, { method: "POST", body: JSON.stringify(input) }), "Kairo could not queue this content.");
+}
+
+export async function changeCalendarCommand(brandId: string, commandId: string, action: "cancel" | "reschedule", input: { expectedScheduledFor: string; scheduledFor?: string; expectedStatus?: unknown }) {
+  const token = await accessToken();
+  if (!token) throw new Error("Sign in to update this schedule.");
+  return bodyOrError<PublishCommandView>(await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/publish-commands/${encodeURIComponent(commandId)}/${action}`, {
+    method: "POST", body: JSON.stringify(input),
+  }), "Kairo could not update this schedule.");
 }
 
 export type ExternalInstagramPostLink = { published_url: string; shortcode: string; version_id: string; linked_at: string };

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
   ChevronDown,
@@ -23,6 +24,10 @@ import {
   X,
 } from "lucide-react";
 import {
+  calendarCanCancel,
+  calendarCanSchedule,
+  calendarScheduledAt,
+  calendarUtcTimestamp,
   dateKey,
   filterCalendarItems,
   itemsForDay,
@@ -35,7 +40,8 @@ import {
   type CalendarItem,
   type CalendarView,
 } from "../../lib/calendar";
-import { contentPreviewHref } from "../../lib/content";
+import type { PublishCommandView } from "../../lib/api";
+import { contentPreviewHref, publishingStatusLabel } from "../../lib/content";
 
 const preferenceKey = "kairo:calendar-view";
 const hourRows = Array.from({ length: 11 }, (_, index) => index + 8);
@@ -48,6 +54,10 @@ const viewOptions: Array<{ value: CalendarView; label: string; Icon: typeof Cale
 type DrawerState = { itemId?: string; date: string; time: string; open: boolean };
 
 export function CalendarClient({ initialItems, brandId }: { initialItems: CalendarItem[]; brandId?: string }) {
+  const router = useRouter();
+  const writing = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
   const [items, setItems] = useState(initialItems);
   const [view, setView] = useState<CalendarView>("week");
   const [anchor, setAnchor] = useState(() => new Date("2026-08-31T00:00:00Z"));
@@ -61,6 +71,7 @@ export function CalendarClient({ initialItems, brandId }: { initialItems: Calend
   const unscheduled = visible.filter((item) => !item.scheduledAt);
 
   useEffect(() => setView(normalizeCalendarView(window.localStorage.getItem(preferenceKey))), []);
+  useEffect(() => setItems(initialItems), [initialItems]);
 
   function chooseView(next: CalendarView) {
     setView(next);
@@ -68,44 +79,84 @@ export function CalendarClient({ initialItems, brandId }: { initialItems: Calend
   }
 
   function openItem(item: CalendarItem) {
+    if (writing.current) return;
+    setError("");
     const date = item.scheduledAt ? new Date(item.scheduledAt) : anchor;
     setDrawer({ itemId: item.id, date: dateKey(date), time: item.scheduledAt?.slice(11, 16) ?? "10:00", open: true });
     setNotice("");
   }
 
   function openSlot(date: Date, time = "10:00") {
+    if (writing.current) return;
+    setError("");
     setDrawer({ date: dateKey(date), time, open: true });
     setNotice("");
   }
 
+  async function mutateSchedule(item: CalendarItem, action: "schedule" | "reschedule" | "cancel", scheduledFor?: string) {
+    if (!brandId || writing.current) return;
+    writing.current = true;
+    setPending(true);
+    setError("");
+    setNotice("");
+    try {
+      const currentCommand = item.publishCommand;
+      const response = await fetch("/api/calendar/action", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(action === "schedule"
+          ? { brandId, action, campaignId: item.campaignId, assetId: item.id, expectedVersion: item.currentVersion, scheduledFor }
+          : { brandId, action, commandId: currentCommand?.id, expectedStatus: currentCommand?.status, expectedScheduledFor: currentCommand?.scheduledFor, scheduledFor }),
+      });
+      const result = await response.json().catch(() => null) as { command?: PublishCommandView; error?: string; message?: string } | null;
+      const command = result?.command;
+      if (!response.ok || !command?.id || command.assetId !== item.id || command.status !== (action === "cancel" ? "cancelled" : "scheduled")) {
+        throw new Error(result?.error ?? "Kairo could not confirm the schedule. Refresh Calendar before trying again.");
+      }
+      setItems(current => current.map(value => value.id === item.id ? {
+        ...value, publishCommand: command, scheduledAt: calendarScheduledAt(command),
+        status: action === "cancel" ? "in-review" : "scheduled",
+        statusLabel: action === "cancel" ? "In review" : "Scheduled",
+      } : value));
+      if (action !== "cancel") setAnchor(new Date(command.scheduledFor));
+      setDrawer(current => ({ ...current, open: false }));
+      setNotice(result?.message ?? "Calendar updated.");
+      router.refresh();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "The schedule was not saved.");
+    } finally {
+      writing.current = false;
+      setPending(false);
+    }
+  }
+
   function saveSchedule() {
-    if (!selected) {
-      setNotice("Choose a draft from the Unscheduled rail to add it here.");
+    if (!selected || !calendarCanSchedule(selected)) return;
+    const time = calendarUtcTimestamp(`${drawer.date}T${drawer.time}:00Z`);
+    if (!time || Date.parse(time) <= Date.now()) {
+      setError("Choose a future date and time (UTC).");
       return;
     }
-    const scheduledAt = `${drawer.date}T${drawer.time}:00Z`;
-    setItems((current) => current.map((item) => item.id === selected.id ? { ...item, scheduledAt, status: "scheduled", statusLabel: "Scheduled" } : item));
-    setNotice("Schedule updated.");
-    window.setTimeout(() => setDrawer((current) => ({ ...current, open: false })), 450);
+    void mutateSchedule(selected, selected.publishCommand ? "reschedule" : "schedule", time);
   }
 
   function unscheduleItem() {
-    if (!selected) return;
-    setItems((current) => current.map((item) => item.id === selected.id ? { ...item, scheduledAt: null, status: "draft", statusLabel: "Draft" } : item));
-    setDrawer((current) => ({ ...current, open: false }));
+    if (selected && calendarCanCancel(selected)) void mutateSchedule(selected, "cancel");
   }
 
   function dropOn(date: Date, time = "10:00", itemId?: string) {
-    if (!itemId) return;
-    const scheduledAt = `${dateKey(date)}T${time}:00Z`;
-    setItems((current) => current.map((item) => item.id === itemId ? { ...item, scheduledAt, status: "scheduled", statusLabel: "Scheduled" } : item));
-    setNotice("Content rescheduled.");
+    if (writing.current || !itemId) return;
+    const item = items.find(value => value.id === itemId);
+    if (!calendarCanSchedule(item)) return;
+    setNotice("");
+    setError("");
+    setDrawer({ itemId, date: dateKey(date), time, open: true });
   }
 
   return <>
     <header className="calendar-page-header">
-      <div><h1>Calendar</h1><p>Plan and publish content across every channel.</p></div>
-      <button className="calendar-primary" type="button" onClick={() => openSlot(anchor)}><Plus aria-hidden="true"/>Schedule content</button>
+      <div><h1>Calendar</h1><p>Schedule approved content to a connected publishing account. Times shown in UTC.</p></div>
+      <button className="calendar-primary" type="button" disabled={pending || !brandId} onClick={() => openSlot(anchor)}><Plus aria-hidden="true"/>Schedule content</button>
     </header>
 
     <section className="calendar-toolbar" aria-label="Calendar controls">
@@ -136,13 +187,13 @@ export function CalendarClient({ initialItems, brandId }: { initialItems: Calend
         {view === "list" ? <ListView items={visible} onOpen={openItem}/> : null}
       </div>
       <aside className="calendar-unscheduled">
-        <header><div><h2>Unscheduled</h2><p>Drafts ready to place</p></div><span>{unscheduled.length}</span></header>
-        <div>{unscheduled.length ? unscheduled.map((item) => <button key={item.id} type="button" draggable onDragStart={(event) => event.dataTransfer.setData("text/calendar-item", item.id)} onClick={() => openItem(item)}><img src={item.image} alt=""/><span><small><ChannelIcon item={item}/>{item.channel}</small><strong>{item.title}</strong><em>{item.formatLabel} · Draft</em></span><MoreHorizontal aria-hidden="true"/></button>) : <p className="calendar-empty-rail">Everything is scheduled. Drag an item off the calendar to return it here.</p>}</div>
+        <header><div><h2>Unscheduled</h2><p>Open a draft to check approval and destination.</p></div><span>{unscheduled.length}</span></header>
+        <div>{unscheduled.length ? unscheduled.map((item) => <button key={item.id} type="button" draggable={calendarCanSchedule(item)} onDragStart={(event) => event.dataTransfer.setData("text/calendar-item", item.id)} onClick={() => openItem(item)}><img src={item.image} alt=""/><span><small><ChannelIcon item={item}/>{item.channel}</small><strong>{item.title}</strong><em>{item.formatLabel} · {publishingStatusLabel(item.publishCommand) ?? item.statusLabel}</em></span><MoreHorizontal aria-hidden="true"/></button>) : <p className="calendar-empty-rail">No unscheduled content for these filters.</p>}</div>
         <Link href={brandId ? `/content?brand=${encodeURIComponent(brandId)}` : "/content"}>View all drafts <ChevronRight aria-hidden="true"/></Link>
       </aside>
     </section>
 
-    {drawer.open ? <CalendarDrawer item={selected} drawer={drawer} brandId={brandId} notice={notice} onChange={setDrawer} onClose={() => setDrawer((current) => ({ ...current, open: false }))} onSave={saveSchedule} onUnschedule={unscheduleItem} onChooseDraft={(id) => setDrawer((current) => ({ ...current, itemId: id }))} drafts={items.filter((item) => !item.scheduledAt)}/> : null}
+    {drawer.open ? <CalendarDrawer item={selected} drawer={drawer} brandId={brandId} error={error} pending={pending} onChange={setDrawer} onClose={() => { if (!writing.current) setDrawer((current) => ({ ...current, open: false })); }} onSave={saveSchedule} onUnschedule={unscheduleItem} onChooseDraft={(id) => { setError(""); setDrawer((current) => ({ ...current, itemId: id })); }} drafts={items.filter((item) => !item.scheduledAt)}/> : null}
   </>;
 }
 
@@ -168,7 +219,7 @@ function MonthView({ anchor, items, onOpen, onOpenSlot, onDrop }: { anchor: Date
       const dayItems = itemsForDay(items, day);
       return <article key={dateKey(day)} className={`${day.getUTCMonth() === anchor.getUTCMonth() ? "" : "outside"} ${dateKey(day) === dateKey(new Date()) ? "today" : ""}`} onDragOver={(event) => event.preventDefault()} onDrop={(event) => onDrop(day, "10:00", event.dataTransfer.getData("text/calendar-item"))}>
         <button className="calendar-month-day" type="button" onClick={() => onOpenSlot(day)}>{day.getUTCDate()}</button>
-        <div>{dayItems.slice(0, 3).map((item) => <button key={item.id} type="button" draggable onDragStart={(event) => event.dataTransfer.setData("text/calendar-item", item.id)} onClick={() => onOpen(item)}><i className={`channel-dot ${item.channel.toLowerCase()}`}/><span>{item.scheduledAt?.slice(11, 16)}</span>{item.title}</button>)}</div>
+        <div>{dayItems.slice(0, 3).map((item) => <button key={item.id} type="button" draggable={calendarCanSchedule(item)} onDragStart={(event) => event.dataTransfer.setData("text/calendar-item", item.id)} onClick={() => onOpen(item)}><i className={`channel-dot ${item.channel.toLowerCase()}`}/><span>{item.scheduledAt?.slice(11, 16)}</span>{item.title}</button>)}</div>
         {dayItems.length > 3 ? <small>+{dayItems.length - 3} more</small> : null}
       </article>;
     })}</div>
@@ -183,21 +234,23 @@ function ListView({ items, onOpen }: { items: CalendarItem[]; onOpen: (item: Cal
 function CalendarBlock({ item, onOpen }: { item: CalendarItem; onOpen: (item: CalendarItem) => void }) {
   const date = new Date(item.scheduledAt!);
   const top = ((date.getUTCHours() - 8) * 64) + Math.round(date.getUTCMinutes() / 60 * 64) + 7;
-  return <button className={`calendar-block channel-${item.channel.toLowerCase()}`} style={{ top }} type="button" draggable onDragStart={(event) => event.dataTransfer.setData("text/calendar-item", item.id)} onClick={() => onOpen(item)}><img src={item.image} alt=""/><span><small><ChannelIcon item={item}/>{formatTime(item.scheduledAt!)}</small><strong>{item.title}</strong><em>{item.formatLabel}</em></span></button>;
+  return <button className={`calendar-block channel-${item.channel.toLowerCase()}`} style={{ top }} type="button" draggable={calendarCanSchedule(item)} onDragStart={(event) => event.dataTransfer.setData("text/calendar-item", item.id)} onClick={() => onOpen(item)}><img src={item.image} alt=""/><span><small><ChannelIcon item={item}/>{formatTime(item.scheduledAt!)}</small><strong>{item.title}</strong><em>{item.formatLabel}</em></span></button>;
 }
 
-function CalendarDrawer({ item, drawer, brandId, notice, onChange, onClose, onSave, onUnschedule, onChooseDraft, drafts }: { item?: CalendarItem; drawer: DrawerState; brandId?: string; notice: string; onChange: (value: DrawerState) => void; onClose: () => void; onSave: () => void; onUnschedule: () => void; onChooseDraft: (id: string) => void; drafts: CalendarItem[] }) {
+function CalendarDrawer({ item, drawer, brandId, error, pending, onChange, onClose, onSave, onUnschedule, onChooseDraft, drafts }: { item?: CalendarItem; drawer: DrawerState; brandId?: string; error: string; pending: boolean; onChange: (value: DrawerState) => void; onClose: () => void; onSave: () => void; onUnschedule: () => void; onChooseDraft: (id: string) => void; drafts: CalendarItem[] }) {
   return <div className="calendar-drawer-layer" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}>
     <aside className="calendar-drawer" role="dialog" aria-modal="true" aria-labelledby="calendar-drawer-title">
-      <header><div><small>{item ? "CONTENT QUICK PREVIEW" : "SCHEDULE CONTENT"}</small><h2 id="calendar-drawer-title">{item?.title ?? "Choose content to schedule"}</h2></div><button type="button" onClick={onClose} aria-label="Close"><X aria-hidden="true"/></button></header>
+      <header><div><small>{item ? "CONTENT QUICK PREVIEW" : "SCHEDULE CONTENT"}</small><h2 id="calendar-drawer-title">{item?.title ?? "Choose content to schedule"}</h2></div><button type="button" onClick={onClose} aria-label="Close" disabled={pending}><X aria-hidden="true"/></button></header>
       {item ? <>
         <div className="calendar-drawer-media"><img src={item.image} alt={item.title}/><span><FormatIcon item={item}/>{item.formatLabel}</span></div>
         <div className="calendar-drawer-meta"><span><ChannelIcon item={item}/><strong>{item.channel}</strong></span><span><Sparkles aria-hidden="true"/><strong>{item.campaignName}</strong></span></div>
         <section><h3>Caption</h3><p>{item.caption}</p></section>
       </> : <section className="calendar-draft-picker"><h3>Unscheduled drafts</h3>{drafts.map((draft) => <button type="button" key={draft.id} onClick={() => onChooseDraft(draft.id)}><img src={draft.image} alt=""/><span><strong>{draft.title}</strong><small>{draft.channel} · {draft.formatLabel}</small></span><ChevronRight aria-hidden="true"/></button>)}</section>}
-      <section className="calendar-schedule-fields"><h3>{item?.scheduledAt ? "Reschedule" : "Schedule"}</h3><div><label>Date<input type="date" value={drawer.date} onChange={(event) => onChange({ ...drawer, date: event.target.value })}/></label><label>Time<input type="time" value={drawer.time} onChange={(event) => onChange({ ...drawer, time: event.target.value })}/></label></div></section>
-      {notice ? <p className="calendar-drawer-notice" role="status">{notice}</p> : null}
-      <footer>{item?.scheduledAt ? <button className="calendar-danger" type="button" onClick={onUnschedule}><Trash2 aria-hidden="true"/>Unschedule</button> : <span/>}<div>{item ? <><Link href={`${contentPreviewHref(item, brandId)}#caption`}><Pencil aria-hidden="true"/>Edit</Link><Link href={contentPreviewHref(item, brandId)}>Open full preview</Link></> : null}<button className="calendar-save" type="button" onClick={onSave} disabled={!item}><Save aria-hidden="true"/>Save schedule</button></div></footer>
+      <section className="calendar-schedule-fields"><h3>{item?.scheduledAt ? "Reschedule" : "Schedule"} (UTC)</h3><div><label>Date<input type="date" value={drawer.date} disabled={pending || (!!item && !calendarCanSchedule(item))} onChange={(event) => onChange({ ...drawer, date: event.target.value })}/></label><label>Time<input type="time" value={drawer.time} disabled={pending || (!!item && !calendarCanSchedule(item))} onChange={(event) => onChange({ ...drawer, time: event.target.value })}/></label></div></section>
+      {item?.publishDestination ? <p>Approved destination: {item.publishDestination}</p> : null}
+      {item && !calendarCanSchedule(item) ? <p>{item.scheduleIssue ?? "This publishing request can no longer be moved."}</p> : null}
+      {error ? <p className="calendar-drawer-notice" role="alert">{error}</p> : null}
+      <footer>{calendarCanCancel(item) ? <button className="calendar-danger" type="button" disabled={pending} onClick={onUnschedule}><Trash2 aria-hidden="true"/>Unschedule</button> : <span/>}<div>{item ? <><Link href={`${contentPreviewHref(item, brandId)}#caption`}><Pencil aria-hidden="true"/>Edit</Link><Link href={contentPreviewHref(item, brandId)}>Open full preview</Link></> : null}<button className="calendar-save" type="button" onClick={onSave} disabled={pending || !brandId || !calendarCanSchedule(item)}><Save aria-hidden="true"/>{pending ? "Updating schedule…" : "Save schedule"}</button></div></footer>
     </aside>
   </div>;
 }

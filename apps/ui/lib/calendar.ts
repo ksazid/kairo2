@@ -1,4 +1,4 @@
-import type { PublishCommandView } from "./api";
+import type { ChannelAccountView, ContentReviewStatusView, PublishCommandView } from "./api";
 import { contentFallback, type ContentItem } from "./content";
 
 export type CalendarView = "month" | "week" | "list";
@@ -6,6 +6,8 @@ export type CalendarChannel = "all" | ContentItem["channel"];
 
 export type CalendarItem = ContentItem & {
   scheduledAt: string | null;
+  scheduleIssue?: string;
+  publishDestination?: string;
 };
 
 const fixtureDates = [
@@ -30,14 +32,53 @@ export function calendarFallback(): CalendarItem[] {
   return expanded.map((item, index) => ({ ...item, media: [...item.media], scheduledAt: index < 6 ? fixtureDates[index]! : null }));
 }
 
-export function toCalendarItems(items: ContentItem[], commands: PublishCommandView[]): CalendarItem[] {
-  const latest = new Map<string, PublishCommandView>();
-  for (const command of [...commands].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) latest.set(command.assetId, command);
-  return items.map((item) => {
-    const command = latest.get(item.id);
-    const scheduledAt = command && !["cancelled", "failed"].includes(command.status) ? command.scheduledFor : null;
-    return { ...item, media: [...item.media], scheduledAt };
+export function calendarPublishType(format: string): "text" | "image" | "video" | "carousel" {
+  const value = format.toLowerCase();
+  if (value === "carousel") return "carousel";
+  if (/reel|video|short/.test(value)) return "video";
+  if (/image|post/.test(value)) return "image";
+  return "text";
+}
+
+export function calendarPublishingDestination(versionId: string | undefined, approval: ContentReviewStatusView["approval"], channel: string, contentType: ReturnType<typeof calendarPublishType>, accounts: ChannelAccountView[]): { account?: ChannelAccountView; reason?: string } {
+  if (!versionId || !approval?.destination || approval.versionId !== versionId) return { reason: "Review and approve this exact version in Content first." };
+  if (channel !== "instagram" && channel !== "facebook") return { reason: "Automatic Calendar publishing is not available for this channel." };
+  const dest = approval.destination;
+  const account = accounts.find(candidate => candidate.status === "connected" && candidate.channel !== "manual" && candidate.channel === channel && candidate.channel === dest.channel && candidate.accountRef === dest.accountRef);
+  if (!account) return { reason: "Connect the approved destination before scheduling." };
+  if (!account.capabilities.includes(`publish-${contentType}`)) return { reason: "The approved destination cannot publish this format." };
+  return { account };
+}
+
+export function calendarUtcTimestamp(value: unknown): string | undefined {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value) || Number.isNaN(Date.parse(value))) return undefined;
+  const timestamp = new Date(value).toISOString();
+  return timestamp === (value.length === 20 ? value.replace("Z", ".000Z") : value) ? timestamp : undefined;
+}
+
+export function toCalendarItems(items: ContentItem[]): CalendarItem[] {
+  return items.map(item => {
+    const scheduledAt = calendarScheduledAt(item.publishCommand);
+    const command = item.publishCommand;
+    // Keep signed media and other backend command fields out of Calendar client props.
+    const publishCommand = command ? { id: command.id, assetId: command.assetId, versionId: command.versionId,
+      scheduledFor: command.scheduledFor, status: command.status, createdAt: command.createdAt, attemptCount: command.attemptCount } : undefined;
+    return { ...item, publishCommand, media: [...item.media], scheduledAt };
   });
+}
+
+export function calendarScheduledAt(command?: PublishCommandView): string | null {
+  return command && ["scheduled", "dispatching", "published", "unknown", "manual-required"].includes(command.status) ? command.scheduledFor : null;
+}
+
+export function calendarCanSchedule(item?: CalendarItem): boolean {
+  if (!item || item.scheduleIssue || !item.publishDestination) return false;
+  const command = item.publishCommand;
+  return !command || Boolean(command.id && command.attemptCount === 0 && ["scheduled","cancelled"].includes(command.status));
+}
+
+export function calendarCanCancel(item?: CalendarItem): boolean {
+  return Boolean(item?.publishCommand?.id && ["scheduled","manual-required"].includes(item.publishCommand.status));
 }
 
 export function normalizeCalendarView(value: string | null | undefined): CalendarView {

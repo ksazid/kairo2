@@ -1,6 +1,6 @@
 import { getContentData } from "../../lib/api";
-import { calendarFallback, toCalendarItems } from "../../lib/calendar";
-import { contentFallback, toContentItems } from "../../lib/content";
+import { calendarPublishType, calendarPublishingDestination, toCalendarItems } from "../../lib/calendar";
+import { toContentItems } from "../../lib/content";
 import { requirePageAuthentication } from "../../lib/page-auth";
 import { KairoShell } from "../kairo-shell";
 import { CalendarClient } from "./calendar-client";
@@ -11,7 +11,12 @@ export default async function CalendarPage({ searchParams }: { searchParams: Sea
   const params = await searchParams;
   const data = requirePageAuthentication(await getContentData(params.brand), "/calendar");
   const projected = toContentItems(data.details, data.reviews, data.commands, data.mediaPreviews);
-  const items = projected.length ? toCalendarItems(projected, data.commands) : calendarFallback();
+  const byAsset = new Map(data.details.flatMap(detail => detail.assets).map(entry => [entry.asset.id, entry]));
+  const items = toCalendarItems(projected).map(item => {
+    const entry = byAsset.get(item.id);
+    const destination = calendarPublishingDestination(entry?.versions.at(-1)?.id, data.reviews[item.id]?.approval ?? null, item.rawChannel, calendarPublishType(entry?.asset.format ?? ""), data.channelAccounts);
+    return { ...item, ...(destination.account ? { publishDestination: destination.account.displayName } : { scheduleIssue: destination.reason }) };
+  });
 
   return <KairoShell
     active="Calendar"
@@ -19,11 +24,11 @@ export default async function CalendarPage({ searchParams }: { searchParams: Sea
     brandId={data.brandId}
     brandName={data.brandName}
     workspaceClassName="calendar-workspace"
-    proTip="Drag content to a new time or open it to reschedule without losing your place."
+    proTip="Open an approved item to pick a time and save it to the publishing queue."
     proTipAction="View scheduling guide"
     proTipHref="#calendar-board"
   >
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
-    <CalendarClient initialItems={items.length ? items : toCalendarItems(contentFallback(), [])} brandId={data.brandId}/>
+    <CalendarClient initialItems={items} brandId={data.brandId}/>
   </KairoShell>;
 }

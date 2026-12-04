@@ -107,8 +107,11 @@ export class PgPublishingRepository implements PublishingRepository {
 
   async saveCommand(accountId: string, commandValue: PublishCommand) {
     const client = await this.pool.connect();
+    const reel = isInstagramVideo(commandValue);
     try {
-      await scope(client, accountId, commandValue.brandId);
+      if (reel) await client.query("begin");
+      const workspaceId = await scope(client, accountId, commandValue.brandId);
+      if (reel) await guardExternalReel(client, workspaceId, commandValue);
       const query = await client.query(
         `insert into publish_commands(id,workspace_id,brand_id,campaign_id,asset_id,version_id,version,approval_id,channel_account_id,channel,account_ref,content_type,media_items,publish_options,scheduled_for,status,attempt_count,created_at,last_attempt_at,approved_asset_version_id,approved_media_fingerprint,lifecycle_status,meta_container_id,provider_publish_id,failure_reason,published_url)
          values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
@@ -118,7 +121,11 @@ export class PgPublishingRepository implements PublishingRepository {
         params(commandValue),
       );
       if (!query.rows[0]) throw new ConcurrencyConflictError("Publish Command changed");
+      if (reel) await client.query("commit");
       return command(query.rows[0]);
+    } catch (error) {
+      if (reel) await client.query("rollback").catch(() => undefined);
+      throw error;
     } finally {
       client.release();
     }
@@ -165,14 +172,40 @@ export class PgPublishingRepository implements PublishingRepository {
     }
   }
 
-  async cancelCommand(accountId: string, brandId: string, id: string) {
+  async rescheduleCommand(accountId: string, before: PublishCommand, after: PublishCommand) {
+    const client = await this.pool.connect();
+    const reel = isInstagramVideo(before);
+    try {
+      if (reel) await client.query("begin");
+      const workspaceId = await scope(client, accountId, before.brandId);
+      if (reel) await guardExternalReel(client, workspaceId, before);
+      const query = await client.query(
+        `update publish_commands c set scheduled_for=$7, status='scheduled', lifecycle_status='approved',
+             media_items=$8::jsonb, approved_media_fingerprint=$9, next_attempt_at=null
+           where c.workspace_id=$1 and c.brand_id=$2 and c.id=$3 and c.version_id=$4
+             and c.scheduled_for=$5 and c.status=$6 and c.attempt_count=0 and c.lease_owner is null
+             and exists (select 1 from content_assets a where a.workspace_id=c.workspace_id and a.brand_id=c.brand_id and a.id=c.asset_id and a.current_version=c.version)
+             and exists (select 1 from channel_accounts a where a.id=c.channel_account_id and a.status='connected' and a.capabilities ? ('publish-' || c.content_type))
+           returning c.*`,
+        [workspaceId, before.brandId, before.id, before.versionId, before.scheduledFor, before.status, after.scheduledFor, JSON.stringify(after.mediaItems ?? []), after.approvedMediaFingerprint ?? null],
+      );
+      if (!query.rows[0]) throw new ConcurrencyConflictError("Schedule changed or was already dispatched. Refresh Calendar.");
+      if (reel) await client.query("commit");
+      return command(query.rows[0]);
+    } catch (error) {
+      if (reel) await client.query("rollback").catch(() => undefined);
+      throw error;
+    } finally { client.release(); }
+  }
+
+  async cancelCommand(accountId: string, brandId: string, id: string, expectedScheduledFor?: string) {
     const client = await this.pool.connect();
     try {
       const workspaceId = await scope(client, accountId, brandId);
       const query = await client.query(
         `update publish_commands set status='cancelled',lease_owner=null,lease_expires_at=null
-         where workspace_id=$1 and brand_id=$2 and id=$3 and status in ('scheduled','manual-required') returning *`,
-        [workspaceId, brandId, id],
+         where workspace_id=$1 and brand_id=$2 and id=$3 and status in ('scheduled','manual-required','cancelled') and ($4::timestamptz is null or scheduled_for=$4) returning *`,
+        [workspaceId, brandId, id, expectedScheduledFor ?? null],
       );
       if (!query.rows[0]) throw new ConcurrencyConflictError("Publish Command is no longer cancellable");
       return command(query.rows[0]);
@@ -388,4 +421,22 @@ async function rollback(client: PoolClient) {
   try {
     await client.query("rollback");
   } catch {}
+}
+
+function isInstagramVideo(value: PublishCommand) {
+  return value.channel === "instagram" && (value.contentType === "reel" || value.contentType === "video");
+}
+
+async function guardExternalReel(client: PoolClient, workspaceId: string, value: PublishCommand) {
+  // Serialize against linking an external Reel, which takes this same asset lock first.
+  const current = await client.query(
+    `select current_version from content_assets where workspace_id=$1 and brand_id=$2 and id=$3 for update`,
+    [workspaceId, value.brandId, value.assetId],
+  );
+  if (Number(current.rows[0]?.current_version) !== value.version) throw new ConcurrencyConflictError("Content Version is stale.");
+  const linked = await client.query(
+    `select 1 from external_instagram_post_links where workspace_id=$1 and brand_id=$2 and asset_id=$3`,
+    [workspaceId, value.brandId, value.assetId],
+  );
+  if (linked.rowCount) throw new ConcurrencyConflictError("This Reel is already linked to a live Instagram post.");
 }
