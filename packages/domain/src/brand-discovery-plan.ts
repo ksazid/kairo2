@@ -8,6 +8,8 @@ export interface BrandDiscoveryTopic {
   name: string;
   priority: "High" | "Medium";
   audience: string;
+  /** Missing on legacy customized topics; do not assume they can be changed. */
+  audienceOrigin?: "brand" | "topic";
   entities: string[];
   sourceClasses: string[];
 }
@@ -46,7 +48,21 @@ export class BrandDiscoveryPlanService {
   async ensure(accountId: string, snapshot: BrandIntelligenceSnapshot): Promise<BrandDiscoveryPlan> {
     const current = await this.repository.getLatest(accountId, snapshot.brandId);
     if (!current) return this.repository.append(accountId, projectInitialBrandDiscoveryPlan(snapshot, 1));
-    if (current.snapshotVersion === snapshot.snapshotVersion || current.state === "customized") return current;
+    if (current.snapshotVersion === snapshot.snapshotVersion) return current;
+    if (current.state === "customized") {
+      const confirmedAudience = snapshot.fields.find(field => field.fieldKey === "audience.primary" && field.state === "confirmed");
+      const audience = confirmedAudience ? discoveryAudienceText(confirmedAudience.value) : undefined;
+      if (!audience || !current.topics.some(topic => topic.audienceOrigin === "brand" && topic.audience !== audience)) return current;
+      const revision = current.revision + 1;
+      return this.repository.append(accountId, {
+        ...current,
+        revision,
+        planVersion: planVersion(snapshot.snapshotVersion, revision),
+        snapshotVersion: snapshot.snapshotVersion,
+        topics: current.topics.map(topic => topic.audienceOrigin === "brand" ? { ...topic, audience } : topic),
+        updatedAt: snapshot.updatedAt,
+      });
+    }
     return this.repository.append(accountId, projectInitialBrandDiscoveryPlan(snapshot, current.revision + 1));
   }
 
@@ -66,7 +82,7 @@ export class BrandDiscoveryPlanService {
     const next: BrandDiscoveryTopic = {
       ...topic,
       ...(input.name !== undefined ? { name: requiredText(input.name, "topic name", 180) } : {}),
-      ...(input.audience !== undefined ? { audience: requiredText(input.audience, "target audience", 240) } : {}),
+      ...(input.audience !== undefined ? { audience: requiredText(input.audience, "target audience", 240), audienceOrigin: "topic" as const } : {}),
       ...(input.entities !== undefined ? { entities: normalizeEntities(input.entities) } : {}),
       ...(input.sourceClasses !== undefined ? { sourceClasses: normalizeSourceClasses(input.sourceClasses) } : {}),
     };
@@ -90,7 +106,7 @@ export class BrandDiscoveryPlanService {
  */
 export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnapshot, revision = 1): BrandDiscoveryPlan {
   const field = (key: string) => snapshot.fields.find((item) => item.fieldKey === key && item.state !== "stale")?.value.trim() ?? "";
-  const audience = field("audience.primary") || "Brand audience";
+  const audience = discoveryAudienceText(field("audience.primary")) ?? "Audience not yet confirmed";
   const geography = field("identity.geography");
   const sector = field("identity.sector") || field("identity.category");
   const topics = unique([
@@ -118,6 +134,7 @@ export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnap
       name,
       priority: index < 3 ? "High" : "Medium",
       audience,
+      audienceOrigin: "brand",
       entities: unique([name, geography ? `${name} ${geography}` : "", sector ? `${name} ${sector}` : ""]).filter(Boolean).slice(0, 5),
       sourceClasses: channelClasses,
     })),
@@ -129,6 +146,12 @@ export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnap
     ]).slice(0, 20),
     updatedAt: snapshot.updatedAt,
   };
+}
+
+export function discoveryAudienceText(value: string): string | undefined {
+  const clean = value.trim();
+  return clean && !/to be confirmed|not yet confirmed|could not be identified|customers seeking .+ products or services/i.test(clean)
+    ? clean : undefined;
 }
 
 function planVersion(snapshotVersion: string, revision: number): string {

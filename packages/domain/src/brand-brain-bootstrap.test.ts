@@ -130,6 +130,52 @@ class FakeGenerator implements BrandBrainProposalGenerator {
 }
 
 describe("BrandBrainBootstrapService", () => {
+  it.each([false, true])("uses homepage product context rather than the car in Linear's embedded demo (model=%s)", async (model) => {
+    const repository = new FakeRepository();
+    repository.brand = { id: "brand-1", workspaceId: "workspace-1", name: "Linear", publicSourceUrl: "https://linear.app/" };
+    const reader: PublicBrandReferenceReader = {
+      read: async url => ({ url, retrievedAt: NOW,
+        title: "Linear – The system for product development",
+        excerpt: "The product development system for teams and agents. Purpose-built for planning and building products. A demo issue mentions vehicle_state and a spinner that makes the car appear to disappear." }),
+    };
+    const generator: BrandBrainProposalGenerator = {
+      propose: async () => [
+        { section: "identity", fieldKey: "identity.category", value: "Vehicles and mobility", sourceIds: ["source-1"] },
+        { section: "audience", fieldKey: "audience.primary", value: "Drivers, riders and vehicle owners", sourceIds: ["source-1"] },
+        { section: "content-strategy", fieldKey: "content.pillars", value: "Automotive driving and maintenance", sourceIds: ["source-1"] },
+        { section: "content-strategy", fieldKey: "content.preferred-topics", value: "Fleet advice", sourceIds: ["source-1"] },
+      ],
+    };
+    const service = new BrandBrainBootstrapService(repository, model ? generator : undefined, reader);
+    await service.build("account-1", "brand-1", {});
+    expect(repository.fields.find(field => field.fieldKey === "audience.primary")).toMatchObject({
+      state: "inferred", sourceIds: ["source-1"], value: "Product and engineering teams that plan projects, track work and ship software",
+    });
+    expect(repository.fields.find(field => field.fieldKey === "content.pillars")?.value).toContain("issue tracking");
+    expect(repository.fields.find(field => field.fieldKey === "identity.category")?.value).toContain("Software");
+    await repository.putConfirmedBrandBrainField("account-1", "brand-1", "audience.primary", {
+      section: "audience", value: "Product operations leads at small teams",
+    });
+    await service.build("account-1", "brand-1", { publicReferenceUrl: "https://linear.app/changelog" });
+    expect(repository.fields.find(field => field.fieldKey === "audience.primary")).toMatchObject({
+      state: "confirmed", value: "Product operations leads at small teams",
+    });
+  });
+
+  it.each([
+    ["Harbour Stay", "Our hotel has guest rooms and dining. Airport drivers can drop guests at the door.", /guests|diners/i],
+    ["Duke Guides", "Motorcycle ownership, maintenance, riding advice and weekend ride notes.", /drivers|riders|owners/i],
+    ["Acme", "Welcome, contact us for details. Our theme includes an illustration of a car.", /to be confirmed/i],
+  ])("labels %s only when the source provides reliable audience evidence", async (title, excerpt, expected) => {
+    const repository = new FakeRepository();
+    repository.brand = { id: "brand-1", workspaceId: "workspace-1", name: title, publicSourceUrl: "https://example.com/" };
+    const service = new BrandBrainBootstrapService(repository, undefined, { read: async url => ({ url, title, excerpt, retrievedAt: NOW }) });
+    await service.build("account-1", "brand-1", {});
+    expect(repository.fields.find(field => field.fieldKey === "audience.primary")).toMatchObject({
+      value: expect.stringMatching(expected), sourceIds: ["source-1"],
+    });
+  });
+
   it("does not confuse database career text with car rental evidence", async () => {
     const repository = new FakeRepository();
     repository.brand = { id: "brand-1", workspaceId: "workspace-1", name: "PostgreSQL", publicProfileUrl: "https://www.postgresql.org/" };

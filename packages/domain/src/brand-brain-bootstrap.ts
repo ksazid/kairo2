@@ -212,10 +212,10 @@ export class BrandBrainBootstrapService {
         sourceIds: syntheticFallback ? [] : successfulReferences.map((item) => item.sourceId).filter(Boolean),
       };
     }
-    const editorialFallback = editorialWebsiteFallback(successfulReferences);
-    if (editorialFallback.length) {
-      const authoritative = new Set(editorialFallback.map((proposal) => proposal.fieldKey));
-      proposals = [...proposals.filter((proposal) => !authoritative.has(proposal.fieldKey)), ...editorialFallback];
+    const evidenced = syntheticFallback ? [] : highSignalWebsiteFallback(successfulReferences, proposals);
+    if (evidenced.length) {
+      const authoritative = new Set(evidenced.map((proposal) => proposal.fieldKey));
+      proposals = [...proposals.filter((proposal) => !authoritative.has(proposal.fieldKey)), ...evidenced];
     }
     if (!proposals.length) {
       const fallback = fallbackProposals(successfulReferences);
@@ -405,20 +405,26 @@ function optionalText(value: unknown, maxLength: number): string | undefined {
   return normalized;
 }
 
-function editorialWebsiteFallback(references: Array<PublicBrandReference & { sourceId: string }>): BrandBrainProposal[] {
+function highSignalWebsiteFallback(
+  references: Array<PublicBrandReference & { sourceId: string }>,
+  proposed: BrandBrainProposal[],
+): BrandBrainProposal[] {
   const website = references.find((reference) => {
     try {
       const host = new URL(reference.url).hostname.toLowerCase();
       return !["github.com", "instagram.com", "www.instagram.com", "facebook.com", "www.facebook.com"].includes(host)
         && !["substack.com", "www.substack.com", "on.substack.com"].includes(host)
         && !host.endsWith(".substack.com")
-        && !isOutdoorApparelText(`${reference.title ?? ""} ${reference.excerpt}`)
-        && isEditorialPublisherText(`${reference.title ?? ""} ${reference.excerpt}`);
+        && /^https?:/.test(reference.url)
+        && (websiteAudienceKind(reference.title ?? "", reference.excerpt) === "editorial"
+          || productTeamSoftware(`${reference.title ?? ""} ${reference.excerpt.slice(0, 400)}`));
     } catch {
       return false;
     }
   });
   if (!website) return [];
+  const kind = websiteAudienceKind(website.title ?? "", website.excerpt);
+  if (kind !== "editorial" && kind !== "software") return [];
   const authoritativeFields = new Set([
     "identity.category",
     "identity.products-services",
@@ -427,7 +433,16 @@ function editorialWebsiteFallback(references: Array<PublicBrandReference & { sou
     "content.pillars",
     "content.preferred-topics",
   ]);
-  return fallbackProposals([website]).filter((proposal) => authoritativeFields.has(proposal.fieldKey));
+  const safe = fallbackProposals([website]).filter((proposal) => authoritativeFields.has(proposal.fieldKey));
+  if (kind === "editorial") return safe;
+  // Preserve richer, source-backed model proposals unless they clearly
+  // repeat vehicle-demo or unrelated hospitality vocabulary as Brand facts.
+  const disputed = /\b(?:drivers?|riders?|cars?|vehicles?|motorcycles?|motorbikes?|automotive|fleet|mobility|diners|hotel guests|restaurant patrons)\b/i;
+  const byKey = new Map(proposed.map(value => [value.fieldKey, value]));
+  return safe.filter(value => {
+    const candidate = byKey.get(value.fieldKey);
+    return candidate ? disputed.test(candidate.value) : value.fieldKey === "audience.primary";
+  });
 }
 
 function fallbackProposals(references: Array<PublicBrandReference & { sourceId: string }>): BrandBrainProposal[] {
@@ -511,74 +526,111 @@ function escapeRegExp(value: string): string {
 }
 
 function deriveWebsiteOfferings(title: string, excerpt: string): string {
-  const text = `${title} ${excerpt}`;
-  if (isOutdoorApparelText(text)) return "Outdoor clothing, apparel, gear and equipment for outdoor activities";
-  if (isEditorialPublisherText(text)) return "Editorial news, culture, lifestyle and community media content";
-  if (isVehicleRentalText(text)) return "Vehicle rental and fleet booking services, including online reservations";
-  if (isAutomotiveText(text)) return "Automotive, vehicle or mobility products and related owner services";
-  if (isDeveloperSoftwareText(text)) return "Programming language, developer tooling, documentation and software ecosystem resources";
-  if (isFoodHospitalityText(text)) return "Food, dining, menu and restaurant services for customers and guests";
+  const kind = websiteAudienceKind(title, excerpt);
+  if (kind === "outdoor") return "Outdoor clothing, apparel, gear and equipment for outdoor activities";
+  if (kind === "editorial") return "Editorial news, culture, lifestyle and community media content";
+  if (kind === "rental") return "Vehicle rental and fleet booking services, including online reservations";
+  if (kind === "mobility") return "Automotive, vehicle or mobility products and related owner services";
+  if (kind === "software") return productTeamSoftware(`${title} ${excerpt}`)
+    ? "Product planning, work tracking and software delivery tools"
+    : "Programming language, developer tooling, documentation and software ecosystem resources";
+  if (kind === "hospitality") return "Food, dining, menu and restaurant services for customers and guests";
   return `${title} products or services described in the public reference: ${excerpt.slice(0, 300)}`;
 }
 
 function deriveWebsiteCategory(title: string, excerpt: string): string {
-  const text = `${title} ${excerpt}`;
-  if (isOutdoorApparelText(text)) return "Outdoor apparel and gear retailer";
-  if (isEditorialPublisherText(text)) return "News, culture and lifestyle media publisher";
-  if (isVehicleRentalText(text)) return "Vehicle rental, fleet and mobility services";
-  if (isAutomotiveText(text)) return "Automotive, vehicles and mobility";
-  if (isDeveloperSoftwareText(text)) return "Software, developer tools and technology";
-  if (isFoodHospitalityText(text)) return "Restaurant, food and hospitality";
+  const kind = websiteAudienceKind(title, excerpt);
+  if (kind === "outdoor") return "Outdoor apparel and gear retailer";
+  if (kind === "editorial") return "News, culture and lifestyle media publisher";
+  if (kind === "rental") return "Vehicle rental, fleet and mobility services";
+  if (kind === "mobility") return "Automotive, vehicles and mobility";
+  if (kind === "software") return "Software, developer tools and technology";
+  if (kind === "hospitality") return "Restaurant, food and hospitality";
   return "Business or organization website";
 }
 
 function deriveWebsitePositioning(title: string, excerpt: string): string {
-  const text = `${title} ${excerpt}`;
-  if (isOutdoorApparelText(text)) return `${title} offers clothing and gear for outdoor activities.`;
-  if (isEditorialPublisherText(text)) return `${title} publishes timely local news, culture, lifestyle and community stories for its audience.`;
-  if (isVehicleRentalText(text)) return `${title} provides vehicle rental, booking and mobility services for customers and fleets.`;
-  if (isAutomotiveText(text)) return `${title} provides vehicle, mobility or ownership value for drivers and riders.`;
-  if (isDeveloperSoftwareText(text)) return `${title} provides software capabilities, documentation and ecosystem resources for developers and technical teams.`;
-  if (isFoodHospitalityText(text)) return `${title} provides food, menu and dining experiences for customers and guests.`;
+  const kind = websiteAudienceKind(title, excerpt);
+  if (kind === "outdoor") return `${title} offers clothing and gear for outdoor activities.`;
+  if (kind === "editorial") return `${title} publishes timely local news, culture, lifestyle and community stories for its audience.`;
+  if (kind === "rental") return `${title} provides vehicle rental, booking and mobility services for customers and fleets.`;
+  if (kind === "mobility") return `${title} provides vehicle, mobility or ownership value for drivers and riders.`;
+  if (kind === "software") return `${title} provides software capabilities, documentation and ecosystem resources for developers and technical teams.`;
+  if (kind === "hospitality") return `${title} provides food, menu and dining experiences for customers and guests.`;
   const claim = excerpt.match(/[^.!?]*(?:lowest|best|trusted|quality|value|specialist|expert)[^.!?]*/i)?.[0]?.trim();
   return claim ? `${title}: ${claim}` : `${title} provides the products or services described in its public reference.`;
 }
 
 function deriveWebsiteAudience(title: string, excerpt: string): string {
-  const text = `${title} ${excerpt}`;
-  if (isOutdoorApparelText(text)) return "Outdoor enthusiasts looking for clothing and gear for their activities";
-  if (isEditorialPublisherText(text)) return "Readers seeking timely local news, culture, entertainment, events and lifestyle updates";
-  if (isVehicleRentalText(text)) return "People and businesses seeking vehicle rental, mobility or fleet services";
-  if (isAutomotiveText(text)) return "Drivers, riders, owners and people researching vehicles or mobility";
-  if (isDeveloperSoftwareText(text)) return "Software developers, learners and technical teams using the language, tools or platform";
-  if (isFoodHospitalityText(text)) return "Diners, guests and customers looking for food, menus or restaurant experiences";
-  return `Customers seeking ${title.toLowerCase()} products or services`;
+  const kind = websiteAudienceKind(title, excerpt);
+  if (kind === "outdoor") return "Outdoor enthusiasts looking for clothing and gear for their activities";
+  if (kind === "editorial") return "Readers seeking timely local news, culture, entertainment, events and lifestyle updates";
+  if (kind === "rental") return "People and businesses seeking vehicle rental, mobility or fleet services";
+  if (kind === "mobility") return "Drivers, riders, owners and people researching vehicles or mobility";
+  if (kind === "software") {
+    if (productTeamSoftware(`${title} ${excerpt}`))
+      return "Product and engineering teams that plan projects, track work and ship software";
+    return "Software developers, learners and technical teams using the language, tools or platform";
+  }
+  if (kind === "hospitality") return "Diners, guests and customers looking for food, menus or restaurant experiences";
+  return "Primary audience to be confirmed from public source evidence";
 }
 
 function deriveWebsitePillars(title: string, excerpt: string): string {
-  const text = `${title} ${excerpt}`;
-  if (isOutdoorApparelText(text)) return "Outdoor clothing and gear, product use and care, and stories about outdoor activities";
-  if (isEditorialPublisherText(text)) return "Local news, culture, entertainment, food, sport, events and community stories";
-  if (isDeveloperSoftwareText(text)) return "Software development, programming tutorials, documentation, releases and community updates";
-  if (isVehicleRentalText(text)) return "Vehicle selection, rental booking guidance, mobility and fleet updates";
-  if (isAutomotiveText(text)) return "Vehicles, ownership guidance, driving or riding insights and mobility updates";
-  if (isFoodHospitalityText(text)) return "Menus, food, dining experiences, customer guidance and venue updates";
+  const kind = websiteAudienceKind(title, excerpt);
+  if (kind === "outdoor") return "Outdoor clothing and gear, product use and care, and stories about outdoor activities";
+  if (kind === "editorial") return "Local news, culture, entertainment, food, sport, events and community stories";
+  if (kind === "software") return productTeamSoftware(`${title} ${excerpt}`)
+    ? "Product planning, issue tracking, collaboration, releases and software delivery workflows"
+    : "Software development, programming tutorials, documentation, releases and community updates";
+  if (kind === "rental") return "Vehicle selection, rental booking guidance, mobility and fleet updates";
+  if (kind === "mobility") return "Vehicles, ownership guidance, driving or riding insights and mobility updates";
+  if (kind === "hospitality") return "Menus, food, dining experiences, customer guidance and venue updates";
   return "Brand story, products or services, practical guidance and customer value";
 }
 
 function deriveWebsitePreferredTopics(title: string, excerpt: string): string {
-  const text = `${title} ${excerpt}`;
-  if (isOutdoorApparelText(text)) return "Outdoor gear selection, clothing and layering, product care, and outdoor activities";
-  if (isEditorialPublisherText(text)) return "Timely local news, events, culture, entertainment, food, sport and community conversations";
-  if (isDeveloperSoftwareText(text)) return "Programming capabilities, developer tutorials, documentation, releases and ecosystem news";
-  if (isVehicleRentalText(text)) return "Vehicle availability, rental booking, trip planning, mobility guidance and fleet updates";
-  if (isAutomotiveText(text)) return "Vehicle features, ownership, maintenance, driving or riding guidance and mobility news";
-  if (isFoodHospitalityText(text)) return "Menus, seasonal food, dining guidance, customer questions and restaurant updates";
+  const kind = websiteAudienceKind(title, excerpt);
+  if (kind === "outdoor") return "Outdoor gear selection, clothing and layering, product care, and outdoor activities";
+  if (kind === "editorial") return "Timely local news, events, culture, entertainment, food, sport and community conversations";
+  if (kind === "software") return productTeamSoftware(`${title} ${excerpt}`)
+    ? "Product roadmaps, issue tracking, team workflows, software launches and changelogs"
+    : "Programming capabilities, developer tutorials, documentation, releases and ecosystem news";
+  if (kind === "rental") return "Vehicle availability, rental booking, trip planning, mobility guidance and fleet updates";
+  if (kind === "mobility") return "Vehicle features, ownership, maintenance, driving or riding guidance and mobility news";
+  if (kind === "hospitality") return "Menus, seasonal food, dining guidance, customer questions and restaurant updates";
   return "What the Brand offers, customer questions, useful advice and relevant updates";
 }
 
+function productTeamSoftware(value: string): boolean {
+  return /\b(?:software development|issue track(?:er|ing)|project management software)\b/i.test(value)
+    || (/\bproduct (?:development|planning|roadmaps?)\b/i.test(value)
+      && /\b(?:software|issues?|product teams|engineering teams|agents|changelogs?|roadmaps?|workflows?)\b/i.test(value));
+}
+
 function isDeveloperSoftwareText(value: string): boolean {
-  return /\b(?:software|platform|platforms|api|apis|saas|app|apps|application|applications|programming|developer|developers|documentation|library|libraries|framework|frameworks|database|databases|open[ -]source)\b/i.test(value);
+  return productTeamSoftware(value)
+    || /\b(?:programming language|software|saas|developer tools?|developers|database|databases|open[ -]source|web framework|api documentation)\b/i.test(value);
+}
+
+type WebsiteAudienceKind = "outdoor" | "editorial" | "rental" | "mobility" | "software" | "hospitality" | "unknown";
+
+function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKind {
+  const text = `${title} ${excerpt}`;
+  if (isOutdoorApparelText(text)) return "outdoor";
+  // A term such as "driver" or a customer's industry is not what the
+  // Brand sells. Prefer an explicit, first-party software product purpose.
+  if (productTeamSoftware(`${title} ${excerpt.slice(0, 400)}`)) return "software";
+  if (isEditorialPublisherText(text)) return "editorial";
+  if (isVehicleRentalText(text)) return "rental";
+  const mobility = isAutomotiveText(text);
+  const hospitality = isFoodHospitalityText(text);
+  const software = isDeveloperSoftwareText(text);
+  if (mobility && hospitality && !isAutomotiveText(title) && !isFoodHospitalityText(title)) return "unknown";
+  if (mobility && (isAutomotiveText(title) || (!hospitality && !software))) return "mobility";
+  if (hospitality) return "hospitality";
+  if (software) return "software";
+  return "unknown";
 }
 
 function isEditorialPublisherText(value: string): boolean {
@@ -600,11 +652,14 @@ function isVehicleRentalText(value: string): boolean {
 }
 
 function isAutomotiveText(value: string): boolean {
-  return /\b(?:vehicle|vehicles|automotive|car|cars|motorcycle|motorcycles|bike|bikes|mobility|driver|drivers|rider|riders)\b/i.test(value);
+  return /\b(?:motorcycles?|automotive|vehicle ownership|car ownership|car hire|car rental|car dealership|bike maintenance|fleet management|mobility services|vehicles? for sale|electric vehicles?|motorbike|motorbikes)\b/i.test(value)
+    || (/\b(?:vehicles?|cars?|bikes?|mobility)\b/i.test(value)
+      && /\b(?:models?|dealers?|ownership|maintenance|test drive|driving|riding|ride|drivers|riders|lease)\b/i.test(value));
 }
 
 function isFoodHospitalityText(value: string): boolean {
-  return /\b(?:restaurant|restaurants|menu|menus|food|cafe|cafes|dining|chef|chefs|cuisine)\b/i.test(value);
+  return /\b(?:restaurants?|caf[eé]s?|dining|chefs?|cuisine|hotels?|resorts?|hospitality|hotel guests|guest rooms|room reservations)\b/i.test(value)
+    || /\b(?:menus?|food)\b.{0,70}\b(?:seasonal|order|delivery|takeaway|dishes)\b/i.test(value);
 }
 
 function publicHostname(value: string | undefined): string {

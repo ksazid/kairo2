@@ -1,4 +1,5 @@
 import { DomainValidationError } from "./index";
+import { discoveryAudienceText } from "./brand-discovery-plan";
 import type { BrandDiscoveryPlan, BrandDiscoveryTopic } from "./brand-discovery-plan";
 import type { BrandPreferenceState, NegativePreference, PreferenceWeight } from "./brand-preference-state";
 
@@ -104,14 +105,15 @@ export function buildHunterRetrievalPlan(input: BuildHunterRetrievalPlanInput): 
     const id = uniqueIntentId("adjacent-exploration", topic.id, item.key);
     if (usedIds.has(id)) continue;
     usedIds.add(id);
+    const audienceQuery = discoveryAudienceText(topic.audience) ?? "";
     intents.push({
       id,
       generator: "adjacent-exploration",
       mode: "semantic-expansion",
       topicId: topic.id,
       topicName: topic.name,
-      query: normalizeQuery(item.key + " " + topic.audience),
-      semanticQuery: normalizeQuery(item.key + " " + topic.name + " " + topic.audience),
+      query: normalizeQuery(item.key + " " + audienceQuery),
+      semanticQuery: normalizeQuery(item.key + " " + topic.name + " " + audienceQuery),
       audience: topic.audience,
       sourceClasses: [...topic.sourceClasses],
       priority: "exploration",
@@ -138,6 +140,7 @@ function intentsForTopic(topic: BrandDiscoveryTopic, preferenceState: BrandPrefe
   const priority = topic.priority === "High" ? "high" as const : "medium" as const;
   const base = normalizeQuery(topic.name + " " + entities);
   const audience = requiredText(topic.audience, "topic audience", 240);
+  const audienceQuery = discoveryAudienceText(audience) ?? "";
   const categoryEntity = topic.entities.find((value) => !sameText(value, topic.name)) ?? topic.name;
   const recentPositive = strongestPreference(preferenceState?.longTerm.topicWeights, topic.name);
   const preferenceHint = recentPositive ? recentPositive.key : topic.name;
@@ -150,15 +153,15 @@ function intentsForTopic(topic: BrandDiscoveryTopic, preferenceState: BrandPrefe
   });
 
   return [
-    make("brand-core", "lexical-search", base + " " + audience, topic.name + " " + preferenceHint + " " + audience, "Retrieve direct Brand-topic signals aligned to the declared audience."),
-    make("audience-problem", "lexical-search", topic.name + " " + audience + " problems questions mistakes", topic.name + " audience pain points objections questions " + audience, "Look for repeated audience problems, objections and questions."),
+    make("brand-core", "lexical-search", base + " " + audienceQuery, topic.name + " " + preferenceHint + " " + audienceQuery, "Retrieve direct Brand-topic signals aligned to the declared audience."),
+    make("audience-problem", "lexical-search", topic.name + " " + audienceQuery + " problems questions mistakes", topic.name + " audience pain points objections questions " + audienceQuery, "Look for repeated audience problems, objections and questions."),
     make("category-competitor", "lexical-search", categoryEntity + " " + topic.name + " category examples competitors", topic.name + " category movement comparable brands public examples", "Observe category movement and comparable public activity without copying competitors."),
     make("rising-breaking", "lexical-search", topic.name + " latest emerging rising new", topic.name + " recent acceleration emerging discussion", "Search for newly accelerating or emerging discussion.", priority, Math.min(maxResults, 10)),
     make("outlier", "lexical-search", topic.name + " unusual performance breakout case study", topic.name + " creator-relative outlier category-relative outlier", "Find public examples that may be performing unusually well relative to their context."),
     make("authority", "lexical-search", topic.name + " official research report data", topic.name + " primary source research evidence", "Increase authoritative and primary-source recall."),
     make("evergreen", "lexical-search", topic.name + " guide checklist common mistakes questions", topic.name + " durable educational questions checklist", "Retrieve durable, recurring educational opportunities.", priority, Math.min(maxResults, 6)),
-    make("adjacent-exploration", "lexical-search", topic.name + " adjacent emerging topics " + audience, topic.name + " " + audience + " adjacent related interests", "Retrieve bounded Brand-adjacent public signals so exploration has real evidence rather than synthetic quota.", "exploration", Math.min(maxResults, 6)),
-    make("adjacent-exploration", "semantic-expansion", topic.name + " semantic adjacent topics " + audience, topic.name + " " + audience + " adjacent related interests", "Expand semantically around the core topic within a bounded exploration budget.", "exploration", Math.min(maxResults, 6)),
+    make("adjacent-exploration", "lexical-search", topic.name + " adjacent emerging topics " + audienceQuery, topic.name + " " + audienceQuery + " adjacent related interests", "Retrieve bounded Brand-adjacent public signals so exploration has real evidence rather than synthetic quota.", "exploration", Math.min(maxResults, 6)),
+    make("adjacent-exploration", "semantic-expansion", topic.name + " semantic adjacent topics " + audienceQuery, topic.name + " " + audienceQuery + " adjacent related interests", "Expand semantically around the core topic within a bounded exploration budget.", "exploration", Math.min(maxResults, 6)),
     make("cross-source-confirmation", "corroboration", topic.name + " corroboration", topic.name + " independent cross-source confirmation", "Measure whether independently retrieved signals converge on the same subject.", priority, Math.min(maxResults, 8)),
   ];
 }

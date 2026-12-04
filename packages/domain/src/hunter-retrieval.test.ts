@@ -65,6 +65,15 @@ describe("Hunter retrieval plan", () => {
     expect(exploration.some((intent) => intent.mode === "semantic-expansion")).toBe(true);
   });
 
+  it("does not turn a missing audience label into search terms", () => {
+    const plan = buildHunterRetrievalPlan({
+      plan: { ...discoveryPlan, topics: discoveryPlan.topics.map(topic => ({ ...topic, audience: "Audience not yet confirmed" })) },
+      preferenceState,
+    });
+    expect(plan.intents.length).toBeGreaterThan(0);
+    expect(plan.intents.every(intent => !/not yet confirmed/i.test(intent.query + " " + intent.semanticQuery))).toBe(true);
+  });
+
   it("promotes explicit exclusions and strong negative preferences into hard negatives", () => {
     const plan = buildHunterRetrievalPlan({ plan: discoveryPlan, preferenceState });
     expect(plan.hardNegatives).toEqual(expect.arrayContaining([
