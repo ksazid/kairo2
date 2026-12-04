@@ -5,6 +5,7 @@ import {
   type MetricCollectionJobStore,
 } from "./instagram-metric-runner";
 import { PerformanceCollectionWorker } from "@kairo/worker/performance";
+import { buildHunterOutcomeAttribution } from "@kairo/domain/hunter-outcome-attribution";
 describe("Instagram metric durability", () => {
   it("enqueues the bounded 1h/24h/7d windows idempotently", async () => {
     const query = vi.fn().mockResolvedValue({});
@@ -81,5 +82,15 @@ describe("Instagram metric durability", () => {
       delaySeconds: 1200,
       freshness: "delayed",
     });
+    const attributed = buildHunterOutcomeAttribution({
+      lineage: {
+        workspaceId: "w", brandId: "b", opportunityId: "opp",
+        ideaId: "idea", contentId: "a", publishedPostId: "p",
+        channel: "instagram", publishedAt: claimed.post.publishedAt, directOpportunityLineage: false,
+      },
+      metrics: settled[4], baselines: [], asOf: "2026-08-22T00:20:00Z",
+    });
+    expect(settled[4]).toContainEqual(expect.objectContaining({ publishedPostId: "p", name: "reach", status: "available", value: 2 }));
+    expect(attributed).toMatchObject({ publishedPostId: "p", causalClaim: false, association: "insufficient-data", performanceMemoryProposals: [] });
   });
 });

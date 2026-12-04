@@ -211,7 +211,7 @@ describe("VS-17 Instagram Insights", () => {
         if (metric === "views")
           return new Response(
             JSON.stringify({
-              error: { code: 100, message: "metric is not supported" },
+              error: { code: 100, type: "OAuthException", message: "metric is not supported" },
             }),
             { status: 400 },
           );
@@ -223,7 +223,7 @@ describe("VS-17 Instagram Insights", () => {
     );
     const partial = await collector.collect(job);
     expect(partial.status).toBe("collected");
-    if (partial.status === "collected") expect(partial.raw.views).toBe(1);
+    if (partial.status === "collected") expect(partial.raw).toMatchObject({ reach: 1, views: 1 });
     mode = "rate";
     await expect(collector.collect(job)).resolves.toEqual({
       status: "retry",

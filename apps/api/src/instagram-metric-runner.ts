@@ -99,6 +99,41 @@ export class InstagramMetricCollectionRunner {
   }
 }
 
+// Only rotate pending reads or explicit permission failures when the same
+// published post's account has an active, newly granted analytics credential.
+// Existing receipts, metric snapshots, completed/other failed jobs and leases are unchanged.
+export async function recoverInstagramMetricJobs(
+  client: Pick<PoolClient, "query">,
+  at: string,
+): Promise<void> {
+  await client.query(
+    `with recoverable as (
+      select j.id, ca.insights_credential_ref
+      from metric_collection_jobs j
+      join published_posts pp on pp.id=j.published_post_id and pp.workspace_id=j.workspace_id
+        and pp.brand_id=j.brand_id and pp.channel='instagram' and pp.account_ref=j.account_ref
+        and pp.external_post_id=j.external_post_id
+      join channel_accounts ca on ca.workspace_id=pp.workspace_id and ca.brand_id=pp.brand_id
+        and ca.channel='instagram' and ca.account_ref=pp.account_ref and ca.status='connected'
+      join channel_credentials cc on cc.credential_ref=ca.insights_credential_ref
+        and cc.workspace_id=ca.workspace_id and cc.brand_id=ca.brand_id and cc.revoked_at is null
+      where j.provider='instagram' and j.credential_ref is distinct from ca.insights_credential_ref
+        and (ca.token_expires_at is null or ca.token_expires_at > $1)
+        and ca.granted_scopes ? (case when ca.auth_method='instagram-login'
+          then 'instagram_business_manage_insights' else 'instagram_manage_insights' end)
+        and (j.status='queued' or (j.status='unavailable' and j.unavailable_reason='permission-required'))
+      order by j.scheduled_for, j.id
+      for update of j skip locked limit 25
+    )
+    update metric_collection_jobs j
+       set credential_ref=recoverable.insights_credential_ref,
+           status='queued', attempt=0, next_attempt_at=null, lease_owner=null, lease_expires_at=null,
+           failure_code=null, unavailable_reason=null, completed_at=null
+      from recoverable where j.id=recoverable.id`,
+    [at],
+  );
+}
+
 export class PgMetricCollectionJobStore implements MetricCollectionJobStore {
   constructor(private readonly pool: Pool) {}
   async seedInstagram(now: string) {
@@ -115,12 +150,13 @@ export class PgMetricCollectionJobStore implements MetricCollectionJobStore {
     const client = await this.pool.connect();
     try {
       await client.query("begin");
+      await recoverInstagramMetricJobs(client, now);
       await client.query(
         `update metric_collection_jobs set status='failed',completed_at=$1,lease_owner=null,lease_expires_at=null,failure_code='attempt-limit' where status='running' and attempt>=3 and lease_expires_at is not null and lease_expires_at <= $1`,
         [now],
       );
       const selected = await client.query(
-        `select j.*,pp.campaign_id,pp.asset_id,pp.version_id,pp.publish_command_id,pp.channel,pp.published_at,ca.auth_method from metric_collection_jobs j join published_posts pp on pp.id=j.published_post_id left join channel_accounts ca on ca.workspace_id=j.workspace_id and ca.brand_id=j.brand_id and ca.channel='instagram' and ca.account_ref=j.account_ref where j.attempt<3 and ((j.status='queued' and coalesce(j.next_attempt_at,j.scheduled_for) <= $1) or (j.status='running' and j.lease_expires_at is not null and j.lease_expires_at <= $1)) order by coalesce(j.next_attempt_at,j.scheduled_for),j.id for update of j skip locked limit 1`,
+        `select j.*,pp.campaign_id,pp.asset_id,pp.version_id,pp.publish_command_id,pp.channel,pp.published_at,ca.auth_method from metric_collection_jobs j join published_posts pp on pp.id=j.published_post_id and pp.workspace_id=j.workspace_id and pp.brand_id=j.brand_id and pp.channel='instagram' and pp.account_ref=j.account_ref and pp.external_post_id=j.external_post_id left join channel_accounts ca on ca.workspace_id=j.workspace_id and ca.brand_id=j.brand_id and ca.channel='instagram' and ca.account_ref=j.account_ref where j.provider='instagram' and j.attempt<3 and ((j.status='queued' and coalesce(j.next_attempt_at,j.scheduled_for) <= $1) or (j.status='running' and j.lease_expires_at is not null and j.lease_expires_at <= $1)) order by coalesce(j.next_attempt_at,j.scheduled_for),j.id for update of j skip locked limit 1`,
         [now],
       );
       const row = selected.rows[0];

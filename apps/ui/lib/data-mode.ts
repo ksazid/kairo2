@@ -9,6 +9,16 @@ export type DataModeState = {
 };
 
 export type InsightCollectionStatus = {
+  id?: string;
+  publishedPostId?: string;
+  assetId?: string;
+  versionId?: string;
+  publishedUrl?: string;
+  window?: string;
+  scheduledFor?: string;
+  completedAt?: string;
+  unavailableReason?: string;
+  newerAnalyticsAccess?: boolean;
   status: "queued" | "running" | "complete" | "failed" | "unavailable";
   permission?: "required" | "granted" | "unknown";
   freshness?: "fresh" | "delayed" | "not-due" | "due" | "unavailable";
@@ -121,11 +131,11 @@ export function resolveInsightsDataMode(input: {
   if (statuses.some((item) => item.permission === "required")) return {
     mode: "unavailable",
     label: "Insights unavailable · Sample data",
-    message: "Instagram needs to be reconnected before Kairo can collect live performance. Sample values remain clearly labelled.",
+    message: "Instagram has not granted access to these performance metrics. Publishing access is separate. Check the Instagram connection in Settings.",
     usesSampleData: true,
     isLive: false,
   };
-  if (statuses.some((item) => item.status === "running" || item.status === "queued" || item.freshness === "due")) return {
+  if (statuses.some((item) => item.status === "running" || item.status === "queued" || item.freshness === "due" || item.newerAnalyticsAccess)) return {
     mode: "collecting",
     label: "Collecting live metrics · Sample data",
     message: "Real performance collection is in progress. Sample values stay visible until enough normalized evidence is available.",

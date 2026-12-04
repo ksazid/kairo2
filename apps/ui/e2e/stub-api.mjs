@@ -162,6 +162,9 @@ function liveMetricsFor(brandId) {
     campaignId: campaign.id,
     assetId: asset.id,
     versionId: version.id,
+    collectionWindow: "24h",
+    collectionScheduledFor: "2026-10-01T12:00:00Z",
+    collectionFreshness: "fresh",
     channel: "instagram",
     status: "available"
   };
@@ -357,6 +360,9 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, brandId === "brand-1" ? [{
       id: "metric-job-1",
       publishedPostId: "post-ai",
+      assetId: asset.id,
+      versionId: version.id,
+      publishedUrl: "https://www.instagram.com/p/E2EPublishReceipt/",
       window: "24h",
       scheduledFor: "2026-10-01T12:00:00Z",
       status: "complete",
