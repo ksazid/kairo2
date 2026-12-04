@@ -38,8 +38,14 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
   const [themeEnabled, setThemeEnabled] = useState(false);
   const [ownSource, setOwnSource] = useState("");
   const [brief, setBrief] = useState<EditorialBrief>({ theme: "", audience: "", useCase: "", callToAction: "" });
+  const [omitDates, setOmitDates] = useState(false);
+  const [omitAnnouncements, setOmitAnnouncements] = useState(false);
+  const [excludedTerms, setExcludedTerms] = useState("");
+  const excluded = excludedTerms.split(",").map((term) => term.trim()).filter(Boolean);
+  const validExclusions = excluded.length <= 12 && excluded.every((term) => term.length >= 2 && term.length <= 80 && /[\p{L}\p{N}]/u.test(term));
+
   const ownReady = Boolean(ownTitle.trim()) && (themeEnabled
-    ? Object.values(brief).every(value => value.trim()) && Boolean(ownSource.trim())
+    ? [brief.theme, brief.audience, brief.useCase, brief.callToAction].every(value => value.trim()) && Boolean(ownSource.trim()) && validExclusions
     : Boolean(ownDirection.trim()));
 
   async function createOwnIdea() {
@@ -53,7 +59,9 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
       const currentFormat = normalizeCreationFormat(new URL(window.location.href).searchParams.get("format") ?? selectedFormat);
       await generateAndOpen({
         brandId, format: currentFormat, title: ownTitle.trim(), direction: ownDirection.trim(),
-        ...(themeEnabled ? { editorialBrief: brief, source: ownSource.trim() } : {}),
+        ...(themeEnabled ? { editorialBrief: { ...brief,
+          ...(omitDates || omitAnnouncements || excluded.length ? { restrictions: { omitDates, omitAnnouncements, excludedTerms: excluded } } : {})
+        }, source: ownSource.trim() } : {}),
       }, setOwnProgress);
     } catch (caught) {
       setOwnProgress("");
@@ -129,6 +137,12 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
           <input aria-label="What the reader should be able to do" maxLength={300} placeholder="What should the reader be able to do?" value={brief.useCase} onChange={event => setBrief({ ...brief, useCase: event.target.value })}/>
           <input aria-label="Call to action" maxLength={160} placeholder="One call to action" value={brief.callToAction} onChange={event => setBrief({ ...brief, callToAction: event.target.value })}/>
         </div>
+        <div className="viral-input">
+          <label><input type="checkbox" checked={omitDates} onChange={event => setOmitDates(event.target.checked)}/> Exclude dates and time references</label>
+          <label><input type="checkbox" checked={omitAnnouncements} onChange={event => setOmitAnnouncements(event.target.checked)}/> Exclude release and feature announcements</label>
+        </div>
+        <div className="viral-input"><input aria-label="Exclude words or phrases" value={excludedTerms} maxLength={970} onChange={event => setExcludedTerms(event.target.value)} placeholder="Exclude words or phrases, separated by commas"/></div>
+        {!validExclusions ? <p role="status">Enter up to 12 exclusions, each 2–80 characters.</p> : null}
         <div className="viral-input"><input aria-label="Evidence link" type="url" inputMode="url" maxLength={2000} placeholder="Public evidence link" value={ownSource} onChange={event => setOwnSource(event.target.value)}/></div>
       </fieldset> : null}
       {ownProgress ? <p role="status">{ownProgress}</p> : null}

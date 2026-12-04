@@ -115,6 +115,9 @@ test("a format switch and Instagram editorial brief reach the intended draft pre
   await area.getByLabel("Who it's for").fill("First-time buyers");
   await area.getByLabel("What the reader should be able to do").fill("Check their fit at the dealership");
   await area.getByLabel("Call to action").fill("Save this checklist");
+  await area.getByLabel("Exclude dates and time references").check();
+  await area.getByLabel("Exclude release and feature announcements").check();
+  await area.getByLabel("Exclude words or phrases").fill("BYOK, launch price");
   const create = area.getByRole("button", { name: "Create idea", exact: true });
   await expect(create).toBeDisabled();
   await area.getByLabel("Evidence link").fill("https://www.ktm.com/en-gb/models/naked-bike/2026-ktm-390-duke/technical-specifications.html");
@@ -126,7 +129,14 @@ test("a format switch and Instagram editorial brief reach the intended draft pre
   expect(body).toMatchObject({
     format: "carousel",
     title: "Will the 390 Duke fit you?",
-    editorialBrief: { theme: "Duke 390 Owner Lab", audience: "First-time buyers", useCase: "Check their fit at the dealership", callToAction: "Save this checklist" },
+    editorialBrief: { theme: "Duke 390 Owner Lab", audience: "First-time buyers", useCase: "Check their fit at the dealership", callToAction: "Save this checklist",
+      restrictions: { omitDates: true, omitAnnouncements: true, excludedTerms: ["BYOK", "launch price"] } },
   });
   await expect(page).toHaveURL(/\/content\/[^/]+\/[^?]+\?brand=/);
+  await page.getByRole("button", { name: "Check readiness", exact: true }).click();
+  const evidence = page.getByRole("region", { name: "Editorial evidence" });
+  await expect(evidence.getByRole("link", { name: "Fixture manufacturer guide" })).toHaveAttribute("href", "https://example.com/fixture-manufacturer-guide");
+  await expect(evidence.getByText("Illustrative example", { exact: false })).toBeVisible();
+  await page.reload();
+  await expect(evidence.getByRole("link", { name: "Fixture manufacturer guide" })).toBeVisible();
 });

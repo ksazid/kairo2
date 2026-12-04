@@ -10,7 +10,8 @@ export interface ReviewClaimEvidence {
   sources: Array<{ sourceUrl: string; sourceTitle: string; publishedAt?: string; retrievedAt: string }>;
 }
 export interface TruthFinding { code: TruthFindingCode; severity: "hard-fail"; claimId?: string; message: string; evidence?: ReviewClaimEvidence }
-export interface TruthGateResult extends ContentScope { passed: boolean; findings: TruthFinding[] }
+export interface ReviewClaimProvenance extends ReviewClaimEvidence { claimId: string; verificationState: "supported" | "contradicted" | "unresolved" }
+export interface TruthGateResult extends ContentScope { passed: boolean; findings: TruthFinding[]; editorialClaims?: ReviewClaimProvenance[] }
 export interface CriticFinding { code: string; severity: "advisory" | "revision"; message: string }
 export interface CriticResult { passed: boolean; score: number; findings: CriticFinding[] }
 export interface ContentReview extends ContentScope { id: string; status: ReviewStatus; truth: TruthGateResult; revisionCycle: number; requestedAt: string; completedAt?: string; critic?: CriticResult }

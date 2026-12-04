@@ -1,3 +1,4 @@
+import { formatEditorialBrief } from "@kairo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { ExternalIdentity } from "@kairo/contracts";
 import type { IdentityVerifier } from "./auth";
@@ -131,6 +132,47 @@ describe("VS-06 Review API", () => {
       expect((await approve(2)).statusCode).toBeGreaterThanOrEqual(400);
       expect((await review(2)).json()).toMatchObject({ version: 2, status: "passed" });
       expect((await approve(2)).json()).toMatchObject({ version: 2, versionId: next.id });
+    } finally { await app.close(); }
+  });
+  it("blocks editorial violations added later and records sourced claims for the exact compliant version", async () => {
+    const store = new MemoryKairoRepository();
+    const research = new MemoryResearchRepository(store);
+    const campaigns = new MemoryCampaignRepository(store);
+    const reviews = new MemoryReviewRepository(store);
+    const evaluate = vi.fn(async () => ({ passed: true, score: 90, findings: [] }));
+    const app = buildApp({ store, researchStore: research, campaignStore: campaigns, reviewStore: reviews, criticEvaluator: { evaluate }, identityVerifier: new Verifier() });
+    try {
+      const headers = { authorization: "Bearer test:editor" };
+      async function post(url: string, payload: object) { return app.inject({ method: "POST", url, headers, payload }); }
+      const brand = (await post("/api/v1/workspaces", { workspaceName: "Studio", brandName: "Kairo" })).json().brand.id;
+      const base = `/api/v1/brands/${brand}`;
+      const brief = { theme: "Product literacy", audience: "Product managers", useCase: "Read a changelog entry", callToAction: "Bookmark the checklist", restrictions: { omitDates: true, omitAnnouncements: true, excludedTerms: ["BYOK"] } };
+      const idea = (await post(`${base}/ideas`, { title: "Read a changelog", premise: `Create useful Brand content
+
+Input: Read a changelog
+
+${formatEditorialBrief(brief)}
+
+Source: https://example.com/report` })).json().id;
+      await research.seedReadyBundle(idea);
+      expect((await post(`${base}/ideas/${idea}/angles/angle-1/select`, { expectedVersion: 1 })).statusCode).toBe(200);
+      const campaign = (await post(`${base}/campaigns`, { ideaId: idea, name: "Changelog", objective: "Educate" })).json();
+      const made = await post(`${base}/campaigns/${campaign.id}/assets`, { channel: "linkedin", format: "text", audience: brief.audience, topic: "Read a changelog", hookType: "question", cta: brief.callToAction, content: "The November 12 update added BYOK." });
+      expect(made.statusCode).toBe(201);
+      const asset = made.json().assets[0].asset;
+      const path = `${base}/campaigns/${campaign.id}/assets/${asset.id}`;
+      const check = (version: number) => post(`${path}/review`, { expectedVersion: version, brandContextVersion: `${brand}@1`, revisionCycle: 0 });
+      const approve = (version: number) => post(`${path}/approve`, { expectedVersion: version, destination: { channel: "linkedin", accountRef: "company-page" } });
+      const blocked = await check(1);
+      expect(blocked.statusCode).toBe(201);
+      expect(blocked.json()).toMatchObject({ status: "revision-required", critic: { findings: expect.arrayContaining([expect.objectContaining({ code: "editorial-announcement-excluded", severity: "revision" }), expect.objectContaining({ code: "editorial-date-excluded", severity: "revision" }), expect.objectContaining({ code: "editorial-term-excluded", severity: "revision" })]) } });
+      expect(evaluate).not.toHaveBeenCalled();
+      expect((await approve(1)).statusCode).toBeGreaterThanOrEqual(400);
+      expect((await post(`${path}/versions`, { expectedVersion: 1, content: "Open the report and compare the title with the change described. Bookmark the checklist." })).statusCode).toBe(201);
+      const passed = await check(2);
+      expect(passed.json()).toMatchObject({ version: 2, status: "passed", truth: { editorialClaims: [expect.objectContaining({ claimId: "claim-1", sources: [expect.objectContaining({ sourceUrl: "https://example.com/report" })] })] } });
+      expect(evaluate).toHaveBeenCalledWith(expect.objectContaining({ editorial: expect.objectContaining({ brief }) }));
+      expect((await approve(2)).json()).toMatchObject({ version: 2, versionId: passed.json().versionId });
     } finally { await app.close(); }
   });
 });

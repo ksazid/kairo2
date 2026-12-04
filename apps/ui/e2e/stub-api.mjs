@@ -47,6 +47,7 @@ const commands = [];
 let sectorReviewRequired = false;
 let confirmedSector = null;
 let hunterZeroResult = false;
+let editorialEvidenceRequested = false;
 let mediaDraft = false;
 let staleClaimDraft = false;
 let uploadComplete = false;
@@ -66,6 +67,7 @@ function resetState() {
   sectorReviewRequired = false;
   confirmedSector = null;
   hunterZeroResult = false;
+  editorialEvidenceRequested = false;
   mediaDraft = false;
   staleClaimDraft = false;
   uploadComplete = false;
@@ -367,6 +369,8 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (/\/simple-creations$/.test(path) && req.method === "POST") {
+    const request = await body(req);
+    editorialEvidenceRequested = typeof request.input === "string" && request.input.includes('Restrictions: {"omitDates":true,"omitAnnouncements":true,"excludedTerms":["BYOK","launch price"]}');
     creationStarted = true;
     return send(res, 202, {
       id: "creation-ai",
@@ -454,7 +458,10 @@ const server = http.createServer(async (req, res) => {
     review = {
       versionId: latestVersion().id,
       status: "passed",
-      truth: { findings: [] },
+      truth: { findings: [], ...(editorialEvidenceRequested ? { editorialClaims: [{
+        claimId: "editorial-claim-fixture", text: "The fixture guide lists what readers can check.", freshness: "fresh", verificationState: "supported",
+        sources: [{ sourceTitle: "Fixture manufacturer guide", sourceUrl: "https://example.com/fixture-manufacturer-guide", retrievedAt: "2026-10-02T00:00:00Z" }],
+      }] } : {}) },
       critic: { score: 0.96, findings: staleClaimDraft ? [{ code: "cta", severity: "advisory", message: "Consider a clearer call to action." }] : [] }
     };
     return send(res, 200, review);

@@ -111,7 +111,10 @@ export class SimpleCreationService {
     const presenterId = optional(raw?.presenterId, 200);
     const ideaId = optional(raw?.ideaId, 200);
     const mediaAssetIds = normalizeHomeMediaIds(raw?.mediaAssetIds);
-    if (readEditorialBrief(input) && (ideaId || !source)) {
+    let editorial;
+    try { editorial = readEditorialBrief(input); }
+    catch (error) { throw new DomainValidationError(error instanceof Error ? error.message : "The editorial brief is invalid."); }
+    if (editorial && (ideaId || !source)) {
       throw new DomainValidationError("An editorial brief needs an original idea and a public evidence link");
     }
     if (!( ["auto", "carousel", "reel", "image", "video", "campaign"] as string[]).includes(preference)) {
@@ -195,7 +198,7 @@ export class SimpleCreationService {
           topic: bundle.idea.title,
           hookType: preferred.hookDirection.slice(0, 120) || "opening",
           cta: editorial?.brief.callToAction ?? "Learn more",
-          seedContent: creationSeed(bundle.idea.premise),
+          seedContent: editorial ? "Draft generation pending." : creationSeed(bundle.idea.premise),
           brandContextVersion,
           libraryAssetRefs: media.map((item): ContentLibraryAssetReference => ({
             libraryId: item.libraryId,

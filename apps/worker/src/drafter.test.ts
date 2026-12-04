@@ -148,4 +148,26 @@ describe("Selected evidence drafting", () => {
     expect(version.supportingClaimIds).toEqual(["source:claim-1"]);
     await expect(new DrafterOrchestrator(new Runtime({content:"Road racing 【other:claim-1】",supportingClaimIds:["source:claim-1"]})).run(selected)).rejects.toThrow(/unknown inline/i);
   });
+  it("repeats the same restricted brief without drafting excluded dated release details", async () => {
+    const editorial = {
+      topic: "How to read the changelog",
+      brief: { theme: "Product literacy", audience: "Product managers", useCase: "Read an entry", callToAction: "Bookmark the checklist",
+        restrictions: { omitDates: true, omitAnnouncements: true, excludedTerms: ["BYOK"] } },
+      direction: "Do not announce product releases or dates.",
+    };
+    const scoped = { ...input, action: "initial-draft" as const, editorial, claims: [
+      { id: "claim-1", text: "November 12: Linear announced BYOK.", classification: "fact", verificationState: "supported" },
+    ] };
+    const runtime = new Runtime({ content: "Illustrative example: Read the title before comparing it with the entry’s summary. Bookmark the checklist.", supportingClaimIds: [] });
+    const drafter = new DrafterOrchestrator(runtime);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await drafter.run(scoped);
+      expect(result.content).not.toMatch(/November|BYOK|announced/i);
+      expect(runtime.last?.task.context).toMatchObject({ editorial, claims: [] });
+      expect(runtime.last?.task.context).not.toHaveProperty("parent");
+    }
+    await expect(new DrafterOrchestrator(new Runtime({
+      content: "The November 12 update added a BYOK option.", supportingClaimIds: [],
+    })).run(scoped)).rejects.toThrow(/excludes dates/);
+  });
 });
