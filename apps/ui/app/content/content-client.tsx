@@ -27,7 +27,13 @@ const statuses: Array<{ value: "all" | ContentStatus; label: string }> = [
   { value: "draft", label: "Draft" },
   { value: "in-review", label: "In review" },
   { value: "scheduled", label: "Scheduled" },
+  { value: "pending", label: "Queued for publishing" },
+  { value: "dispatching", label: "Publishing" },
   { value: "published", label: "Published" },
+  { value: "failed", label: "Publishing failed" },
+  { value: "unknown", label: "Awaiting confirmation" },
+  { value: "manual-required", label: "Publishing needs attention" },
+  { value: "cancelled", label: "Publishing cancelled" },
 ];
 const formats: Array<{ value: "all" | ContentFormat; label: string; Icon: typeof Grid2X2 }> = [
   { value: "all", label: "All formats", Icon: Grid2X2 },

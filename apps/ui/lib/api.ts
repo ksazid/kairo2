@@ -132,6 +132,7 @@ export type ContentData = HomeData & {
   details: CampaignDetailView[];
   reviews: Record<string, ContentReviewStatusView | null>;
   commands: PublishCommandView[];
+  publishingActivityAvailable?: boolean;
   channelAccounts: ChannelAccountView[];
   mediaPreviews: Record<string, string>;
 };
@@ -349,7 +350,7 @@ export async function getContentData(requestedBrandId?: string, scope?: { campai
     const response = await api(token, `/api/v1/brands/${brand}/assets/${encodeURIComponent(asset.id)}/review-status`);
     return [asset.id, response.ok ? await response.json() as ContentReviewStatusView : null] as const;
   })));
-  return { ...identity, details, reviews, commands, channelAccounts, mediaPreviews };
+  return { ...identity, details, reviews, commands, channelAccounts, mediaPreviews, publishingActivityAvailable: campaignsResponse.ok && commandsResponse.ok };
 }
 
 export async function generateContentImage(brandId: string, campaignId: string, assetId: string, expectedVersion: number) {
