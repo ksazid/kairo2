@@ -74,7 +74,26 @@ suite("PostgreSQL VS-15 Instagram rich publishing", () => {
       options: { instagram: { shareToFeed: true } },
     });
 
-    const job = await new PgPublishingExecutionStore(pool).claimNext("2026-08-15T03:00:00Z", "worker-vs15", 60);
+    const pending = (await repo.getCommand(user.id, b, "cmd"))!;
+    const to = "2026-08-15T04:30:00.000Z";
+    const moved = await repo.rescheduleCommand(user.id, pending, {...pending, scheduledFor:to});
+    expect(moved).toMatchObject({ id:"cmd", scheduledFor:to, status:"scheduled", approvalId:pending.approvalId });
+    await expect(repo.cancelCommand(user.id,b,"cmd",pending.scheduledFor)).rejects.toThrow("no longer cancellable");
+    const executor = new PgPublishingExecutionStore(pool);
+    expect(await executor.claimNext("2026-08-15T03:00:00Z", "worker-vs15", 60)).toBeNull();
+    const cancelled = await repo.cancelCommand(user.id,b,"cmd",to);
+    expect(cancelled.status).toBe("cancelled");
+    expect(await executor.claimNext("2026-08-15T04:30:00Z", "worker-vs15", 60)).toBeNull();
+    await expect(repo.rescheduleCommand(user.id, moved, {...moved, scheduledFor:"2026-08-15T05:30:00Z"})).rejects.toThrow("Schedule changed");
+    const other = await core.resolveAccount({ provider:"test", subject:"vs15-unrelated" });
+    await expect(repo.rescheduleCommand(other.id, cancelled, {...cancelled, scheduledFor:"2026-08-15T05:30:00Z"})).rejects.toThrow("Brand not found");
+    await pool.query(`insert into external_instagram_post_links(asset_id,workspace_id,brand_id,campaign_id,version_id,channel_account_id,shortcode,published_url,linked_by_account_id)
+                      values ('a',$1,$2,'c','v','ca','AlreadyLive','https://www.instagram.com/reel/AlreadyLive/',$3)`,[w,b,user.id]);
+    await expect(repo.rescheduleCommand(user.id, cancelled, {...cancelled, scheduledFor:"2026-08-15T05:30:00Z"})).rejects.toThrow("already linked");
+    await pool.query("delete from external_instagram_post_links where asset_id='a'");
+    await repo.rescheduleCommand(user.id, cancelled, {...cancelled, scheduledFor:"2026-08-15T05:30:00Z"});
+    expect(await repo.listCommands(user.id,b)).toHaveLength(1);
+    const job = await executor.claimNext("2026-08-15T05:30:00Z", "worker-vs15", 60);
     expect(job).toMatchObject({
       commandId: "cmd",
       content: "Reel caption",

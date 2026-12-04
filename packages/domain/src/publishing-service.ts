@@ -35,7 +35,8 @@ export interface PublishingRepository {
   getCommand(accountId: string, brandId: string, id: string): Promise<PublishCommand | null>;
   getCommandByApproval(accountId: string, brandId: string, approvalId: string): Promise<PublishCommand | null>;
   listCommands(accountId: string, brandId: string, from?: string, to?: string): Promise<PublishCommand[]>;
-  cancelCommand(accountId: string, brandId: string, id: string): Promise<PublishCommand>;
+  rescheduleCommand(accountId: string, before: PublishCommand, after: PublishCommand): Promise<PublishCommand>;
+  cancelCommand(accountId: string, brandId: string, id: string, expectedScheduledFor?: string): Promise<PublishCommand>;
   recordDispatch(accountId: string, command: PublishCommand, attempt: PublishAttempt): Promise<PublishAttempt>;
   getLatestAttempt(accountId: string, brandId: string, commandId: string): Promise<PublishAttempt | null>;
   recordOutcome(accountId: string, command: PublishCommand, attempt: PublishAttempt, post?: PublishedPost): Promise<PublishCommand>;
@@ -102,6 +103,7 @@ export class PublishingService {
     const request = { ...input, scheduledFor: input.scheduledFor ?? createdAt };
     const existing = await this.publishing.getCommandByApproval(accountId, brandId, approval.id);
     if (existing) {
+      if (existing.status === "cancelled") throw new ConcurrencyConflictError("This schedule was cancelled. Open Calendar to choose a new time.");
       const comparable = immediate && Date.parse(existing.scheduledFor) === Date.parse(existing.createdAt)
         ? { ...request, scheduledFor: existing.scheduledFor }
         : request;
@@ -167,10 +169,69 @@ export class PublishingService {
     return this.publishing.saveCommand(accountId, retryPublishCommand(command, this.now().toISOString()));
   }
 
-  async cancel(accountId: string, brandId: string, commandId: string) {
+  async reschedule(accountId: string, brandId: string, commandId: string, input: { scheduledFor: string; expectedScheduledFor: string; expectedStatus: "scheduled" | "cancelled" }) {
+    const nextTime = calendarTimestamp(input?.scheduledFor);
+    const previousTime = calendarTimestamp(input?.expectedScheduledFor);
+    const now = this.now().getTime();
+    if (Date.parse(nextTime) <= now) throw new DomainValidationError("Choose a future publishing time.");
+    if (input?.expectedStatus !== "scheduled" && input?.expectedStatus !== "cancelled") throw new DomainValidationError("A pending or cancelled schedule is required.");
+    const before = await this.requireCommand(accountId, brandId, commandId);
+    if (before.status !== input.expectedStatus || Date.parse(before.scheduledFor) !== Date.parse(previousTime) || before.attemptCount !== 0) {
+      throw new ConcurrencyConflictError("Schedule changed or was already dispatched. Refresh Calendar.");
+    }
+    const detail = await this.campaigns.getCampaign(accountId, brandId, before.campaignId);
+    const entry = detail?.assets.find(x => x.asset.id === before.assetId);
+    const version = entry?.versions.at(-1);
+    if (!version || version.id !== before.versionId || entry?.asset.currentVersion !== before.version) {
+      throw new ConcurrencyConflictError("Content Version is stale. Review the current version before scheduling.");
+    }
+    const channel = await this.account(accountId, brandId, before.channelAccountId);
+    if (channel.status !== "connected" || channel.channel === "manual" || !channel.capabilities.includes(capabilityFor(before.contentType))) {
+      throw new DomainValidationError("Reconnect the approved publishing destination before scheduling.");
+    }
+    const approval = await this.reviews.getApprovalForDestination(accountId, brandId, before.assetId, {
+      channel: channel.channel, accountRef: channel.accountRef,
+    });
+    if (!approval || approval.id !== before.approvalId || approval.versionId !== before.versionId) {
+      throw new ConcurrencyConflictError("The publishing approval changed. Review the current version.");
+    }
+    const commandInput = { id: before.id, approval, currentVersionId: version.id, channelAccount: channel,
+      contentType: before.contentType, mediaItems: before.mediaItems, options: before.options, scheduledFor: nextTime, createdAt: before.createdAt };
+    let after: PublishCommand;
+    if (before.contentType === "carousel") {
+      const rendered = await this.publishing.getRenderedMediaApproval?.(accountId, brandId, before.assetId);
+      if (!rendered || rendered.assetVersionId !== before.approvedAssetVersionId || rendered.mediaFingerprint !== before.approvedMediaFingerprint) {
+        throw new ConcurrencyConflictError("The approved carousel render changed. Review it before scheduling.");
+      }
+      after = createVerifiedPublishCommand({ ...commandInput, renderedApproval: rendered });
+    } else {
+      const refs = (version.libraryAssetRefs ?? []).filter(item => item.kind === "image" || item.kind === "video");
+      const privateRefs = refs.filter(item => !item.previewRef);
+      if (privateRefs.length > 0) {
+        if (!this.publishing.resolvePrivateMedia) throw new DomainValidationError("Private media is unavailable for rescheduling.");
+        const fresh = await this.publishing.resolvePrivateMedia(accountId, brandId, privateRefs.map(ref => ref.libraryAssetId), nextTime);
+        const old = before.mediaItems ?? [];
+        const publicRefs = refs.filter(ref => ref.previewRef).map(ref => ({ kind: ref.kind as "image" | "video", url: ref.previewRef! }));
+        if (fresh.length !== privateRefs.length || old.length !== fresh.length + publicRefs.length ||
+          !fresh.every((item, index) => samePrivateObject(old[index], item)) ||
+          !sameMedia(old.slice(fresh.length), publicRefs)) {
+          throw new ConcurrencyConflictError("The original media does not match this approved version. Review the media before scheduling.");
+        }
+        commandInput.mediaItems = [...fresh, ...publicRefs];
+      } else if (before.mediaItems?.some(item => new URL(item.url).searchParams.has("X-Amz-Signature"))) {
+        throw new DomainValidationError("Kairo cannot renew this media link. Review and attach it again before scheduling.");
+      }
+      after = createPublishCommand(commandInput);
+    }
+    return this.publishing.rescheduleCommand(accountId, before, after);
+  }
+
+  async cancel(accountId: string, brandId: string, commandId: string, expectedScheduledFor?: string) {
     const command = await this.requireCommand(accountId, brandId, commandId);
-    cancelPublishCommand(command);
-    return this.publishing.cancelCommand(accountId, brandId, commandId);
+    const expected = expectedScheduledFor === undefined ? undefined : calendarTimestamp(expectedScheduledFor);
+    if (expected !== undefined && Date.parse(command.scheduledFor) !== Date.parse(expected)) throw new ConcurrencyConflictError("Schedule changed. Refresh Calendar.");
+    if (command.status !== "cancelled") cancelPublishCommand(command);
+    return this.publishing.cancelCommand(accountId, brandId, commandId, expected);
   }
 
   private async requireCommand(accountId: string, brandId: string, id: string) {
@@ -343,4 +404,22 @@ function safeReason(error: unknown): string {
   if (error instanceof ResourceNotFoundError) return "Content, approval or destination is unavailable";
   if (error instanceof DomainValidationError) return error.message;
   throw error;
+}
+
+function calendarTimestamp(value: unknown): string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value) || Number.isNaN(Date.parse(value))) {
+    throw new DomainValidationError("A valid UTC calendar timestamp is required.");
+  }
+  const normalized = new Date(value).toISOString();
+  if (normalized !== (value.length === 20 ? value.replace("Z", ".000Z") : value)) throw new DomainValidationError("A valid UTC calendar timestamp is required.");
+  return normalized;
+}
+
+function samePrivateObject(before: PublishMediaItem | undefined, after: PublishMediaItem): boolean {
+  if (!before || before.kind !== after.kind) return false;
+  try {
+    const a = new URL(before.url), b = new URL(after.url);
+    return a.protocol === "https:" && a.origin === b.origin && a.pathname === b.pathname &&
+      a.searchParams.has("X-Amz-Signature") && b.searchParams.has("X-Amz-Signature");
+  } catch { return false; }
 }

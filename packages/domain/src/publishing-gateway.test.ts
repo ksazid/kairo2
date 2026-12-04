@@ -65,6 +65,12 @@ class PublishRepo implements PublishingRepository {
   async listCommands() {
     return [...this.commands.values()];
   }
+  async rescheduleCommand(_: string, before: PublishCommand, after: PublishCommand) {
+    const current = this.commands.get(before.id);
+    if (current?.scheduledFor !== before.scheduledFor || current?.status !== before.status) throw new Error("Schedule changed");
+    this.commands.set(after.id, after);
+    return after;
+  }
   async cancelCommand(_: string, __: string, id: string) {
     const command = this.commands.get(id)!;
     const next = { ...command, status: "cancelled" as const };

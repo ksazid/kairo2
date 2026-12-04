@@ -1,4 +1,4 @@
-import { ResourceNotFoundError, type KairoRepository } from "@kairo/domain";
+import { ConcurrencyConflictError, ResourceNotFoundError, type KairoRepository } from "@kairo/domain";
 import type { ChannelAccount, PublishAttempt, PublishCommand, PublishedPost } from "@kairo/domain/publishing";
 import type { PublishingRepository } from "@kairo/domain/publishing-service";
 
@@ -53,10 +53,22 @@ export class MemoryPublishingRepository implements PublishingRepository {
       .map((x) => structuredClone(x));
   }
 
-  async cancelCommand(accountId: string, brandId: string, id: string) {
+  async rescheduleCommand(accountId: string, before: PublishCommand, after: PublishCommand) {
+    await this.scope(accountId, before.brandId);
+    const current = this.commands.get(before.id);
+    if (!current || current.brandId !== before.brandId || current.status !== before.status ||
+        current.versionId !== before.versionId || current.scheduledFor !== before.scheduledFor || current.attemptCount !== 0) {
+      throw new ConcurrencyConflictError("Schedule changed or was already dispatched. Refresh Calendar.");
+    }
+    this.commands.set(after.id, structuredClone(after));
+    return structuredClone(after);
+  }
+
+  async cancelCommand(accountId: string, brandId: string, id: string, expectedScheduledFor?: string) {
     await this.scope(accountId, brandId);
     const command = this.commands.get(id);
     if (!command || command.brandId !== brandId) throw new ResourceNotFoundError("Publish Command not found");
+    if (!["scheduled", "manual-required", "cancelled"].includes(command.status) || (expectedScheduledFor !== undefined && Date.parse(command.scheduledFor) !== Date.parse(expectedScheduledFor))) throw new ConcurrencyConflictError("Publish Command is no longer cancellable");
     const next = { ...command, status: "cancelled" as const };
     this.commands.set(id, next);
     return structuredClone(next);
