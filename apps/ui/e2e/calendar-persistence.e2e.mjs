@@ -6,6 +6,8 @@ const topic = "AI workflows your team can use this week";
 const firstDate = "2099-12-10";
 const secondDate = "2099-12-11";
 
+test.use({ timezoneId: "UTC" });
+
 test.beforeEach(async ({ request, context }) => {
   await request.post("http://127.0.0.1:4189/__e2e/reset");
   await context.addCookies([{ name:"kairo_access_token", value:"e2e-token", url:app }]);
@@ -56,4 +58,60 @@ test("Calendar persists schedule, move, cancellation and requeue without a secon
   await slot.getByRole("button",{name:"Save schedule"}).click();
   await expect(page.getByText("Schedule moved.",{exact:true})).toHaveCount(1);
   expect(await read()).toMatchObject([{id:"command-ai",scheduledFor:firstDate+"T10:00:00.000Z",status:"scheduled"}]);
+});
+
+test("Calendar opens on today and shares Malta wall time across all publishing views", async ({ page, request }) => {
+  await page.clock.setFixedTime(new Date("2026-12-31T23:15:00Z"));
+  await request.post(publishAsset + "/review", { data:{} });
+  await request.post(publishAsset + "/approve", { data:{} });
+  await page.goto("/calendar?brand=brand-1");
+  const zone = page.getByLabel("Publishing time zone");
+  await expect(zone).toBeEnabled();
+  await zone.selectOption("Europe/Malta");
+  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await page.getByRole("button", { name: "Month", exact: true }).click();
+  await expect(page.getByText("January 2027", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: new RegExp(topic) }).click();
+  const slot = page.getByRole("dialog");
+  await expect(slot.getByText("Schedule (Europe/Malta)", { exact: true })).toBeVisible();
+  await slot.getByLabel("Date", { exact:true }).fill(firstDate);
+  await slot.getByLabel("Time", { exact:true }).fill("00:20");
+  await slot.getByRole("button", { name:"Save schedule" }).click();
+  await expect(page.getByText("Schedule saved.", { exact:true })).toBeVisible();
+  expect(await (await request.get(stub + "/calendar")).json()).toMatchObject([
+    { id:"command-ai", scheduledFor:"2099-12-09T23:20:00.000Z" },
+  ]);
+  await expect(page.getByTestId("calendar-month-view").getByRole("button", { name:new RegExp(topic) })).toContainText("00:20");
+  await page.getByRole("button", { name:"Week", exact:true }).click();
+  const block = page.getByTestId("calendar-week-view").getByRole("button", { name:new RegExp(topic) });
+  await block.scrollIntoViewIfNeeded();
+  await expect(block).toContainText(/12:20/);
+  await page.getByRole("button", { name:"List", exact:true }).click();
+  await expect(page.getByTestId("calendar-list-view").getByText(/Publishing time zone|Scheduled \(Europe\/Malta\)/)).toBeVisible();
+  await page.getByTestId("calendar-list-view").getByRole("button", { name:"Open", exact:true }).click();
+  await expect(slot.getByLabel("Date", { exact:true })).toHaveValue(firstDate);
+  await expect(slot.getByLabel("Time", { exact:true })).toHaveValue("00:20");
+  await slot.getByRole("link", { name:"Open full preview", exact:true }).click();
+  await expect(page.getByText(firstDate + " 00:20 (Europe/Malta)", { exact:true })).toBeVisible();
+});
+
+test("Calendar rejects both Malta daylight-saving edge times without writing", async ({ page, request }) => {
+  await page.clock.setFixedTime(new Date("2026-01-01T10:00:00Z"));
+  await request.post(publishAsset + "/review", { data:{} });
+  await request.post(publishAsset + "/approve", { data:{} });
+  await page.goto("/calendar?brand=brand-1");
+  const zone = page.getByLabel("Publishing time zone");
+  await expect(zone).toBeEnabled();
+  await zone.selectOption("Europe/Malta");
+  await page.getByRole("button", { name: new RegExp(topic) }).click();
+  const slot = page.getByRole("dialog");
+  await slot.getByLabel("Date", { exact:true }).fill("2026-03-29");
+  await slot.getByLabel("Time", { exact:true }).fill("02:30");
+  await slot.getByRole("button", { name:"Save schedule" }).click();
+  await expect(slot.getByRole("alert")).toContainText("This time does not exist");
+  await slot.getByLabel("Date", { exact:true }).fill("2026-10-25");
+  await slot.getByRole("button", { name:"Save schedule" }).click();
+  await expect(slot.getByRole("alert")).toContainText("This time occurs twice");
+  expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
 });

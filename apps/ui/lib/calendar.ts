@@ -1,3 +1,4 @@
+import { zonedWallTime } from "./publishing-time";
 import type { ChannelAccountView, ContentReviewStatusView, PublishCommandView } from "./api";
 import { contentFallback, type ContentItem } from "./content";
 
@@ -127,9 +128,9 @@ export function filterCalendarItems(items: CalendarItem[], channel: CalendarChan
   return items.filter((item) => (channel === "all" || item.channel === channel) && (campaign === "all" || item.campaignId === campaign));
 }
 
-export function itemsForDay(items: CalendarItem[], date: Date): CalendarItem[] {
+export function itemsForDay(items: CalendarItem[], date: Date, zone = "UTC"): CalendarItem[] {
   const key = dateKey(date);
-  return items.filter((item) => item.scheduledAt && dateKey(new Date(item.scheduledAt)) === key).sort((a, b) => (a.scheduledAt ?? "").localeCompare(b.scheduledAt ?? ""));
+  return items.filter((item) => item.scheduledAt && zonedWallTime(item.scheduledAt, zone).slice(0, 10) === key).sort((a, b) => (a.scheduledAt ?? "").localeCompare(b.scheduledAt ?? ""));
 }
 
 export function dateKey(value: Date): string {
