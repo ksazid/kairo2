@@ -1,6 +1,8 @@
 "use client";
 
 import Image from "next/image";
+import { DiscoveryReadinessNotice } from "../../components/discovery-readiness-notice";
+import type { DiscoveryReadiness } from "../../lib/discovery-readiness";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CSSProperties, ReactNode } from "react";
@@ -55,7 +57,7 @@ export function DiscoverClient({
   snapshotVersion,
   planVersion,
   initialDataState,
-  hunterReady,
+  readiness,
   readinessScore,
 }: {
   initialCards: DiscoverCard[];
@@ -65,7 +67,7 @@ export function DiscoverClient({
   snapshotVersion?: string;
   planVersion?: string;
   initialDataState: DataModeState;
-  hunterReady?: boolean;
+  readiness: DiscoveryReadiness;
   readinessScore?: number;
 }) {
   const router = useRouter();
@@ -115,8 +117,8 @@ export function DiscoverClient({
 
   async function refreshDiscovery() {
     if (!brandId || pending) return;
-    if (hunterReady === false) {
-      setError("Brand Brain is not ready for Hunter yet. Confirm the missing Brand context first.");
+    if (!readiness.canRun) {
+      setError(readiness.detail);
       return;
     }
     setPending("refresh");
@@ -186,9 +188,10 @@ export function DiscoverClient({
   return <>
     <header className="discover-page-header">
       <div><h1>Discover</h1><p>Find the next opportunity for your Brand.</p></div>
-      <div className="discover-header-actions"><ListingViewToggle value={view} onChange={chooseView}/><button type="button" onClick={() => void refreshDiscovery()} disabled={!brandId || hunterReady === false || pending === "refresh"} title={hunterReady === false ? "Complete Brand readiness before running Hunter." : undefined}><RefreshCw aria-hidden="true"/>{pending === "refresh" ? "Refreshing…" : "Refresh discovery"}</button></div>
+      <div className="discover-header-actions"><ListingViewToggle value={view} onChange={chooseView}/><button type="button" onClick={() => void refreshDiscovery()} disabled={!brandId || !readiness.canRun || pending === "refresh"} title={!readiness.canRun ? readiness.detail : undefined}><RefreshCw aria-hidden="true"/>{pending === "refresh" ? "Refreshing…" : "Refresh discovery"}</button></div>
     </header>
 
+    <DiscoveryReadinessNotice readiness={readiness}/>
     <section className={`kairo-data-mode-notice is-${dataState.mode}`} role="status" aria-label="Discover data mode">
       <div><strong>{dataState.label}</strong><p>{dataState.message}</p></div>
       {typeof readinessScore === "number" ? <span><small>Brand readiness</small><b>{Math.round(readinessScore)}%</b></span> : null}
@@ -225,7 +228,7 @@ export function DiscoverClient({
       {run.status === "succeeded" && run.opportunityCount === 0 && brandId ? <Link href={`/brand?brand=${encodeURIComponent(brandId)}`}>Review Brand sources and topics</Link> : null}
     </div> : null}
 
-    {visible.length ? view === "table" ? <DiscoverTable cards={visible} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : <DiscoverGrid cards={visible} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : cards.length === 0 ? <section className="discover-empty" aria-live="polite"><RefreshCw aria-hidden="true"/><h2>{emptyState.title}</h2><p>{emptyState.message}</p>{brandId ? <button type="button" onClick={() => void refreshDiscovery()} disabled={pending === "refresh"}>{pending === "refresh" ? "Refreshing…" : "Refresh discovery"}</button> : null}</section> : <section className="discover-empty" aria-live="polite"><Search aria-hidden="true"/><h2>No ideas match these filters</h2><p>Clear a filter or try a broader search. Kairo will not fill Discover with weak matches.</p><button type="button" onClick={resetDiscovery}>Clear filters</button></section>}
+    {visible.length ? view === "table" ? <DiscoverTable cards={visible} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : <DiscoverGrid cards={visible} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : cards.length === 0 ? <section className="discover-empty" aria-live="polite"><RefreshCw aria-hidden="true"/><h2>{emptyState.title}</h2><p>{emptyState.message}</p>{brandId ? <button type="button" onClick={() => void refreshDiscovery()} disabled={!readiness.canRun || pending === "refresh"}>{pending === "refresh" ? "Refreshing…" : "Refresh discovery"}</button> : null}</section> : <section className="discover-empty" aria-live="polite"><Search aria-hidden="true"/><h2>No ideas match these filters</h2><p>Clear a filter or try a broader search. Kairo will not fill Discover with weak matches.</p><button type="button" onClick={resetDiscovery}>Clear filters</button></section>}
   </>;
 }
 

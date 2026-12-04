@@ -117,7 +117,7 @@ function AccountPanel({ data, onNotice }: { data: SettingsData; onNotice: (messa
       <div>
         <section className={styles.sectionBlock}>
           <header><h2>Notifications</h2><p>Kairo exposes truthful in-app operational notices; delivery preferences are not configured yet.</p></header>
-          <ToggleRow icon={BellRing} label="Discovery ready" detail="Available in Kairo when new discoveries are present." checked disabled onChange={() => undefined}/>
+          <ToggleRow icon={BellRing} label="New discoveries" detail="Available in Kairo when new discoveries are present." checked disabled onChange={() => undefined}/>
           <ToggleRow icon={ShieldCheck} label="Content approval" detail="Derived from real review state inside Kairo." checked disabled onChange={() => undefined}/>
           <ToggleRow icon={CircleAlert} label="Publishing failures" detail="Derived from failed publishing commands." checked disabled onChange={() => undefined}/>
           <ToggleRow icon={CloudCog} label="Weekly performance summary" detail="Email digest delivery is not enabled." checked={false} disabled onChange={() => undefined}/>

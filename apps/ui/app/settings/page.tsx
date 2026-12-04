@@ -1,3 +1,6 @@
+import { readBrandDiscoveryActivation } from "../../lib/brand-brain-api";
+import { describeDiscoveryReadiness } from "../../lib/discovery-readiness";
+import { DiscoveryReadinessNotice } from "../../components/discovery-readiness-notice";
 import { getSettingsData } from "../../lib/api";
 import { isSettingsTabId } from "../../lib/settings";
 import { requirePageAuthentication } from "../../lib/page-auth";
@@ -11,6 +14,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
   const params = await searchParams;
   const data = requirePageAuthentication(await getSettingsData(params.brand), "/settings");
 
+  const activation = await readBrandDiscoveryActivation(data.authenticated, data.brand?.id);
+  const readiness = describeDiscoveryReadiness({ authenticated: data.authenticated, brandId: data.brand?.id, activation, pathname: "/settings" });
   return <KairoShell
     active="Settings"
     authenticated={data.authenticated}
@@ -20,7 +25,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
     proTip="Keep account, publishing, and provider access current so Kairo can work reliably in the background."
     proTipAction="Review settings"
     proTipHref="#settings-content"
-    statusLabel="Discovery ready"
+    discoveryReadiness={readiness}
   >
     {params.authError || params.error ? <p className="auth-error" role="alert">{params.authError ?? params.error}</p> : null}
     {params.notice ? <p className="auth-notice" role="status">{params.notice}</p> : null}
@@ -29,6 +34,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
         <h1>Settings</h1>
         <p>Manage your account, workspace, channels, AI providers, and team access.</p>
       </header>
+      <DiscoveryReadinessNotice readiness={readiness}/>
       <div className={styles.client}>
         <SettingsClient data={data} initialTab={params.tab && isSettingsTabId(params.tab) ? params.tab : "account"}/>
       </div>

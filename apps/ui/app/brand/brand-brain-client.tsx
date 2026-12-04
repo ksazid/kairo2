@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { DiscoveryReadinessNotice } from "../../components/discovery-readiness-notice";
+import { describeDiscoveryReadiness } from "../../lib/discovery-readiness";
 import { useEffect, useRef, useState } from "react";
 import type { SourceAnalysisResult } from "../../lib/brand-brain-api";
 import {
@@ -67,8 +70,9 @@ const tabs: Array<{ id: TabId; label: string }> = [
 
 const NO_EXCLUDED_TOPICS = "No excluded topics";
 
-export function BrandBrainClient({ brandId, activation }: { brandId?: string; activation?: BrandBrainRuntimeData }) {
-  const [activeTab, setActiveTab] = useState<TabId>("overview");
+export function BrandBrainClient({ brandId, activation, initialTab = "overview" }: { brandId?: string; activation?: BrandBrainRuntimeData; initialTab?: "overview" | "dna" }) {
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [runtime, setRuntime] = useState<BrandBrainRuntimeData | undefined>(activation);
   const [fields, setFields] = useState<BrandBrainField[]>(() => projectRuntimeFields(activation));
   const [topics, setTopics] = useState<DiscoveryTopic[]>(() => projectRuntimeTopics(activation));
@@ -76,11 +80,14 @@ export function BrandBrainClient({ brandId, activation }: { brandId?: string; ac
   const [learnings, setLearnings] = useState<BrandLearningUi[]>(() => projectRuntimeLearnings(activation));
   const [editingField, setEditingField] = useState<string | null>(null);
   const [fieldDraft, setFieldDraft] = useState("");
-  const [notice, setNotice] = useState(activation ? "Brand Brain loaded from live Brand intelligence." : "Complete onboarding to build Brand Brain.");
+  const [notice, setNotice] = useState(activation ? "Brand Brain loaded from live Brand intelligence." : "");
   const [saving, setSaving] = useState(false);
   const pending = reviewCount(fields);
 
+  const readinessState = describeDiscoveryReadiness({ authenticated: true, brandId, activation: runtime, pathname: "/brand" });
+
   function applyRuntime(next: BrandBrainRuntimeData) {
+    if (describeDiscoveryReadiness({ authenticated: true, brandId, activation: next, pathname: "/brand" }).label !== readinessState.label) router.refresh();
     setRuntime(next);
     setFields(projectRuntimeFields(next));
     setTopics(projectRuntimeTopics(next));
@@ -266,8 +273,8 @@ export function BrandBrainClient({ brandId, activation }: { brandId?: string; ac
   }
 
   async function discoveryAction() {
-    if (!runtime?.hunterReady) {
-      setNotice("Discovery cannot start until the required Brand context is ready.");
+    if (!readinessState.canRun) {
+      setNotice(readinessState.detail);
       return;
     }
     if (!brandId) {
@@ -298,7 +305,7 @@ export function BrandBrainClient({ brandId, activation }: { brandId?: string; ac
         <button className="brand-secondary-button" type="button" onClick={reviewSuggestions} disabled={!pending || saving}>
           <ListChecks aria-hidden="true"/>Review {pending} suggestion{pending === 1 ? "" : "s"}
         </button>
-        <button className="brand-primary-button" type="button" onClick={() => void discoveryAction()} disabled={saving || !runtime?.hunterReady || !brandId}>
+        <button className="brand-primary-button" type="button" onClick={() => void discoveryAction()} disabled={saving || !readinessState.canRun || !brandId}>
           {saving ? <RefreshCw aria-hidden="true"/> : <Play aria-hidden="true" fill="currentColor"/>}{saving ? "Refreshing…" : runtime?.discoveryRun ? "Refresh Discovery" : "Run Discovery"}
         </button>
       </div>
@@ -310,6 +317,7 @@ export function BrandBrainClient({ brandId, activation }: { brandId?: string; ac
       </button>)}
     </div>
 
+    {activeTab !== "overview" ? <DiscoveryReadinessNotice readiness={activeTab === "dna" && !readinessState.action?.reload ? { ...readinessState, action: undefined } : readinessState}/> : null}
     {activeTab !== "sources" ? <p className="brand-sr-status" role="status" aria-live="polite">{notice}</p> : null}
 
     {activeTab === "overview" ? <OverviewPanel runtime={runtime} fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} cancelEdit={() => setEditingField(null)} reviewSuggestions={reviewSuggestions} brandId={brandId} saving={saving}/> : null}
@@ -336,13 +344,16 @@ function OverviewPanel({ runtime, fields, editingField, fieldDraft, setFieldDraf
     ["Boundaries", !gaps.has("boundaries"), ShieldCheck],
   ] as const;
   const confirmed = confirmationScore(runtime);
-  const statusLabel = runtime?.status === "ready-for-hunter" ? "Ready" : runtime?.status === "needs-review" ? "Needs review" : "Needs enrichment";
-  const readinessTitle = runtime?.status === "ready-for-hunter" ? "Ready for the first discovery run" : runtime?.status === "needs-review" ? "Confirm key Brand context before Discovery" : "Add or confirm Brand context before Discovery";
+  const readinessState = describeDiscoveryReadiness({ authenticated: true, brandId, activation: runtime, pathname: "/brand" });
+  const readinessTitle = readinessState.canRun ? "Ready to run Discovery" : readinessState.state === "unavailable"
+    ? "Kairo could not check readiness" : readinessState.state === "no-brand"
+      ? "No brand selected" : "Confirm key Brand context before Discovery";
 
   return <div id="brand-panel-overview" role="tabpanel" aria-labelledby="brand-tab-overview" className="brand-overview-panel">
     <div className="brand-readiness-card">
-      <header><div><span><SearchCheck aria-hidden="true"/>Discovery readiness</span><h2>{runtime ? readinessTitle : "Complete onboarding to build Brand Intelligence"}</h2></div><span className="brand-ready-pill">{runtime?.hunterReady ? <CheckCircle2 aria-hidden="true"/> : <CircleAlert aria-hidden="true"/>}{runtime ? statusLabel : "Not ready"}</span></header>
-      <div className="brand-score-row">
+      <header><div><span><SearchCheck aria-hidden="true"/>Discovery readiness</span><h2>{readinessTitle}</h2></div><span className="brand-ready-pill">{readinessState.canRun ? <CheckCircle2 aria-hidden="true"/> : <CircleAlert aria-hidden="true"/>}{readinessState.canRun ? "Ready" : "Cannot run"}</span></header>
+      <DiscoveryReadinessNotice readiness={readinessState}/>
+      {runtime && readinessState.state !== "unavailable" ? <><div className="brand-score-row">
         <div className="brand-score"><strong>{runtime?.readiness.brandIntelligenceScore ?? 0}%</strong><span>Brand Intelligence</span></div>
         <div className="brand-score-bars">
           <ScoreBar label="Evidence coverage" value={runtime?.readiness.evidenceCoverage ?? 0}/>
@@ -352,10 +363,10 @@ function OverviewPanel({ runtime, fields, editingField, fieldDraft, setFieldDraf
       </div>
       <div className="brand-readiness-list" aria-label="Discovery readiness checklist">{readiness.map(([label, ready, Icon]) => <div key={label}><span><Icon aria-hidden="true"/>{label}</span><strong className={ready ? "is-ready" : "needs-review"}>{ready ? <Check aria-hidden="true"/> : <CircleAlert aria-hidden="true"/>}{ready ? "Ready" : "Needs confirmation"}</strong></div>)}</div>
       {runtime?.sectorClassification && runtime.sectorClassification.status !== "ready" ? <p role="status">{runtime.sectorClassification.reason} <button className="brand-text-button" type="button" onClick={reviewSuggestions}>Review Brand sector</button></p> : null}
-      <p className="brand-readiness-truth"><ShieldCheck aria-hidden="true"/>This readiness score always comes from real Brand evidence. Sample previews in Discover or Insights never increase readiness.</p>
+      <p className="brand-readiness-truth"><ShieldCheck aria-hidden="true"/>This readiness score always comes from real Brand evidence. Sample previews in Discover or Insights never increase readiness.</p></> : null}
     </div>
 
-    <div className="brand-review-card">
+    {runtime && readinessState.state !== "unavailable" ? <><div className="brand-review-card">
       <header><div><span><ListChecks aria-hidden="true"/>Human review</span><h2>Needs your confirmation</h2><p>Confirm only the details that materially improve discovery.</p></div><b>{reviewCount(fields)}</b></header>
       {audience.state !== "confirmed" ? <FieldReviewRow field={audience} expanded={editingField === audience.key} draft={editingField === audience.key ? fieldDraft : audience.value} setDraft={setFieldDraft} onEdit={() => startFieldEdit(audience)} onSave={() => saveField(audience)} onCancel={cancelEdit} saving={saving}/> : null}
       {content.state !== "confirmed" ? <FieldReviewRow field={content} expanded={editingField === content.key} draft={editingField === content.key ? fieldDraft : content.value} setDraft={setFieldDraft} onEdit={() => startFieldEdit(content)} onSave={() => saveField(content)} onCancel={cancelEdit} saving={saving}/> : null}
@@ -367,7 +378,7 @@ function OverviewPanel({ runtime, fields, editingField, fieldDraft, setFieldDraf
       <div><span><TrendingUp aria-hidden="true"/></span><p><strong>{runtime?.discoveryRun ? "Latest discovery result" : "Discovery has not run yet"}</strong><small>{runtime?.discoveryRun ? formatTimestamp(runtime.discoveryRun.completedAt) : "The first Hunter run will populate this section."}</small></p></div>
       <dl><div><dt>Valuable discoveries</dt><dd>{runtime?.discoveryRun?.valuableDiscoveries ?? "—"}</dd></div><div><dt>New topic clusters</dt><dd>{runtime?.discoveryRun?.newTopicClusters ?? "—"}</dd></div><div><dt>Weak signals filtered</dt><dd>{runtime?.discoveryRun?.weakSignalsFiltered ?? "—"}</dd></div></dl>
       <Link href={`/discover${brandId ? `?brand=${encodeURIComponent(brandId)}` : ""}`}>View Discover <ChevronRight aria-hidden="true"/></Link>
-    </div>
+    </div></> : null}
   </div>;
 }
 

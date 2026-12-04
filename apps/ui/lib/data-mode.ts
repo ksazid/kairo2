@@ -93,9 +93,9 @@ export function resolveDiscoveryDataMode(input: {
     isLive: false,
   };
   return {
-    mode: "preview",
-    label: "Sample preview",
-    message: `Kairo is checking Brand readiness.${score} Example opportunities remain clearly separated from Brand evidence.`,
+    mode: "unavailable",
+    label: "Readiness unavailable · Sample preview",
+    message: "Kairo could not check this brand’s readiness. These cards are examples only.",
     usesSampleData: true,
     isLive: false,
   };
