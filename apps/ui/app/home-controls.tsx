@@ -141,6 +141,7 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
           <label><input type="checkbox" checked={omitDates} onChange={event => setOmitDates(event.target.checked)}/> Exclude dates and time references</label>
           <label><input type="checkbox" checked={omitAnnouncements} onChange={event => setOmitAnnouncements(event.target.checked)}/> Exclude release and feature announcements</label>
         </div>
+        {omitDates ? <small>Dates, clock times, durations, and relative timing are excluded.</small> : null}
         <div className="viral-input"><input aria-label="Exclude words or phrases" value={excludedTerms} maxLength={970} onChange={event => setExcludedTerms(event.target.value)} placeholder="Exclude words or phrases, separated by commas"/></div>
         {!validExclusions ? <p role="status">Enter up to 12 exclusions, each 2–80 characters.</p> : null}
         <div className="viral-input"><input aria-label="Evidence link" type="url" inputMode="url" maxLength={2000} placeholder="Public evidence link" value={ownSource} onChange={event => setOwnSource(event.target.value)}/></div>

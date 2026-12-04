@@ -116,6 +116,7 @@ test("a format switch and Instagram editorial brief reach the intended draft pre
   await area.getByLabel("What the reader should be able to do").fill("Check their fit at the dealership");
   await area.getByLabel("Call to action").fill("Save this checklist");
   await area.getByLabel("Exclude dates and time references").check();
+  await expect(area.getByText("Dates, clock times, durations, and relative timing are excluded.", { exact: true })).toBeVisible();
   await area.getByLabel("Exclude release and feature announcements").check();
   await area.getByLabel("Exclude words or phrases").fill("BYOK, launch price");
   const create = area.getByRole("button", { name: "Create idea", exact: true });
