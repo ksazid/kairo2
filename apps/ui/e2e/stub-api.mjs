@@ -369,8 +369,9 @@ const server = http.createServer(async (req, res) => {
     const command = {
       assetId: asset.id,
       versionId: version.id,
-      scheduledFor: input.scheduledFor,
-      status: "scheduled",
+      scheduledFor: input.scheduledFor ?? "2026-10-02T00:12:00Z",
+      status: input.scheduledFor ? "scheduled" : "published",
+      ...(input.scheduledFor ? {} : { publishedUrl: "https://www.instagram.com/p/E2EPublishReceipt/" }),
       createdAt: "2026-10-02T00:12:00Z"
     };
     commands.splice(0, commands.length, command);
