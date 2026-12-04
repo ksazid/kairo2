@@ -46,6 +46,7 @@ let review = null;
 let approval = null;
 const commands = [];
 let sectorReviewRequired = false;
+let activationUnavailable = false;
 let confirmedSector = null;
 let hunterZeroResult = false;
 let editorialEvidenceRequested = false;
@@ -71,6 +72,7 @@ function resetState() {
   approval = null;
   commands.splice(0, commands.length);
   sectorReviewRequired = false;
+  activationUnavailable = false;
   confirmedSector = null;
   hunterZeroResult = false;
   editorialEvidenceRequested = false;
@@ -191,7 +193,7 @@ function activation(brandId) {
   return {
     brain: sector ? [{ fieldKey: "identity.sector-pack-id", section: "identity", value: sector, state: "confirmed", sourceIds: [], version: 1, updatedAt: "2026-11-24T00:00:00Z" }] : [],
     sources: brandSources,
-    status: ready ? "ready-for-hunter" : "needs-review",
+    status: ready ? "ready-for-hunter" : "needs-enrichment",
     hunterReady: ready,
     sectorClassification: { status: sectorMissing ? "needs-confirmation" : "ready", ...(sector ? { sectorPackId: sector } : {}), candidatePackIds: ["ai-technology"], evidenceFieldKeys: ["content.pillars"], sourceIds: ["src-1"], reason: sectorMissing ? "Confirm the suggested Brand sector before running Hunter." : "Owner-confirmed Brand sector." },
     readiness: {
@@ -304,6 +306,10 @@ const server = http.createServer(async (req, res) => {
     hunterZeroResult = true;
     return send(res, 200, { ok: true });
   }
+  if (path === "/__e2e/activation-unavailable" && req.method === "POST") {
+    activationUnavailable = true;
+    return send(res, 200, { ok: true });
+  }
   if (path === "/__e2e/require-sector-review" && req.method === "POST") {
     sectorReviewRequired = true;
     confirmedSector = null;
@@ -361,7 +367,7 @@ const server = http.createServer(async (req, res) => {
     const available = !!source && !source.sourceUrl.includes("unavailable");
     return send(res, 200, { sourceIds: available ? [source.id] : [], generatorStatus: available ? "generated" : "unavailable" });
   }
-  if (/\/brain\/activation$/.test(path) && req.method === "GET") return send(res, 200, activation(brandId));
+  if (/\/brain\/activation$/.test(path) && req.method === "GET") return activationUnavailable ? send(res, 503, { detail: "Fixture activation unavailable" }) : send(res, 200, activation(brandId));
   if (/\/hunter-runs\/latest$/.test(path) && req.method === "GET") {
     if (brandId !== "brand-1") return send(res, 200, null);
     return send(res, 200, {

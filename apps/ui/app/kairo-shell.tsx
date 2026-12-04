@@ -1,3 +1,4 @@
+import type { DiscoveryReadiness } from "../lib/discovery-readiness";
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -29,7 +30,7 @@ export async function KairoShell({
   proTip = "Connect more channels to get smarter recommendations.",
   proTipAction = "Connect channels",
   proTipHref,
-  statusLabel,
+  discoveryReadiness,
 }: {
   active: ActiveDestination;
   authenticated: boolean;
@@ -40,7 +41,7 @@ export async function KairoShell({
   proTip?: string;
   proTipAction?: string;
   proTipHref?: string;
-  statusLabel?: string;
+  discoveryReadiness?: DiscoveryReadiness;
 }) {
   const discoverQuery = brandId ? `?brand=${encodeURIComponent(brandId)}` : "";
   const channelsHref = brandId ? `/settings?tab=channels&brand=${encodeURIComponent(brandId)}` : "/settings?tab=channels";
@@ -65,7 +66,7 @@ export async function KairoShell({
     <main>
       <header className="topbar">
         <BrandSwitcher authenticated={authenticated} brandId={brandId} brandName={brandName} brands={brandOptions}/>
-        <span className="ready-dot"><i/>{statusLabel ?? (authenticated ? (brandId ? "Brand selected" : "Choose a Brand") : "Preview mode")}</span>
+        <span className={`ready-dot${discoveryReadiness?.canRun ? " is-ready" : ""}`}><i aria-hidden="true"/>{discoveryReadiness?.label ?? (authenticated ? (brandId ? "Brand selected" : "Choose a Brand") : "Preview mode")}</span>
         <div className="top-spacer"/>
         <Notifications key={brandId ?? "none"} brandId={authenticated ? brandId : undefined}/>
         {authenticated ? <UserMenu brandId={brandId}/> : <a className="profile auth-profile" href="/auth/login"><span>SK</span><strong>Sign in</strong></a>}

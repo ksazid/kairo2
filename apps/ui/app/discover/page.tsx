@@ -1,5 +1,6 @@
+import { readBrandDiscoveryActivation } from "../../lib/brand-brain-api";
+import { describeDiscoveryReadiness } from "../../lib/discovery-readiness";
 import { getHomeData } from "../../lib/api";
-import { getBrandBrainActivation } from "../../lib/brand-brain-api";
 import { resolveDiscoveryDataMode } from "../../lib/data-mode";
 import { discoverPreviewFallback, toDiscoverCards } from "../../lib/discover";
 import { getLatestHunterRun } from "../../lib/hunter-run-status";
@@ -14,20 +15,21 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Sea
   const data = requirePageAuthentication(await getHomeData(params.brand), "/discover");
   const [latestRun, activation] = await Promise.all([
     data.authenticated ? getLatestHunterRun(data.brandId) : undefined,
-    data.authenticated && data.brandId ? getBrandBrainActivation(data.brandId).catch(() => undefined) : undefined,
+    readBrandDiscoveryActivation(data.authenticated, data.brandId),
   ]);
+  const readiness = describeDiscoveryReadiness({ authenticated: data.authenticated, brandId: data.brandId, activation, pathname: "/discover" });
   const dataState = resolveDiscoveryDataMode({
     authenticated: data.authenticated,
     brandId: data.brandId,
     realItemCount: data.opportunities.length,
-    hunterReady: activation?.hunterReady,
-    readinessScore: activation?.readiness.brandIntelligenceScore,
+    hunterReady: readiness.state === "unavailable" ? undefined : readiness.canRun,
+    readinessScore: activation?.readiness?.brandIntelligenceScore,
     latestRunStatus: latestRun?.status,
   });
   const opportunities = dataState.usesSampleData ? discoverPreviewFallback() : data.opportunities;
   const cards = toDiscoverCards(opportunities);
 
-  return <KairoShell active="Discover" authenticated={data.authenticated} brandId={data.brandId} brandName={data.brandName} workspaceClassName="discover-workspace">
+  return <KairoShell active="Discover" authenticated={data.authenticated} brandId={data.brandId} brandName={data.brandName} discoveryReadiness={readiness} workspaceClassName="discover-workspace">
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
     <DiscoverClient
       initialCards={cards}
@@ -37,8 +39,8 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Sea
       snapshotVersion={activation?.intelligenceSnapshot?.snapshotVersion}
       planVersion={activation?.discoveryPlan?.planVersion}
       initialDataState={dataState}
-      hunterReady={activation?.hunterReady}
-      readinessScore={activation?.readiness.brandIntelligenceScore}
+      readiness={readiness}
+      readinessScore={activation?.readiness?.brandIntelligenceScore}
     />
   </KairoShell>;
 }

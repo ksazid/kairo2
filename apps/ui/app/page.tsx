@@ -1,3 +1,6 @@
+import { readBrandDiscoveryActivation } from "../lib/brand-brain-api";
+import { describeDiscoveryReadiness } from "../lib/discovery-readiness";
+import { DiscoveryReadinessNotice } from "../components/discovery-readiness-notice";
 import Link from "next/link";
 import { Compass, FileImage, FileText, LayoutGrid, Lightbulb, Megaphone, MoreVertical, PlaySquare, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
 import { ConceptMockupPreview } from "../components/concept-mockup";
@@ -16,7 +19,7 @@ const previewOpportunity = {
   id: "preview-recommendation",
   title: "Create a practical introduction to your Brand",
   rationale: "Preview only — Hunter evidence will replace this once a real discovery run completes.",
-  whyNow: "Use this placeholder to explore Kairo’s creation flow while Discovery is still running.",
+  whyNow: "Use this placeholder to explore Kairo’s creation flow before using real Discovery results.",
   developmentDirection: "Introduce what the Brand helps customers achieve in a clear, useful format.",
   details: { recommendedFormat: "Carousel" },
 };
@@ -24,6 +27,8 @@ const previewOpportunity = {
 export default async function Home({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const data = requirePageAuthentication(await getHomeData(params.brand), "/");
+  const activation = await readBrandDiscoveryActivation(data.authenticated, data.brandId);
+  const readiness = describeDiscoveryReadiness({ authenticated: data.authenticated, brandId: data.brandId, activation, pathname: "/" });
   const previewMode = data.opportunities.length === 0;
   const opportunities = previewMode ? [previewOpportunity] : data.opportunities;
   const selectedFormat = normalizeCreationFormat(params.format);
@@ -43,9 +48,10 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
   const nextQuery = new URLSearchParams({ format: selectedFormat, idea: nextFeatured.id });
   if (data.brandId) nextQuery.set("brand", data.brandId);
 
-  return <KairoShell active="Home" authenticated={data.authenticated} brandId={data.brandId} brandName={data.brandName}>
+  return <KairoShell active="Home" authenticated={data.authenticated} brandId={data.brandId} brandName={data.brandName} discoveryReadiness={readiness}>
         {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
-        <section className="hero"><h1>What should we create next?</h1><p>{previewMode ? "Explore a preview while Hunter prepares your first grounded opportunities." : "Kairo found a promising opportunity for your Brand."}</p><HeroControls brandId={data.brandId} selectedFormat={selectedFormat}/></section>
+        <section className="hero"><h1>What should we create next?</h1><p>{previewMode ? "Explore an example before your first grounded opportunities are available." : "Kairo found a promising opportunity for your Brand."}</p><HeroControls brandId={data.brandId} selectedFormat={selectedFormat}/></section>
+        <DiscoveryReadinessNotice readiness={readiness}/>
         <section className="recommendation">
           <div className="recommend-head"><h2><Sparkles aria-hidden="true"/>Kairo recommends</h2><div>{previewMode ? <span className="preview-badge">Preview only</span> : <><span><TrendingUp aria-hidden="true"/>Trending</span><span><ShieldCheck aria-hidden="true"/>Great fit</span></>}</div></div>
           <div className="recommend-grid">

@@ -34,12 +34,12 @@ async function bodyOrError<T>(response: Response, fallback: string): Promise<T> 
 export async function getBrandBrainData(requestedBrandId?: string): Promise<BrandBrainPageData> {
   const identity = await getHomeData(requestedBrandId);
   if (!identity.authenticated || !identity.brandId) return { authenticated: identity.authenticated, brandName: identity.brandName };
-  const token = await accessToken();
-  if (!token) return { authenticated: false, brandName: identity.brandName };
-  const response = await api(token, `/api/v1/brands/${encodeURIComponent(identity.brandId)}/brain/activation`);
-  if (!response.ok) return { authenticated: true, brandId: identity.brandId, brandName: identity.brandName };
-  const activation = await response.json() as BrandBrainRuntimeData;
-  return { authenticated: true, brandId: identity.brandId, brandName: identity.brandName, activation };
+  const activation = await readBrandDiscoveryActivation(identity.authenticated, identity.brandId);
+  return { authenticated: identity.authenticated, brandId: identity.brandId, brandName: identity.brandName, activation };
+}
+
+export async function readBrandDiscoveryActivation(authenticated: boolean, brandId?: string) {
+  return authenticated && brandId ? getBrandBrainActivation(brandId).catch(() => undefined) : undefined;
 }
 
 export async function getBrandBrainActivation(brandId: string): Promise<BrandBrainRuntimeData> {
