@@ -100,13 +100,26 @@ test("Immediate request notice clears when its receipt becomes unknown and then 
   await controls.getByRole("button", { name: "Publish now" }).click();
   const queued = page.getByText("Queued for immediate publishing. Kairo will show the result here.", { exact: true });
   await expect(queued).toBeVisible();
+  const proof = async()=> (await request.get(`${stubUrl}/__e2e/publish-state`)).json();
+  const locked = await (await request.get(`${stubUrl}/__e2e/editor-state`)).json();
+  expect((await proof()).commands).toMatchObject([{id:"command-ai",versionId:locked.approval.versionId,status:"scheduled"}]);
   await mutate("unknown");
   await expect(controls.getByText("Awaiting confirmation", { exact: true })).toBeVisible({ timeout: 12_000 });
   await expect(queued).toHaveCount(0);
   await expect(controls.getByRole("button", { name: "Schedule", exact: true })).toBeDisabled();
+  await expect(controls.getByRole("link", { name: "View on Instagram" })).toHaveCount(0);
+  expect((await proof()).commands).toHaveLength(1);
+  expect((await proof()).commands[0]).not.toHaveProperty("publishedUrl");
+  await page.reload();
+  await expect(controls.getByText("Awaiting confirmation", { exact: true })).toBeVisible();
+  expect((await proof()).requests).toHaveLength(1);
   await mutate("published");
   await expect(controls.getByRole("link", { name: "View on Instagram" })).toBeVisible({ timeout: 12_000 });
   await expect(queued).toHaveCount(0);
+  const settled=await proof();
+  expect(settled.requests).toHaveLength(1);
+  expect(settled.requests[0]).toMatchObject({expectedVersion:locked.version.version});
+  expect(settled.commands).toEqual([expect.objectContaining({id:"command-ai",versionId:locked.approval.versionId,status:"published",publishedUrl:"https://www.instagram.com/p/E2EPublishReceipt/"})]);
 });
 
 test("A failed receipt stays visible in Content, Campaigns, Calendar, notices and Insights", async ({ page, request }) => {

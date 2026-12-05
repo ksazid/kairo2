@@ -9,7 +9,7 @@ export default defineConfig({
   expect: { timeout: 8_000 },
   retries: process.env.CI ? 1 : 0,
   workers: 1,
-  reporter: process.env.CI ? [["line"], ["html", { outputFolder: "playwright-report", open: "never" }]] : "line",
+  reporter: process.env.CI ? [["line"], ["html", { outputFolder: "playwright-report", open: "never" }], ["json"]] : "line",
   use: {
     baseURL,
     browserName: process.env.KAIRO_E2E_BROWSER === "webkit" ? "webkit" : "chromium",

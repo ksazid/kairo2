@@ -7,13 +7,16 @@ on:
         required: true
 permissions:
   contents: read
+  actions: read
 jobs:
   verify:
     environment: production
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: {ref: main}
-      - name: Verify exact SHA
-        run: test "$(git rev-parse HEAD)" = "${{ inputs.certified_sha }}"
-      - run: echo "Deployment adapter intentionally not configured."
+        with: {ref: main, persist-credentials: false}
+      - name: Verify exact signed-off revision and evidence
+        env:
+          REQUESTED_SHA: ${{ inputs.certified_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/verify-release-evidence.mjs

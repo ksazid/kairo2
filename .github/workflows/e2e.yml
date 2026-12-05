@@ -7,6 +7,8 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/e2e.yml"
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -15,6 +17,8 @@ permissions:
 jobs:
   playwright:
     runs-on: ubuntu-24.04
+    env:
+      PLAYWRIGHT_JSON_OUTPUT_NAME: artifacts/chromium.json
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,8 +30,18 @@ jobs:
         run: npm install --no-save --package-lock=false @playwright/test@1.55.0
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+      - name: Run controlled publishing provider fixtures
+        run: npm test --workspace @kairo/worker -- publishing-format-matrix.test.ts publish-verification.test.ts instagram-insights.test.ts
       - name: Run Kairo core E2E
         run: npm run e2e:kairo
+      - name: Upload exact Chromium fixture report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chromium-fixture-${{ github.sha }}
+          path: artifacts/chromium.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Upload Playwright evidence
         if: failure()
         uses: actions/upload-artifact@v4
@@ -35,14 +49,17 @@ jobs:
           name: kairo-playwright-evidence
           path: |
             playwright-report/
+            apps/ui/test-results/
             test-results/
-          if-no-files-found: ignore
+            artifacts/*.json
+          if-no-files-found: warn
           retention-days: 7
 
   mobile-webkit:
     runs-on: ubuntu-24.04
     env:
       KAIRO_E2E_BROWSER: webkit
+      PLAYWRIGHT_JSON_OUTPUT_NAME: artifacts/webkit.json
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -54,6 +71,14 @@ jobs:
       - run: npx playwright install --with-deps webkit
       - name: Run mobile WebKit fixture checks
         run: npm run e2e:kairo -- mobile-avatar.e2e.mjs
+      - name: Upload exact WebKit fixture report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-fixture-${{ github.sha }}
+          path: artifacts/webkit.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Upload mobile WebKit failure evidence
         if: failure()
         uses: actions/upload-artifact@v4
@@ -61,6 +86,8 @@ jobs:
           name: kairo-mobile-webkit-evidence
           path: |
             playwright-report/
+            apps/ui/test-results/
             test-results/
+            artifacts/*.json
           if-no-files-found: warn
           retention-days: 7
