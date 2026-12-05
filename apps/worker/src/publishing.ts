@@ -1,4 +1,6 @@
 import type{ChannelAuthMethod,PublishChannel,PublishContentType,PublishMediaItem,PublishOptions}from"@kairo/domain/publishing";
+export const INSTAGRAM_CAROUSEL_PARENT_UNAVAILABLE = "instagram-carousel-parent-unavailable";
+export const INSTAGRAM_CAROUSEL_RECOVERY_QUEUED = "instagram-carousel-recovery-queued";
 export const INSTAGRAM_REEL_RECOVERY_QUEUED = "instagram-reel-recovery-queued";
 export const INSTAGRAM_REEL_PENDING = "provider-media-processing-pending";
 export interface PublishingJob{reelProcessingContainerId?:string;commandId:string;versionId:string;approvedAssetVersionId?:string;approvedMediaFingerprint?:string;attemptId:string;attemptNumber:number;leaseOwner:string;idempotencyKey:string;channel:PublishChannel;accountRef:string;credentialRef:string;authMethod?:ChannelAuthMethod;contentType:PublishContentType;content:string;mediaUrls:string[];mediaItems?:PublishMediaItem[];options?:PublishOptions}

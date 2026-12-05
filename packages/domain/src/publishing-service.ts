@@ -28,7 +28,7 @@ import {
 } from "./publishing";
 
 export interface PublishingRepository {
-  resumeInstagramReel?(accountId: string, command: PublishCommand, at: string): Promise<PublishCommand>;
+  resumeInstagramPublish?(accountId: string, command: PublishCommand, at: string): Promise<PublishCommand>;
   resolvePrivateMedia?(accountId: string, brandId: string, ids: string[], scheduledFor: string): Promise<PublishMediaItem[]>;
   saveChannelAccount(accountId: string, channel: ChannelAccount): Promise<ChannelAccount>;
   getChannelAccount(accountId: string, brandId: string, id: string): Promise<ChannelAccount | null>;
@@ -199,14 +199,14 @@ export class PublishingService {
     return this.publishing.saveCommand(accountId, retried);
   }
 
-  async resumeInstagramReel(accountId: string, brandId: string, commandId: string, input: { campaignId: string; assetId: string; expectedVersion: number }) {
+  async resumeInstagramPublish(accountId: string, brandId: string, commandId: string, input: { campaignId: string; assetId: string; expectedVersion: number }, format: "reel" | "carousel") {
     const command = await this.requireCommand(accountId, brandId, commandId);
     if (!input || input.expectedVersion !== command.version || input.assetId !== command.assetId || input.campaignId !== command.campaignId)
       throw new ConcurrencyConflictError("Content Version is stale. Refresh before resuming.");
-    if (command.channel !== "instagram" || command.contentType !== "reel" || !this.publishing.resumeInstagramReel)
-      throw new DomainValidationError("This request cannot be resumed as an Instagram Reel.");
-    this.assertExecution(await this.account(accountId, brandId, command.channelAccountId), "reel");
-    return this.publishing.resumeInstagramReel(accountId, command, this.now().toISOString());
+    if (command.channel !== "instagram" || command.contentType !== format || !this.publishing.resumeInstagramPublish)
+      throw new DomainValidationError("This request cannot be resumed for this Instagram format.");
+    this.assertExecution(await this.account(accountId, brandId, command.channelAccountId), format);
+    return this.publishing.resumeInstagramPublish(accountId, command, this.now().toISOString());
   }
 
   async reschedule(accountId: string, brandId: string, commandId: string, input: { scheduledFor: string; expectedScheduledFor: string; expectedStatus: "scheduled" | "cancelled" }) {

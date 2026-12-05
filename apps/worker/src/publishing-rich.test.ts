@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PublishingJob } from "./publishing";
 import { InstagramProfessionalAdapter } from "./publishing-adapters";
 
@@ -168,6 +168,31 @@ describe("VS-15 Instagram image carousel publishing", () => {
       { image_url: "https://cdn.example.com/2.jpg", is_carousel_item: true },
       { media_type: "CAROUSEL", children: "child-1,child-2", caption: "Evidence-led caption" },
     ]);
+  });
+
+  it("keeps the approved carousel inside the configured provider budget", async () => {
+    const shared = new AbortController().signal;
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(shared);
+    try {
+      let children = 0;
+      const adapter = new InstagramProfessionalAdapter(secrets, "v24.0", async (input, init) => {
+        expect(init?.signal).toBe(shared);
+        const url = String(input);
+        if (url.endsWith("/parent?fields=status_code")) return json({ status_code: "FINISHED" });
+        if (url.endsWith("/123/media_publish")) return json({ id: "carousel" });
+        if (url.endsWith("/carousel?fields=permalink")) return json({ permalink: "https://www.instagram.com/p/Fixture/" });
+        const body = JSON.parse(String(init?.body));
+        if (body.is_carousel_item) return json({ id: "child-" + ++children });
+        return json({ id: "parent" });
+      }, { carouselBudgetMs: 75_000 });
+      const result = await adapter.publish(job({ contentType: "carousel", mediaItems: [
+        { kind: "image", url: "https://cdn.example.com/1.jpg" },
+        { kind: "image", url: "https://cdn.example.com/2.jpg" },
+        { kind: "image", url: "https://cdn.example.com/3.jpg" },
+      ] }));
+      expect(timeout).toHaveBeenCalledExactlyOnceWith(75_000);
+      expect(result).toMatchObject({ status: "published", externalPostId: "carousel" });
+    } finally { timeout.mockRestore(); }
   });
 
   it("does not create a parent when a child container fails", async () => {

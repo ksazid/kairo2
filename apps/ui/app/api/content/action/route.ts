@@ -1,7 +1,7 @@
 import { automaticPublishingBlock, publishingCapabilityFor, publishingTypeForFormat } from "@kairo/contracts";
 import { NextResponse } from "next/server";
 import { appendedContentVersion } from "../../../../lib/content-preview";
-import { approveContentVersion, contentClaimRecoveryOptions, generateContentImage, getContentData, linkExternalInstagramPost, recoverContentClaim, resumeInstagramReel, reviewContentVersion, saveContentVersion, scheduleContentVersion } from "../../../../lib/api";
+import { approveContentVersion, contentClaimRecoveryOptions, generateContentImage, getContentData, linkExternalInstagramPost, recoverContentClaim, resumeInstagramPublish, reviewContentVersion, saveContentVersion, scheduleContentVersion } from "../../../../lib/api";
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
@@ -56,11 +56,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: "Existing Instagram Reel linked. Metrics are not yet synced.", ...result });
     }
 
-    if (action === "resume-instagram-reel") {
+    if (action === "resume-instagram-reel" || action === "resume-instagram-carousel") {
       const commandId = text(body?.commandId, 200);
-      if (!commandId) return problem("The original Reel publishing request is required.");
-      const command = await resumeInstagramReel(brandId, commandId, { campaignId, assetId, expectedVersion });
-      return NextResponse.json({ command, message: "Queued a check of the original Instagram upload. It is not live yet." });
+      if (!commandId) return problem("The original Instagram publishing request is required.");
+      const reel = action === "resume-instagram-reel";
+      const command = await resumeInstagramPublish(brandId, commandId, { campaignId, assetId, expectedVersion }, reel ? "reel" : "carousel");
+      return NextResponse.json({ command, message: reel ? "Queued a check of the original Instagram upload. It is not live yet." : "Queued the previously approved carousel for one more attempt. It is not live yet." });
     }
 
     const data = await getContentData(brandId);

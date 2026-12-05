@@ -13,11 +13,13 @@ export interface InstagramProcessingPolicy {
   maxChecks: number;
   intervalMs: number;
   sleep(ms: number): Promise<void>;
+  carouselBudgetMs: number;
 }
 
 const defaultProcessing: InstagramProcessingPolicy = {
   maxChecks: 10,
   intervalMs: 2000,
+  carouselBudgetMs: 25_000,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
@@ -203,7 +205,7 @@ export class InstagramProfessionalAdapter implements PublishingAdapter {
   private async publishCarousel(base: string, token: string, job: PublishingJob): Promise<ProviderPublishResult> {
     let parent: string | undefined;
     let stage: CarouselStage = "child";
-    const signal = AbortSignal.timeout(25_000);
+    const signal = AbortSignal.timeout(this.processing.carouselBudgetMs);
     try {
       const children: string[] = [];
       for (const item of media(job)) {
