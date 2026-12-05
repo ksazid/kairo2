@@ -111,11 +111,11 @@ suite("PostgreSQL VS-15 Instagram rich publishing", () => {
     let beforeRecovery = (await repo.getCommand(user.id, b, "cmd"))!;
     const resumeAt = "2026-08-15T05:42:00.000Z";
     await pool.query("insert into workspace_memberships(workspace_id,account_id,role,active) values($1,$2,'member',true)", [w, other.id]);
-    await expect(repo.resumeInstagramReel(other.id, beforeRecovery, resumeAt)).rejects.toThrow("Brand not found");
+    await expect(repo.resumeInstagramPublish(other.id, beforeRecovery, resumeAt)).rejects.toThrow("Brand not found");
     await pool.query("update publish_attempts set failure_code='instagram-reel-publish-unconfirmed' where command_id='cmd' and attempt_number=2");
-    await expect(repo.resumeInstagramReel(user.id, beforeRecovery, resumeAt)).rejects.toThrow("cannot safely resume");
+    await expect(repo.resumeInstagramPublish(user.id, beforeRecovery, resumeAt)).rejects.toThrow("cannot safely resume");
     await pool.query("update publish_attempts set failure_code='provider-media-processing-pending' where command_id='cmd' and attempt_number=2");
-    const competing = await Promise.allSettled([repo.resumeInstagramReel(user.id, beforeRecovery, resumeAt), repo.resumeInstagramReel(user.id, beforeRecovery, resumeAt)]);
+    const competing = await Promise.allSettled([repo.resumeInstagramPublish(user.id, beforeRecovery, resumeAt), repo.resumeInstagramPublish(user.id, beforeRecovery, resumeAt)]);
     expect(competing.filter(x => x.status === "fulfilled")).toHaveLength(1);
     expect(competing.filter(x => x.status === "rejected")).toHaveLength(1);
     const recovery = await new PgPublishingExecutionStore(pool).claimNext(resumeAt, "recovery-worker", 60);
@@ -138,7 +138,7 @@ suite("PostgreSQL VS-15 Instagram rich publishing", () => {
     expect(calls).toHaveLength(3);
     expect(await executor.claimNext("2026-08-15T06:00:00Z", "after-worker", 60)).toBeNull();
     beforeRecovery = (await repo.getCommand(user.id, b, "cmd"))!;
-    await expect(repo.resumeInstagramReel(user.id, beforeRecovery, resumeAt)).rejects.toThrow("cannot safely resume");
+    await expect(repo.resumeInstagramPublish(user.id, beforeRecovery, resumeAt)).rejects.toThrow("cannot safely resume");
     expect((await pool.query("select count(*)::int as count from audit_events where event_type='instagram_reel.processing_resume_requested'")).rows[0].count).toBe(1);
 
 

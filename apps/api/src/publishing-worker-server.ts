@@ -14,9 +14,12 @@ const config = publishingWorkerConfigFromEnv(process.env);
 const pool = new Pool({ connectionString: config.databaseUrl });
 const vault = new PgEncryptedChannelCredentialVault(pool, config.encryptionKey);
 const store = new PgPublishingExecutionStore(pool, { channels: [...META_PUBLISHING_CHANNELS] });
+// All provider calls share a bounded budget. Leave time to sign approved
+// artwork and settle atomically before a second worker can claim the lease.
+const carouselProcessing = { carouselBudgetMs: Math.min(75_000, (config.leaseSeconds - 8) * 1000) };
 const providerPublishing = new DeterministicPublishingWorker([
-  new InstagramProfessionalAdapter(vault, config.graphVersion),
-  new InstagramProfessionalAdapter(vault, config.graphVersion, fetch, undefined, "instagram-login"),
+  new InstagramProfessionalAdapter(vault, config.graphVersion, fetch, carouselProcessing),
+  new InstagramProfessionalAdapter(vault, config.graphVersion, fetch, carouselProcessing, "instagram-login"),
   new FacebookPageAdapter(vault, config.graphVersion),
 ]);
 const privateObjectStorage=s3PrivateObjectStorageConfigFromEnv(process.env);

@@ -174,7 +174,48 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
       .toEqual({ status: "unknown", failure_reason: "instagram-carousel-publish-unconfirmed" });
   });
 
-  async function seedCarousel(fetchImpl: FetchLike, legacyPng = false) {
+  it("recovers one carousel with the same rendered approval only after three pre-publish timeouts", async () => {
+    let now = new Date(scheduledAt);
+    let creates = 0, parentCalls = 0, finalWrites = 0;
+    const seeded = await seedCarousel(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/parent?fields=status_code")) return jsonResponse({ status_code: "FINISHED" });
+      if (url.endsWith("/media_publish")) {
+        finalWrites += 1;
+        expect(JSON.parse(String(init?.body))).toEqual({ creation_id: "parent" });
+        return jsonResponse({ id: "approved-carousel" });
+      }
+      if (url.endsWith("/approved-carousel?fields=permalink")) return jsonResponse({ permalink: "https://www.instagram.com/p/ApprovedFixture/" });
+      const body = JSON.parse(String(init?.body));
+      if (body.is_carousel_item) return jsonResponse({ id: "child-" + ++creates });
+      if (body.media_type === "CAROUSEL") {
+        parentCalls += 1;
+        if (parentCalls < 4) throw new DOMException("deadline reached", "TimeoutError");
+        return jsonResponse({ id: "parent" });
+      }
+      throw new Error("unexpected provider call");
+    }, false, () => now);
+    for (let n=0; n<3; n+=1) {
+      expect(await seeded.runner.runOnce()).toBe(true);
+      now = new Date(now.getTime()+61_000);
+    }
+    const before = (await repo.getCommand(seeded.userId, seeded.brandId, "cmd"))!;
+    expect(before).toMatchObject({ status: "failed", failureReason: "instagram-carousel-parent-unavailable", attemptCount: 3 });
+    expect(finalWrites).toBe(0);
+    await pool.query("update publish_attempts set failure_code='instagram-carousel-publish-unconfirmed' where command_id='cmd' and attempt_number=2");
+    await expect(repo.resumeInstagramPublish(seeded.userId, before, now.toISOString())).rejects.toThrow("cannot safely resume");
+    await pool.query("update publish_attempts set failure_code='instagram-carousel-parent-unavailable' where command_id='cmd' and attempt_number=2");
+    const q = await repo.resumeInstagramPublish(seeded.userId, before, now.toISOString());
+    expect(q).toMatchObject({ id: before.id, approvedAssetVersionId: before.approvedAssetVersionId, approvedMediaFingerprint: before.approvedMediaFingerprint, attemptCount: 3, status: "scheduled" });
+    expect(await seeded.runner.runOnce()).toBe(true);
+    expect(await seeded.runner.runOnce()).toBe(false);
+    expect(finalWrites).toBe(1);
+    expect(await repo.getCommand(seeded.userId, seeded.brandId, "cmd")).toMatchObject({
+      status: "published", attemptCount: 4, publishedUrl: "https://www.instagram.com/p/ApprovedFixture/",
+    });
+  });
+
+  async function seedCarousel(fetchImpl: FetchLike, legacyPng = false, clock = () => new Date(scheduledAt)) {
     const user = await core.resolveAccount({ provider: "test", subject: "vs63-e2e-user" });
     const made = await core.createWorkspaceWithBrand(user.id, { workspaceName: "Studio", brandName: "Kairo" });
     const workspaceId = made.workspace.id;
@@ -261,8 +302,8 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
       return `https://cdn.example.com/${objectKey}?expires=${expiresInSeconds}`;
     } };
     const delivery = new PgApprovedMediaDelivery(pool, signer, 900, () => new Date(scheduledAt));
-    const runner = new PublishingJobRunner(store, new ApprovedMediaPublishingWorker(worker, delivery, () => new Date(scheduledAt)), "worker-vs63-e2e", 60, () => new Date(scheduledAt));
-    return { runner, credentialRef, objects, slides };
+    const runner = new PublishingJobRunner(store, new ApprovedMediaPublishingWorker(worker, delivery, () => new Date(scheduledAt)), "worker-vs63-e2e", 60, clock);
+    return { runner, credentialRef, objects, slides, userId: user.id, brandId };
   }
 });
 

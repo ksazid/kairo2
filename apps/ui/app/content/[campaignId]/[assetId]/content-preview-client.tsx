@@ -31,7 +31,7 @@ import { CarouselStudio } from "./carousel-studio";
 type LibraryAsset = { id: string; name: string; kind: string; mimeType: string; previewRef?: string; libraryId: string };
 type MediaLibraryResponse = { libraries: Array<{ id: string; name: string; status: string; provider: string }>; assets: LibraryAsset[]; uploadsAvailable?: boolean };
 
-type ContentAction = "save" | "review" | "approve" | "schedule" | "publish-now" | "resume-instagram-reel" | "generate-image" | "link-external-reel" | "claim-recovery-options" | "recover-claim";
+type ContentAction = "save" | "review" | "approve" | "schedule" | "publish-now" | "resume-instagram-reel" | "resume-instagram-carousel" | "generate-image" | "link-external-reel" | "claim-recovery-options" | "recover-claim";
 
 export function ContentPreviewClient({ item: serverItem, brandName = "Brand", authenticated, actionContext: serverContext, externalPost }: { item: ContentItem; brandName?: string; authenticated: boolean; actionContext?: ContentPreviewActionContext; externalPost?: ExternalInstagramPostLink | null }) {
   const router = useRouter();
@@ -95,7 +95,14 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
   const canResumeOriginalReel = item.format === "reel" && item.channel === "Instagram" && authenticated && !linkedPost
     && Boolean(publishCommand?.id) && publishCommand?.attemptCount === 3
     && (publishStatus === "failed" || publishStatus === "unknown") && failureCode === "provider-media-processing-pending";
-  const publishDetail = item.format === "reel" && (failureCode === "provider-media-processing-pending" || failureCode === "instagram-reel-recovery-queued")
+  const canRetryCarousel = authenticated && item.format === "carousel" && item.channel === "Instagram"
+    && Boolean(publishCommand?.id) && publishCommand?.attemptCount === 3 && publishStatus === "failed"
+    && failureCode === "instagram-carousel-parent-unavailable";
+  const publishDetail = failureCode === "instagram-carousel-recovery-queued"
+    ? "Kairo will retry the same approved carousel once. It is not live yet."
+    : failureCode === "instagram-carousel-parent-unavailable"
+      ? "Kairo timed out while preparing the carousel. The final publish was not sent."
+    : item.format === "reel" && (failureCode === "provider-media-processing-pending" || failureCode === "instagram-reel-recovery-queued")
     ? publishStatus === "scheduled" || publishStatus === "dispatching"
       ? "Instagram is still processing the video. Kairo will check the same upload again; it is not live yet."
       : "Instagram did not confirm the video was ready. Check the account before trying again."
@@ -249,7 +256,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       body: JSON.stringify({ action, brandId: actionContext.brandId, campaignId: item.campaignId, assetId: item.id, expectedVersion: item.currentVersion, ...extra }),
     });
     const result = await response.json().catch(() => null) as { message?: string; error?: string; version?: number; recovery?: ClaimRecoveryOptionsView; command?: PublishCommandView; link?: ExternalInstagramPostLink; review?: ContentReviewStatusView["review"] } | null;
-    if (response.status === 409 && action !== "resume-instagram-reel") {
+    if (response.status === 409 && action !== "resume-instagram-reel" && action !== "resume-instagram-carousel") {
       requireLatest("This content changed in another tab or session. Load the latest version before continuing.");
       return;
     }
@@ -269,7 +276,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       setApproved(true);
       setSnapshot((current) => ({ ...current, actionContext: current.actionContext ? { ...current.actionContext, approved: true, approvedAccountId: accountId } : undefined }));
     }
-    if (action === "schedule" || action === "publish-now" || action === "resume-instagram-reel") {
+    if (action === "schedule" || action === "publish-now" || action === "resume-instagram-reel" || action === "resume-instagram-carousel") {
       const command = result?.command;
       if (!command || command.assetId !== item.id || command.versionId !== item.versionId) {
         setError("Kairo could not verify the publishing command for this version. Refresh before trying again.");
@@ -440,6 +447,10 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       if (publishCommand?.id && window.confirm(`Check the original upload and publish to ${identity} only if Instagram says it is ready?`)) {
         void run("resume-instagram-reel", { commandId: publishCommand.id });
       }
-    }}><Send/>Resume original Reel</button> : null}{authenticated && !approved && reviewStatus !== "passed" ? <button type="button" disabled={pending || serverAdvanced || copyChanged || Boolean(linkedPost)} onClick={() => run("review")}><Sparkles/>{reviewStatus === "revision-required" ? "Check again" : "Check readiness"}</button> : null}{authenticated && !approved && actionContext && actionContext.eligibleAccounts.length > 1 ? <select aria-label="Publishing destination" value={accountId} disabled={pending} onChange={(event) => setAccountId(event.target.value)}>{actionContext.eligibleAccounts.map((account) => <option key={account.id} value={account.id}>{account.displayName}</option>)}</select> : null}<button className="approve" type="button" disabled={pending || serverAdvanced || approved || Boolean(linkedPost) || (authenticated && (reviewStatus !== "passed" || !accountId || copyChanged))} onClick={approve}>{approved ? <Check/> : <Lock/>}{approved ? "Approved & Locked" : "Approve & Lock"}</button>{authenticated && approved && !publishingLocked && !linkedPost ? <label className="content-publishing-time">Publishing time ({publishingZone ?? "loading time zone"})<input aria-label="Publishing time" type="datetime-local" value={scheduledFor} disabled={pending || !publishingZone} onChange={(event) => setScheduledFor(event.target.value)}/></label> : null}{authenticated && approved && !publishingLocked && !linkedPost ? <button type="button" disabled={pending || !actionContext?.approvedAccountId} onClick={publishNow}><Send/>Publish now</button> : null}<button type="button" disabled={pending || !approved || publishingLocked || Boolean(linkedPost) || (authenticated && !actionContext?.approvedAccountId)} onClick={schedule}><CalendarDays/>{scheduled ? "Scheduled" : "Schedule"}</button></div></section>
+    }}><Send/>Resume original Reel</button> : null}{canRetryCarousel ? <button type="button" disabled={pending || serverAdvanced} onClick={() => {
+      if (publishCommand?.id && window.confirm(`Retry the exact approved carousel once on ${identity}?`)) {
+        void run("resume-instagram-carousel", { commandId: publishCommand.id });
+      }
+    }}><Send/>Retry approved carousel</button> : null}{authenticated && !approved && reviewStatus !== "passed" ? <button type="button" disabled={pending || serverAdvanced || copyChanged || Boolean(linkedPost)} onClick={() => run("review")}><Sparkles/>{reviewStatus === "revision-required" ? "Check again" : "Check readiness"}</button> : null}{authenticated && !approved && actionContext && actionContext.eligibleAccounts.length > 1 ? <select aria-label="Publishing destination" value={accountId} disabled={pending} onChange={(event) => setAccountId(event.target.value)}>{actionContext.eligibleAccounts.map((account) => <option key={account.id} value={account.id}>{account.displayName}</option>)}</select> : null}<button className="approve" type="button" disabled={pending || serverAdvanced || approved || Boolean(linkedPost) || (authenticated && (reviewStatus !== "passed" || !accountId || copyChanged))} onClick={approve}>{approved ? <Check/> : <Lock/>}{approved ? "Approved & Locked" : "Approve & Lock"}</button>{authenticated && approved && !publishingLocked && !linkedPost ? <label className="content-publishing-time">Publishing time ({publishingZone ?? "loading time zone"})<input aria-label="Publishing time" type="datetime-local" value={scheduledFor} disabled={pending || !publishingZone} onChange={(event) => setScheduledFor(event.target.value)}/></label> : null}{authenticated && approved && !publishingLocked && !linkedPost ? <button type="button" disabled={pending || !actionContext?.approvedAccountId} onClick={publishNow}><Send/>Publish now</button> : null}<button type="button" disabled={pending || !approved || publishingLocked || Boolean(linkedPost) || (authenticated && !actionContext?.approvedAccountId)} onClick={schedule}><CalendarDays/>{scheduled ? "Scheduled" : "Schedule"}</button></div></section>
   </>;
 }
