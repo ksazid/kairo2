@@ -73,6 +73,8 @@ let manualDraftRequests = [];
 const teamFixtureCode = "Q".repeat(43);
 let teamMemberOnly = false;
 let sandboxBilling = "off";
+let presenterDraftFixture = null;
+let presenterLastWrite = null;
 let teamInvitations = [];
 let alertPrefs = { approvalRequired: true, publishingFailed: true, connectionRequired: true };
 
@@ -80,6 +82,8 @@ function resetState() {
   brands.splice(1);
   teamMemberOnly = false;
   sandboxBilling = "off";
+  presenterDraftFixture = null;
+  presenterLastWrite = null;
   teamInvitations = [];
   alertPrefs = { approvalRequired: true, publishingFailed: true, connectionRequired: true };
   for (const item of baseOpportunities) opportunityStatus.set(item.id, item.status);
@@ -351,6 +355,17 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
 
+  if (path === "/__e2e/presenter-state" && req.method === "GET") return send(res,200,{draft:presenterDraftFixture,lastWrite:presenterLastWrite});
+  if (path === "/api/v1/brands/brand-1/presenter" && ["GET","PUT"].includes(req.method)) {
+    if (req.method === "PUT") {
+      presenterLastWrite = await body(req);
+      presenterDraftFixture = {...presenterLastWrite,id:"presenter-1",version:(presenterDraftFixture?.version??0)+1,updatedAt:"2026-12-05T00:00:00.000Z"};
+    }
+    // Even when a test adapter advertises capability, preferences must not
+    // display any pretend render or start a clip without a working route.
+    return send(res,200,{presenter:presenterDraftFixture,capabilities:{providerConfigured:true,avatarRendering:true,testClip:true},
+      eligibility:presenterDraftFixture?{status:"draft",reason:"Presenter profile is still a draft"}:null});
+  }
   if (path === "/__e2e/sandbox-billing" && req.method === "POST") {
     const {state} = await body(req);
     if (["off","none","active","past_due","canceled"].includes(state)) sandboxBilling=state;

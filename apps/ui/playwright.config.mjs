@@ -12,7 +12,7 @@ export default defineConfig({
   reporter: process.env.CI ? [["line"], ["html", { outputFolder: "playwright-report", open: "never" }]] : "line",
   use: {
     baseURL,
-    browserName: "chromium",
+    browserName: process.env.KAIRO_E2E_BROWSER === "webkit" ? "webkit" : "chromium",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "retain-on-failure"

@@ -8,6 +8,12 @@ export function loginPath(returnTo: string): string {
   return `/auth/login?returnTo=${encodeURIComponent(returnTo)}`;
 }
 
+// Exact in-repository illustrations only. Next's image optimizer fetches
+// these without an account cookie. Never wildcard user files or upload paths.
+const bundledIllustrations = new Set([
+  "/malta-car.webp", "/malta-drive.webp", "/malta-harbour.webp", "/car-keys.webp",
+]);
+
 export function isPublicRoute(pathname: string): boolean {
-  return pathname === "/auth" || pathname.startsWith("/auth/") || pathname.startsWith("/_next/") || pathname === "/favicon.ico" || pathname === "/robots.txt" || pathname === "/sitemap.xml";
+  return bundledIllustrations.has(pathname) || pathname === "/auth" || pathname.startsWith("/auth/") || pathname.startsWith("/_next/") || pathname === "/favicon.ico" || pathname === "/robots.txt" || pathname === "/sitemap.xml";
 }
