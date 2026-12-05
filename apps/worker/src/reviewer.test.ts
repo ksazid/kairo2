@@ -32,6 +32,21 @@ describe("VS-06 independent Critic and Judge", () => {
     expect(runtime.last?.task.instruction).toContain("a source URL alone does not establish a claim");
   });
 
+  it("distinguishes real rendered carousel cards from the Instagram caption", async () => {
+    const runtime = new Runtime({ passed: true, score: 90, findings: [] });
+    const carousel = { coverHook: "Same badge?", cta: "Save this", slides: [
+      { headline: "Check the model year", body: "Read your own paperwork." },
+      { headline: "Save the correct reference", body: "Match it to your year and market." },
+    ] };
+    await new CriticOrchestrator(runtime).run({ ...base,
+      version: { id: "v3", content: "The caption need not repeat the cards.", supportingClaimIds: [] },
+      claims: [], rubric: ["structure", "channel-fit"], carousel });
+    expect(runtime.last?.task.context).toMatchObject({
+      version: { content: "The caption need not repeat the cards." }, carousel,
+    });
+    expect(runtime.last?.task.instruction).toContain("do not require the caption to repeat the cards");
+  });
+
   it("rejects malformed Critic output before application persistence", async () => {
     await expect(new CriticOrchestrator(new Runtime({ passed: true, score: 120, findings: [] })).run({ ...base, version: { id: "v2", content: "Draft", supportingClaimIds: [] }, claims: [], rubric: ["clarity"] })).rejects.toThrow(/critic output/i);
   });

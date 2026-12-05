@@ -1,3 +1,4 @@
+import { automaticPublishingBlock, publishingCapabilityFor, publishingTypeForFormat, type PublishingFormat } from "@kairo/contracts";
 import { zonedWallTime } from "./publishing-time";
 import type { ChannelAccountView, ContentReviewStatusView, PublishCommandView } from "./api";
 import { contentFallback, type ContentItem } from "./content";
@@ -34,21 +35,17 @@ export function calendarFallback(): CalendarItem[] {
   return expanded.map((item, index) => ({ ...item, media: [...item.media], scheduledAt: index < 6 ? fixtureDates[index]! : null }));
 }
 
-export function calendarPublishType(format: string): "text" | "image" | "video" | "carousel" {
-  const value = format.toLowerCase();
-  if (value === "carousel") return "carousel";
-  if (/reel|video|short/.test(value)) return "video";
-  if (/image|post/.test(value)) return "image";
-  return "text";
-}
+export const calendarPublishType = publishingTypeForFormat;
 
-export function calendarPublishingDestination(versionId: string | undefined, approval: ContentReviewStatusView["approval"], channel: string, contentType: ReturnType<typeof calendarPublishType>, accounts: ChannelAccountView[]): { account?: ChannelAccountView; reason?: string } {
+export function calendarPublishingDestination(versionId: string | undefined, approval: ContentReviewStatusView["approval"], channel: string, contentType: PublishingFormat | undefined, accounts: ChannelAccountView[]): { account?: ChannelAccountView; reason?: string } {
   if (!versionId || !approval?.destination || approval.versionId !== versionId) return { reason: "Review and approve this exact version in Content first." };
   if (channel !== "instagram" && channel !== "facebook") return { reason: "Automatic Calendar publishing is not available for this channel." };
+  const block = automaticPublishingBlock(channel, contentType);
+  if (!contentType || block) return { reason: block ?? "The saved content format is not supported." };
   const dest = approval.destination;
-  const account = accounts.find(candidate => candidate.status === "connected" && candidate.channel !== "manual" && candidate.channel === channel && candidate.channel === dest.channel && candidate.accountRef === dest.accountRef);
+  const account = accounts.find(candidate => candidate.status === "connected" && candidate.channel === channel && candidate.channel === dest.channel && candidate.accountRef === dest.accountRef);
   if (!account) return { reason: "Connect the approved destination before scheduling." };
-  if (!account.capabilities.includes(`publish-${contentType}`)) return { reason: "The approved destination cannot publish this format." };
+  if (!account.capabilities.includes(publishingCapabilityFor(contentType))) return { reason: "The approved destination cannot publish this format." };
   return { account };
 }
 

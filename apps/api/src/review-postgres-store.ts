@@ -1,10 +1,42 @@
 import type { Pool } from "pg";
 import { ResourceNotFoundError } from "@kairo/domain";
 import type { ApprovalDestination, ContentApproval, ContentReview } from "@kairo/domain/review";
-import type { ReviewRepository } from "@kairo/domain/review-service";
+import type { ApprovedCarouselReviewCopy, ReviewRepository } from "@kairo/domain/review-service";
 
 export class PgReviewRepository implements ReviewRepository {
   constructor(private pool: Pool) {}
+
+  async getApprovedCarouselReviewCopy(accountId: string, brandId: string, campaignId: string, assetId: string, versionId: string): Promise<ApprovedCarouselReviewCopy | null> {
+    const workspaceId = await this.scope(accountId, brandId);
+    const result = await this.pool.query<{ cover_hook: string; cta: string; headline: string; body: string; position: number; slide_count: number }>(
+      `with locked as (
+        select p.id,p.cover_hook,p.cta,r.id as render_id
+        from carousel_projects p
+        join content_assets a on a.workspace_id=p.workspace_id and a.brand_id=p.brand_id and a.campaign_id=p.campaign_id and a.id=p.content_asset_id
+        join content_versions v on v.workspace_id=a.workspace_id and v.brand_id=a.brand_id and v.campaign_id=a.campaign_id
+          and v.asset_id=a.id and v.id=p.content_version_id and v.version=a.current_version
+        join carousel_rendered_approvals approval
+          on approval.project_id=p.id and approval.workspace_id=p.workspace_id and approval.brand_id=p.brand_id
+        join carousel_rendered_asset_versions r
+          on r.id=approval.rendered_version_id and r.project_id=p.id and r.workspace_id=p.workspace_id and r.brand_id=p.brand_id
+          and r.status='ready' and r.project_revision=p.revision
+        where p.workspace_id=$1 and p.brand_id=$2 and p.campaign_id=$3 and a.id=$4 and v.id=$5
+          and a.channel='instagram' and lower(a.format)='carousel'
+        order by approval.approved_at desc,approval.id limit 1
+      )
+      select l.cover_hook,l.cta,s.headline,s.body,s.position,
+        (select count(*)::int from carousel_project_slides where project_id=l.id) as slide_count
+      from locked l join carousel_project_slides s on s.project_id=l.id
+      join carousel_rendered_slide_assets material on material.rendered_version_id=l.render_id
+        and material.slide_id=s.id and material.position=s.position
+      order by s.position`,
+      [workspaceId, brandId, campaignId, assetId, versionId],
+    );
+    const first = result.rows[0];
+    if (!first || result.rows.length < 2 || result.rows.length > 10 || result.rows.length !== first.slide_count ||
+        result.rows.some((row, i) => row.position !== i)) return null;
+    return { coverHook: first.cover_hook, cta: first.cta, slides: result.rows.map(({ headline, body }) => ({ headline, body })) };
+  }
 
   async saveReview(accountId: string, review: ContentReview) {
     await this.scope(accountId, review.brandId);

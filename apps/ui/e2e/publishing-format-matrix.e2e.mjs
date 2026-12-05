@@ -67,3 +67,17 @@ test("approved carousel restores the exact signed slides after reload without re
   await expect(preview.getByRole("img", { name: /card 1/ })).toHaveAttribute("src", "https://cdn.kairo.test/card-1.jpg");
   expect(requestedRender).toBe(render);
 });
+
+test("Calendar schedules an approved native Reel with publish-reel only", async ({ page, request }) => {
+  await request.post(fixture, { data: { channel: "instagram", format: "reel", capabilities: ["publish-reel"] } });
+  await page.goto("/calendar?brand=brand-1");
+  await page.getByRole("button", { name: /Instagram AI workflows your team can use this week Reel/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Approved destination:", { exact: false })).toBeVisible();
+  await dialog.getByRole("textbox", { name: "Date", exact: true }).fill("2099-12-10");
+  await dialog.getByRole("textbox", { name: "Time", exact: true }).fill("18:00");
+  const write = page.waitForResponse(response => response.url().endsWith("/api/calendar/action") && response.request().method() === "POST");
+  await dialog.getByRole("button", { name: "Save schedule", exact: true }).click();
+  expect((await write).ok()).toBe(true);
+  expect(await (await request.get(fixture)).json()).toEqual(["reel"]);
+});
