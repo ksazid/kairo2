@@ -91,6 +91,31 @@ test("Content Preview schedules in the same explicitly selected zone as Calendar
   await expect(page.getByText("2099-12-10 00:20 (Europe/Malta)", { exact: true })).toBeVisible();
 });
 
+for (const status of ["published", "failed"]) {
+  test(`Content Preview reads a delayed ${status} receipt without reloading or publishing twice`, async ({ page, request }) => {
+    await approveOpportunity(page);
+    const mutate = async (value) => expect((await request.post(`${stubUrl}/__e2e/publish-state`, { data: { status: value } })).ok()).toBe(true);
+    await mutate("scheduled");
+    const controls = page.getByRole("region", { name: "Approval actions" });
+    page.once("dialog", dialog => dialog.accept());
+    await controls.getByRole("button", { name: "Publish now" }).click();
+    await expect(controls.getByText("Queued for publishing", { exact: true })).toBeVisible();
+    await mutate("dispatching");
+    await expect(controls.getByText("Publishing", { exact: true })).toBeVisible({ timeout: 12_000 });
+    const read = page.waitForResponse(response => response.url().includes("/api/content/snapshot?") &&
+      response.request().method() === "GET" && response.ok());
+    await mutate(status);
+    const readResponse = await read;
+    expect(readResponse.headers()["cache-control"]).toContain("no-store");
+    const expected = status === "published" ? "Published" : "Publishing failed";
+    await expect(controls.getByText(expected, { exact: true })).toBeVisible({ timeout: 12_000 });
+    await expect(controls.getByRole("link", { name: "View on Instagram" })).toHaveCount(status === "published" ? 1 : 0);
+    const proof = await (await request.get(`${stubUrl}/__e2e/publish-state`)).json();
+    expect(proof.requests).toHaveLength(1);
+    expect(proof.commands).toMatchObject([{ id: "command-ai", status }]);
+  });
+}
+
 test("Immediate request notice clears when its receipt becomes unknown and then published", async ({ page, request }) => {
   await approveOpportunity(page);
   const mutate = async status => expect((await request.post(`${stubUrl}/__e2e/publish-state`, { data: { status } })).ok()).toBe(true);
