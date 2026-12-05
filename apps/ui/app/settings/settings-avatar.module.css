@@ -150,3 +150,22 @@
   .choicePreview, .reviewPreview, .createdPreview { min-height: 420px; }
   .createdState > section { padding: 28px 18px; }
 }
+
+@media (max-width: 760px) {
+  .identityGrid, .choiceLayout, .voiceLayout, .reviewLayout, .createdState {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stepper button { min-height: 48px; }
+  .stepper button strong, .stepper button small { white-space: normal; }
+  .qualityRows > div, .voiceChoices > button { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .voiceLayout > section:first-child, .voiceChoices { min-height: 0; padding: 18px; }
+  .choicePreview, .reviewPreview, .createdPreview { min-height: clamp(160px, 56vw, 350px); }
+  .identityFooter { min-height: 0; }
+  .stepActions, .createdState section > div:last-child { flex-wrap: wrap; }
+  .reviewPanel dl > div, .createdState dl > div { gap: 12px; }
+  .reviewPanel dt, .reviewPanel dd, .createdState dt, .createdState dd { min-width: 0; overflow-wrap: anywhere; }
+  .createdState { min-height: 0; }
+}

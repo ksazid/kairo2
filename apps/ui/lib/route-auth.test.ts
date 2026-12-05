@@ -10,6 +10,9 @@ describe("V2 route authentication", () => {
   it("leaves only authentication and framework assets public", () => {
     expect(isPublicRoute("/auth/login")).toBe(true);
     expect(isPublicRoute("/_next/static/chunk.js")).toBe(true);
+    expect(isPublicRoute("/malta-car.webp")).toBe(true);
+    expect(isPublicRoute("/uploads/malta-car.webp")).toBe(false);
+    expect(isPublicRoute("/unlisted-image.webp")).toBe(false);
     expect(isPublicRoute("/discover")).toBe(false);
     expect(isPublicRoute("/")).toBe(false);
   });
