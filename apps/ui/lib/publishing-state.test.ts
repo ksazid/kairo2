@@ -3,7 +3,7 @@ import type { PublishCommandView } from "./api";
 import { calendarCanSchedule, calendarPublishingActivity, toCalendarItems } from "./calendar";
 import { contentFallback } from "./content";
 import { publishingActivity } from "./publishing-activity";
-import { activePublishNotice, choosePublishCommand, publishingState, publishingStatusLabel } from "./publishing-state";
+import { activePublishNotice, choosePublishCommand, publishingState, publishingStatusLabel, reconcilePublishCommand } from "./publishing-state";
 
 const createdAt = "2026-12-04T10:00:00Z";
 const command: PublishCommandView = {
@@ -33,6 +33,23 @@ describe("canonical publishing state", () => {
     }
     expect(activePublishNotice(notice, { ...command, id: "other" })).toBeUndefined();
     expect(activePublishNotice(notice, { ...command, versionId: "version-3" })).toBeUndefined();
+  });
+
+  it("only updates the exact command and doesn't lose a confirmed receipt to stale refreshes", () => {
+    const active = { ...command, attemptCount: 1, status: "dispatching" } as const;
+    const confirmed = { ...active, status: "published", publishedUrl: "https://www.instagram.com/p/Test123/" } as const;
+    const read = (next: PublishCommandView) => reconcilePublishCommand(active, next, active.assetId, active.versionId);
+    for (const next of [undefined, {...confirmed, id: "another-command"}, {...confirmed, assetId: "another-asset"},
+      {...confirmed, versionId: "another-version"}, {...active, status: "scheduled" as const}, {...confirmed, attemptCount: 0}]) {
+      expect(reconcilePublishCommand(active, next, active.assetId, active.versionId)).toBe(active);
+    }
+    expect(read(confirmed)).toBe(confirmed);
+    expect(reconcilePublishCommand(confirmed, active, active.assetId, active.versionId)).toBe(confirmed);
+    const failed = { ...active, status: "failed" } as const;
+    expect(read(failed)).toBe(failed);
+    expect(reconcilePublishCommand(failed, active, active.assetId, active.versionId)).toBe(failed);
+    const retry = { ...active, attemptCount: 2 } as const;
+    expect(reconcilePublishCommand(failed, retry, active.assetId, active.versionId)).toBe(retry);
   });
 
   it.each(["unknown", "failed", "published", "cancelled", "manual-required"] as const)(

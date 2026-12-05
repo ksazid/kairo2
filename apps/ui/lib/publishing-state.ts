@@ -41,6 +41,27 @@ export function choosePublishCommand(
   return exact.find(command => command.status === "published") ?? exact[0];
 }
 
+export function reconcilePublishCommand(
+  current: PublishCommandView | undefined, incoming: PublishCommandView | undefined,
+  assetId: string, versionId?: string,
+): PublishCommandView | undefined {
+  if (!incoming?.id || !versionId || incoming.assetId !== assetId || incoming.versionId !== versionId) return current;
+  if (!current) return incoming;
+  if (current.id !== incoming.id || current.versionId !== versionId || current.assetId !== assetId) return current;
+  if (current.status === "published") {
+    return incoming.status === "published" && !current.publishedUrl && incoming.publishedUrl ? incoming : current;
+  }
+  const attempt = current.attemptCount ?? 0;
+  const nextAttempt = incoming.attemptCount ?? 0;
+  if (nextAttempt < attempt) return current;
+  if (nextAttempt === attempt && incoming.status !== "published") {
+    if (["failed", "cancelled", "manual-required"].includes(current.status)) return current;
+    if (current.status === "unknown" && ["scheduled", "dispatching"].includes(incoming.status)) return current;
+    if (current.status === "dispatching" && incoming.status === "scheduled") return current;
+  }
+  return incoming;
+}
+
 export type PublishNotice = { commandId: string; versionId: string; message: string };
 
 export function activePublishNotice(notice: PublishNotice | undefined, command?: PublishCommandView): PublishNotice | undefined {

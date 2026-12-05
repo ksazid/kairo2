@@ -25,7 +25,7 @@ import type { ClaimRecoveryOptionsView, ContentReviewStatusView, ExternalInstagr
 import type { ContentItem } from "../../../../lib/content";
 import { contentReviewFindings, evidenceLink, type ContentPreviewActionContext, type ContentPreviewSnapshot } from "../../../../lib/content-preview";
 import { captionNeedsSave, contentWithCaption, publishingStatusLabel } from "../../../../lib/content";
-import { activePublishNotice, type PublishNotice } from "../../../../lib/publishing-state";
+import { activePublishNotice, reconcilePublishCommand, type PublishNotice } from "../../../../lib/publishing-state";
 import { fromWallTime, publishingTimeError, readPublishingZone, zonedWallTime } from "../../../../lib/publishing-time";
 import { CarouselStudio } from "./carousel-studio";
 
@@ -64,7 +64,8 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     const timer = window.setTimeout(() => setPublishNotice(undefined), 8_000);
     return () => window.clearTimeout(timer);
   }, [publishNotice, currentPublishNotice]);
-  const [scheduled, setScheduled] = useState(item.status === "scheduled");
+  const [demoScheduled, setDemoScheduled] = useState(false);
+  const scheduled = publishCommand ? publishCommand.status === "scheduled" : item.status === "scheduled" || demoScheduled;
   const [reviewStatus, setReviewStatus] = useState(actionContext?.reviewStatus ?? null);
   const [accountId, setAccountId] = useState(actionContext?.approvedAccountId ?? actionContext?.eligibleAccounts[0]?.id ?? "");
   const [scheduledFor, setScheduledFor] = useState("");
@@ -171,11 +172,10 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
   useEffect(() => {
     if (serverItem.currentVersion !== item.currentVersion) return;
     if (serverItem.publishCommand) {
-      setPublishCommand(serverItem.publishCommand);
-      setScheduled(serverItem.publishCommand.status === "scheduled");
+      setPublishCommand(current => reconcilePublishCommand(current, serverItem.publishCommand, item.id, item.versionId));
     }
     if (externalPost) setLinkedPost(externalPost);
-  }, [serverItem.currentVersion, serverItem.publishCommand, externalPost, item.currentVersion]);
+  }, [serverItem.currentVersion, serverItem.publishCommand, externalPost, item.currentVersion, item.id, item.versionId]);
 
   useEffect(() => {
     if (serverAdvanced && !requestInFlight.current) setNeedsLatest(true);
@@ -225,7 +225,6 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     setApproved(nextItem.status === "published" || nextItem.status === "scheduled" || Boolean(context?.approved));
     setAccountId((current) => context?.approvedAccountId ??
       (context?.eligibleAccounts.some(({ id }) => id === current) ? current : context?.eligibleAccounts[0]?.id ?? ""));
-    setScheduled(nextItem.status === "scheduled");
     setPublishCommand(nextItem.publishCommand);
     if (nextItem.currentVersion !== item.currentVersion) {
       setLinkedPost(null);
@@ -265,16 +264,45 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     finally { endRequest(); }
   }
 
+  const receiptCommandId = publishCommand?.id;
+  const receiptDue = publishCommand?.scheduledFor;
+  const receiptPending = publishStatus === "scheduled" || publishStatus === "dispatching" || publishStatus === "unknown";
   useEffect(() => {
-    if (!publishCommand || !["scheduled", "dispatching", "unknown"].includes(publishCommand.status)) return;
-    if (Date.parse(publishCommand.scheduledFor) > Date.now() + 120_000) return;
+    const { id: assetId, campaignId, currentVersion, versionId } = item;
+    if (!publishingBrand || !receiptPending || !receiptCommandId || !receiptDue || !versionId ||
+      Date.parse(receiptDue) > Date.now() + 120_000) return;
+    const query = new URLSearchParams({ brandId: publishingBrand, campaignId, assetId });
+    const abort = new AbortController();
     let checks = 0;
-    const timer = window.setInterval(() => {
-      router.refresh();
-      if (++checks === 24) window.clearInterval(timer);
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [publishCommand?.scheduledFor, publishStatus, router]);
+    let timer: number;
+    async function checkReceipt() {
+      if (abort.signal.aborted) return;
+      try {
+        const response = await fetch(`/api/content/snapshot?${query}`, { cache: "no-store", signal: abort.signal });
+        if (response.ok) {
+          const next = await response.json() as ContentPreviewSnapshot;
+          const incoming = next?.item?.publishCommand;
+          if (!abort.signal.aborted && incoming && next?.actionContext?.brandId === publishingBrand &&
+              next.item?.id === assetId && next.item.campaignId === campaignId && next.item.currentVersion === currentVersion &&
+              next.item.versionId === versionId && incoming.id === receiptCommandId) {
+            setPublishCommand(current => current?.id === receiptCommandId
+              ? reconcilePublishCommand(current, incoming, assetId, versionId)
+              : current);
+            if (!["scheduled", "dispatching", "unknown"].includes(incoming.status)) router.refresh();
+          }
+        }
+      } catch {
+        // A temporary read failure is not a publishing failure. Never submit another publish request here.
+      } finally {
+        if (!abort.signal.aborted && ++checks < 24) timer = window.setTimeout(checkReceipt, 5000);
+      }
+    }
+    timer = window.setTimeout(checkReceipt, 5000);
+    return () => {
+      abort.abort();
+      window.clearTimeout(timer);
+    };
+  }, [publishingBrand, item.campaignId, item.currentVersion, item.id, item.versionId, receiptCommandId, receiptDue, receiptPending, router]);
 
   function refine(action: "improve" | "shorten" | "tone" | "ideas") {
     if (action === "shorten") setCaption(item.caption.split(/[.!?]/)[0]?.trim().concat(".") || item.caption);
@@ -322,7 +350,6 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
         return;
       }
       setPublishCommand(command);
-      setScheduled(command.status === "scheduled");
       if (command.id && result?.message && command.status === "scheduled") {
         setPublishNotice({ commandId: command.id, versionId: command.versionId, message: result.message });
       }
@@ -363,7 +390,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       run("schedule", { channelAccountId: actionContext.approvedAccountId ?? accountId, scheduledFor: result.iso });
       return;
     }
-    setScheduled(true);
+    setDemoScheduled(true);
     setNotice("Preview scheduled for the next available slot.");
   }
 
