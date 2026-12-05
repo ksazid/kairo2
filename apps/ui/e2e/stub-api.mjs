@@ -349,6 +349,12 @@ const server = http.createServer(async (req, res) => {
     creationStarted = true;
     review = { versionId: latestVersion().id, status: "passed", truth: { findings: [] }, critic: { score: 0.96, findings: [] } };
     approval = { versionId: latestVersion().id, destination: { channel: matrixFixture.channel, accountRef: account.accountRef } };
+    if (matrixFixture.approvedRenderVersionId && matrixFixture.status === "published") {
+      commands.push({ id: "carousel-command", assetId: asset.id, campaignId: campaign.id,
+        versionId: latestVersion().id, approvedAssetVersionId: matrixFixture.approvedRenderVersionId,
+        contentType: "carousel", status: "published", scheduledFor: "2026-10-02T00:00:00Z",
+        createdAt: "2026-10-02T00:00:00Z", publishedUrl: "https://www.instagram.com/p/E2ECarouselReceipt/" });
+    }
     return send(res, 200, { ok: true });
   }
   if (path === "/__e2e/publishing-format-matrix" && req.method === "GET") return send(res, 200, commands.map(x => x.contentType));

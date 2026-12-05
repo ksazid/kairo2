@@ -13,6 +13,8 @@ export function CarouselStudio({ brandId, campaignId, assetId, onImages }: { bra
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "empty" | "error">("loading");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const scope = { brandId, campaignId, assetId };
 
   async function call(action?: string, fields: Record<string, unknown> = {}) {
@@ -22,7 +24,30 @@ export function CarouselStudio({ brandId, campaignId, assetId, onImages }: { bra
     return result;
   }
   function accept(next: Review) { setReview(next); setDrafts(Object.fromEntries(next.slides.map(slide => [slide.id, { headline: slide.headline, body: slide.body }]))); }
-  useEffect(() => { void call().then(async next => { accept(next); if (next.renderVersionId) { const delivery = await call("delivery", { projectId: next.id, versionId: next.renderVersionId }) as Delivery; const urls = delivery.slides.map(slide => slide.publicUrl ?? ""); setImages(urls); onImages?.(urls); } }).catch(() => undefined); }, [brandId, campaignId, assetId]);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch(`/api/content/carousel?${new URLSearchParams({ brandId, campaignId, assetId })}`,
+          { cache: "no-store", signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (response.status === 404) { setLoadState("empty"); return; }
+        if (!response.ok) throw new Error("Carousel request failed");
+        const next = await response.json() as Review;
+        if (controller.signal.aborted) return;
+        accept(next);
+        const urls = next.slides.map(slide => slide.renderedUrl ?? "");
+        const complete = urls.length && urls.every(Boolean) ? urls : [];
+        setImages(complete);
+        onImages?.(complete);
+        setLoadState("ready");
+      } catch {
+        if (!controller.signal.aborted) setLoadState("error");
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [brandId, campaignId, assetId, loadAttempt, onImages]);
   async function run(action: string, fields: Record<string, unknown> = {}) {
     setBusy(true); setError(""); setNotice("");
     try {
@@ -37,7 +62,10 @@ export function CarouselStudio({ brandId, campaignId, assetId, onImages }: { bra
   return <section className="content-review-findings" aria-label="Carousel Studio">
     <h2>Carousel Studio</h2>
     <p>Build and inspect every production slide before publishing. Slides render at 1080 × 1350.</p>
-    {!review ? <button type="button" disabled={busy} onClick={() => void run("bootstrap")}>Start carousel slides</button> : <>
+    {!review ? loadState === "loading" ? <p role="status">Loading Carousel Studio…</p>
+      : loadState === "error" ? <><p role="alert">Kairo could not load Carousel Studio. The existing slides have not been changed.</p><button type="button" onClick={() => { setLoadState("loading"); setLoadAttempt(value => value + 1); }}>Reload Carousel Studio</button></>
+      : loadState === "empty" ? <button type="button" disabled={busy} onClick={() => void run("bootstrap")}>Start carousel slides</button> : null
+      : <>
       <p role="status">{review.status} · {review.slides.length} slides · {review.qualitySummary.errors} blocking errors</p>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: 16 }}>
         {review.slides.map((slide, index) => <div key={slide.id} style={{ border: "1px solid #343a52", padding: 16, borderRadius: 12 }}>

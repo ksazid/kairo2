@@ -28,3 +28,42 @@ test("unsupported Facebook carousel shows a reason even with stale account capab
   await expect(page.getByRole("button", { name: "Schedule", exact: true })).toBeDisabled();
   expect(await (await request.get(fixture)).json()).toEqual([]);
 });
+
+test("approved carousel restores the exact signed slides after reload without reopening Studio", async ({ page, request }) => {
+  await request.post(fixture, { data: { channel: "instagram", format: "carousel", capabilities: ["publish-carousel"] } });
+  const render = "render-approved";
+  let version = "version-ai-1";
+  let requestedRender;
+  await page.route("**/api/content/carousel?*", route => {
+    requestedRender = new URL(route.request().url()).searchParams.get("approvedRenderVersionId");
+    return route.fulfill({ json: {
+    contentVersionId: version, renderVersionId: render, status: "approved",
+    slides: [1, 2, 3].map(n => ({ renderedUrl: `https://cdn.kairo.test/card-${n}.jpg` })),
+    } });
+  });
+  await page.route("https://cdn.kairo.test/**", route => route.fulfill({ contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350"><rect width="1080" height="1350" fill="#222"/></svg>',
+  }));
+  await page.goto(content);
+  await page.reload();
+  const preview = page.getByRole("article", { name: "Instagram Carousel preview" });
+  await expect(preview.getByRole("img", { name: /card 1/ })).toHaveAttribute("src", "https://cdn.kairo.test/card-1.jpg");
+  await preview.getByRole("button", { name: "Next card" }).click();
+  await preview.getByRole("button", { name: "Next card" }).click();
+  await expect(preview.getByRole("img", { name: /card 3/ })).toHaveAttribute("src", "https://cdn.kairo.test/card-3.jpg");
+  await expect(page.getByRole("button", { name: "Start carousel slides" })).toHaveCount(0);
+  await expect(page.getByText("Production media is missing.", { exact: false })).toHaveCount(0);
+  version = "stale-version";
+  await page.reload();
+  await expect(preview.getByText("Approved slides preview unavailable. The publishing status below is unchanged.", { exact: true })).toBeVisible();
+  await expect(preview.getByRole("img", { name: /card/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Approved & Locked" })).toBeDisabled();
+  expect(await (await request.get(fixture)).json()).toEqual([]);
+  version = "version-ai-1";
+  await request.post(fixture, { data: { channel: "instagram", format: "carousel",
+    capabilities: ["publish-carousel"], status: "published", approvedRenderVersionId: render } });
+  await page.reload();
+  await expect(page.getByRole("link", { name: "View on Instagram" })).toHaveAttribute("href", "https://www.instagram.com/p/E2ECarouselReceipt/");
+  await expect(preview.getByRole("img", { name: /card 1/ })).toHaveAttribute("src", "https://cdn.kairo.test/card-1.jpg");
+  expect(requestedRender).toBe(render);
+});

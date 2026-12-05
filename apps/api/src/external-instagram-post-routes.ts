@@ -1,3 +1,4 @@
+import { instagramReelShortcode } from "@kairo/contracts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { KairoService, type KairoRepository } from "@kairo/domain";
@@ -23,8 +24,8 @@ export function registerExternalInstagramPostRoutes(app: FastifyInstance, deps: 
     const user = await account(request, reply); if (!user) return;
     const { brandId, campaignId, assetId } = request.params;
     const input = request.body ?? {};
-    const match = typeof input.publishedUrl === "string" && /^https:\/\/(?:www\.)?instagram\.com\/(?:[A-Za-z0-9._]+\/)?reel\/([A-Za-z0-9_-]+)\/?$/.exec(input.publishedUrl.trim());
-    if (!match || !Number.isInteger(input.expectedVersion) || (input.channelAccountId !== undefined && typeof input.channelAccountId !== "string")) return reply.status(400).send({ error: "An Instagram Reel URL and current version are required." });
+    const shortcode = instagramReelShortcode(input.publishedUrl);
+    if (!shortcode || !Number.isInteger(input.expectedVersion) || (input.channelAccountId !== undefined && typeof input.channelAccountId !== "string")) return reply.status(400).send({ error: "An Instagram Reel URL and current version are required." });
     const client = await deps.pool.connect();
     try {
       await client.query("begin");
@@ -40,8 +41,8 @@ export function registerExternalInstagramPostRoutes(app: FastifyInstance, deps: 
       if (existingPublish.rows.length) return reply.status(409).send({ error: "This draft already has a Kairo published result." });
       const pendingPublish = await client.query(`select 1 from publish_commands where brand_id=$1 and asset_id=$2 and status in ('scheduled','dispatching','unknown','manual-required') limit 1`, [brandId, assetId]);
       if (pendingPublish.rows.length) return reply.status(409).send({ error: "Cancel or resolve the existing Kairo publishing command before linking this Reel." });
-      const canonical = `https://www.instagram.com/reel/${match[1]}/`;
-      await client.query(`insert into external_instagram_post_links(asset_id,workspace_id,brand_id,campaign_id,version_id,channel_account_id,shortcode,published_url,linked_by_account_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict(asset_id) do nothing`, [assetId, item.workspace_id, brandId, campaignId, item.version_id, input.channelAccountId || null, match[1], canonical, user.id]);
+      const canonical = `https://www.instagram.com/reel/${shortcode}/`;
+      await client.query(`insert into external_instagram_post_links(asset_id,workspace_id,brand_id,campaign_id,version_id,channel_account_id,shortcode,published_url,linked_by_account_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict(asset_id) do nothing`, [assetId, item.workspace_id, brandId, campaignId, item.version_id, input.channelAccountId || null, shortcode, canonical, user.id]);
       const link = (await client.query(`select published_url,shortcode,version_id,linked_at from external_instagram_post_links where asset_id=$1`, [assetId])).rows[0];
       if (link?.published_url !== canonical || link?.version_id !== item.version_id) return reply.status(409).send({ error: "This draft is linked to a different Instagram post or version." });
       await client.query("commit");

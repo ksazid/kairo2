@@ -41,7 +41,7 @@ describe("manually linked Instagram Reel", () => {
       return { rows: [] };
     });
     registerExternalInstagramPostRoutes(app, { coreStore, identityVerifier: verifier, pool: { connect: vi.fn(async () => ({ query, release: vi.fn() })) } as unknown as Pool });
-    const response = await app.inject({ method: "POST", url: `/api/v1/brands/${brandId}/campaigns/campaign/assets/asset/external-instagram-post`, headers: { authorization: "Bearer test:alice" }, payload: { publishedUrl: "https://www.instagram.com/_dukeman390/reel/Df9ddr2EYGp/", expectedVersion: 4 } });
+    const response = await app.inject({ method: "POST", url: `/api/v1/brands/${brandId}/campaigns/campaign/assets/asset/external-instagram-post`, headers: { authorization: "Bearer test:alice" }, payload: { publishedUrl: "https://www.instagram.com/_dukeman390/reels/Df9ddr2EYGp/?igsh=share", expectedVersion: 4 } });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ link: { published_url: canonical }, metricsStatus: "unavailable", source: "manually-linked" });
     expect(query.mock.calls.some(([sql]) => sql.includes("insert into publish_commands"))).toBe(false);

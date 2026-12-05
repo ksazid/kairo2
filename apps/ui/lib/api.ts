@@ -119,6 +119,7 @@ export type ChannelAccountView = {
 
 export type PublishCommandView = {
   id?: string;
+  approvedAssetVersionId?: string;
   attemptCount?: number;
   assetId: string;
   versionId: string;

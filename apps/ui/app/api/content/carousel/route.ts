@@ -5,12 +5,15 @@ const apiBase = (process.env.KAIRO_API_URL ?? "http://127.0.0.1:4000").replace(/
 
 async function proxy(request: Request, method: "GET" | "POST" | "PATCH") {
   const input = method === "GET" ? Object.fromEntries(new URL(request.url).searchParams) : await request.json().catch(() => null);
-  const { brandId, campaignId, assetId, action, projectId, slideId, ...payload } = (input ?? {}) as Record<string, unknown>;
+  const { brandId, campaignId, assetId, action, projectId, slideId, approvedRenderVersionId, ...payload } = (input ?? {}) as Record<string, unknown>;
   if (![brandId, campaignId, assetId].every(value => typeof value === "string" && value.length > 0 && value.length < 201)) return NextResponse.json({ error: "Brand, campaign and asset are required." }, { status: 400 });
   const token = (await cookies()).get("kairo_access_token")?.value;
   if (!token) return NextResponse.json({ error: "Sign in to review this carousel." }, { status: 401 });
   const base = `/api/v1/brands/${encodeURIComponent(brandId as string)}/campaigns/${encodeURIComponent(campaignId as string)}/assets/${encodeURIComponent(assetId as string)}/carousel-review`;
   let path = base;
+  if (method === "GET" && typeof approvedRenderVersionId === "string" && approvedRenderVersionId.length > 0 && approvedRenderVersionId.length <= 200) {
+    path += `?approvedRenderVersionId=${encodeURIComponent(approvedRenderVersionId)}`;
+  }
   let verb: string = method;
   let body: unknown = payload;
   if (action === "bootstrap") { path += "/bootstrap"; verb = "POST"; body = {}; }

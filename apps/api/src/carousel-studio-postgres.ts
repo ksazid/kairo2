@@ -11,11 +11,11 @@ export interface TemporaryObjectSigner{sign(input:{storageProvider:string;object
 
 export class PgCarouselStudioStore{
  constructor(private pool:Pool,private now:()=>Date=()=>new Date(),private id:()=>string=randomUUID,private signer?:TemporaryObjectSigner,private brandBrain?: (accountId:string, brandId:string) => Promise<Array<{fieldKey:string;value:string;state:string}>>){}
- async getReview(accountId:string,brandId:string,campaignId:string,assetId:string){const client=await this.pool.connect();try{const workspaceId=await scope(client,accountId,brandId);const projectResult=await client.query(`select p.* from carousel_projects p
+ async getReview(accountId:string,brandId:string,campaignId:string,assetId:string,approvedRenderVersionId?:string){const client=await this.pool.connect();try{const workspaceId=await scope(client,accountId,brandId);const projectResult=await client.query(`select p.* from carousel_projects p
     join content_assets a on a.workspace_id=p.workspace_id and a.brand_id=p.brand_id and a.campaign_id=p.campaign_id and a.id=p.content_asset_id
     join content_versions v on v.workspace_id=a.workspace_id and v.brand_id=a.brand_id and v.campaign_id=a.campaign_id and v.asset_id=a.id and v.version=a.current_version and v.id=p.content_version_id
     where p.workspace_id=$1 and p.brand_id=$2 and p.campaign_id=$3 and p.content_asset_id=$4
-    order by p.updated_at desc,p.id limit 1`,[workspaceId,brandId,campaignId,assetId]);const project=projectResult.rows[0];if(!project)throw new ResourceNotFoundError("Carousel project not found");return await this.view(client,project)}finally{client.release()}}
+    order by p.updated_at desc,p.id limit 1`,[workspaceId,brandId,campaignId,assetId]);const project=projectResult.rows[0];if(!project)throw new ResourceNotFoundError("Carousel project not found");return await this.view(client,project,approvedRenderVersionId)}finally{client.release()}}
  async bootstrap(accountId:string,brandId:string,campaignId:string,assetId:string){const client=await this.pool.connect();let input:CarouselProjectInput;try{const workspaceId=await scope(client,accountId,brandId),row=(await client.query(`select a.*,v.id content_version_id,v.content,c.supporting_claim_ids campaign_claim_ids from content_assets a join content_versions v on v.asset_id=a.id and v.version=a.current_version join campaigns c on c.id=a.campaign_id and c.workspace_id=a.workspace_id and c.brand_id=a.brand_id where a.workspace_id=$1 and a.brand_id=$2 and a.campaign_id=$3 and a.id=$4`,[workspaceId,brandId,campaignId,assetId])).rows[0];if(!row)throw new ResourceNotFoundError("Carousel Content Asset not found");if(String(row.format).toLowerCase()!=="carousel")throw new DomainValidationError("Content Asset is not a Carousel");const claimIds=[...(Array.isArray(row.supporting_claim_ids)?row.supporting_claim_ids:[]),...(Array.isArray(row.campaign_claim_ids)?row.campaign_claim_ids:[])].filter((value,index,all)=>typeof value==="string"&&value.trim()&&all.indexOf(value)===index) as string[];if(!claimIds.length)throw new DomainValidationError("Carousel requires at least one supporting Claim");const content=required(row.content,"content",5000);
     const previous=(await client.query(`select id,template_id from carousel_projects
       where workspace_id=$1 and brand_id=$2 and campaign_id=$3 and content_asset_id=$4
@@ -67,7 +67,44 @@ export class PgCarouselStudioStore{
       on v.workspace_id=a.workspace_id and v.brand_id=a.brand_id and v.campaign_id=a.campaign_id and v.asset_id=a.id and v.version=a.current_version
       where a.workspace_id=$1 and a.brand_id=$2 and a.campaign_id=$3 and a.id=$4)
     order by updated_at desc,id limit 1 for update`,[workspaceId,brandId,campaignId,assetId])).rows[0];if(!row)throw new ResourceNotFoundError("Carousel project not found");if(Number(row.revision)!==expected)throw new DomainValidationError("Carousel asset version conflict");return row}
-  private async view(client:PoolClient,project:any){const[slides,renders,approval]=await Promise.all([client.query(`select * from carousel_project_slides where project_id=$1 order by position`,[project.id]),client.query(`select * from carousel_rendered_asset_versions where project_id=$1 order by version desc`,[project.id]),client.query(`select rendered_version_id,content_approval_id,approved_at from carousel_rendered_approvals where project_id=$1`,[project.id])]),latest=renders.rows[0],quality=qualityReport(latest?.quality_report),rendered=latest?await client.query(`select * from carousel_rendered_slide_assets where rendered_version_id=$1 order by position`,[latest.id]):{rows:[]},renderedBySlide=new Map(rendered.rows.map(row=>[String(row.slide_id),row])),slideViews=await Promise.all(slides.rows.map(async row=>{const asset=renderedBySlide.get(String(row.id));return{...projectSlide(row),qualityFindings:quality.findings.filter((finding:any)=>finding?.slideId===row.id),...(asset&&this.signer?{renderedUrl:await this.signer.sign({storageProvider:latest.storage_provider,objectKey:asset.object_key,expiresInSeconds:900})}:{})}})),approved=approval.rows[0],styleId=typeof project.style?.styleId==="string"?project.style.styleId:"default";return{id:project.id,assetId:project.content_asset_id,assetVersion:Number(project.revision),renderVersionId:latest?.id??"",status:approved?"approved":latest?.status??"draft",templateId:project.template_id,styleId,templates:[{id:project.template_id,label:project.template_id}],styles:[{id:styleId,label:styleId}],slides:slideViews,qualitySummary:qualitySummary(quality.findings),qualityFindings:quality.findings.filter((finding:any)=>!finding?.slideId),...(approved?{approvedAt:new Date(approved.approved_at).toISOString()}:{})}}
+  private async view(client: PoolClient, project: any, approvedRenderVersionId?: string) {
+    const [slides, renders, approvals] = await Promise.all([
+      client.query(`select * from carousel_project_slides where project_id=$1 order by position`, [project.id]),
+      client.query(`select * from carousel_rendered_asset_versions where project_id=$1 order by version desc,id`, [project.id]),
+      client.query(`select rendered_version_id,content_approval_id,approved_at from carousel_rendered_approvals where project_id=$1
+        order by approved_at desc,id`, [project.id]),
+    ]);
+    const approved = approvedRenderVersionId
+      ? approvals.rows.find(row => row.rendered_version_id === approvedRenderVersionId)
+      : approvals.rows[0];
+    const render = approved ? renders.rows.find(row => row.id === approved.rendered_version_id)
+      : approvedRenderVersionId ? undefined : renders.rows[0];
+    const quality = qualityReport(render?.quality_report);
+    const rendered = render?.status === "ready" ? await client.query(
+      `select * from carousel_rendered_slide_assets where rendered_version_id=$1 order by position`, [render.id],
+    ) : { rows: [] };
+    const renderedBySlide = new Map(rendered.rows.map(row => [String(row.slide_id), row]));
+    const slideViews = await Promise.all(slides.rows.map(async row => {
+      const asset = renderedBySlide.get(String(row.id));
+      return {
+        ...projectSlide(row),
+        qualityFindings: quality.findings.filter((finding: any) => finding?.slideId === row.id),
+        ...(asset && this.signer ? { renderedUrl: await this.signer.sign({
+          storageProvider: render.storage_provider, objectKey: asset.object_key, expiresInSeconds: 900,
+        }) } : {}),
+      };
+    }));
+    const styleId = typeof project.style?.styleId === "string" ? project.style.styleId : "default";
+    return {
+      id: project.id, assetId: project.content_asset_id, contentVersionId: project.content_version_id,
+      assetVersion: Number(project.revision), renderVersionId: render?.id ?? "",
+      status: approved ? "approved" : render?.status ?? "draft", templateId: project.template_id,
+      styleId, templates: [{ id: project.template_id, label: project.template_id }], styles: [{ id: styleId, label: styleId }],
+      slides: slideViews, qualitySummary: qualitySummary(quality.findings),
+      qualityFindings: quality.findings.filter((finding: any) => !finding?.slideId),
+      ...(approved ? { approvedAt: new Date(approved.approved_at).toISOString() } : {}),
+    };
+  }
 }
 async function scope(client:PoolClient,accountId:string,brandId:string){const row=(await client.query(`select b.workspace_id from brands b join workspace_memberships m on m.workspace_id=b.workspace_id where m.account_id=$1 and m.active=true and b.id=$2`,[accountId,brandId])).rows[0];if(!row)throw new ResourceNotFoundError("Brand not found");return String(row.workspace_id)}
 function required(value:unknown,field:string,max:number){if(typeof value!=="string"||!value.trim())throw new DomainValidationError(`${field} is required`);const normalized=value.trim();if(normalized.length>max)throw new DomainValidationError(`${field} is too long`);return normalized}
