@@ -45,6 +45,8 @@ let plannedAssetCount;
 let review = null;
 let approval = null;
 const commands = [];
+const publishingRequests = [];
+let lateMetricFixture = false;
 let sectorReviewRequired = false;
 let activationUnavailable = false;
 let confirmedSector = null;
@@ -98,6 +100,8 @@ function resetState() {
   review = null;
   approval = null;
   commands.splice(0, commands.length);
+  publishingRequests.length=0;
+  lateMetricFixture=false;
   sectorReviewRequired = false;
   activationUnavailable = false;
   confirmedSector = null;
@@ -202,6 +206,10 @@ function liveMetricsFor(brandId) {
     channel: "instagram",
     status: "available"
   };
+  if (lateMetricFixture) return [
+    { ...common, collectionFreshness:"delayed", name:"reach",capturedAt:"2026-10-01T14:00:00Z",value:0 },
+    { ...common, collectionFreshness:"delayed", name:"impressions",capturedAt:"2026-10-01T14:00:00Z",status:"unavailable" },
+  ];
   return [
     { ...common, name: "reach", capturedAt: "2026-09-30T12:00:00Z", value: 1200 },
     { ...common, name: "reach", capturedAt: "2026-10-01T12:00:00Z", value: 2000 },
@@ -295,12 +303,15 @@ const server = http.createServer(async (req, res) => {
     metricRetryState = "failed";
     return send(res, 200, { ok: true });
   }
+  if (path === "/__e2e/publish-state" && req.method === "GET") return send(res,200,{requests:publishingRequests,commands});
+  if (path === "/__e2e/late-metrics" && req.method === "POST") { lateMetricFixture=true; return send(res,200,{ok:true}); }
   if (path === "/__e2e/publish-state" && req.method === "POST") {
     const { status } = await body(req);
     queueImmediatePublish = true;
     if (commands[0] && ["scheduled","dispatching","published","failed","unknown","cancelled"].includes(status)) {
       commands[0].status = status;
       if (status === "published") commands[0].publishedUrl = "https://www.instagram.com/p/E2EPublishReceipt/";
+      else delete commands[0].publishedUrl;
     }
     return send(res, 200, { ok: true });
   }
@@ -495,8 +506,8 @@ const server = http.createServer(async (req, res) => {
       ...(metricRetryState === "failed" ? { failureCode: "provider-400", retryEligible: true } : {}),
       attempt: 1,
       permission: "granted",
-      freshness: "fresh",
-      completedAt: "2026-10-01T12:00:10Z"
+      freshness: lateMetricFixture ? "delayed" : "fresh",
+      completedAt: lateMetricFixture ? "2026-10-01T14:00:00Z" : "2026-10-01T12:00:10Z"
     }] : []);
   }
   if (/\/performance\/insights-data$/.test(path) && req.method === "GET") return send(res, 200, metricRetryState ? [] : liveMetricsFor(brandId));
@@ -649,6 +660,13 @@ const server = http.createServer(async (req, res) => {
 
   if (path.endsWith(`/campaigns/${campaign.id}/assets/${asset.id}/schedule`) && req.method === "POST") {
     const input = await body(req);
+    publishingRequests.push({expectedVersion:input.expectedVersion,channelAccountId:input.channelAccountId,
+      contentType:input.contentType,scheduledFor:input.scheduledFor});
+    if (input.expectedVersion !== latestVersion().version || approval?.versionId !== latestVersion().id) {
+      return send(res,409,{detail:"Only the exact approved content version can be published."});
+    }
+    const existing = commands.find(c=>c.versionId===latestVersion().id);
+    if (existing) return send(res,200,existing);
     const command = {
       id: "command-ai",
       contentType: input.contentType,

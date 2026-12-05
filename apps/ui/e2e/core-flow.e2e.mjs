@@ -156,3 +156,16 @@ test("a format switch and Instagram editorial brief reach the intended draft pre
   await page.reload();
   await expect(evidence.getByRole("link", { name: "Fixture manufacturer guide" })).toBeVisible();
 });
+
+test("late provider metrics distinguish measured zero from an unavailable count", async ({page,request})=>{
+  const stub="http://127.0.0.1:4189";
+  expect((await request.post(stub+"/__e2e/late-metrics")).ok()).toBe(true);
+  await page.goto("/insights?brand=brand-1");
+  const evidence=page.getByRole("region",{name:"Instagram collection evidence"});
+  await expect(evidence.getByText("24-hour check: Collected (collected late)",{exact:true})).toBeVisible();
+  await expect(evidence.getByText("Reach: 0",{exact:true})).toBeVisible();
+  await expect(evidence.getByText("Impressions: Unavailable",{exact:true})).toBeVisible();
+  await expect(evidence.getByText("Impressions: 0",{exact:true})).toHaveCount(0);
+  await expect(evidence.getByRole("link")).toHaveAttribute("href","https://www.instagram.com/p/E2EPublishReceipt/");
+  expect(await (await request.get(stub+"/api/v1/brands/brand-1/calendar")).json()).toEqual([]);
+});
