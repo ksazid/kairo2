@@ -410,3 +410,14 @@ export interface HunterRunDiagnostics {
 }
 
 export { META_PUBLISHING_CHANNELS, automaticPublishingBlock, publishingCapabilityFor, publishingTypeForFormat, type PublishingFormat, type PublishingTransport } from "./publishing-capabilities";
+
+/** Instagram shares both singular and plural Reel permalinks. Drop tracking parameters. */
+export function instagramReelShortcode(input: unknown): string | undefined {
+  if (typeof input !== "string" || input.length > 2000) return undefined;
+  try {
+    const url = new URL(input.trim());
+    if (url.protocol !== "https:" || !["www.instagram.com", "instagram.com"].includes(url.host) ||
+      url.username || url.password) return undefined;
+    return /^\/(?:[A-Za-z0-9._]+\/)?reels?\/([A-Za-z0-9_-]{1,100})\/?$/.exec(url.pathname)?.[1];
+  } catch { return undefined; }
+}
