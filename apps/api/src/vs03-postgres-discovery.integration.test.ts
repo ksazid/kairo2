@@ -1,5 +1,4 @@
-import { readFile } from "node:fs/promises";
-import { Pool } from "pg";
+import { isolatedTestPostgres } from "./testing/isolated-postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ResourceNotFoundError } from "@kairo/domain";
 import { DiscoveryService } from "@kairo/domain/discovery-service";
@@ -7,28 +6,23 @@ import { preparePublicSignal } from "@kairo/domain/discovery";
 import { PgDiscoveryRepository } from "./discovery-postgres-store";
 import { PgKairoRepository } from "./postgres-store";
 
-const connectionString = process.env.TEST_DATABASE_URL;
+const connectionString = process.env.KAIRO_TEST_PG_ADMIN_URL;
 const describePostgres = connectionString ? describe : describe.skip;
 
 describePostgres("PostgreSQL VS-03 Hunter and Discover repository", () => {
-  const pool = new Pool({ connectionString });
+  const { pool, setup, cleanup } = isolatedTestPostgres(connectionString);
   const core = new PgKairoRepository(pool);
   const repository = new PgDiscoveryRepository(pool);
   const service = new DiscoveryService(repository);
 
-  beforeAll(async () => {
-    for (const file of ["0001_identity_workspace_brand.sql", "0002_brand_brain_knowledge.sql", "0003_hunter_discover.sql"]) {
-      await pool.query(await readFile(new URL(`../migrations/${file}`, import.meta.url), "utf8"));
-    }
-  });
-
+  beforeAll(setup, 30_000);
   beforeEach(async () => {
     await pool.query(
       "truncate brand_opportunity_signals, brand_opportunities, public_signals, knowledge_source_derivations, brand_brain_field_sources, brand_brain_fields, knowledge_sources, audit_events, brands, workspace_memberships, workspaces, external_identities, accounts cascade",
     );
   });
 
-  afterAll(async () => { await pool.end(); });
+  afterAll(cleanup);
 
   async function owner(subject: string) {
     const account = await core.resolveAccount({ provider: "https://issuer.test", subject });

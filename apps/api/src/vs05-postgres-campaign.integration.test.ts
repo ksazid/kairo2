@@ -1,5 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
-import { Pool } from "pg";
+import { isolatedTestPostgres } from "./testing/isolated-postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createCampaign, createContentAsset, createInitialContentVersion } from "@kairo/domain/campaign";
 import { PgKairoRepository } from "./postgres-store";
@@ -10,19 +9,11 @@ import { PgHomeMediaRepository } from "./home-media";
 import { PgCampaignRepository } from "./campaign-postgres-store";
 import { createIdea, createResearchDossier, type Angle } from "@kairo/domain/research";
 
-const connectionString=process.env.TEST_DATABASE_URL; const describePg=connectionString?describe:describe.skip;
+const connectionString=process.env.KAIRO_TEST_PG_ADMIN_URL; const describePg=connectionString?describe:describe.skip;
 describePg("PostgreSQL VS-05 Campaign repository",()=>{
- const pool=new Pool({connectionString}); const core=new PgKairoRepository(pool); const research=new PgResearchRepository(pool); const repo=new PgCampaignRepository(pool);
- beforeAll(async()=>{
-   const folder = new URL("../migrations/", import.meta.url);
-   const exists = await pool.query<{name:string|null}>("select to_regclass('public.campaigns')::text name");
-   if (!exists.rows[0]?.name) {
-     for (const file of (await readdir(folder)).filter(name => /^\d{4}_.*\.sql$/.test(name)).sort()) {
-       await pool.query(await readFile(new URL(file, folder), "utf8"));
-     }
-   }
- });
- beforeEach(async()=>{await pool.query("truncate content_approvals,content_reviews,content_versions,content_assets,campaigns,angles,claim_evidence,claims,evidence_references,research_dossiers,ideas,brand_opportunity_signals,brand_opportunities,public_signals,knowledge_source_derivations,brand_brain_field_sources,brand_brain_fields,knowledge_sources,audit_events,brands,workspace_memberships,workspaces,external_identities,accounts cascade");}); afterAll(()=>pool.end());
+ const { pool, setup, cleanup } = isolatedTestPostgres(connectionString); const core=new PgKairoRepository(pool); const research=new PgResearchRepository(pool); const repo=new PgCampaignRepository(pool);
+ beforeAll(setup, 30_000);
+  beforeEach(async()=>{await pool.query("truncate content_approvals,content_reviews,content_versions,content_assets,campaigns,angles,claim_evidence,claims,evidence_references,research_dossiers,ideas,brand_opportunity_signals,brand_opportunities,public_signals,knowledge_source_derivations,brand_brain_field_sources,brand_brain_fields,knowledge_sources,audit_events,brands,workspace_memberships,workspaces,external_identities,accounts cascade");}); afterAll(cleanup);
  it("round-trips an optional campaign asset target through the async creation store", async () => {
    const account=await core.resolveAccount({provider:"test",subject:"planned-campaign"});
    const made=await core.createWorkspaceWithBrand(account.id,{workspaceName:"Plan Studio",brandName:"Brand"});

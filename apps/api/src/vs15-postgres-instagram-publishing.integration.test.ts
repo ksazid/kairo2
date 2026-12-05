@@ -1,5 +1,4 @@
-import { readFile } from "node:fs/promises";
-import { Pool } from "pg";
+import { isolatedTestPostgres } from "./testing/isolated-postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectChannelAccount, createPublishCommand } from "@kairo/domain/publishing";
 import type { ContentApproval } from "@kairo/domain/review";
@@ -7,36 +6,19 @@ import { PgKairoRepository } from "./postgres-store";
 import { PgPublishingRepository } from "./publishing-postgres-store";
 import { PgPublishingExecutionStore } from "./publishing-execution-postgres-store";
 
-const url = process.env.TEST_DATABASE_URL;
+const url = process.env.KAIRO_TEST_PG_ADMIN_URL;
 const suite = url ? describe : describe.skip;
 
 suite("PostgreSQL VS-15 Instagram rich publishing", () => {
-  const pool = new Pool({ connectionString: url });
+  const { pool, setup, cleanup } = isolatedTestPostgres(url);
   const core = new PgKairoRepository(pool);
   const repo = new PgPublishingRepository(pool);
 
-  beforeAll(async () => {
-    const required = [
-      ["0001_identity_workspace_brand.sql", "accounts"],
-      ["0002_brand_brain_knowledge.sql", "knowledge_sources"],
-      ["0003_hunter_discover.sql", "public_signals"],
-      ["0004_research_angles.sql", "ideas"],
-      ["0005_campaign_content.sql", "campaigns"],
-      ["0006_content_review_approval.sql", "content_reviews"],
-      ["0007_channel_calendar_publishing.sql", "publish_commands"],
-    ] as const;
-    for (const [file, marker] of required) {
-      const exists = await pool.query<{ name: string | null }>("select to_regclass($1)::text name", [`public.${marker}`]);
-      if (!exists.rows[0]?.name) await pool.query(await readFile(new URL(`../migrations/${file}`, import.meta.url), "utf8"));
-    }
-    const columns = await pool.query("select 1 from information_schema.columns where table_name='publish_commands' and column_name='media_items'");
-    if (!columns.rows[0]) await pool.query(await readFile(new URL("../migrations/0014_instagram_rich_publishing.sql", import.meta.url), "utf8"));
-  });
-
+  beforeAll(setup, 30_000);
   beforeEach(async () => {
     await pool.query("truncate published_posts,publish_attempts,publish_commands,channel_accounts,content_approvals,content_reviews,content_versions,content_assets,campaigns,angles,claim_evidence,claims,evidence_references,research_dossiers,ideas,brand_opportunity_signals,brand_opportunities,public_signals,knowledge_source_derivations,brand_brain_field_sources,brand_brain_fields,knowledge_sources,audit_events,brands,workspace_memberships,workspaces,external_identities,accounts cascade");
   });
-  afterAll(() => pool.end());
+  afterAll(cleanup);
 
   it("round-trips Reel media/options and hydrates them into the authoritative worker job", async () => {
     const user = await core.resolveAccount({ provider: "test", subject: "vs15-user" });

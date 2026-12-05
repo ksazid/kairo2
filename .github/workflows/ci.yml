@@ -18,3 +18,30 @@ jobs:
           node-version: '24'
       - run: npm ci --no-audit --no-fund
       - run: npm run agent:verify -- --continue-on-failure
+  migrated-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg16
+        env:
+          POSTGRES_USER: kairo_test
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: kairo_test_admin
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U kairo_test -d kairo_test_admin"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - name: Run repositories on fresh migrated PostgreSQL databases
+        env:
+          KAIRO_TEST_PG_ADMIN_URL: postgresql://kairo_test:local_ci_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/kairo_test_admin
+          KAIRO_TEST_PG_REQUIRE_VECTOR: '1'
+        run: npm run test:postgres-migrated --workspace @kairo/api
