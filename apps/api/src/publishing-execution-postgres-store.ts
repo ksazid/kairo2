@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { INSTAGRAM_REEL_PENDING, type PublishingExecutionStore, type PublishingJob, type ProviderPublishResult } from "@kairo/worker/publishing";
+import { INSTAGRAM_REEL_RECOVERY_QUEUED, INSTAGRAM_REEL_PENDING, type PublishingExecutionStore, type PublishingJob, type ProviderPublishResult } from "@kairo/worker/publishing";
 import{enqueueInstagramMetricJobs}from"./instagram-metric-runner";
 
 type ExecutableChannel = Exclude<PublishingJob["channel"], "manual">;
@@ -37,7 +37,11 @@ export class PgPublishingExecutionStore implements PublishingExecutionStore {
         params,
       );
       const q = await x.query(
-        `select c.*,v.content,a.credential_ref,a.auth_method from publish_commands c join content_versions v on v.id=c.version_id and v.asset_id=c.asset_id join channel_accounts a on a.id=c.channel_account_id and a.status='connected' where c.status='scheduled' and c.attempt_count<3 and coalesce(c.next_attempt_at,c.scheduled_for)<=$1 and (c.lease_expires_at is null or c.lease_expires_at<$1)${filter} order by coalesce(c.next_attempt_at,c.scheduled_for),c.id for update of c skip locked limit 1`,
+        `select c.*,v.content,a.credential_ref,a.auth_method from publish_commands c join content_versions v on v.id=c.version_id and v.asset_id=c.asset_id join channel_accounts a on a.id=c.channel_account_id and a.status='connected' where c.status='scheduled' and (c.attempt_count<3 or
+          (c.attempt_count=3 and c.channel='instagram' and c.content_type='reel'
+            and c.failure_reason='${INSTAGRAM_REEL_RECOVERY_QUEUED}' and c.meta_container_id ~ '^[0-9]{1,32}$'
+            and a.capabilities ? 'publish-reel'))
+        and coalesce(c.next_attempt_at,c.scheduled_for)<=$1 and (c.lease_expires_at is null or c.lease_expires_at<$1)${filter} order by coalesce(c.next_attempt_at,c.scheduled_for),c.id for update of c skip locked limit 1`,
         params,
       );
       const r = q.rows[0];
@@ -64,7 +68,7 @@ export class PgPublishingExecutionStore implements PublishingExecutionStore {
       const mediaItems = Array.isArray(r.media_items) ? r.media_items : [];
       return {
         commandId: r.id,
-        ...(r.channel === "instagram" && r.content_type === "reel" && r.failure_reason === INSTAGRAM_REEL_PENDING && r.meta_container_id
+        ...(r.channel === "instagram" && r.content_type === "reel" && (r.failure_reason === INSTAGRAM_REEL_PENDING || r.failure_reason === INSTAGRAM_REEL_RECOVERY_QUEUED) && r.meta_container_id
           ? { reelProcessingContainerId: r.meta_container_id } : {}),
         versionId: r.version_id,
         ...(r.approved_asset_version_id?{approvedAssetVersionId:r.approved_asset_version_id}:{}),

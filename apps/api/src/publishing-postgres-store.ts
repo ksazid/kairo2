@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { INSTAGRAM_REEL_PENDING, INSTAGRAM_REEL_RECOVERY_QUEUED } from "@kairo/worker/publishing";
 import { S3TemporaryObjectSigner, s3PrivateObjectStorageConfigFromEnv } from "./private-object-storage";
 import type { Pool, PoolClient } from "pg";
 import { ConcurrencyConflictError, ResourceNotFoundError } from "@kairo/domain";
@@ -170,6 +172,47 @@ export class PgPublishingRepository implements PublishingRepository {
     } finally {
       client.release();
     }
+  }
+
+  async resumeInstagramReel(accountId: string, before: PublishCommand, at: string) {
+    const client = await this.pool.connect();
+    try {
+      await client.query("begin");
+      const workspaceId = await scope(client, accountId, before.brandId);
+      const owner = await client.query(
+        "select 1 from workspace_memberships where workspace_id=$1 and account_id=$2 and active and role='owner' for update",
+        [workspaceId, accountId],
+      );
+      if (!owner.rowCount) throw new ResourceNotFoundError("Brand not found");
+      await guardExternalReel(client, workspaceId, before);
+      // All three previous attempts must be known to have stopped before the
+      // provider publish call. Never recover an ambiguous prior final write.
+      const result = await client.query(
+        `update publish_commands c set status='scheduled', lifecycle_status='processing', next_attempt_at=$6, failure_reason=$8
+        where c.workspace_id=$1 and c.brand_id=$2 and c.id=$3 and c.version_id=$4 and c.version=$5
+          and c.channel='instagram' and c.content_type='reel' and c.status in ('failed','unknown')
+          and c.failure_reason=$7 and c.attempt_count=3 and c.lease_owner is null and c.lease_expires_at is null
+          and c.meta_container_id ~ '^[0-9]{1,32}$' and c.provider_publish_id is null and c.published_url is null
+          and not exists(select 1 from published_posts p where p.workspace_id=c.workspace_id and p.brand_id=c.brand_id and p.asset_id=c.asset_id)
+          and not exists(select 1 from publish_commands other where other.brand_id=c.brand_id and other.asset_id=c.asset_id
+            and other.id<>c.id and other.status in ('scheduled','dispatching','unknown','manual-required','published'))
+          and exists(select 1 from channel_accounts a where a.id=c.channel_account_id and a.status='connected' and a.capabilities ? 'publish-reel')
+          and (select count(*) from publish_attempts t where t.command_id=c.id and t.version_id=c.version_id
+            and t.attempt_number between 1 and 3 and t.status in ('failed','unknown') and t.failure_code=$7
+            and t.external_post_id is null and t.completed_at is not null and t.provider_correlation_id ~ '^[0-9]{1,32}$')=3
+          and exists(select 1 from publish_attempts t where t.command_id=c.id and t.attempt_number=3 and t.provider_correlation_id=c.meta_container_id)
+        returning c.*`,
+        [workspaceId, before.brandId, before.id, before.versionId, before.version, at, INSTAGRAM_REEL_PENDING, INSTAGRAM_REEL_RECOVERY_QUEUED],
+      );
+      if (!result.rows[0]) throw new ConcurrencyConflictError("This Reel cannot safely resume. No new upload was sent.");
+      await client.query("insert into audit_events(id,workspace_id,account_id,event_type,subject_id) values($1,$2,$3,'instagram_reel.processing_resume_requested',$4)",
+        [randomUUID(), workspaceId, accountId, before.id]);
+      await client.query("commit");
+      return command(result.rows[0]);
+    } catch (error) {
+      await rollback(client);
+      throw error;
+    } finally { client.release(); }
   }
 
   async rescheduleCommand(accountId: string, before: PublishCommand, after: PublishCommand) {

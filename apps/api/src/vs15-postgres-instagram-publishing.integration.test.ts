@@ -1,3 +1,4 @@
+import { InstagramProfessionalAdapter } from "@kairo/worker/publishing-adapters";
 import { isolatedTestPostgres } from "./testing/isolated-postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectChannelAccount, createPublishCommand } from "@kairo/domain/publishing";
@@ -107,6 +108,39 @@ suite("PostgreSQL VS-15 Instagram rich publishing", () => {
     }
     const count = await pool.query("select count(*)::int as count from published_posts where publish_command_id='cmd'");
     expect(count.rows[0].count).toBe(0);
+    let beforeRecovery = (await repo.getCommand(user.id, b, "cmd"))!;
+    const resumeAt = "2026-08-15T05:42:00.000Z";
+    await pool.query("insert into workspace_memberships(workspace_id,account_id,role,active) values($1,$2,'member',true)", [w, other.id]);
+    await expect(repo.resumeInstagramReel(other.id, beforeRecovery, resumeAt)).rejects.toThrow("Brand not found");
+    await pool.query("update publish_attempts set failure_code='instagram-reel-publish-unconfirmed' where command_id='cmd' and attempt_number=2");
+    await expect(repo.resumeInstagramReel(user.id, beforeRecovery, resumeAt)).rejects.toThrow("cannot safely resume");
+    await pool.query("update publish_attempts set failure_code='provider-media-processing-pending' where command_id='cmd' and attempt_number=2");
+    const competing = await Promise.allSettled([repo.resumeInstagramReel(user.id, beforeRecovery, resumeAt), repo.resumeInstagramReel(user.id, beforeRecovery, resumeAt)]);
+    expect(competing.filter(x => x.status === "fulfilled")).toHaveLength(1);
+    expect(competing.filter(x => x.status === "rejected")).toHaveLength(1);
+    const recovery = await new PgPublishingExecutionStore(pool).claimNext(resumeAt, "recovery-worker", 60);
+    expect(recovery).toMatchObject({ commandId: "cmd", versionId: "v", attemptNumber: 4, reelProcessingContainerId: "345" });
+    const calls: string[] = [];
+    const adapter = new InstagramProfessionalAdapter({ async resolve() { return "test-only"; } }, "v24.0", async (input, init) => {
+      const url = String(input); calls.push(url);
+      if (url.endsWith("/345?fields=status_code%2Cstatus")) return Response.json({ status_code: "FINISHED" });
+      if (url.endsWith("/123/media_publish")) {
+        expect(JSON.parse(String(init?.body))).toEqual({ creation_id: "345" });
+        return Response.json({ id: "12345" });
+      }
+      if (url.endsWith("/12345?fields=permalink")) return Response.json({ permalink: "https://www.instagram.com/reel/FixtureOnly/" });
+      throw new Error("The recovery cannot create another upload");
+    });
+    const result = await adapter.publish(recovery!);
+    expect(result).toMatchObject({ status: "published", externalPostId: "12345" });
+    await executor.settle(recovery!, result, "2026-08-15T05:42:01.000Z");
+    expect(await repo.getCommand(user.id, b, "cmd")).toMatchObject({ status: "published", attemptCount: 4, publishedUrl: "https://www.instagram.com/reel/FixtureOnly/" });
+    expect(calls).toHaveLength(3);
+    expect(await executor.claimNext("2026-08-15T06:00:00Z", "after-worker", 60)).toBeNull();
+    beforeRecovery = (await repo.getCommand(user.id, b, "cmd"))!;
+    await expect(repo.resumeInstagramReel(user.id, beforeRecovery, resumeAt)).rejects.toThrow("cannot safely resume");
+    expect((await pool.query("select count(*)::int as count from audit_events where event_type='instagram_reel.processing_resume_requested'")).rows[0].count).toBe(1);
+
 
   });
 });
