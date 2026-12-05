@@ -39,6 +39,7 @@ import {
 import { SETTINGS_TABS, type SettingsTabId } from "../../lib/settings";
 import { canPublish, channelSettingsHref, type SettingsData } from "../../lib/settings-data";
 import { WorkspaceTeam, WorkspaceDataActions, AccountAlertPreferences } from "./workspace-team";
+import { WorkspaceBilling } from "./workspace-billing";
 import { AvatarSettingsClient } from "./avatar-settings-client";
 import styles from "./settings-system.module.css";
 
@@ -145,7 +146,7 @@ function WorkspacePanel({ data, onNotice }: { data: SettingsData; onNotice: (mes
     <div className={styles.twoColumns}>
       <section className={styles.formPanel}><header><h2>Brand identity</h2><p>Authoritative names from the current Workspace and Brand records.</p></header><ReadOnlyRow icon={Building2} label="Brand name" value={brandName}/><ReadOnlyRow icon={UsersRound} label="Workspace name" value={workspaceName}/><ReadOnlyRow icon={Globe2} label="Workspace URL" value="No workspace slug contract"/><ReadOnlyRow icon={CloudCog} label="Default timezone" value="Not configured"/><ReadOnlyRow icon={CreditCard} label="Billing currency" value="Not configured"/></section>
       <div>
-        <section className={styles.formPanel}><header><h2>Plan & billing</h2><p>No billing provider or subscription contract is connected to Settings.</p></header><div className={styles.planRow}><span><small>Runtime plan</small><strong>Not available</strong><p>Kairo will show real plan and seat data when a billing contract exists.</p></span><b>—</b></div><ActionRow icon={Mail} title="Billing email" detail="Not configured" action="Unavailable" disabled onAction={() => onNotice("Billing is not configured.")}/><ActionRow icon={CreditCard} title="Payment method" detail="No payment details are stored by this surface" action="Unavailable" disabled onAction={() => onNotice("Billing is not configured.")}/></section>
+        <WorkspaceBilling key={data.workspace?.id ?? "none"} workspaceId={data.workspace?.id} owner={owner}/>
         <section className={styles.formPanel}><header><h2>Workspace ownership</h2><p>Your role: {owner ? "Owner" : data.workspace ? "Member" : "No membership"}</p></header><WorkspaceDataActions data={data}/></section>
       </div>
     </div>

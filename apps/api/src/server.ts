@@ -1,3 +1,6 @@
+import { SandboxBillingStore } from "./sandbox-billing-store";
+import { registerSandboxBilling } from "./sandbox-billing-routes";
+import { sandboxBillingConfig, StripeSandboxBillingProvider } from "./sandbox-billing-provider";
 import { WorkspaceControls } from "./workspace-controls";
 import { registerWorkspaceControls } from "./workspace-controls-routes";
 import { randomUUID } from "node:crypto";
@@ -216,6 +219,10 @@ registerSimpleCreationRoutes(app,{coreStore,identityVerifier,service:simpleCreat
 const workspaceControls = new WorkspaceControls(pool);
 const requireBrandOwner = (accountId:string,brandId:string) => workspaceControls.requireBrandOwner(accountId,brandId);
 registerWorkspaceControls(app,{coreStore,identityVerifier,controls:workspaceControls});
+const billingConfig = sandboxBillingConfig(process.env);
+const billing = new SandboxBillingStore(pool,billingConfig?.workspaceIds ?? new Set(),
+  billingConfig ? new StripeSandboxBillingProvider(billingConfig) : undefined);
+registerSandboxBilling(app,{coreStore,identityVerifier,billing,...(billingConfig ? {webhookSecret:billingConfig.webhookSecret} : {})});
 registerBrandRoutes(app,{store:coreStore,creator:brandCreator,identityVerifier});
 registerCommandSearchRoutes(app,{coreStore,identityVerifier,search:new PgCommandSearchRepository(pool)});
 registerOperationsRoutes(app,{store:operationsStore,coreStore,identityVerifier,requireOwner:requireBrandOwner});

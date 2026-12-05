@@ -16,6 +16,7 @@ export async function GET(request: Request) {
   const workspaceId = id(params.get("workspaceId"));
   if (action === "alerts") return proxy("/account/alert-preferences");
   if (!workspaceId) return problem("Choose a workspace first.");
+  if (action === "billing") return proxy(`/workspaces/${workspaceId}/sandbox-billing`);
   if (action === "team") return proxy(`/workspaces/${workspaceId}/team`);
   if (action === "export") return proxy(`/workspaces/${workspaceId}/summary-export`, "GET", undefined, true);
   return problem("Unknown workspace action.");
@@ -38,6 +39,8 @@ export async function POST(request: Request) {
   const workspaceId = id(input.workspaceId);
   if (!workspaceId) return problem("Choose a workspace first.");
   const workspace = `/workspaces/${workspaceId}`;
+  if (input.action === "billing-checkout") return proxy(`${workspace}/sandbox-billing/checkout`, "POST");
+  if (input.action === "billing-portal") return proxy(`${workspace}/sandbox-billing/portal`, "POST");
   if (input.action === "invite") return proxy(`${workspace}/invitations`, "POST", { email: input.email });
   const targetId = id(input.targetId);
   if (input.action === "revoke" && targetId) return proxy(`${workspace}/invitations/${targetId}`, "DELETE");
