@@ -47,6 +47,7 @@ export interface BuildAppOptions {
   reviewStore?: ReviewRepository;
   criticEvaluator?: CriticEvaluationPort;
   publishingStore?: PublishingRepository;
+  publishingWorkerEnabled?: boolean;
   analyticsStore?: AnalyticsRepository;
   learningStore?: LearningRepository;
   identityVerifier: IdentityVerifier;
@@ -60,7 +61,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   const research = options.researchStore ? new ResearchService(options.researchStore) : null;
   const campaigns = options.campaignStore && options.researchStore ? new CampaignService(options.campaignStore, options.researchStore, options.contentGenerator, undefined, (accountId, brandId) => service.listBrandBrain(accountId, brandId)) : null;
   const reviews = options.campaignStore && options.researchStore && options.reviewStore && options.criticEvaluator ? new ReviewService(options.campaignStore, options.researchStore, options.reviewStore, options.criticEvaluator) : null;
-  const publishing = options.campaignStore && options.reviewStore && options.publishingStore ? new PublishingService(options.store, options.campaignStore, options.reviewStore, options.publishingStore) : null;
+  const publishing = options.campaignStore && options.reviewStore && options.publishingStore ? new PublishingService(options.store, options.campaignStore, options.reviewStore, options.publishingStore, undefined, options.publishingWorkerEnabled) : null;
   const publishingGateway = reviews && publishing ? new PublishingGateway(reviews, publishing) : null;
   const analytics = options.analyticsStore ? new AnalyticsService(options.analyticsStore) : null;
   const learning = options.learningStore ? new LearningService(options.learningStore) : null;

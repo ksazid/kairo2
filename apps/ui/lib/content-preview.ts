@@ -1,3 +1,4 @@
+import { automaticPublishingBlock, publishingCapabilityFor, publishingTypeForFormat } from "@kairo/contracts";
 import type { CampaignDetailView, ChannelAccountView, ContentData, ContentReviewStatusView, ContentReviewFinding, EditorialReviewClaimView } from "./api";
 import { toContentItems } from "./content";
 
@@ -8,6 +9,7 @@ export type ContentPreviewActionContext = {
   findings: ContentReviewFinding[];
   editorialClaims?: EditorialReviewClaimView[];
   eligibleAccounts: ChannelAccountView[];
+  publishingBlock?: string;
   approvedAccountId?: string;
 };
 
@@ -22,9 +24,16 @@ export function projectContentPreview(data: ContentData, campaignId: string, ass
   const approval = data.reviews[assetId]?.approval;
   const currentReview = review?.versionId === current.id ? review : undefined;
   const currentApproval = approval?.versionId === current.id ? approval : undefined;
-  const eligibleAccounts = data.channelAccounts.filter((account) => account.channel === item.rawChannel && account.status === "connected");
+  const publishType = publishingTypeForFormat(entry.asset.format);
+  const supported = automaticPublishingBlock(item.rawChannel, publishType);
+  const connected = data.channelAccounts.filter((account) => account.channel === item.rawChannel && account.status === "connected");
+  const dispatchAccounts = !supported && publishType ? connected.filter(account => account.capabilities.includes(publishingCapabilityFor(publishType))) : [];
+  const eligibleAccounts = connected;
   const destination = currentApproval?.destination;
-  const approvedAccount = destination ? eligibleAccounts.find((account) => account.channel === destination.channel && account.accountRef === destination.accountRef) : undefined;
+  const approvedAccount = destination ? dispatchAccounts.find((account) => account.channel === destination.channel && account.accountRef === destination.accountRef) : undefined;
+  const publishingBlock = supported ?? (destination && !approvedAccount
+    ? "The approved account is disconnected or does not allow this publishing format."
+    : !dispatchAccounts.length && connected.length ? "The connected account does not allow this publishing format." : undefined);
   const actionContext: ContentPreviewActionContext | undefined = data.brandId ? {
     brandId: data.brandId,
     reviewStatus: currentReview?.status ?? null,
@@ -32,6 +41,7 @@ export function projectContentPreview(data: ContentData, campaignId: string, ass
     findings: contentReviewFindings(currentReview),
     editorialClaims: currentReview?.truth?.editorialClaims,
     eligibleAccounts,
+    ...(publishingBlock ? { publishingBlock } : {}),
     ...(approvedAccount ? { approvedAccountId: approvedAccount.id } : {}),
   } : undefined;
   return { item, actionContext };

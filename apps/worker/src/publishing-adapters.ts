@@ -1,3 +1,4 @@
+import { automaticPublishingBlock } from "@kairo/contracts";
 import type { PublishMediaItem } from "@kairo/domain/publishing";
 import type { PublishingAdapter, PublishingJob, ProviderPublishResult } from "./publishing";
 import { channelContentFits } from "./content-channel-adapters";
@@ -97,7 +98,7 @@ export class InstagramProfessionalAdapter implements PublishingAdapter {
   }
 
   supports(job: PublishingJob) {
-    if ((job.authMethod ?? "facebook-login") !== this.authMethod) return false;
+    if (automaticPublishingBlock("instagram", job.contentType) || (job.authMethod ?? "facebook-login") !== this.authMethod) return false;
     if (!channelContentFits("instagram", job.contentType, job.content) || !/^\d+$/.test(job.accountRef)) return false;
     const items = media(job);
     if (job.contentType === "image") {
@@ -269,7 +270,7 @@ export class FacebookPageAdapter implements PublishingAdapter {
   readonly channel = "facebook" as const;
   constructor(private secrets: PublishingSecretResolver, private graphVersion: string, private fetchImpl: FetchLike = fetch) {}
   supports(job: PublishingJob) {
-    if (job.authMethod !== "facebook-login" || !/^\d+$/.test(job.accountRef) || !channelContentFits("facebook", job.contentType, job.content)) return false;
+    if (automaticPublishingBlock("facebook", job.contentType) || job.authMethod !== "facebook-login" || !/^\d+$/.test(job.accountRef) || !channelContentFits("facebook", job.contentType, job.content)) return false;
     if (job.contentType === "text") return true;
     const items = media(job);
     return job.contentType === "image" && items.length === 1 && items[0]?.kind === "image" && safeMedia(items[0].url);

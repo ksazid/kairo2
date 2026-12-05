@@ -1,3 +1,4 @@
+import { automaticPublishingBlock, publishingCapabilityFor, publishingTypeForFormat } from "@kairo/contracts";
 import { NextResponse } from "next/server";
 import { appendedContentVersion } from "../../../../lib/content-preview";
 import { approveContentVersion, contentClaimRecoveryOptions, generateContentImage, getContentData, linkExternalInstagramPost, recoverContentClaim, reviewContentVersion, saveContentVersion, scheduleContentVersion } from "../../../../lib/api";
@@ -69,11 +70,12 @@ export async function POST(request: Request) {
     }
 
     if (action === "schedule" || action === "publish-now") {
+      const contentType = publishingTypeForFormat(entry.asset.format);
+      const blocked = automaticPublishingBlock(account.channel, contentType);
+      if (blocked || !contentType) return problem(blocked ?? "This draft format cannot be published.");
+      if (!account.capabilities.includes(publishingCapabilityFor(contentType))) return problem(`${account.displayName} does not allow this publishing format.`);
       const scheduledFor = action === "schedule" ? timestamp(body?.scheduledFor) : undefined;
       if (action === "schedule" && (!scheduledFor || Date.parse(scheduledFor) <= Date.now())) return problem("Choose a future publishing time.");
-      const contentType = publishType(entry.asset.format);
-      const requiredCapability = contentType === "text" ? "publish-text" : contentType === "image" ? "publish-image" : contentType === "video" ? "publish-video" : "publish-carousel";
-      if (!account.capabilities.includes(requiredCapability)) return problem(`${account.displayName} cannot publish this content format.`);
       const command = await scheduleContentVersion(brandId, campaignId, assetId, { channelAccountId: account.id, contentType, expectedVersion, ...(scheduledFor ? { scheduledFor } : {}) });
       if (action === "publish-now") return NextResponse.json({ message: command.status === "scheduled" ? "Queued for immediate publishing. Kairo will show the result here." : "This content already has a publishing result.", command });
       return NextResponse.json({ message: `Scheduled for ${new Date(command.scheduledFor).toLocaleString("en", { timeZone: "UTC" })} UTC.`, command });
@@ -103,12 +105,4 @@ function positiveInteger(value: unknown) {
 function timestamp(value: unknown) {
   if (typeof value !== "string" || Number.isNaN(Date.parse(value))) return undefined;
   return new Date(value).toISOString();
-}
-
-function publishType(format: string): "text" | "image" | "video" | "carousel" {
-  const value = format.toLowerCase();
-  if (value === "carousel") return "carousel";
-  if (/reel|video|short/.test(value)) return "video";
-  if (/image|post/.test(value)) return "image";
-  return "text";
 }

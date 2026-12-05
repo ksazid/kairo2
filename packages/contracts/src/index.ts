@@ -407,3 +407,5 @@ export interface HunterRunDiagnostics {
   recordFilteredCount: number;
   qualityExclusions?: Partial<Record<HunterQualityExclusion, number>>;
 }
+
+export { META_PUBLISHING_CHANNELS, automaticPublishingBlock, publishingCapabilityFor, publishingTypeForFormat, type PublishingFormat, type PublishingTransport } from "./publishing-capabilities";

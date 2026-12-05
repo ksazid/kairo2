@@ -193,6 +193,7 @@ const app = buildApp({
   campaignStore,
   reviewStore,
   publishingStore,
+  publishingWorkerEnabled: process.env.KAIRO_INSTAGRAM_PUBLISHER_ENABLED?.trim() === "true",
   analyticsStore,
   learningStore:new PgLearningRepository(pool),
   ...(contentGenerator?{contentGenerator}:{}),
