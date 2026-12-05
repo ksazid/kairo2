@@ -2,13 +2,32 @@ import { randomUUID } from "node:crypto";
 import { INSTAGRAM_CAROUSEL_PARENT_UNAVAILABLE, INSTAGRAM_CAROUSEL_RECOVERY_QUEUED, INSTAGRAM_REEL_PENDING, INSTAGRAM_REEL_RECOVERY_QUEUED } from "@kairo/worker/publishing";
 import { S3TemporaryObjectSigner, s3PrivateObjectStorageConfigFromEnv } from "./private-object-storage";
 import type { Pool, PoolClient } from "pg";
-import { ConcurrencyConflictError, ResourceNotFoundError } from "@kairo/domain";
+import { ConcurrencyConflictError, DomainValidationError, ResourceNotFoundError } from "@kairo/domain";
 import type { ChannelAccount, PublishAttempt, PublishCommand, PublishedPost } from "@kairo/domain/publishing";
 import type { PublishingRepository } from "@kairo/domain/publishing-service";
 import{enqueueInstagramMetricJobs}from"./instagram-metric-runner";
 
+import { privatePublishingFingerprint, type PrivatePublishingAssetRow } from "./private-publishing-fingerprint";
+
 export class PgPublishingRepository implements PublishingRepository {
   constructor(private pool: Pool) {}
+
+  async bindPrivateMedia(accountId: string, brandId: string, libraryAssetId: string) {
+    if (!s3PrivateObjectStorageConfigFromEnv(process.env)) throw new DomainValidationError("Private publishing storage is unavailable.");
+    const client = await this.pool.connect();
+    try {
+      const workspaceId = await scope(client, accountId, brandId);
+      const { rows } = await client.query<PrivatePublishingAssetRow>(
+        `select id,library_asset_id,object_key,kind,mime_type,size_bytes,checksum from media_assets
+            where workspace_id=$1 and brand_id=$2 and library_asset_id=$3 and status='ready' limit 2`,
+        [workspaceId, brandId, libraryAssetId],
+      );
+      const row = rows[0];
+      if (rows.length !== 1 || !row || !["image", "video"].includes(row.kind))
+        throw new ResourceNotFoundError("Approved private media not found in Brand");
+      return { assetId: row.id, kind: row.kind, fingerprint: privatePublishingFingerprint(row) };
+    } finally { client.release(); }
+  }
 
   async resolvePrivateMedia(accountId: string, brandId: string, ids: string[], scheduledFor: string) {
     const config = s3PrivateObjectStorageConfigFromEnv(process.env);
@@ -232,13 +251,14 @@ export class PgPublishingRepository implements PublishingRepository {
       if (reel) await guardExternalReel(client, workspaceId, before);
       const query = await client.query(
         `update publish_commands c set scheduled_for=$7, status='scheduled', lifecycle_status='approved',
-             media_items=$8::jsonb, approved_media_fingerprint=$9, next_attempt_at=null
+             media_items=$8::jsonb, approved_media_fingerprint=$9, approved_asset_version_id=$10, next_attempt_at=null
            where c.workspace_id=$1 and c.brand_id=$2 and c.id=$3 and c.version_id=$4
              and c.scheduled_for=$5 and c.status=$6 and c.attempt_count=0 and c.lease_owner is null
+             and c.approved_asset_version_id is not distinct from $11 and c.approved_media_fingerprint is not distinct from $12
              and exists (select 1 from content_assets a where a.workspace_id=c.workspace_id and a.brand_id=c.brand_id and a.id=c.asset_id and a.current_version=c.version)
              and exists (select 1 from channel_accounts a where a.id=c.channel_account_id and a.status='connected' and a.capabilities ? ('publish-' || c.content_type))
            returning c.*`,
-        [workspaceId, before.brandId, before.id, before.versionId, before.scheduledFor, before.status, after.scheduledFor, JSON.stringify(after.mediaItems ?? []), after.approvedMediaFingerprint ?? null],
+        [workspaceId, before.brandId, before.id, before.versionId, before.scheduledFor, before.status, after.scheduledFor, JSON.stringify(after.mediaItems ?? []), after.approvedMediaFingerprint ?? null, after.approvedAssetVersionId ?? null, before.approvedAssetVersionId ?? null, before.approvedMediaFingerprint ?? null],
       );
       if (!query.rows[0]) throw new ConcurrencyConflictError("Schedule changed or was already dispatched. Refresh Calendar.");
       if (reel) await client.query("commit");

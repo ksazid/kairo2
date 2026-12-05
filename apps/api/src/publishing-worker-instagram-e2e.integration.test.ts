@@ -5,7 +5,7 @@ import { PgApprovedMediaDelivery } from "./approved-media-delivery-postgres";
 import { CarouselRenderService } from "./carousel-render-service";
 import { PgCarouselStudioStore } from "./carousel-studio-postgres";
 import { ApprovedMediaPublishingWorker } from "@kairo/worker/publishing";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectChannelAccount, createVerifiedPublishCommand } from "@kairo/domain/publishing";
 import type { ContentApproval } from "@kairo/domain/review";
 import { DeterministicPublishingWorker, PublishingJobRunner } from "@kairo/worker/publishing";
@@ -17,6 +17,9 @@ import { PgEncryptedChannelCredentialVault } from "./instagram-connection-postgr
 import { PgKairoRepository } from "./postgres-store";
 import { PgPublishingExecutionStore } from "./publishing-execution-postgres-store";
 import { PgPublishingRepository } from "./publishing-postgres-store";
+import { PgCampaignRepository } from "./campaign-postgres-store";
+import { PgReviewRepository } from "./review-postgres-store";
+import { PublishingService } from "@kairo/domain/publishing-service";
 
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -213,6 +216,87 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
     expect(await repo.getCommand(seeded.userId, seeded.brandId, "cmd")).toMatchObject({
       status: "published", attemptCount: 4, publishedUrl: "https://www.instagram.com/p/ApprovedFixture/",
     });
+  });
+
+  it.each(["image", "reel"] as const)("schedules a private Instagram %s tomorrow, moves and cancels, then signs only at dispatch", async format => {
+    const seeded = await seedCarousel(async () => { throw new Error("Old fixture must not publish"); });
+    const { userId, brandId } = seeded;
+    await repo.cancelCommand(userId, brandId, "cmd");
+    const channel = (await pool.query("select workspace_id from channel_accounts where id='ca'")).rows[0];
+    const ws = channel.workspace_id;
+    const kind = format === "image" ? "image" : "video";
+    const mime = format === "image" ? "image/jpeg" : "video/mp4";
+    const objectKey = `workspaces/${ws}/brands/${brandId}/media/scheduled/original`;
+    await pool.query("update channel_accounts set capabilities=$1::jsonb where id='ca'", [JSON.stringify([`publish-${format}`])]);
+    await pool.query(`insert into content_asset_libraries(id,workspace_id,brand_id,name,provider,status,created_at,updated_at)
+      values('lib',$1,$2,'Private media','manual','connected',now(),now())`, [ws, brandId]);
+    await pool.query(`insert into content_library_assets(id,workspace_id,brand_id,library_id,external_id,name,kind,mime_type,indexed_at)
+      values('lib-item',$1,$2,'lib','item','Upload',$3,$4,now())`, [ws, brandId, kind, mime]);
+    await pool.query(`insert into media_assets(id,account_id,workspace_id,brand_id,object_key,original_filename,kind,mime_type,
+      size_bytes,status,library_asset_id,created_at,updated_at)
+      values('private-media',$3,$1,$2,$4,'media',$5,$6,123,'ready','lib-item',now(),now())`, [ws, brandId, userId, objectKey, kind, mime]);
+    await pool.query(`insert into content_assets(id,workspace_id,brand_id,campaign_id,channel,format,audience,topic,hook_type,cta,supporting_claim_ids,current_version,status,created_at)
+      values('private-asset',$1,$2,'c','instagram',$3,'Audience','Topic','fact','Read','[]',1,'draft',now())`, [ws, brandId, format]);
+    await pool.query(`insert into content_versions(id,workspace_id,brand_id,campaign_id,asset_id,version,content,supporting_claim_ids,library_asset_refs,actor,action,created_at)
+      values('private-version',$1,$2,'c','private-asset',1,'Locked caption','[]',$3::jsonb,'user','manual-edit',now())`, [ws, brandId, JSON.stringify([{ libraryAssetId: "lib-item", kind, name: "Upload" }])]);
+    await pool.query(`insert into content_reviews(id,workspace_id,brand_id,campaign_id,asset_id,version_id,version,status,truth,revision_cycle,requested_at,completed_at)
+      values('private-review',$1,$2,'c','private-asset','private-version',1,'passed','{}',0,now(),now())`, [ws, brandId]);
+    await pool.query(`insert into content_approvals(id,workspace_id,brand_id,campaign_id,asset_id,version_id,version,review_id,approver_account_id,destination,approved_at)
+      values('private-approval',$1,$2,'c','private-asset','private-version',1,'private-review',$3,'{"channel":"instagram","accountRef":"123456"}',now())`, [ws, brandId, userId]);
+
+    const env = { OBJECT_STORAGE_ENDPOINT: "https://storage.example.test", OBJECT_STORAGE_REGION: "us-east-1",
+      OBJECT_STORAGE_BUCKET: "fixtures", OBJECT_STORAGE_ACCESS_KEY_ID: "fixture", OBJECT_STORAGE_SECRET_ACCESS_KEY: "fixture", OBJECT_STORAGE_PROVIDER: "s3-private" };
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+    try {
+      let now = new Date("2026-08-17T03:00:00.000Z");
+      const clock = () => now;
+      const service = new PublishingService(core, new PgCampaignRepository(pool), new PgReviewRepository(pool), repo, clock, true);
+      const tomorrow = "2026-08-18T03:00:00.000Z", secondSlot = "2026-08-19T03:00:00.000Z", finalSlot = "2026-08-20T03:00:00.000Z";
+      const request = { channelAccountId: "ca", contentType: format, scheduledFor: tomorrow, expectedVersion: 1 };
+      const command = await service.schedule(userId, brandId, "c", "private-asset", request);
+      expect(command).toMatchObject({ status: "scheduled", approvedAssetVersionId: "private-media", mediaItems: [] });
+      expect(command.approvedMediaFingerprint).toMatch(/^[a-f0-9]{64}$/);
+      expect((await service.schedule(userId, brandId, "c", "private-asset", request)).id).toBe(command.id);
+      const move = { scheduledFor: secondSlot, expectedScheduledFor: tomorrow, expectedStatus: "scheduled" as const };
+      await pool.query("update media_assets set object_key=$1 where id='private-media'", [objectKey + "-replaced"]);
+      await expect(service.reschedule(userId, brandId, command.id, move)).rejects.toThrow("The original media does not match");
+      await pool.query("update media_assets set object_key=$1 where id='private-media'", [objectKey]);
+      const moved = await service.reschedule(userId, brandId, command.id, move);
+      expect(moved).toMatchObject({ id: command.id, scheduledFor: secondSlot, approvedMediaFingerprint: command.approvedMediaFingerprint, mediaItems: [] });
+
+      const signer = { sign: vi.fn(async () => "https://storage.example.test/signed-original") };
+      const port = new PgApprovedMediaDelivery(pool, signer, 900, clock, "s3-private");
+      const premature = await port.deliver({ commandId: command.id, approvedAssetVersionId: "private-media",
+        approvedMediaFingerprint: command.approvedMediaFingerprint!, privateInstagram: format });
+      expect(premature).toEqual({ failureCode: "approved-media-unavailable" });
+      expect(signer.sign).not.toHaveBeenCalled();
+      const privateVault = new PgEncryptedChannelCredentialVault(pool, encryptionKey);
+      let finalWrites = 0;
+      const adapter = new InstagramProfessionalAdapter(privateVault, "v24.0", async (input, init) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/media_publish")) { finalWrites += 1; return jsonResponse({ id: "987654" }); }
+        if (url.searchParams.get("fields") === "permalink") return jsonResponse({ permalink: "https://www.instagram.com/p/PrivateFixture/" });
+        if (url.searchParams.get("fields") === "status_code,status") return jsonResponse({ status_code: "FINISHED" });
+        expect(JSON.parse(String(init?.body))).toMatchObject({ [format === "image" ? "image_url" : "video_url"]: "https://storage.example.test/signed-original" });
+        return jsonResponse({ id: "456789" });
+      });
+      const runner = new PublishingJobRunner(new PgPublishingExecutionStore(pool, { channels: ["instagram"] }),
+        new ApprovedMediaPublishingWorker(new DeterministicPublishingWorker([adapter]), port, clock), "private-media-test", 60, clock);
+      now = new Date(tomorrow);
+      expect(await runner.runOnce()).toBe(false);
+      expect((await service.cancel(userId, brandId, command.id, secondSlot)).status).toBe("cancelled");
+      now = new Date(secondSlot);
+      expect(await runner.runOnce()).toBe(false);
+      await service.reschedule(userId, brandId, command.id, { scheduledFor: finalSlot, expectedScheduledFor: secondSlot, expectedStatus: "cancelled" });
+      expect(signer.sign).not.toHaveBeenCalled();
+      now = new Date(finalSlot);
+      expect(await runner.runOnce()).toBe(true);
+      expect(await runner.runOnce()).toBe(false);
+      expect(signer.sign).toHaveBeenCalledExactlyOnceWith({ storageProvider: "s3-private", objectKey, expiresInSeconds: 900 });
+      expect(finalWrites).toBe(1);
+      expect(await repo.getCommand(userId, brandId, command.id)).toMatchObject({ status: "published", attemptCount: 1,
+        publishedUrl: "https://www.instagram.com/p/PrivateFixture/", mediaItems: [] });
+    } finally { vi.unstubAllEnvs(); }
   });
 
   async function seedCarousel(fetchImpl: FetchLike, legacyPng = false, clock = () => new Date(scheduledAt)) {

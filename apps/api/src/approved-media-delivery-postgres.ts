@@ -2,14 +2,18 @@ import type { Pool } from "pg";
 import type { ApprovedMediaDeliveryPort } from "@kairo/worker/publishing";
 import type { TemporaryObjectSigner } from "./carousel-studio-postgres";
 
+import { privatePublishingFingerprint, type PrivatePublishingAssetRow } from "./private-publishing-fingerprint";
+
 export class PgApprovedMediaDelivery implements ApprovedMediaDeliveryPort {
   constructor(
     private pool: Pool,
     private signer: TemporaryObjectSigner,
     private ttlSeconds = 900,
     private now: () => Date = () => new Date(),
+    private privateStorageProvider?: string,
   ) {}
-  async deliver(input: { commandId: string; approvedAssetVersionId: string; approvedMediaFingerprint: string }) {
+  async deliver(input: { commandId: string; approvedAssetVersionId: string; approvedMediaFingerprint: string; privateInstagram?: "image" | "reel" }) {
+    if (input.privateInstagram) return this.deliverPrivateInstagram(input, input.privateInstagram);
     const client = await this.pool.connect();
     try {
       const version = (await client.query(
@@ -51,5 +55,45 @@ export class PgApprovedMediaDelivery implements ApprovedMediaDeliveryPort {
         mediaItems, expiresAt: new Date(signedAt + seconds * 1000).toISOString(),
       };
     } finally { client.release(); }
+  }
+
+  private async deliverPrivateInstagram(
+    input: { commandId: string; approvedAssetVersionId: string; approvedMediaFingerprint: string },
+    format: "image" | "reel",
+  ) {
+    const unavailable = { failureCode: "approved-media-unavailable" as const };
+    if (!this.privateStorageProvider) return unavailable;
+    const { rows } = await this.pool.query<PrivatePublishingAssetRow>(
+      `select m.id,m.library_asset_id,m.object_key,m.kind,m.mime_type,m.size_bytes,m.checksum
+       from publish_commands c
+       join content_approvals a on a.id=c.approval_id and a.workspace_id=c.workspace_id and a.brand_id=c.brand_id
+         and a.campaign_id=c.campaign_id and a.asset_id=c.asset_id and a.version_id=c.version_id and a.version=c.version
+         and a.destination->>'channel'=c.channel and a.destination->>'accountRef'=c.account_ref
+       join content_versions v on v.id=c.version_id and v.workspace_id=c.workspace_id and v.brand_id=c.brand_id
+         and v.campaign_id=c.campaign_id and v.asset_id=c.asset_id and v.version=c.version
+       join content_assets ca on ca.id=c.asset_id and ca.workspace_id=c.workspace_id and ca.brand_id=c.brand_id
+         and ca.campaign_id=c.campaign_id and ca.current_version=c.version
+       join media_assets m on m.id=c.approved_asset_version_id and m.workspace_id=c.workspace_id and m.brand_id=c.brand_id
+         and m.status='ready' and m.kind=$5
+       where c.id=$1 and c.approved_asset_version_id=$2 and c.approved_media_fingerprint=$3
+         and c.channel='instagram' and c.content_type=$4 and c.status='dispatching'
+         and jsonb_array_length(c.media_items)=0
+         and (select count(*) from jsonb_array_elements(v.library_asset_refs) ref where ref->>'kind' in ('image','video'))=1
+         and exists (select 1 from jsonb_array_elements(v.library_asset_refs) ref
+           where ref->>'libraryAssetId'=m.library_asset_id and ref->>'kind'=m.kind and coalesce(ref->>'previewRef','')='')`,
+      [input.commandId, input.approvedAssetVersionId, input.approvedMediaFingerprint, format, format === "image" ? "image" : "video"],
+    );
+    const asset = rows[0];
+    if (!asset || privatePublishingFingerprint(asset) !== input.approvedMediaFingerprint) return unavailable;
+    const seconds = Math.max(60, Math.min(3600, Math.floor(this.ttlSeconds)));
+    const signedAt = this.now().getTime();
+    let url: string;
+    try {
+      url = await this.signer.sign({
+        storageProvider: this.privateStorageProvider, objectKey: asset.object_key, expiresInSeconds: seconds,
+      });
+    } catch { return unavailable; }
+    return { approvedAssetVersionId: asset.id, approvedMediaFingerprint: input.approvedMediaFingerprint,
+      mediaItems: [{ kind: asset.kind, url }], expiresAt: new Date(signedAt + seconds * 1000).toISOString() };
   }
 }
