@@ -88,3 +88,19 @@ describe("production carousel adaptive layout", () => {
     expect(projects.saveRenderedVersion).not.toHaveBeenCalled();
   });
 });
+
+it("reports an actionable slide-level error before producing any files", async () => {
+  const putPrivateObject = vi.fn(async () => ({ objectId: "unused" }));
+  const saveRenderedVersion = vi.fn();
+  const projects = {
+    getRenderSource: vi.fn().mockResolvedValue({
+      workspaceId: "ws-1", brandId: "brand-1", projectId: "project-1", revision: 1, version: 1,
+      style: {}, project: { ...project, slides: [project.slides[0]!, { ...project.slides[1]!, body: "A 😀 symbol" }, project.slides[2]!] },
+    }),
+    saveRenderedVersion,
+  } as unknown as PgCarouselStudioStore;
+  await expect(new CarouselRenderService(projects, { putPrivateObject }, "s3-private").render("account-1", "brand-1", "project-1", 1))
+    .rejects.toThrow(/Slide 2, body: Text contains an unsupported character \(U\+1F600\)/);
+  expect(putPrivateObject).not.toHaveBeenCalled();
+  expect(saveRenderedVersion).not.toHaveBeenCalled();
+});

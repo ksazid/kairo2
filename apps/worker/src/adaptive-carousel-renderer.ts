@@ -12,7 +12,15 @@ import {
   type RenderedCreativeArtifact,
 } from "./creative-renderer";
 
-export const ADAPTIVE_CAROUSEL_RENDERER_VERSION = "kairo-bitmap-adaptive-v3";
+export const ADAPTIVE_CAROUSEL_RENDERER_VERSION = "kairo-bitmap-adaptive-v4";
+
+/** Layout input cannot be rendered faithfully with the available bitmap glyphs. */
+export class CarouselBitmapTextError extends Error {
+  constructor(readonly slideNumber: number, readonly field: CreativeTextLayoutMetric["role"], message: string) {
+    super(message);
+    this.name = "CarouselBitmapTextError";
+  }
+}
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 type Rgb = readonly [number, number, number];
@@ -29,7 +37,7 @@ export class AdaptiveBitmapCarouselRenderer implements CarouselRendererPort {
   render(plan: CarouselPlan, theme: NormalizedCreativeRenderTheme): CreativeRenderPackage {
     const sourceFingerprint = carouselSourceFingerprint(plan, theme, this.version);
     const artifacts = plan.slides.map((slide, index) => {
-      const canvas = new Canvas(theme.width, theme.height, theme.background);
+      const canvas = new Canvas(theme.width, theme.height, theme.background, index + 1);
       const pad = Math.max(12, Math.floor(theme.width * 0.075));
       const safeBottom = theme.height - pad;
       const headScale = Math.max(2, Math.floor(theme.width / 90));
@@ -84,7 +92,7 @@ export class AdaptiveBitmapCarouselRenderer implements CarouselRendererPort {
 class Canvas {
   readonly pixels: Uint8Array;
 
-  constructor(readonly width: number, readonly height: number, background: Rgb) {
+  constructor(readonly width: number, readonly height: number, background: Rgb, private readonly slideNumber: number) {
     this.pixels = new Uint8Array(width * height * 3);
     this.fillRect(0, 0, width, height, background);
   }
@@ -125,8 +133,15 @@ class Canvas {
     maxLines: number,
     maxHeight: number,
   ): CreativeTextLayoutMetric {
-    assertRenderableText(input);
-    const fitted = fitText(input, maxWidth, preferredScale, maxLines, maxHeight);
+    const display = renderablePunctuation(input);
+    assertRenderableText(display, this.slideNumber, role);
+    let fitted: ReturnType<typeof fitText>;
+    try { fitted = fitText(display, maxWidth, preferredScale, maxLines, maxHeight); }
+    catch (error) {
+      if (error instanceof Error && /does not fit/.test(error.message))
+        throw new CarouselBitmapTextError(this.slideNumber, role, "Text does not fit. Shorten it and render again.");
+      throw error;
+    }
     let cursorY = Math.floor(y);
     for (const line of fitted.lines) {
       this.drawLine(line, Math.floor(x), cursorY, fitted.scale, color);
@@ -209,10 +224,19 @@ function wrap(input: string, maxChars: number, maxLines: number): string[] | nul
   return lines.length ? lines : [""];
 }
 
-function assertRenderableText(input: string): void {
+// Render glyph equivalents; never rewrite persisted copy, citations, or the approval fingerprint input.
+function renderablePunctuation(input: string): string {
+  return input.replace(/[‘’]/gu, "'").replace(/[“”]/gu, '"')
+    .replace(/[‐‑‒–—]/gu, "-").replace(/…/gu, "...").replace(/[  ]/gu, " ");
+}
+
+function assertRenderableText(input: string, slideNumber: number, role: CreativeTextLayoutMetric["role"]): void {
   for (const char of input.toUpperCase()) {
     if (/\s/u.test(char)) continue;
-    if (!GLYPHS[char]) throw new Error(`Creative text contains unsupported character: ${char}`);
+    if (!GLYPHS[char]) {
+      const codePoint = char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
+      throw new CarouselBitmapTextError(slideNumber, role, `Text contains an unsupported character (U+${codePoint}). Replace it and render again.`);
+    }
   }
 }
 
@@ -311,7 +335,7 @@ function sha256(value: Uint8Array): string {
 }
 
 const GLYPHS: Record<string, readonly string[]> = {
-  " ":["000","000","000","000","000"],"?":["110","001","010","000","010"],".":["000","000","000","000","010"],",":["000","000","000","010","100"],"!":["010","010","010","000","010"],":":["000","010","000","010","000"],";":["000","010","000","010","100"],"-":["000","000","111","000","000"],"_":["000","000","000","000","111"],"@":["010","101","111","100","011"],"/":["001","001","010","100","100"],"&":["010","101","010","101","011"],"+":["000","010","111","010","000"],"%":["101","001","010","100","101"],"#":["101","111","101","111","101"],"'":["010","010","000","000","000"],"(":["010","100","100","100","010"],")":["010","001","001","001","010"],"=":["000","111","000","111","000"],
+  '"':["101","101","000","000","000"], " ":["000","000","000","000","000"],"?":["110","001","010","000","010"],".":["000","000","000","000","010"],",":["000","000","000","010","100"],"!":["010","010","010","000","010"],":":["000","010","000","010","000"],";":["000","010","000","010","100"],"-":["000","000","111","000","000"],"_":["000","000","000","000","111"],"@":["010","101","111","100","011"],"/":["001","001","010","100","100"],"&":["010","101","010","101","011"],"+":["000","010","111","010","000"],"%":["101","001","010","100","101"],"#":["101","111","101","111","101"],"'":["010","010","000","000","000"],"(":["010","100","100","100","010"],")":["010","001","001","001","010"],"=":["000","111","000","111","000"],
   "A":["010","101","111","101","101"],"B":["110","101","110","101","110"],"C":["011","100","100","100","011"],"D":["110","101","101","101","110"],"E":["111","100","110","100","111"],"F":["111","100","110","100","100"],"G":["011","100","101","101","011"],"H":["101","101","111","101","101"],"I":["111","010","010","010","111"],"J":["001","001","001","101","010"],"K":["101","101","110","101","101"],"L":["100","100","100","100","111"],"M":["101","111","111","101","101"],"N":["101","111","111","111","101"],"O":["010","101","101","101","010"],"P":["110","101","110","100","100"],"Q":["010","101","101","111","011"],"R":["110","101","110","101","101"],"S":["011","100","010","001","110"],"T":["111","010","010","010","010"],"U":["101","101","101","101","111"],"V":["101","101","101","101","010"],"W":["101","101","111","111","101"],"X":["101","101","010","101","101"],"Y":["101","101","010","010","010"],"Z":["111","001","010","100","111"],
   "0":["111","101","101","101","111"],"1":["010","110","010","010","111"],"2":["110","001","010","100","111"],"3":["110","001","010","001","110"],"4":["101","101","111","001","001"],"5":["111","100","110","001","110"],"6":["011","100","110","101","010"],"7":["111","001","010","010","010"],"8":["010","101","010","101","010"],"9":["010","101","011","001","110"]
 };
