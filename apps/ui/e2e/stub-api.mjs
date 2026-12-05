@@ -667,11 +667,20 @@ const server = http.createServer(async (req, res) => {
   if (path.endsWith(`/campaigns/${campaign.id}/assets/${asset.id}/schedule`) && req.method === "POST") {
     const input = await body(req);
     publishingRequests.push({expectedVersion:input.expectedVersion,channelAccountId:input.channelAccountId,
-      contentType:input.contentType,scheduledFor:input.scheduledFor});
+      contentType:input.contentType,scheduledFor:input.scheduledFor,publishNowFrom:input.publishNowFrom});
     if (input.expectedVersion !== latestVersion().version || approval?.versionId !== latestVersion().id) {
       return send(res,409,{detail:"Only the exact approved content version can be published."});
     }
     const existing = commands.find(c=>c.versionId===latestVersion().id);
+    if (input.publishNowFrom) {
+      const expected = input.publishNowFrom;
+      if (input.scheduledFor || !existing || expected.commandId !== existing.id || expected.status !== existing.status ||
+          expected.scheduledFor !== existing.scheduledFor || existing.attemptCount !== 0 ||
+          !["cancelled", "scheduled"].includes(existing.status)) return send(res,409,{detail:"The original publish request changed."});
+      existing.scheduledFor = new Date().toISOString();
+      existing.status = "scheduled";
+      return send(res,200,existing);
+    }
     if (existing) return send(res,200,existing);
     const command = {
       id: "command-ai",
