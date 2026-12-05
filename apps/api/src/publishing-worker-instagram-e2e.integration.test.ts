@@ -1,11 +1,10 @@
-import { readFile } from "node:fs/promises";
+import { isolatedTestPostgres } from "./testing/isolated-postgres";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { PgApprovedMediaDelivery } from "./approved-media-delivery-postgres";
 import { CarouselRenderService } from "./carousel-render-service";
 import { PgCarouselStudioStore } from "./carousel-studio-postgres";
 import { ApprovedMediaPublishingWorker } from "@kairo/worker/publishing";
-import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectChannelAccount, createVerifiedPublishCommand } from "@kairo/domain/publishing";
 import type { ContentApproval } from "@kairo/domain/review";
@@ -21,41 +20,22 @@ import { PgPublishingRepository } from "./publishing-postgres-store";
 
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
-const url = process.env.TEST_DATABASE_URL;
+const url = process.env.KAIRO_TEST_PG_ADMIN_URL;
 const suite = url ? describe : describe.skip;
 const encryptionKey = Buffer.alloc(32, 7).toString("base64");
 const scheduledAt = "2026-08-17T04:00:00.000Z";
 
 suite("VS-63 Instagram publishing worker end-to-end", () => {
-  const pool = new Pool({ connectionString: url });
+  const { pool, setup, cleanup } = isolatedTestPostgres(url);
   const core = new PgKairoRepository(pool);
   const repo = new PgPublishingRepository(pool);
 
-  beforeAll(async () => {
-    const required = [
-      ["0001_identity_workspace_brand.sql", "accounts"],
-      ["0002_brand_brain_knowledge.sql", "knowledge_sources"],
-      ["0003_hunter_discover.sql", "public_signals"],
-      ["0004_research_angles.sql", "ideas"],
-      ["0005_campaign_content.sql", "campaigns"],
-      ["0006_content_review_approval.sql", "content_reviews"],
-      ["0007_channel_calendar_publishing.sql", "publish_commands"],
-    ] as const;
-    for (const [file, marker] of required) {
-      const exists = await pool.query<{ name: string | null }>("select to_regclass($1)::text name", [`public.${marker}`]);
-      if (!exists.rows[0]?.name) await pool.query(await readFile(new URL(`../migrations/${file}`, import.meta.url), "utf8"));
-    }
-    const rich = await pool.query("select 1 from information_schema.columns where table_name='publish_commands' and column_name='media_items'");
-    if (!rich.rows[0]) await pool.query(await readFile(new URL("../migrations/0014_instagram_rich_publishing.sql", import.meta.url), "utf8"));
-    const vault = await pool.query<{ name: string | null }>("select to_regclass('public.channel_credentials')::text name");
-    if (!vault.rows[0]?.name) await pool.query(await readFile(new URL("../migrations/0015_instagram_connection_insights.sql", import.meta.url), "utf8"));
-  });
-
+  beforeAll(setup, 30_000);
   beforeEach(async () => {
     await pool.query("truncate metric_collection_jobs,channel_oauth_candidates,channel_oauth_intents,channel_credentials,published_posts,publish_attempts,publish_commands,channel_accounts,content_approvals,content_reviews,content_versions,content_assets,campaigns,angles,claim_evidence,claims,evidence_references,research_dossiers,ideas,brand_opportunity_signals,brand_opportunities,public_signals,knowledge_source_derivations,brand_brain_field_sources,brand_brain_fields,knowledge_sources,audit_events,brands,workspace_memberships,workspaces,external_identities,accounts cascade");
   });
 
-  afterAll(() => pool.end());
+  afterAll(cleanup);
 
   it("publishes an approved carousel through encrypted credentials, Meta adapter, settlement and published_posts exactly once", async () => {
     const calls: Array<{ url: string; authorization: string | null; body: Record<string, unknown> }> = [];
