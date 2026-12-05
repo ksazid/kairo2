@@ -12,6 +12,38 @@ export class ImageGenerationUnavailableError extends Error {
   constructor() { super("AI image generation is not configured. Set OPENAI_API_KEY and private media storage to enable it."); }
 }
 
+type ProviderFailure = "authentication" | "access" | "model" | "billing" | "rate-limit" | "rejected" | "upstream";
+
+const providerFailureDetail: Record<ProviderFailure, string> = {
+  authentication: "OpenAI rejected Kairo’s API credential. Check the key on the server.",
+  access: "The OpenAI project does not have permission to generate images. Check its image model access and organization verification.",
+  model: "The configured OpenAI image model was not found or is not available to this project.",
+  billing: "The OpenAI project has no available API quota. Check API billing and usage limits.",
+  "rate-limit": "OpenAI is limiting image requests. Wait before trying again.",
+  rejected: "OpenAI rejected the image request. Check the model configuration or try a simpler prompt.",
+  upstream: "Kairo could not generate the image. Try again.",
+};
+
+export class ImageProviderFailure extends Error {
+  constructor(readonly kind: ProviderFailure, readonly providerStatus: number) {
+    super(providerFailureDetail[kind]);
+  }
+}
+
+async function providerFailure(response: Response): Promise<ImageProviderFailure> {
+  const status = response.status;
+  if (status === 401) return new ImageProviderFailure("authentication", status);
+  if (status === 403) return new ImageProviderFailure("access", status);
+  if (status === 404) return new ImageProviderFailure("model", status);
+  if (status === 402) return new ImageProviderFailure("billing", status);
+  if (status === 429) {
+    const body = await response.json().catch(() => undefined) as { error?: { code?: unknown } } | undefined;
+    const code = body?.error?.code;
+    return new ImageProviderFailure(code === "insufficient_quota" || code === "billing_hard_limit_reached" ? "billing" : "rate-limit", status);
+  }
+  return new ImageProviderFailure(status === 400 || status === 422 ? "rejected" : "upstream", status);
+}
+
 export class OpenAIImageGenerator implements ImageGenerationPort {
   constructor(
     private readonly apiKey: string,
@@ -30,7 +62,7 @@ export class OpenAIImageGenerator implements ImageGenerationPort {
       headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json" },
       body: JSON.stringify({ model: this.model, prompt: text, n: 1, size: "1024x1024", quality: "medium", output_format: "png" }),
     });
-    if (!response.ok) throw new Error(`Image generation provider returned ${response.status}`);
+    if (!response.ok) throw await providerFailure(response);
     const payload = await response.json() as { data?: Array<{ b64_json?: string }> };
     const encoded = payload.data?.[0]?.b64_json;
     if (typeof encoded !== "string" || !encoded || encoded.length > 36_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {

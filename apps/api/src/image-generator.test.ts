@@ -25,6 +25,29 @@ describe("OpenAIImageGenerator", () => {
     await expect(generator.generate("a scene")).rejects.toThrow(/unsupported image/);
     expect(imageGeneratorFromEnv({})).toBeUndefined();
   });
+
+  it.each([
+    [401, "invalid_api_key", "authentication"],
+    [403, "unknown", "access"],
+    [404, "model_not_found", "model"],
+    [429, "insufficient_quota", "billing"],
+    [429, "billing_hard_limit_reached", "billing"],
+    [429, "rate_limit_exceeded", "rate-limit"],
+    [400, "unknown", "rejected"],
+    [503, "upstream_busy", "upstream"],
+  ])("returns a safe reason for provider HTTP %d (%s)", async (status, code, kind) => {
+    const secret = "sensitive-redaction-fixture";
+    const generator = new OpenAIImageGenerator(secret, "test-image-model", async () =>
+      Response.json({ error: { code, message: secret } }, { status }));
+    try {
+      await generator.generate("A calm coastal scene");
+      throw new Error("expected a provider failure");
+    } catch (error) {
+      expect(error).toMatchObject({ kind, providerStatus: status });
+      expect(String(error)).not.toContain(secret);
+      expect(JSON.stringify(error)).not.toContain(secret);
+    }
+  });
 });
 
 it("builds an editorial prompt without treating the image as an exact branded product photo", () => {

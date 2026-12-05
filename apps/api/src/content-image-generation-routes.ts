@@ -4,7 +4,7 @@ import { ContentAssetSelectionService, type CampaignRepository } from "@kairo/do
 import type { ContentAssetLibraryRepository } from "@kairo/domain/content-asset-library";
 import type { IdentityVerifier } from "./auth";
 import type { HomeMediaService } from "./home-media";
-import { imagePrompt, type ImageGenerationPort } from "./image-generator";
+import { imagePrompt, ImageProviderFailure, type ImageGenerationPort } from "./image-generator";
 
 export function registerContentImageGenerationRoutes(app: FastifyInstance, deps: {
   coreStore: KairoRepository;
@@ -46,8 +46,13 @@ export function registerContentImageGenerationRoutes(app: FastifyInstance, deps:
           objective: detail.campaign.objective,
           caption: captionFrom(parent.content),
         }));
-      } catch {
-        return reply.status(502).send({ type: "about:blank", title: "Image generation failed", status: 502, detail: "Kairo could not generate the image. Try again.", code: "image_generation_failed", correlationId: request.id });
+      } catch (error) {
+        const provider = error instanceof ImageProviderFailure ? error : undefined;
+        // Never log provider payloads, transport errors or credential-bearing request headers.
+        request.log.warn({ imageGenerationFailure: provider?.kind ?? "unclassified", providerStatus: provider?.providerStatus }, "Image generation failed");
+        return reply.status(502).send({ type: "about:blank", title: "Image generation failed", status: 502,
+          detail: provider?.message ?? "Kairo could not generate the image. Try again.",
+          code: provider ? `image_generation_${provider.kind.replace("-", "_")}` : "image_generation_failed", correlationId: request.id });
       }
       const media = await deps.homeMedia.saveGeneratedImage(account.id, detail.campaign.workspaceId, brand.id, {
         name: generatedName(entry.asset.topic), mimeType: generated.mimeType, bytes: generated.bytes,
