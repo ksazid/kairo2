@@ -72,12 +72,14 @@ let manualDraftRequests = [];
 
 const teamFixtureCode = "Q".repeat(43);
 let teamMemberOnly = false;
+let sandboxBilling = "off";
 let teamInvitations = [];
 let alertPrefs = { approvalRequired: true, publishingFailed: true, connectionRequired: true };
 
 function resetState() {
   brands.splice(1);
   teamMemberOnly = false;
+  sandboxBilling = "off";
   teamInvitations = [];
   alertPrefs = { approvalRequired: true, publishingFailed: true, connectionRequired: true };
   for (const item of baseOpportunities) opportunityStatus.set(item.id, item.status);
@@ -349,6 +351,21 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
 
+  if (path === "/__e2e/sandbox-billing" && req.method === "POST") {
+    const {state} = await body(req);
+    if (["off","none","active","past_due","canceled"].includes(state)) sandboxBilling=state;
+    return send(res,200,{ok:true});
+  }
+  if (path === "/api/v1/workspaces/ws-1/sandbox-billing" && req.method === "GET") return send(res,200,{
+    mode:sandboxBilling==="off" ? "off":"sandbox",status:sandboxBilling==="off" ? "unavailable":sandboxBilling,
+    paidThrough:sandboxBilling==="active" ? "2099-12-10T00:00:00Z":null,testEntitlement:sandboxBilling==="active",
+    checkoutAvailable:["none","pending","canceled"].includes(sandboxBilling),portalAvailable:["active","past_due"].includes(sandboxBilling),
+    cancelAtPeriodEnd:false
+  });
+  if (path === "/api/v1/workspaces/ws-1/sandbox-billing/checkout" && req.method === "POST") {
+    sandboxBilling="pending";
+    return send(res,409,{detail:"Waiting for the payment provider to confirm this test checkout."});
+  }
   if (path === "/__e2e/team-member" && req.method === "POST") { teamMemberOnly = true; return send(res,200,{ok:true}); }
   if (path === "/api/v1/workspaces/ws-1/team" && req.method === "GET") return send(res, 200, {
     role: teamMemberOnly ? "member" : "owner", members: [{ accountId:"acct-1", displayName:"Kairo E2E",role:teamMemberOnly?"member":"owner",self:true }],

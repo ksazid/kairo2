@@ -137,10 +137,11 @@ export class WorkspaceControls {
       const blocked = await client.query(
         `select 1 from brands where workspace_id=$1 union all
          select 1 from workspace_memberships where workspace_id=$1 and account_id<>$2 and active union all
-         select 1 from workspace_invites where workspace_id=$1 and accepted_at is null and revoked_at is null and expires_at>now() limit 1`,
+         select 1 from workspace_invites where workspace_id=$1 and accepted_at is null and revoked_at is null and expires_at>now() union all
+         select 1 from workspace_sandbox_subscriptions where workspace_id=$1 limit 1`,
         [workspaceId,accountId],
       );
-      if (blocked.rowCount) throw new ConcurrencyConflictError("Only an empty workspace with no Brands, other active members, or pending invitations can be deleted here.");
+      if (blocked.rowCount) throw new ConcurrencyConflictError("Only an empty workspace with no Brands, other active members, pending invitations, or billing records can be deleted here.");
       await client.query("delete from workspaces where id=$1",[workspaceId]);
       await client.query("insert into audit_events(id,account_id,event_type,subject_id) values($1,$2,'empty_workspace.deleted',$3)",[randomUUID(),accountId,workspaceId]);
     });
