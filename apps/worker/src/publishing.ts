@@ -9,7 +9,7 @@ export interface PublishingAdapter{readonly channel:Exclude<PublishChannel,"manu
 export interface PublishingExecutor{execute(job:PublishingJob):Promise<ProviderPublishResult>}
 export class DeterministicPublishingWorker{constructor(private adapters:PublishingAdapter[]){}async execute(job:PublishingJob):Promise<ProviderPublishResult>{if(job.channel==="manual")return{status:"manual-required",reason:"Manual destination selected"};const adapter=this.adapters.find(x=>x.channel===job.channel&&x.supports(job));if(!adapter)return{status:"manual-required",reason:`${job.channel} ${job.contentType} publishing is unavailable`};return adapter.publish(job)}}
 export interface ApprovedMediaDeliveryPort {
-  deliver(input: { commandId: string; approvedAssetVersionId: string; approvedMediaFingerprint: string }): Promise<
+  deliver(input: { commandId: string; approvedAssetVersionId: string; approvedMediaFingerprint: string; privateInstagram?: "image" | "reel" }): Promise<
     | { approvedAssetVersionId: string; approvedMediaFingerprint: string; mediaItems: PublishMediaItem[]; expiresAt: string }
     | { failureCode: "approved-media-unavailable" | "carousel-jpeg-rerender-required" }
   >;
@@ -21,12 +21,14 @@ export class ApprovedMediaPublishingWorker {
     private now: () => Date = () => new Date(),
   ) {}
   async execute(job: PublishingJob): Promise<ProviderPublishResult> {
-    if (job.contentType !== "carousel") return this.publishing.execute(job);
+    const privateInstagram = job.channel === "instagram" && (job.contentType === "image" || job.contentType === "reel") &&
+      job.approvedAssetVersionId && job.approvedAssetVersionId !== job.versionId && !job.mediaItems?.length && !job.mediaUrls.length ? job.contentType : undefined;
+    if (job.contentType !== "carousel" && !privateInstagram) return this.publishing.execute(job);
     if (!this.delivery) return { status: "failed", failureCode: "approved-media-delivery-unavailable", retryable: false };
     if (!job.versionId || !job.approvedAssetVersionId || !job.approvedMediaFingerprint)
       return { status: "failed", failureCode: "approved-media-unavailable", retryable: false };
     const version = job.approvedAssetVersionId, fingerprint = job.approvedMediaFingerprint;
-    const delivered = await this.delivery.deliver({ commandId: job.commandId, approvedAssetVersionId: version, approvedMediaFingerprint: fingerprint });
+    const delivered = await this.delivery.deliver({ commandId: job.commandId, approvedAssetVersionId: version, approvedMediaFingerprint: fingerprint, ...(privateInstagram ? { privateInstagram } : {}) });
     if ("failureCode" in delivered) return { status: "failed", failureCode: delivered.failureCode, retryable: false };
     if (delivered.approvedAssetVersionId !== version || delivered.approvedMediaFingerprint !== fingerprint)
       return { status: "failed", failureCode: "approved-media-mismatch", retryable: false };
@@ -35,6 +37,8 @@ export class ApprovedMediaPublishingWorker {
       return { status: "failed", failureCode: "publishing-url-expired", retryable: true };
     if (!Array.isArray(delivered.mediaItems) || !delivered.mediaItems.length)
       return { status: "failed", failureCode: "approved-media-unavailable", retryable: false };
+    if (privateInstagram && (delivered.mediaItems.length !== 1 || delivered.mediaItems[0]?.kind !== (privateInstagram === "image" ? "image" : "video")))
+      return { status: "failed", failureCode: "approved-media-mismatch", retryable: false };
     return this.publishing.execute({ ...job, mediaItems: delivered.mediaItems, mediaUrls: delivered.mediaItems.map(item => item.url) });
   }
 }

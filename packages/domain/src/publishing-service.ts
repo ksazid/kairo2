@@ -10,6 +10,7 @@ import {
   cancelPublishCommand,
   connectChannelAccount,
   createPublishCommand,
+  createPrivateInstagramPublishCommand,
   createVerifiedPublishCommand,
   createPublishedPost,
   reconcilePublishAttempt,
@@ -21,6 +22,7 @@ import {
   type PublishCommand,
   type PublishContentType,
   type PublishMediaItem,
+  type PrivatePublishingMedia,
   type PublishOptions,
   type PublishStatus,
   type PublishedPost,
@@ -29,6 +31,7 @@ import {
 
 export interface PublishingRepository {
   resumeInstagramPublish?(accountId: string, command: PublishCommand, at: string): Promise<PublishCommand>;
+  bindPrivateMedia?(accountId: string, brandId: string, libraryAssetId: string): Promise<PrivatePublishingMedia>;
   resolvePrivateMedia?(accountId: string, brandId: string, ids: string[], scheduledFor: string): Promise<PublishMediaItem[]>;
   saveChannelAccount(accountId: string, channel: ChannelAccount): Promise<ChannelAccount>;
   getChannelAccount(accountId: string, brandId: string, id: string): Promise<ChannelAccount | null>;
@@ -145,6 +148,16 @@ export class PublishingService {
       throw new ResourceNotFoundError("Approved rendered media not found for Content Asset");
     }
     const privateRefs = (version.libraryAssetRefs ?? []).filter(item => (item.kind === "image" || item.kind === "video") && !item.previewRef);
+    if (channel.channel === "instagram" && (request.contentType === "image" || request.contentType === "reel") && privateRefs.length) {
+      const attachedMedia = (version.libraryAssetRefs ?? []).filter(item => item.kind === "image" || item.kind === "video");
+      if (attachedMedia.length !== 1 || input.mediaItems?.length || !this.publishing.bindPrivateMedia)
+        throw new DomainValidationError("Instagram publishing requires exactly one attached approved private asset.");
+      const binding = await this.publishing.bindPrivateMedia(accountId, brandId, privateRefs[0]!.libraryAssetId);
+      return this.publishing.saveCommand(accountId, createPrivateInstagramPublishCommand({
+        id: randomUUID(), approval, currentVersionId: version.id, channelAccount: channel,
+        contentType: request.contentType, options: request.options, scheduledFor: request.scheduledFor, createdAt,
+      }, binding));
+    }
     const privateMedia = !input.mediaItems && privateRefs.length && this.publishing.resolvePrivateMedia
       ? await this.publishing.resolvePrivateMedia(accountId, brandId, privateRefs.map(item => item.libraryAssetId), request.scheduledFor) : [];
     const mediaItems = input.mediaItems ?? [...privateMedia, ...(version.libraryAssetRefs ?? [])
@@ -248,6 +261,23 @@ export class PublishingService {
     } else {
       const refs = (version.libraryAssetRefs ?? []).filter(item => item.kind === "image" || item.kind === "video");
       const privateRefs = refs.filter(item => !item.previewRef);
+      if (before.channel === "instagram" && (before.contentType === "image" || before.contentType === "reel") && privateRefs.length) {
+        if (refs.length !== 1 || !this.publishing.bindPrivateMedia)
+          throw new DomainValidationError("Instagram publishing requires exactly one attached approved private asset.");
+        const id = privateRefs[0]!.libraryAssetId;
+        const binding = await this.publishing.bindPrivateMedia(accountId, brandId, id);
+        if (before.approvedAssetVersionId && before.approvedAssetVersionId !== before.versionId && !before.mediaItems?.length) {
+          if (before.approvedAssetVersionId !== binding.assetId || before.approvedMediaFingerprint !== binding.fingerprint)
+            throw new ConcurrencyConflictError("The original media does not match this approved version. Review the media before scheduling.");
+        } else {
+          // A legacy schedule kept a signed URL rather than an ID. Verify object identity before upgrading it.
+          const fresh = await this.publishing.resolvePrivateMedia?.(accountId, brandId, [id], new Date(this.now().getTime() + 5_000).toISOString());
+          if (before.mediaItems?.length !== 1 || fresh?.length !== 1 || !samePrivateObject(before.mediaItems[0], fresh[0]!))
+            throw new ConcurrencyConflictError("The original media does not match this approved version. Review the media before scheduling.");
+        }
+        after = createPrivateInstagramPublishCommand({ ...commandInput, mediaItems: [] }, binding);
+        return this.publishing.rescheduleCommand(accountId, before, after);
+      }
       if (privateRefs.length > 0) {
         if (!this.publishing.resolvePrivateMedia) throw new DomainValidationError("Private media is unavailable for rescheduling.");
         const fresh = await this.publishing.resolvePrivateMedia(accountId, brandId, privateRefs.map(ref => ref.libraryAssetId), nextTime);
@@ -261,6 +291,9 @@ export class PublishingService {
         commandInput.mediaItems = [...fresh, ...publicRefs];
       } else if (before.mediaItems?.some(item => new URL(item.url).searchParams.has("X-Amz-Signature"))) {
         throw new DomainValidationError("Kairo cannot renew this media link. Review and attach it again before scheduling.");
+      }
+      if (before.channel === "instagram" && before.approvedAssetVersionId && before.approvedAssetVersionId !== before.versionId && !before.mediaItems?.length) {
+        throw new ConcurrencyConflictError("The original media does not match this approved version. Review the media before scheduling.");
       }
       after = createPublishCommand(commandInput);
     }
