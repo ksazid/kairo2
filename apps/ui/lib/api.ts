@@ -406,7 +406,7 @@ export async function approveContentVersion(brandId: string, campaignId: string,
   return bodyOrError<ContentReviewStatusView["approval"]>(await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/campaigns/${encodeURIComponent(campaignId)}/assets/${encodeURIComponent(assetId)}/approve`, { method: "POST", body: JSON.stringify({ expectedVersion: input.expectedVersion, destination: { channel: input.destination.channel, accountRef: input.destination.accountRef } }) }), "Kairo could not approve this content version.");
 }
 
-export async function scheduleContentVersion(brandId: string, campaignId: string, assetId: string, input: { channelAccountId: string; contentType: PublishingFormat; scheduledFor?: string; expectedVersion: number }) {
+export async function scheduleContentVersion(brandId: string, campaignId: string, assetId: string, input: { channelAccountId: string; contentType: PublishingFormat; scheduledFor?: string; expectedVersion: number; publishNowFrom?: { commandId: string; scheduledFor: string; status: "scheduled" | "cancelled" } }) {
   const token = await accessToken();
   if (!token) throw new Error("Sign in to publish or schedule this content.");
   return bodyOrError<PublishCommandView>(await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/campaigns/${encodeURIComponent(campaignId)}/assets/${encodeURIComponent(assetId)}/schedule`, { method: "POST", body: JSON.stringify(input) }), "Kairo could not queue this content.");

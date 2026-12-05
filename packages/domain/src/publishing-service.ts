@@ -109,7 +109,7 @@ export class PublishingService {
     brandId: string,
     campaignId: string,
     assetId: string,
-    input: { channelAccountId: string; contentType: PublishContentType; mediaItems?: PublishMediaItem[]; options?: PublishOptions; scheduledFor?: string; expectedVersion?: number },
+    input: { channelAccountId: string; contentType: PublishContentType; mediaItems?: PublishMediaItem[]; options?: PublishOptions; scheduledFor?: string; expectedVersion?: number; publishNowFrom?: { commandId: string; scheduledFor: string; status: "scheduled" | "cancelled" } },
   ) {
     const detail = await this.campaigns.getCampaign(accountId, brandId, campaignId);
     if (!detail) throw new ResourceNotFoundError("Campaign not found");
@@ -131,6 +131,20 @@ export class PublishingService {
     const immediate = input.scheduledFor === undefined;
     const request = { ...input, scheduledFor: input.scheduledFor ?? createdAt };
     const existing = await this.publishing.getCommandByApproval(accountId, brandId, approval.id);
+    if (input.publishNowFrom !== undefined) {
+      const expected = input.publishNowFrom;
+      const previousTime = calendarTimestamp(expected?.scheduledFor);
+      if (!immediate || input.expectedVersion === undefined || !existing ||
+          expected.commandId !== existing.id || existing.assetId !== assetId || existing.campaignId !== campaignId ||
+          existing.versionId !== version.id || existing.channelAccountId !== channel.id ||
+          !["scheduled", "cancelled"].includes(expected.status) || expected.status !== existing.status ||
+          existing.attemptCount !== 0 || existing.providerPublishId || existing.publishedUrl || existing.metaContainerId ||
+          (existing.status === "scheduled" && Date.parse(existing.scheduledFor) <= Date.parse(createdAt)) ||
+          !sameScheduleRequest(existing, { ...request, options: input.options ?? existing.options, scheduledFor: previousTime })) {
+        throw new ConcurrencyConflictError("The original publish request changed or is already due. Refresh before publishing.");
+      }
+      return this.moveUnsentCommand(accountId, brandId, existing, createdAt);
+    }
     if (existing) {
       if (existing.status === "cancelled") throw new ConcurrencyConflictError("This schedule was cancelled. Open Calendar to choose a new time.");
       const comparable = immediate && Date.parse(existing.scheduledFor) === Date.parse(existing.createdAt)
@@ -232,6 +246,10 @@ export class PublishingService {
     if (before.status !== input.expectedStatus || Date.parse(before.scheduledFor) !== Date.parse(previousTime) || before.attemptCount !== 0) {
       throw new ConcurrencyConflictError("Schedule changed or was already dispatched. Refresh Calendar.");
     }
+    return this.moveUnsentCommand(accountId, brandId, before, nextTime);
+  }
+
+  private async moveUnsentCommand(accountId: string, brandId: string, before: PublishCommand, nextTime: string) {
     const detail = await this.campaigns.getCampaign(accountId, brandId, before.campaignId);
     const entry = detail?.assets.find(x => x.asset.id === before.assetId);
     const version = entry?.versions.at(-1);

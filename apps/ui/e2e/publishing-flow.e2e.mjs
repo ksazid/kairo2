@@ -91,6 +91,38 @@ test("Content Preview schedules in the same explicitly selected zone as Calendar
   await expect(page.getByText("2099-12-10 00:20 (Europe/Malta)", { exact: true })).toBeVisible();
 });
 
+for (const original of ["scheduled", "cancelled"]) {
+  test(`Publish now moves one exact ${original} request without creating a duplicate`, async ({ page, request }) => {
+    await approveOpportunity(page);
+    const controls = page.getByRole("region", { name: "Approval actions" });
+    await page.getByLabel("Publishing time", { exact: true }).fill("2099-12-10T18:00");
+    await controls.getByRole("button", { name: "Schedule", exact: true }).click();
+    await expect(controls.getByRole("button", { name: "Scheduled", exact: true })).toBeVisible();
+    if (original === "cancelled") {
+      expect((await request.post(`${stubUrl}/__e2e/publish-state`, { data: { status: original } })).ok()).toBe(true);
+      await page.reload();
+      await expect(controls.getByText("Publishing cancelled", { exact: true })).toBeVisible();
+    }
+    const proof = async () => (await request.get(`${stubUrl}/__e2e/publish-state`)).json();
+    const [before] = (await proof()).commands;
+    page.once("dialog", dialog => dialog.accept());
+    const posted = page.waitForResponse(response => response.url().endsWith("/api/content/action") &&
+      response.request().postDataJSON()?.action === "publish-now");
+    await controls.getByRole("button", { name: "Publish now", exact: true }).click();
+    const response = await posted;
+    expect(response.ok()).toBe(true);
+    expect(response.request().postDataJSON()).toMatchObject({
+      publishNowFrom: { commandId: before.id, scheduledFor: before.scheduledFor, status: original }
+    });
+    expect(response.request().postDataJSON()).not.toHaveProperty("scheduledFor");
+    await expect(controls.getByRole("button", { name: "Publish now", exact: true })).toHaveCount(0);
+    const after = await proof();
+    expect(after.commands).toMatchObject([{ id: before.id, versionId: before.versionId, status: "scheduled" }]);
+    expect(Date.parse(after.commands[0].scheduledFor)).toBeLessThan(Date.parse(before.scheduledFor));
+    expect(after.requests.filter(item => item.publishNowFrom)).toHaveLength(1);
+  });
+}
+
 for (const status of ["published", "failed"]) {
   test(`Content Preview reads a delayed ${status} receipt without reloading or publishing twice`, async ({ page, request }) => {
     await approveOpportunity(page);

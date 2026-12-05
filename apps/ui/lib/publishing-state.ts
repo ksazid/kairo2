@@ -54,6 +54,9 @@ export function reconcilePublishCommand(
   const attempt = current.attemptCount ?? 0;
   const nextAttempt = incoming.attemptCount ?? 0;
   if (nextAttempt < attempt) return current;
+  // A refresh started before Publish now may still carry the old, cancelled slot.
+  if (current.status === "scheduled" && incoming.status === "cancelled" &&
+      Date.parse(current.scheduledFor) !== Date.parse(incoming.scheduledFor)) return current;
   if (nextAttempt === attempt && incoming.status !== "published") {
     if (["failed", "cancelled", "manual-required"].includes(current.status)) return current;
     if (current.status === "unknown" && ["scheduled", "dispatching"].includes(incoming.status)) return current;

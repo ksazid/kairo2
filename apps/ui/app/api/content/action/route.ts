@@ -84,7 +84,19 @@ export async function POST(request: Request) {
       if (!account.capabilities.includes(publishingCapabilityFor(contentType))) return problem(`${account.displayName} does not allow this publishing format.`);
       const scheduledFor = action === "schedule" ? timestamp(body?.scheduledFor) : undefined;
       if (action === "schedule" && (!scheduledFor || Date.parse(scheduledFor) <= Date.now())) return problem("Choose a future publishing time.");
-      const command = await scheduleContentVersion(brandId, campaignId, assetId, { channelAccountId: account.id, contentType, expectedVersion, ...(scheduledFor ? { scheduledFor } : {}) });
+      const previous = body?.publishNowFrom as { commandId?: unknown; scheduledFor?: unknown; status?: unknown } | undefined;
+      let publishNowFrom: Parameters<typeof scheduleContentVersion>[3]["publishNowFrom"];
+      if (previous !== undefined) {
+        const commandId = text(previous?.commandId, 200);
+        const originalTime = timestamp(previous?.scheduledFor);
+        const status = previous?.status;
+        if (action !== "publish-now" || !commandId || !originalTime || (status !== "scheduled" && status !== "cancelled")) {
+          return problem("The exact unsent publish request is required.");
+        }
+        publishNowFrom = { commandId, scheduledFor: originalTime, status };
+      }
+      const command = await scheduleContentVersion(brandId, campaignId, assetId, { channelAccountId: account.id, contentType, expectedVersion,
+        ...(scheduledFor ? { scheduledFor } : {}), ...(publishNowFrom ? { publishNowFrom } : {}) });
       if (action === "publish-now") return NextResponse.json({ message: command.status === "scheduled" ? "Queued for immediate publishing. Kairo will show the result here." : "This content already has a publishing result.", command });
       return NextResponse.json({ message: `Scheduled for ${new Date(command.scheduledFor).toLocaleString("en", { timeZone: "UTC" })} UTC.`, command });
     }

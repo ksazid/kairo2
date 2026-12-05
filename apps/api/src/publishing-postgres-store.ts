@@ -254,6 +254,9 @@ export class PgPublishingRepository implements PublishingRepository {
              media_items=$8::jsonb, approved_media_fingerprint=$9, approved_asset_version_id=$10, next_attempt_at=null
            where c.workspace_id=$1 and c.brand_id=$2 and c.id=$3 and c.version_id=$4
              and c.scheduled_for=$5 and c.status=$6 and c.attempt_count=0 and c.lease_owner is null
+             and c.meta_container_id is null and c.provider_publish_id is null and c.published_url is null
+             and not exists (select 1 from publish_attempts t where t.command_id=c.id)
+             and not exists (select 1 from published_posts p where p.workspace_id=c.workspace_id and p.brand_id=c.brand_id and p.asset_id=c.asset_id and p.version_id=c.version_id)
              and c.approved_asset_version_id is not distinct from $11 and c.approved_media_fingerprint is not distinct from $12
              and exists (select 1 from content_assets a where a.workspace_id=c.workspace_id and a.brand_id=c.brand_id and a.id=c.asset_id and a.current_version=c.version)
              and exists (select 1 from channel_accounts a where a.id=c.channel_account_id and a.status='connected' and a.capabilities ? ('publish-' || c.content_type))

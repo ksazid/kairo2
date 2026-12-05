@@ -305,7 +305,14 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
       expect(await runner.runOnce()).toBe(false);
       await service.reschedule(userId, brandId, command.id, { scheduledFor: finalSlot, expectedScheduledFor: secondSlot, expectedStatus: "cancelled" });
       expect(signer.sign).not.toHaveBeenCalled();
-      now = new Date(finalSlot);
+      expect(await runner.runOnce()).toBe(false);
+      const direct = { channelAccountId: command.channelAccountId, contentType: format, expectedVersion: command.version,
+        publishNowFrom: { commandId: command.id, scheduledFor: finalSlot, status: "scheduled" as const } };
+      expect(await service.schedule(userId, brandId, command.campaignId, command.assetId, direct)).toMatchObject({
+        id: command.id, versionId: command.versionId, approvedAssetVersionId: command.approvedAssetVersionId,
+        scheduledFor: now.toISOString(), status: "scheduled", attemptCount: 0,
+      });
+      await expect(service.schedule(userId, brandId, command.campaignId, command.assetId, direct)).rejects.toThrow("original publish request changed");
       expect(await runner.runOnce()).toBe(true);
       expect(await runner.runOnce()).toBe(false);
       expect(signer.sign).toHaveBeenCalledExactlyOnceWith({ storageProvider: "s3-private", objectKey, expiresInSeconds: 900 });

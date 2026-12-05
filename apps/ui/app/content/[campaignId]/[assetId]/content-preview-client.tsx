@@ -394,10 +394,16 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     setNotice("Preview scheduled for the next available slot.");
   }
 
+  const previousForPublishNow = publishCommand?.id && publishCommand.attemptCount === 0 &&
+    (publishCommand.status === "cancelled" || (publishCommand.status === "scheduled" && Date.parse(publishCommand.scheduledFor) > Date.now()))
+    ? { commandId: publishCommand.id, scheduledFor: publishCommand.scheduledFor, status: publishCommand.status } : undefined;
+  const canPublishNow = authenticated && approved && !linkedPost && (!publishingLocked || Boolean(previousForPublishNow));
+
   function publishNow() {
-    if (!approved || publishingLocked || !authenticated || !actionContext?.approvedAccountId) return;
+    if (!canPublishNow || !actionContext?.approvedAccountId) return;
     if (!window.confirm(`Publish this approved version to ${identity} now?`)) return;
-    run("publish-now", { channelAccountId: actionContext.approvedAccountId });
+    run("publish-now", { channelAccountId: actionContext.approvedAccountId,
+      ...(previousForPublishNow ? { publishNowFrom: previousForPublishNow } : {}) });
   }
 
   async function openMediaLibrary() {
@@ -517,6 +523,6 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       if (publishCommand?.id && window.confirm(`Retry the exact approved carousel once on ${identity}?`)) {
         void run("resume-instagram-carousel", { commandId: publishCommand.id });
       }
-    }}><Send/>Retry approved carousel</button> : null}{authenticated && !approved && reviewStatus !== "passed" ? <button type="button" disabled={pending || serverAdvanced || copyChanged || Boolean(linkedPost)} onClick={() => run("review")}><Sparkles/>{reviewStatus === "revision-required" ? "Check again" : "Check readiness"}</button> : null}{authenticated && !approved && actionContext && actionContext.eligibleAccounts.length > 1 ? <select aria-label="Publishing destination" value={accountId} disabled={pending} onChange={(event) => setAccountId(event.target.value)}>{actionContext.eligibleAccounts.map((account) => <option key={account.id} value={account.id}>{account.displayName}</option>)}</select> : null}<button className="approve" type="button" disabled={pending || serverAdvanced || approved || Boolean(linkedPost) || (authenticated && (reviewStatus !== "passed" || !accountId || copyChanged))} onClick={approve}>{approved ? <Check/> : <Lock/>}{approved ? "Approved & Locked" : "Approve & Lock"}</button>{authenticated && approved && !publishingLocked && !linkedPost ? <label className="content-publishing-time">Publishing time ({publishingZone ?? "loading time zone"})<input aria-label="Publishing time" type="datetime-local" value={scheduledFor} disabled={pending || !publishingZone} onChange={(event) => setScheduledFor(event.target.value)}/></label> : null}{authenticated && approved && !publishingLocked && !linkedPost ? <button type="button" disabled={pending || !actionContext?.approvedAccountId} onClick={publishNow}><Send/>Publish now</button> : null}<button type="button" disabled={pending || !approved || publishingLocked || Boolean(linkedPost) || (authenticated && !actionContext?.approvedAccountId)} onClick={schedule}><CalendarDays/>{scheduled ? "Scheduled" : "Schedule"}</button></div></section>
+    }}><Send/>Retry approved carousel</button> : null}{authenticated && !approved && reviewStatus !== "passed" ? <button type="button" disabled={pending || serverAdvanced || copyChanged || Boolean(linkedPost)} onClick={() => run("review")}><Sparkles/>{reviewStatus === "revision-required" ? "Check again" : "Check readiness"}</button> : null}{authenticated && !approved && actionContext && actionContext.eligibleAccounts.length > 1 ? <select aria-label="Publishing destination" value={accountId} disabled={pending} onChange={(event) => setAccountId(event.target.value)}>{actionContext.eligibleAccounts.map((account) => <option key={account.id} value={account.id}>{account.displayName}</option>)}</select> : null}<button className="approve" type="button" disabled={pending || serverAdvanced || approved || Boolean(linkedPost) || (authenticated && (reviewStatus !== "passed" || !accountId || copyChanged))} onClick={approve}>{approved ? <Check/> : <Lock/>}{approved ? "Approved & Locked" : "Approve & Lock"}</button>{authenticated && approved && !publishingLocked && !linkedPost ? <label className="content-publishing-time">Publishing time ({publishingZone ?? "loading time zone"})<input aria-label="Publishing time" type="datetime-local" value={scheduledFor} disabled={pending || !publishingZone} onChange={(event) => setScheduledFor(event.target.value)}/></label> : null}{canPublishNow ? <button type="button" disabled={pending || !actionContext?.approvedAccountId} onClick={publishNow}><Send/>Publish now</button> : null}<button type="button" disabled={pending || !approved || publishingLocked || Boolean(linkedPost) || (authenticated && !actionContext?.approvedAccountId)} onClick={schedule}><CalendarDays/>{scheduled ? "Scheduled" : "Schedule"}</button></div></section>
   </>;
 }

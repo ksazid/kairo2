@@ -102,6 +102,15 @@ describe("PublishingService", () => {
       scheduledFor: "2026-08-14T12:00:00Z", expectedScheduledFor: moved.scheduledFor, expectedStatus: "cancelled",
     });
     expect(repo.commands.size).toBe(1);
+    const reCancelled = await service.cancel("human-1", "brand-1", command.id, "2026-08-14T12:00:00Z");
+    const direct = { channelAccountId: account.id, contentType: "text" as const, expectedVersion: 2,
+      publishNowFrom: { commandId: command.id, scheduledFor: reCancelled.scheduledFor, status: "cancelled" as const } };
+    await expect(service.schedule("human-1", "brand-1", "campaign-1", "asset-1", { ...direct, publishNowFrom: { ...direct.publishNowFrom, commandId: "other" } })).rejects.toThrow("original publish request changed");
+    const immediateMoved = await service.schedule("human-1", "brand-1", "campaign-1", "asset-1", direct);
+    expect(immediateMoved).toMatchObject({ id: command.id, approvalId: command.approvalId, versionId: command.versionId,
+      scheduledFor: "2026-08-14T10:00:00.000Z", status: "scheduled", attemptCount: 0 });
+    await expect(service.schedule("human-1", "brand-1", "campaign-1", "asset-1", direct)).rejects.toThrow("original publish request changed");
+    expect(repo.commands.size).toBe(1);
     await service.begin("human-1", "brand-1", command.id);
     const completed = await service.reconcile("human-1", "brand-1", command.id, { outcome: "published", externalPostId: "urn:li:share:1" });
     expect(completed).toMatchObject({ status: "published", attemptCount: 1 });
