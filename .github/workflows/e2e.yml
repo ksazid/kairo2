@@ -75,8 +75,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm install --no-save --package-lock=false @playwright/test@1.55.0
       - run: npx playwright install --with-deps webkit
-      - name: Run mobile WebKit fixture checks
-        run: npm run e2e:kairo -- mobile-avatar.e2e.mjs
+      - name: Run mobile and publishing WebKit fixture checks
+        run: npm run e2e:kairo -- mobile-avatar.e2e.mjs publishing-flow.e2e.mjs
       - name: Upload exact WebKit fixture report
         if: success()
         uses: actions/upload-artifact@v4
