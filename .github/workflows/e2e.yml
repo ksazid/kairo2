@@ -18,7 +18,7 @@ jobs:
   playwright:
     runs-on: ubuntu-24.04
     env:
-      PLAYWRIGHT_JSON_OUTPUT_NAME: artifacts/chromium.json
+      PLAYWRIGHT_JSON_OUTPUT_FILE: artifacts/chromium.json
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -48,6 +48,7 @@ jobs:
         with:
           name: kairo-playwright-evidence
           path: |
+            apps/ui/playwright-report/
             playwright-report/
             apps/ui/test-results/
             test-results/
@@ -59,7 +60,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       KAIRO_E2E_BROWSER: webkit
-      PLAYWRIGHT_JSON_OUTPUT_NAME: artifacts/webkit.json
+      PLAYWRIGHT_JSON_OUTPUT_FILE: artifacts/webkit.json
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -85,6 +86,7 @@ jobs:
         with:
           name: kairo-mobile-webkit-evidence
           path: |
+            apps/ui/playwright-report/
             playwright-report/
             apps/ui/test-results/
             test-results/
