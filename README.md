@@ -16,6 +16,8 @@ Kairo 2 uses the PES v2 template below as its governance and certification found
 
 Authenticated users can generate a single-image Instagram or Facebook Post from its preview. Kairo stores the image in private, Brand-scoped media, attaches it as a new content version, and leaves it in draft for human review. Generation requires `OPENAI_API_KEY` and the existing private object-storage environment (`OBJECT_STORAGE_ENDPOINT`, `OBJECT_STORAGE_REGION`, `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY_ID`, and `OBJECT_STORAGE_SECRET_ACCESS_KEY`). `KAIRO_IMAGE_MODEL` optionally selects the image model; the default is `gpt-image-1.5`. The provider is called only when a user clicks **Generate image**.
 
+To test with Cloudflare Workers AI, set `KAIRO_IMAGE_PROVIDER=cloudflare`, `KAIRO_CLOUDFLARE_ACCOUNT_ID`, and `KAIRO_CLOUDFLARE_API_TOKEN` on the API server. Use the Workers AI token template scoped to a verified Workers Free account. Kairo uses only FLUX.1 Schnell at four steps and stops on provider errors without retrying or falling back to OpenAI. Leave the Workers plan on Free so requests stop at its quota. Keep the token out of Git and chat. Set `KAIRO_IMAGE_PROVIDER=off` to disable generation without removing saved keys. Cloudflare returns JPEG; the same private Brand storage and draft-review controls still apply.
+
 # Product Engineering Starter v2 (PES v2)
 
 PES v2 is a **graph-aware product engineering governance system**. It preserves PES governance—typed approvals, vertical slices, deterministic gates, exact-SHA certification, rollback and human release authority—while making execution, evidence lineage and durable product memory first-class.

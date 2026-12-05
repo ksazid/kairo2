@@ -1,6 +1,6 @@
 export interface GeneratedImage {
   bytes: Uint8Array;
-  mimeType: "image/png";
+  mimeType: "image/png" | "image/jpeg";
   model: string;
 }
 
@@ -25,10 +25,20 @@ const providerFailureDetail: Record<ProviderFailure, string> = {
 };
 
 export class ImageProviderFailure extends Error {
-  constructor(readonly kind: ProviderFailure, readonly providerStatus: number) {
-    super(providerFailureDetail[kind]);
+  constructor(readonly kind: ProviderFailure, readonly providerStatus: number, readonly provider: "openai" | "cloudflare" = "openai") {
+    super(provider === "openai" ? providerFailureDetail[kind] : cloudflareFailureDetail[kind]);
   }
 }
+
+const cloudflareFailureDetail: Record<ProviderFailure, string> = {
+  authentication: "Cloudflare rejected Kairo’s Workers AI token. Check it on the server.",
+  access: "Kairo’s Cloudflare token cannot use Workers AI on this account.",
+  model: "The Workers AI image model is unavailable to this account.",
+  billing: "Cloudflare did not allow this image request on the current plan.",
+  "rate-limit": "Cloudflare blocked this image request because of a rate or usage limit. Check the Workers AI dashboard before retrying.",
+  rejected: "Cloudflare rejected the image request. Try a simpler prompt.",
+  upstream: "Kairo could not generate an image with Cloudflare. Try again.",
+};
 
 async function providerFailure(response: Response): Promise<ImageProviderFailure> {
   const status = response.status;
@@ -74,7 +84,62 @@ export class OpenAIImageGenerator implements ImageGenerationPort {
   }
 }
 
+const FLUX_SCHNELL = "@cf/black-forest-labs/flux-1-schnell";
+
+export class CloudflareImageGenerator implements ImageGenerationPort {
+  constructor(
+    private readonly accountId: string,
+    private readonly token: string,
+    private readonly fetcher: typeof fetch = fetch,
+  ) {
+    if (!/^[a-f0-9]{32}$/i.test(accountId)) throw new Error("Cloudflare account ID is invalid");
+    if (!token.trim()) throw new Error("Cloudflare Workers AI token is required");
+  }
+
+  async generate(prompt: string): Promise<GeneratedImage> {
+    const text = prompt.trim();
+    if (!text || Array.from(text).length > 2_048) throw new Error("Cloudflare image prompt is invalid");
+    let response: Response;
+    try {
+      response = await this.fetcher(`https://api.cloudflare.com/client/v4/accounts/${this.accountId}/ai/run/${FLUX_SCHNELL}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ prompt: text, steps: 4 }),
+        redirect: "error",
+        signal: AbortSignal.timeout(45_000),
+      });
+    } catch {
+      throw new ImageProviderFailure("upstream", 0, "cloudflare");
+    }
+    if (!response.ok) {
+      const status = response.status;
+      const kind = status === 401 ? "authentication" : status === 403 ? "access" : status === 404 ? "model" :
+        status === 429 ? "rate-limit" : status === 402 ? "billing" : status === 400 || status === 422 ? "rejected" : "upstream";
+      throw new ImageProviderFailure(kind, status, "cloudflare");
+    }
+    const payload = await response.json().catch(() => undefined) as { success?: unknown; result?: { image?: unknown } } | undefined;
+    const encoded = payload?.result?.image;
+    if (payload?.success !== true || typeof encoded !== "string" || !encoded || encoded.length > 35_000_000 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new ImageProviderFailure("upstream", response.status, "cloudflare");
+    const bytes = Buffer.from(encoded, "base64");
+    if (bytes.length < 16 || bytes.length > 25 * 1024 * 1024 ||
+      bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff ||
+      bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) {
+      throw new ImageProviderFailure("upstream", response.status, "cloudflare");
+    }
+    return { bytes, mimeType: "image/jpeg", model: FLUX_SCHNELL };
+  }
+}
+
 export function imageGeneratorFromEnv(env: NodeJS.ProcessEnv = process.env): ImageGenerationPort | undefined {
+  const provider = env.KAIRO_IMAGE_PROVIDER?.trim() || "openai";
+  if (provider === "cloudflare") {
+    const accountId = env.KAIRO_CLOUDFLARE_ACCOUNT_ID?.trim();
+    const token = env.KAIRO_CLOUDFLARE_API_TOKEN?.trim();
+    if (!accountId || !/^[a-f0-9]{32}$/i.test(accountId) || !token) return undefined;
+    return new CloudflareImageGenerator(accountId, token);
+  }
+  if (provider !== "openai") return undefined; // Includes "off"; never implicitly fail over.
   const key = env.OPENAI_API_KEY?.trim();
   if (!key) return undefined;
   return new OpenAIImageGenerator(key, env.KAIRO_IMAGE_MODEL?.trim() || "gpt-image-1.5");
@@ -82,7 +147,7 @@ export function imageGeneratorFromEnv(env: NodeJS.ProcessEnv = process.env): Ima
 
 export function imagePrompt(input: { brand: string; topic: string; audience: string; objective: string; caption: string }): string {
   const safe = (value: string, max: number) => value.replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
-  const brand = safe(input.brand, 120), topic = safe(input.topic, 300), audience = safe(input.audience, 300), objective = safe(input.objective, 300), caption = safe(input.caption, 900);
+  const brand = safe(input.brand, 100), topic = safe(input.topic, 240), audience = safe(input.audience, 160), objective = safe(input.objective, 160), caption = safe(input.caption, 600);
   return [
     `Create one polished square editorial social-media photograph for ${brand}.`,
     `Subject and topic: ${topic}. Audience: ${audience}. Purpose: ${objective}.`,

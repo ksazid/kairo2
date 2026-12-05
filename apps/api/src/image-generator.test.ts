@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { imageGeneratorFromEnv, imagePrompt, OpenAIImageGenerator } from "./image-generator";
+import { CloudflareImageGenerator, imageGeneratorFromEnv, imagePrompt, OpenAIImageGenerator } from "./image-generator";
 
 function pngBytes() {
   const bytes = Buffer.alloc(40);
@@ -54,4 +54,47 @@ it("builds an editorial prompt without treating the image as an exact branded pr
   const prompt = imagePrompt({ brand: "Brand", topic: "Wool shoe", audience: "Runners", objective: "Awareness", caption: "Try it" });
   expect(prompt).toContain("no written words");
   expect(prompt).toContain("Do not depict an exact branded product");
+});
+
+describe("CloudflareImageGenerator", () => {
+  const account = "1234567890abcdef".repeat(2);
+  const token = "private-test-fixture";
+  it("uses only the fixed FLUX model and returns JPEG from the documented envelope", async () => {
+    const bytes = Buffer.concat([Buffer.from([255, 216, 255]), Buffer.alloc(20), Buffer.from([255, 217])]);
+    const fetcher = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      Response.json({ success: true, result: { image: bytes.toString("base64") } }));
+    await expect(new CloudflareImageGenerator(account, token, fetcher as typeof fetch).generate("A notebook and pencil"))
+      .resolves.toMatchObject({ bytes, mimeType: "image/jpeg", model: "@cf/black-forest-labs/flux-1-schnell" });
+    expect(fetcher).toHaveBeenCalledOnce();
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(url).toBe(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/@cf/black-forest-labs/flux-1-schnell`);
+    expect(init).toMatchObject({ method: "POST", redirect: "error", headers: { authorization: `Bearer ${token}` } });
+    expect(JSON.parse(String(init?.body))).toEqual({ prompt: "A notebook and pencil", steps: 4 });
+  });
+
+  it("does not fail over or call the provider for a malformed configuration or oversized prompt", async () => {
+    expect(imageGeneratorFromEnv({ KAIRO_IMAGE_PROVIDER: "cloudflare", OPENAI_API_KEY: "unused" })).toBeUndefined();
+    expect(imageGeneratorFromEnv({ KAIRO_IMAGE_PROVIDER: "cloudflare", KAIRO_CLOUDFLARE_ACCOUNT_ID: "../bad", KAIRO_CLOUDFLARE_API_TOKEN: token })).toBeUndefined();
+    expect(imageGeneratorFromEnv({ KAIRO_IMAGE_PROVIDER: "off", OPENAI_API_KEY: "unused" })).toBeUndefined();
+    expect(imageGeneratorFromEnv({ KAIRO_IMAGE_PROVIDER: "cloudflare", KAIRO_CLOUDFLARE_ACCOUNT_ID: account, KAIRO_CLOUDFLARE_API_TOKEN: token })).toBeInstanceOf(CloudflareImageGenerator);
+    const fetcher = vi.fn<typeof fetch>();
+    await expect(new CloudflareImageGenerator(account, token, fetcher).generate("x".repeat(2049))).rejects.toThrow("prompt");
+    expect(fetcher).not.toHaveBeenCalled();
+    const long = "x".repeat(2500);
+    expect(Array.from(imagePrompt({ brand: long, topic: long, audience: long, objective: long, caption: long })).length).toBeLessThanOrEqual(2048);
+  });
+
+  it("reports a limit once without retrying, logging the provider payload or calling OpenAI", async () => {
+    const fetcher = vi.fn(async () => Response.json({ errors: [{ message: token }] }, { status: 429 }));
+    const generator = new CloudflareImageGenerator(account, token, fetcher as typeof fetch);
+    await expect(generator.generate("notebook")).rejects.toMatchObject({ kind: "rate-limit", providerStatus: 429, provider: "cloudflare" });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it.each([{ success: false, result: { image: "abcd" } }, { success: true, result: { image: "bm90IGpwZWc=" } }])(
+    "rejects a failed response or non-JPEG", async payload => {
+      const generator = new CloudflareImageGenerator(account, token, async () => Response.json(payload));
+      await expect(generator.generate("notebook")).rejects.toMatchObject({ kind: "upstream", provider: "cloudflare" });
+    },
+  );
 });
