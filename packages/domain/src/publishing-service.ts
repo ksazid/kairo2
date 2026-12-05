@@ -148,9 +148,9 @@ export class PublishingService {
       throw new ResourceNotFoundError("Approved rendered media not found for Content Asset");
     }
     const privateRefs = (version.libraryAssetRefs ?? []).filter(item => (item.kind === "image" || item.kind === "video") && !item.previewRef);
-    if (channel.channel === "instagram" && (request.contentType === "image" || request.contentType === "reel") && privateRefs.length) {
+    if (channel.channel === "instagram" && (request.contentType === "image" || request.contentType === "reel") && privateRefs.length && this.publishing.bindPrivateMedia) {
       const attachedMedia = (version.libraryAssetRefs ?? []).filter(item => item.kind === "image" || item.kind === "video");
-      if (attachedMedia.length !== 1 || input.mediaItems?.length || !this.publishing.bindPrivateMedia)
+      if (attachedMedia.length !== 1 || input.mediaItems?.length)
         throw new DomainValidationError("Instagram publishing requires exactly one attached approved private asset.");
       const binding = await this.publishing.bindPrivateMedia(accountId, brandId, privateRefs[0]!.libraryAssetId);
       return this.publishing.saveCommand(accountId, createPrivateInstagramPublishCommand({
@@ -261,8 +261,8 @@ export class PublishingService {
     } else {
       const refs = (version.libraryAssetRefs ?? []).filter(item => item.kind === "image" || item.kind === "video");
       const privateRefs = refs.filter(item => !item.previewRef);
-      if (before.channel === "instagram" && (before.contentType === "image" || before.contentType === "reel") && privateRefs.length) {
-        if (refs.length !== 1 || !this.publishing.bindPrivateMedia)
+      if (before.channel === "instagram" && (before.contentType === "image" || before.contentType === "reel") && privateRefs.length && this.publishing.bindPrivateMedia) {
+        if (refs.length !== 1)
           throw new DomainValidationError("Instagram publishing requires exactly one attached approved private asset.");
         const id = privateRefs[0]!.libraryAssetId;
         const binding = await this.publishing.bindPrivateMedia(accountId, brandId, id);
