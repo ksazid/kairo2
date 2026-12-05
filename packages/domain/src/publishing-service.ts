@@ -1,3 +1,4 @@
+import { automaticPublishingBlock, publishingTypeForFormat } from "@kairo/contracts";
 import { randomUUID } from "node:crypto";
 import type { KairoRepository } from "./index";
 import { ConcurrencyConflictError, DomainValidationError, ResourceNotFoundError } from "./index";
@@ -50,6 +51,7 @@ export class PublishingService {
     private reviews: ReviewRepository,
     private publishing: PublishingRepository,
     private now: () => Date = () => new Date(),
+    private publishingWorkerEnabled?: boolean,
   ) {}
 
   async connect(
@@ -73,6 +75,29 @@ export class PublishingService {
     const channel = await this.publishing.getChannelAccount(accountId, brandId, channelAccountId);
     if (!channel) throw new ResourceNotFoundError("Channel Account not found");
     return channel;
+  }
+
+  executionBlock(channel: PublishChannel, type: PublishContentType) {
+    return this.publishingWorkerEnabled === undefined ? undefined : automaticPublishingBlock(channel, type, this.publishingWorkerEnabled);
+  }
+
+  private assertExecution(channel: ChannelAccount, type: PublishContentType, format?: string) {
+    if (this.publishingWorkerEnabled === undefined) return;
+    if (format !== undefined && publishingTypeForFormat(format) !== type) {
+      throw new DomainValidationError("Publishing must use the exact format of the saved content version.");
+    }
+    const blocked = this.executionBlock(channel.channel, type);
+    if (blocked) throw new DomainValidationError(blocked);
+    if (channel.status !== "connected") throw new DomainValidationError("Reconnect the approved publishing account first.");
+    if (!channel.capabilities.includes(capabilityFor(type))) throw new DomainValidationError("The approved account does not allow this publishing format.");
+  }
+
+  async checkDistributionFormat(accountId: string, brandId: string, campaignId: string, assetId: string, channel: ChannelAccount, type: PublishContentType) {
+    if (this.publishingWorkerEnabled === undefined) return;
+    const asset = (await this.campaigns.getCampaign(accountId, brandId, campaignId))?.assets.find(entry => entry.asset.id === assetId)?.asset;
+    if (!asset) throw new ResourceNotFoundError("Content Asset not found");
+    if (asset.channel !== channel.channel) throw new DomainValidationError("The publishing destination must match the saved content channel.");
+    this.assertExecution(channel, type, asset.format);
   }
 
   async schedule(
@@ -110,6 +135,8 @@ export class PublishingService {
       if (!sameScheduleRequest(existing, comparable)) throw new ConcurrencyConflictError("Destination already has a different publish command");
       return existing;
     }
+    if (this.publishingWorkerEnabled !== undefined && entry.asset.channel !== channel.channel) throw new DomainValidationError("The publishing destination must match the saved content channel.");
+    this.assertExecution(channel, request.contentType, entry.asset.format);
     const renderedApproval = request.contentType === "carousel"
       ? await this.publishing.getRenderedMediaApproval?.(accountId, brandId, assetId) ?? null
       : null;
@@ -166,7 +193,9 @@ export class PublishingService {
 
   async retry(accountId: string, brandId: string, commandId: string) {
     const command = await this.requireCommand(accountId, brandId, commandId);
-    return this.publishing.saveCommand(accountId, retryPublishCommand(command, this.now().toISOString()));
+    const retried = retryPublishCommand(command, this.now().toISOString());
+    if (this.publishingWorkerEnabled !== undefined) this.assertExecution(await this.account(accountId, brandId, command.channelAccountId), command.contentType);
+    return this.publishing.saveCommand(accountId, retried);
   }
 
   async reschedule(accountId: string, brandId: string, commandId: string, input: { scheduledFor: string; expectedScheduledFor: string; expectedStatus: "scheduled" | "cancelled" }) {
@@ -186,6 +215,7 @@ export class PublishingService {
       throw new ConcurrencyConflictError("Content Version is stale. Review the current version before scheduling.");
     }
     const channel = await this.account(accountId, brandId, before.channelAccountId);
+    this.assertExecution(channel, before.contentType, entry?.asset.format);
     if (channel.status !== "connected" || channel.channel === "manual" || !channel.capabilities.includes(capabilityFor(before.contentType))) {
       throw new DomainValidationError("Reconnect the approved publishing destination before scheduling.");
     }
@@ -317,12 +347,18 @@ export class PublishingGateway {
         destinations.push({ ...safe, status: "rejected", reason: "Channel account is disabled" });
         continue;
       }
+      const blocked = this.publishing.executionBlock(channel.channel, destination.contentType);
+      if (blocked) {
+        destinations.push({ ...safe, status: "unsupported", reason: blocked });
+        continue;
+      }
       if (channel.channel !== "manual" && !channel.capabilities.includes(capabilityFor(destination.contentType))) {
         destinations.push({ ...safe, status: "unsupported", reason: `${destination.contentType} is not supported by this destination` });
         continue;
       }
 
       try {
+        await this.publishing.checkDistributionFormat(accountId, brandId, campaignId, destination.assetId, channel, destination.contentType);
         await this.reviews.approve(accountId, brandId, campaignId, destination.assetId, {
           expectedVersion: destination.expectedVersion,
           destination: { channel: channel.channel, accountRef: channel.accountRef },
@@ -333,6 +369,7 @@ export class PublishingGateway {
           mediaItems: destination.mediaItems,
           options: destination.options,
           scheduledFor: input.scheduledFor,
+          expectedVersion: destination.expectedVersion,
         });
         destinations.push({ ...safe, status: command.status, commandId: command.id });
       } catch (error) {

@@ -1,3 +1,4 @@
+import { META_PUBLISHING_CHANNELS } from "@kairo/contracts";
 import { Pool } from "pg";
 import { ApprovedMediaPublishingWorker, DeterministicPublishingWorker, PublishingJobRunner } from "@kairo/worker/publishing";
 import { FacebookPageAdapter, InstagramProfessionalAdapter } from "@kairo/worker/publishing-adapters";
@@ -12,7 +13,7 @@ import { S3TemporaryObjectSigner, s3PrivateObjectStorageConfigFromEnv } from "./
 const config = publishingWorkerConfigFromEnv(process.env);
 const pool = new Pool({ connectionString: config.databaseUrl });
 const vault = new PgEncryptedChannelCredentialVault(pool, config.encryptionKey);
-const store = new PgPublishingExecutionStore(pool, { channels: ["instagram", "facebook"] });
+const store = new PgPublishingExecutionStore(pool, { channels: [...META_PUBLISHING_CHANNELS] });
 const providerPublishing = new DeterministicPublishingWorker([
   new InstagramProfessionalAdapter(vault, config.graphVersion),
   new InstagramProfessionalAdapter(vault, config.graphVersion, fetch, undefined, "instagram-login"),

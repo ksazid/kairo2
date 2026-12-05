@@ -64,6 +64,7 @@ const zeroDiagnostics = {
 };
 
 let manualDraftState = null;
+let matrixFixture = null;
 let creationBusy = false;
 let creationStatusLost = false;
 let creationPosts = 0;
@@ -74,6 +75,7 @@ function resetState() {
   for (const item of baseOpportunities) opportunityStatus.set(item.id, item.status);
   creationStarted = false;
   manualDraftState = null;
+  matrixFixture = null;
   manualDraftRequests = [];
   creationBusy = false;
   creationStatusLost = false;
@@ -170,7 +172,7 @@ function opportunitiesFor(brandId) {
 }
 
 function campaignDetail() {
-  return { campaign: { ...campaign, ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: staleClaimDraft ? "text" : mediaDraft ? "image" : asset.format, ...(staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }] };
+  return { campaign: { ...campaign, ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: matrixFixture?.format ?? (staleClaimDraft ? "text" : mediaDraft ? "image" : asset.format), ...(matrixFixture?.channel ? {channel:matrixFixture.channel} : staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }] };
 }
 
 function liveMetricsFor(brandId) {
@@ -317,6 +319,14 @@ const server = http.createServer(async (req, res) => {
     hunterZeroResult = true;
     return send(res, 200, { ok: true });
   }
+  if (path === "/__e2e/publishing-format-matrix" && req.method === "POST") {
+    matrixFixture = await body(req);
+    creationStarted = true;
+    review = { versionId: latestVersion().id, status: "passed", truth: { findings: [] }, critic: { score: 0.96, findings: [] } };
+    approval = { versionId: latestVersion().id, destination: { channel: matrixFixture.channel, accountRef: account.accountRef } };
+    return send(res, 200, { ok: true });
+  }
+  if (path === "/__e2e/publishing-format-matrix" && req.method === "GET") return send(res, 200, commands.map(x => x.contentType));
   if (path === "/__e2e/creation-resume" && req.method === "POST") { creationStatusLost = true; return send(res, 200, { ok: true }); }
   if (path === "/__e2e/creation-resume" && req.method === "GET") return send(res, 200, { posts: creationPosts });
   if (path === "/__e2e/creation-busy" && req.method === "POST") { creationBusy = true; return send(res, 200, { ok: true }); }
@@ -499,7 +509,7 @@ const server = http.createServer(async (req, res) => {
   if (/\/ideas$/.test(path) && req.method === "GET") return send(res, 200, []);
   if (/\/learnings$/.test(path) && req.method === "GET") return send(res, 200, []);
   if (/\/calendar$/.test(path) && req.method === "GET") return send(res, 200, commands);
-  if (/\/channel-accounts$/.test(path) && req.method === "GET") return send(res, 200, [staleClaimDraft ? { ...account, channel: "linkedin", displayName: "Acme LinkedIn", accountRef: "li-acme", capabilities: ["publish-text"] } : account]);
+  if (/\/channel-accounts$/.test(path) && req.method === "GET") return send(res, 200, [matrixFixture ? { ...account, channel:matrixFixture.channel, capabilities:matrixFixture.capabilities } : staleClaimDraft ? { ...account, channel: "linkedin", displayName: "Acme LinkedIn", accountRef: "li-acme", capabilities: ["publish-text"] } : account]);
 
   if (path.endsWith("/content-asset-libraries") && req.method === "GET") return send(res, 200, []);
   if (path.endsWith("/content-assets") && req.method === "GET") return send(res, 200, uploadComplete ? [uploadedImage] : []);
@@ -581,6 +591,7 @@ const server = http.createServer(async (req, res) => {
     const input = await body(req);
     const command = {
       id: "command-ai",
+      contentType: input.contentType,
       attemptCount: 0,
       assetId: asset.id,
       versionId: latestVersion().id,
