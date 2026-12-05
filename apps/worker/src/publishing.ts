@@ -1,4 +1,5 @@
 import type{ChannelAuthMethod,PublishChannel,PublishContentType,PublishMediaItem,PublishOptions}from"@kairo/domain/publishing";
+export const INSTAGRAM_REEL_RECOVERY_QUEUED = "instagram-reel-recovery-queued";
 export const INSTAGRAM_REEL_PENDING = "provider-media-processing-pending";
 export interface PublishingJob{reelProcessingContainerId?:string;commandId:string;versionId:string;approvedAssetVersionId?:string;approvedMediaFingerprint?:string;attemptId:string;attemptNumber:number;leaseOwner:string;idempotencyKey:string;channel:PublishChannel;accountRef:string;credentialRef:string;authMethod?:ChannelAuthMethod;contentType:PublishContentType;content:string;mediaUrls:string[];mediaItems?:PublishMediaItem[];options?:PublishOptions}
 export type ProviderPublishResult={status:"published";externalPostId:string;providerCorrelationId?:string;publishedUrl?:string}|{status:"failed";failureCode:string;retryable:boolean;retryAfterSeconds?:number;providerCorrelationId?:string}|{status:"unknown";providerCorrelationId?:string;failureCode?:string}|{status:"manual-required";reason:string};

@@ -411,6 +411,14 @@ export async function scheduleContentVersion(brandId: string, campaignId: string
   return bodyOrError<PublishCommandView>(await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/campaigns/${encodeURIComponent(campaignId)}/assets/${encodeURIComponent(assetId)}/schedule`, { method: "POST", body: JSON.stringify(input) }), "Kairo could not queue this content.");
 }
 
+export async function resumeInstagramReel(brandId: string, commandId: string, input: { campaignId: string; assetId: string; expectedVersion: number }) {
+  const token = await accessToken();
+  if (!token) throw new Error("Sign in as the workspace owner to resume this Reel.");
+  return bodyOrError<PublishCommandView>(await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/publish-commands/${encodeURIComponent(commandId)}/resume-instagram-reel`, {
+    method: "POST", body: JSON.stringify(input),
+  }), "Kairo could not safely resume this Reel.");
+}
+
 export async function changeCalendarCommand(brandId: string, commandId: string, action: "cancel" | "reschedule", input: { expectedScheduledFor: string; scheduledFor?: string; expectedStatus?: unknown }) {
   const token = await accessToken();
   if (!token) throw new Error("Sign in to update this schedule.");
