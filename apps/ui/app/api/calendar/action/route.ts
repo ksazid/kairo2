@@ -36,7 +36,7 @@ export async function POST(request: Request) {
       if (!entry || entry.asset.currentVersion !== expectedVersion) return problem("Content Version is stale. Refresh Calendar.", 409);
       const contentType = calendarPublishType(entry.asset.format);
       const destination = calendarPublishingDestination(entry.versions.at(-1)?.id, data.reviews[assetId]?.approval ?? null, entry.asset.channel, contentType, data.channelAccounts);
-      if (!destination.account) return problem(destination.reason ?? "No publishing destination is available.");
+      if (!destination.account || !contentType) return problem(destination.reason ?? "No publishing destination is available.");
       command = await scheduleContentVersion(brandId, campaignId, assetId, {
         channelAccountId: destination.account.id, contentType, scheduledFor, expectedVersion,
       });

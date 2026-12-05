@@ -87,6 +87,22 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
     expect(published.rows).toEqual([{ channel: "instagram", account_ref: "123456", external_post_id: "ig-post-1", published_url: "https://www.instagram.com/p/kairo-e2e/" }]);
   });
 
+  it("reads only the approved and rendered card text for the current carousel content version", async () => {
+    const seeded = await seedCarousel(async () => { throw new Error("No provider requests during review"); });
+    const reviews = new PgReviewRepository(pool);
+    const visible = await reviews.getApprovedCarouselReviewCopy(seeded.userId, seeded.brandId, "c", "a", "v");
+    expect(visible).toEqual({
+      coverHook: "Choose with evidence", cta: "Save this", slides: [
+        { headline: "Compare practical tradeoffs", body: "Check both options before deciding." },
+        { headline: "Your next step", body: "Save this comparison for later." },
+      ],
+    });
+    expect(await reviews.getApprovedCarouselReviewCopy(seeded.userId, seeded.brandId, "c", "a", "other-version")).toBeNull();
+    expect(await reviews.getApprovedCarouselReviewCopy(seeded.userId, seeded.brandId, "wrong-campaign", "a", "v")).toBeNull();
+    const other = await core.resolveAccount({ provider: "test", subject: "review-unrelated" });
+    await expect(reviews.getApprovedCarouselReviewCopy(other.id, seeded.brandId, "c", "a", "v")).rejects.toThrow("Brand not found");
+  });
+
   it("schedules the VS-62 transient retry hint and creates no published record when Meta returns HTTP 500", async () => {
     let calls = 0;
     const fetchImpl: FetchLike = async () => {

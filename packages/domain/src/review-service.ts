@@ -22,7 +22,14 @@ import {
   type ReviewClaimProvenance,
 } from "./review";
 
+export type ApprovedCarouselReviewCopy = {
+  coverHook: string;
+  cta: string;
+  slides: Array<{ headline: string; body: string }>;
+};
+
 export interface ReviewRepository {
+  getApprovedCarouselReviewCopy?(accountId: string, brandId: string, campaignId: string, assetId: string, versionId: string): Promise<ApprovedCarouselReviewCopy | null>;
   saveReview(accountId: string, review: ContentReview): Promise<ContentReview>;
   getLatestReview(accountId: string, brandId: string, assetId: string): Promise<ContentReview | null>;
   saveApproval(accountId: string, approval: ContentApproval): Promise<ContentApproval>;
@@ -40,6 +47,7 @@ export interface CriticEvaluationPort {
     supportingClaims: Array<{ id: string; text: string; verificationState: string; freshness: string; evidence: Array<{ sourceUrl: string; sourceTitle: string }> }>;
     brandContextVersion: string;
     editorial?: EditorialDraftScope;
+    carousel?: ApprovedCarouselReviewCopy;
   }): Promise<CriticResult>;
 }
 
@@ -110,6 +118,19 @@ export class ReviewService {
     }
     const pending = requestContentReview({ id: randomUUID(), ...scope, truth, requestedAt });
     const copyFindings = [...publicCopyFindings(entry.asset.channel, version.content), ...editorialComplianceFindings(editorial, version.content)];
+    const isInstagramCarousel = entry.asset.channel === "instagram" && entry.asset.format.trim().toLowerCase() === "carousel";
+    const requiresLockedSlides = isInstagramCarousel && Boolean(this.reviews.getApprovedCarouselReviewCopy);
+    const carousel = requiresLockedSlides
+      ? await this.reviews.getApprovedCarouselReviewCopy!(accountId, brandId, campaignId, assetId, version.id) : null;
+    if (requiresLockedSlides && !carousel) {
+      copyFindings.push({ code: "missing-approved-carousel-slides", severity: "revision", message: "Render and approve the slides for this exact draft, then run readiness review again." });
+    }
+    if (carousel) {
+      const slideText = [carousel.coverHook, ...carousel.slides.flatMap(slide => [slide.headline, slide.body]), carousel.cta].join("\n");
+      for (const finding of editorialComplianceFindings(editorial, slideText)) {
+        if (!copyFindings.some(existing => existing.code === finding.code && existing.message === finding.message)) copyFindings.push(finding);
+      }
+    }
     const missingImage = entry.asset.channel === "instagram" && ["image", "post", "static"].includes(entry.asset.format.toLowerCase()) && !version.libraryAssetRefs?.some(ref => ref.kind === "image");
     if (missingImage) copyFindings.push({code:"missing-production-media",severity:"revision",message:"Add an approved image from the asset library before approving this Instagram post."});
     if (copyFindings.length) return this.reviews.saveReview(accountId, completeContentReview({review: pending,critic:{passed:false,score:0,findings:copyFindings},revisionCycle:input.revisionCycle,completedAt:this.now().toISOString()}));
@@ -137,6 +158,7 @@ export class ReviewService {
         };
       }),
       brandContextVersion: input.brandContextVersion,
+      ...(carousel ? { carousel } : {}),
       ...(editorial ? { editorial } : {}),
     });
     return this.reviews.saveReview(
