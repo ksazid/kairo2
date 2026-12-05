@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import type { PublishingExecutionStore, PublishingJob, ProviderPublishResult } from "@kairo/worker/publishing";
+import { INSTAGRAM_REEL_PENDING, type PublishingExecutionStore, type PublishingJob, type ProviderPublishResult } from "@kairo/worker/publishing";
 import{enqueueInstagramMetricJobs}from"./instagram-metric-runner";
 
 type ExecutableChannel = Exclude<PublishingJob["channel"], "manual">;
@@ -64,6 +64,8 @@ export class PgPublishingExecutionStore implements PublishingExecutionStore {
       const mediaItems = Array.isArray(r.media_items) ? r.media_items : [];
       return {
         commandId: r.id,
+        ...(r.channel === "instagram" && r.content_type === "reel" && r.failure_reason === INSTAGRAM_REEL_PENDING && r.meta_container_id
+          ? { reelProcessingContainerId: r.meta_container_id } : {}),
         versionId: r.version_id,
         ...(r.approved_asset_version_id?{approvedAssetVersionId:r.approved_asset_version_id}:{}),
         ...(r.approved_media_fingerprint?{approvedMediaFingerprint:r.approved_media_fingerprint}:{}),
@@ -99,7 +101,7 @@ export class PgPublishingExecutionStore implements PublishingExecutionStore {
       );
       const r = q.rows[0];
       if (!r) throw new Error("Publishing lease is no longer active");
-      const mapped = state(result, r.attempt_number, at);
+      const mapped = state(result, r.attempt_number, at, job.channel === "instagram" && job.contentType === "reel");
       await x.query(
         `update publish_attempts set status=$2,completed_at=$3,external_post_id=$4,provider_correlation_id=$5,failure_code=$6 where id=$1 and status='dispatching'`,
         [r.attempt_id, mapped.attemptStatus, at, result.status === "published" ? result.externalPostId : null, "providerCorrelationId" in result ? result.providerCorrelationId ?? null : null, "failureCode" in result ? result.failureCode : null],
@@ -126,10 +128,18 @@ export class PgPublishingExecutionStore implements PublishingExecutionStore {
   }
 }
 
-function state(r: ProviderPublishResult, n: number, at: string) {
+function state(r: ProviderPublishResult, n: number, at: string, isInstagramReel: boolean) {
   if (r.status === "published") return { attemptStatus: "published", commandStatus: "published", lifecycleStatus:"published",nextAttemptAt: null };
   if (r.status === "unknown") return { attemptStatus: "unknown", commandStatus: "unknown", lifecycleStatus:r.providerCorrelationId?"processing":"failed",nextAttemptAt: null };
   if (r.status === "manual-required") return { attemptStatus: "failed", commandStatus: "manual-required", lifecycleStatus:"failed",nextAttemptAt: null };
+  if (isInstagramReel && r.retryable && r.failureCode === INSTAGRAM_REEL_PENDING && r.providerCorrelationId) {
+    if (n >= 3)
+      return { attemptStatus: "unknown", commandStatus: "unknown", lifecycleStatus: "processing", nextAttemptAt: null };
+    // Keep within the existing three-attempt schema, but give Meta five minutes
+    // across the two deferred checks instead of creating three fresh uploads.
+    const seconds = Math.max(n === 1 ? 120 : 180, Math.min(r.retryAfterSeconds ?? 60, 3600));
+    return { attemptStatus: "unknown", commandStatus: "scheduled", lifecycleStatus: "processing", nextAttemptAt: new Date(Date.parse(at) + seconds * 1000).toISOString() };
+  }
   if (r.retryable && n < 3) {
     const seconds = Math.max(30, Math.min(r.retryAfterSeconds ?? 60, 3600));
     return { attemptStatus: "failed", commandStatus: "scheduled", lifecycleStatus:"approved",nextAttemptAt: new Date(Date.parse(at) + seconds * 1000).toISOString() };

@@ -92,7 +92,11 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
   const publishStatus = publishCommand?.status;
   const publishMessage = publishingStatusLabel(publishCommand) ?? (scheduled ? "Scheduled" : null);
   const failureCode = publishCommand?.failureReason;
-  const publishDetail = publishStatus === "failed"
+  const publishDetail = item.format === "reel" && failureCode === "provider-media-processing-pending"
+    ? publishStatus === "scheduled" || publishStatus === "dispatching"
+      ? "Instagram is still processing the video. Kairo will check the same upload again; it is not live yet."
+      : "Instagram did not confirm the video was ready. Check the account before trying again."
+    : publishStatus === "failed"
     ? failureCode === "carousel-jpeg-rerender-required"
       ? "This older approval uses PNG slides. Make a new version, render the slides as JPEG, and approve them before publishing."
       : failureCode?.startsWith("instagram-carousel-child-")
