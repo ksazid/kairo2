@@ -20,6 +20,7 @@ const approvedMigrations = new Set([
   "0050_hunter_run_diagnostics.sql",
   "0051_campaign_planned_asset_count.sql",
   "0052_manual_drafts_and_creation_recovery.sql",
+  "0053_workspace_access_controls.sql",
 ]);
 const approvedRanges = new Set([
   "0023_meta_multichannel_connections.sql..0028_performance_pattern_memory.sql",

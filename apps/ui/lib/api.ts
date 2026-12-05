@@ -274,7 +274,7 @@ export async function createBrand(input: { brandName: string; publicSourceUrl: s
   }
 }
 
-export async function getSettingsData(requestedBrandId?: string): Promise<SettingsData> {
+export async function getSettingsData(requestedBrandId?: string, requestedWorkspaceId?: string): Promise<SettingsData> {
   const token = await accessToken();
   if (!token) return settingsFallback();
 
@@ -286,14 +286,17 @@ export async function getSettingsData(requestedBrandId?: string): Promise<Settin
     displayName: directory.account?.displayName ?? directory.account?.email ?? "Kairo member",
     ...(directory.account?.email ? { email: directory.account.email } : {}),
   };
-  const brand = resolveAccessibleBrand(directory.brands, requestedBrandId);
-  const workspace = workspaceForBrand(directory.workspaces, brand) ?? (!requestedBrandId ? directory.workspaces[0] ?? null : null);
+  const selectedWorkspace = requestedWorkspaceId ? directory.workspaces.find(item => item.id === requestedWorkspaceId) : undefined;
+  const subset = requestedWorkspaceId ? selectedWorkspace ? directory.brands.filter(item => item.workspaceId === selectedWorkspace.id) : [] : directory.brands;
+  const brand = resolveAccessibleBrand(subset, requestedBrandId);
+  const workspace = workspaceForBrand(directory.workspaces, brand) ?? (requestedWorkspaceId ? selectedWorkspace ?? null : !requestedBrandId ? directory.workspaces[0] ?? null : null);
 
   if (!brand) {
     return {
       authenticated: true,
       account,
       workspace,
+      workspaces: directory.workspaces,
       brand: null,
       channels: [],
       presenter: null,
@@ -309,6 +312,7 @@ export async function getSettingsData(requestedBrandId?: string): Promise<Settin
     authenticated: true,
     account,
     workspace,
+    workspaces: directory.workspaces,
     brand,
     channels: channelsResponse.ok ? await channelsResponse.json() as SettingsChannel[] : [],
     presenter: presenterResponse.ok ? await presenterResponse.json() as PresenterResponse : null,

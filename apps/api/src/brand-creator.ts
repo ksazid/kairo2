@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import type { BrandDto, CreateBrandRequest } from "@kairo/contracts";
-import { ResourceNotFoundError } from "@kairo/domain";
+import { requireWorkspace } from "./workspace-controls";
 
 export interface BrandCreatorPort {
   createBrand(accountId: string, workspaceId: string, input: CreateBrandRequest): Promise<BrandDto>;
@@ -15,14 +15,7 @@ export class PgBrandCreator implements BrandCreatorPort {
     const brandId = randomUUID();
     try {
       await client.query("begin");
-      const membership = await client.query<{ allowed: boolean }>(
-        `select exists(
-           select 1 from workspace_memberships
-            where workspace_id = $1 and account_id = $2 and active = true
-         ) as allowed`,
-        [workspaceId, accountId],
-      );
-      if (membership.rows[0]?.allowed !== true) throw new ResourceNotFoundError("Workspace not found");
+      await requireWorkspace(client, accountId, workspaceId, true);
       await client.query(
         `insert into brands (id, workspace_id, name, public_source_url, public_profile_url) values ($1, $2, $3, $4, $5)`,
         [brandId, workspaceId, input.brandName, input.publicSourceUrl ?? null, input.publicProfileUrl ?? null],

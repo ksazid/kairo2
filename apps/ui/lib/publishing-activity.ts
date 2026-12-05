@@ -5,7 +5,7 @@ export type PublishingActivityItem = {
   key: string;
   title: string;
   href: string;
-  status: PublishingState;
+  status: PublishingState | "approval-required" | "connection-reconnect-required";
   label: string;
 };
 

@@ -54,6 +54,7 @@ export type SettingsData = {
   authenticated: boolean;
   account: SettingsAccount;
   workspace: SettingsWorkspace | null;
+  workspaces?: SettingsWorkspace[];
   brand: SettingsBrand | null;
   channels: SettingsChannel[];
   presenter: PresenterResponse | null;

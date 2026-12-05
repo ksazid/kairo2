@@ -4,6 +4,7 @@ export interface ExternalIdentity {
   provider: string;
   subject: string;
   email?: string;
+  emailVerified?: boolean;
   displayName?: string;
 }
 

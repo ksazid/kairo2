@@ -8,6 +8,12 @@ import { useEffect, useRef, useState } from "react";
 export function Notifications({ brandId }: { brandId?: string }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const [preferencesRevision,setPreferencesRevision] = useState(0);
+  useEffect(() => {
+    const refresh = () => setPreferencesRevision(value => value + 1);
+    window.addEventListener("kairo-alert-preferences-changed",refresh);
+    return () => window.removeEventListener("kairo-alert-preferences-changed",refresh);
+  },[]);
   const [updates, setUpdates] = useState<{ activity?: PublishingActivityItem[]; unavailable?: boolean }>();
 
   useEffect(() => {
@@ -22,7 +28,7 @@ export function Notifications({ brandId }: { brandId?: string }) {
       })
       .catch(() => { if (!controller.signal.aborted) setUpdates({ unavailable: true }); });
     return () => controller.abort();
-  }, [open, brandId]);
+  }, [open, brandId, preferencesRevision]);
 
   useEffect(() => {
     function onPointerDown(event: MouseEvent) {
