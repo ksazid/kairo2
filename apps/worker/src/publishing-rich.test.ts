@@ -90,8 +90,49 @@ describe("VS-15 Instagram Reel publishing", () => {
 
     const result = await adapter.publish(job());
     expect(checks).toBe(2);
-    expect(result).toEqual({ status: "failed", failureCode: "provider-media-processing-pending", retryable: true, providerCorrelationId: "container-slow" });
+    expect(result).toEqual({ status: "failed", failureCode: "provider-media-processing-pending", retryable: true, providerCorrelationId: "container-slow", retryAfterSeconds: 60 });
   });
+  it("resumes the same container and publishes with its receipt, without creating again", async () => {
+    const calls: string[] = [];
+    const adapter = new InstagramProfessionalAdapter(secrets, "v24.0", async (input, init) => {
+      const url = String(input); calls.push(url);
+      if (url.includes("/345?fields=")) return json({ status_code: "FINISHED" });
+      if (url.endsWith("/123/media_publish")) {
+        expect(JSON.parse(String(init?.body))).toEqual({ creation_id: "345" });
+        return json({ id: "final123" });
+      }
+      if (url.endsWith("/final123?fields=permalink")) return json({ permalink: "https://www.instagram.com/reel/Validated/" });
+      throw new Error("Must not create a replacement container");
+    });
+    expect(await adapter.publish(job({ reelProcessingContainerId: "345" }))).toEqual({
+      status: "published", externalPostId: "final123", providerCorrelationId: "345", publishedUrl: "https://www.instagram.com/reel/Validated/",
+    });
+    expect(calls).toHaveLength(3);
+  });
+
+  it.each(["PUBLISHED", "EXPIRED", "UNEXPECTED"])("never writes to Meta for resumed container state %s", async state => {
+    const calls: string[] = [];
+    const adapter = new InstagramProfessionalAdapter(secrets, "v24.0", async (input) => {
+      calls.push(String(input)); return json({ status_code: state });
+    });
+    const result = await adapter.publish(job({ reelProcessingContainerId: "345" }));
+    expect(result.status).toBe(state === "EXPIRED" ? "failed" : "unknown");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("/345?fields=");
+  });
+
+  it("does not automatically repeat an ambiguous final write", async () => {
+    const calls: string[] = [];
+    const adapter = new InstagramProfessionalAdapter(secrets, "v24.0", async (input) => {
+      const url = String(input); calls.push(url);
+      return url.includes("/345?fields=") ? json({ status_code: "FINISHED" }) : json({}, 500);
+    });
+    expect(await adapter.publish(job({ reelProcessingContainerId: "345" }))).toEqual({
+      status: "unknown", providerCorrelationId: "345", failureCode: "instagram-reel-publish-unconfirmed",
+    });
+    expect(calls).toHaveLength(2);
+  });
+
 });
 
 describe("VS-15 Instagram image carousel publishing", () => {

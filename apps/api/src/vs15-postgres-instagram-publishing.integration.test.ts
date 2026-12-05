@@ -85,5 +85,28 @@ suite("PostgreSQL VS-15 Instagram rich publishing", () => {
       options: { instagram: { shareToFeed: true } },
     });
     expect(JSON.stringify(job)).not.toContain("secret-token");
+    // Run across distinct leases and store instances, keeping the same upload.
+    const beginning = Date.parse("2026-08-15T05:30:00Z");
+    let active = job!;
+    const offsets = [0, 120, 300, 480];
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      expect(active).toMatchObject({ commandId: "cmd", versionId: "v", attemptNumber: attempt });
+      if (attempt > 1) expect(active.reelProcessingContainerId).toBe("345");
+      const at = new Date(beginning + offsets[attempt - 1]! * 1000).toISOString();
+      await executor.settle(active, { status: "failed", failureCode: "provider-media-processing-pending", providerCorrelationId: "345", retryable: true }, at);
+      const persisted = await repo.getCommand(user.id, b, "cmd");
+      expect(persisted).toMatchObject({ status: attempt === 3 ? "unknown" : "scheduled", lifecycleStatus: "processing", metaContainerId: "345" });
+      expect(await new PgPublishingExecutionStore(pool).claimNext(
+        new Date(beginning + offsets[attempt]! * 1000 - 1).toISOString(), "early-worker", 60,
+      )).toBeNull();
+      const next = await new PgPublishingExecutionStore(pool).claimNext(
+        new Date(beginning + offsets[attempt]! * 1000).toISOString(), "next-worker", 60,
+      );
+      if (attempt === 3) expect(next).toBeNull();
+      else active = next!;
+    }
+    const count = await pool.query("select count(*)::int as count from published_posts where publish_command_id='cmd'");
+    expect(count.rows[0].count).toBe(0);
+
   });
 });

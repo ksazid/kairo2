@@ -1,6 +1,6 @@
 import { automaticPublishingBlock } from "@kairo/contracts";
 import type { PublishMediaItem } from "@kairo/domain/publishing";
-import type { PublishingAdapter, PublishingJob, ProviderPublishResult } from "./publishing";
+import { INSTAGRAM_REEL_PENDING, type PublishingAdapter, type PublishingJob, type ProviderPublishResult } from "./publishing";
 import { channelContentFits } from "./content-channel-adapters";
 
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -144,46 +144,59 @@ export class InstagramProfessionalAdapter implements PublishingAdapter {
   }
 
   private async publishReel(base: string, token: string, job: PublishingJob): Promise<ProviderPublishResult> {
-    let container: string | undefined;
+    let container = job.reelProcessingContainerId;
+    let publishStarted = false;
+    const signal = AbortSignal.timeout(25_000);
+    const pending = (id: string, retryAfterSeconds = 60): ProviderPublishResult => ({
+      status: "failed", failureCode: INSTAGRAM_REEL_PENDING, retryable: true,
+      providerCorrelationId: id, retryAfterSeconds: Math.max(60, retryAfterSeconds),
+    });
     try {
-      const item = media(job)[0];
-      const create = await this.post(base, token, job.accountRef, "media", {
-        media_type: "REELS",
-        video_url: item?.url,
-        caption: job.content,
-        share_to_feed: job.options?.instagram?.shareToFeed ?? false,
-      });
-      if (!create.ok) return instagramFailure(create);
-      container = (await create.json() as { id?: string }).id;
-      if (!container) return { status: "unknown" };
-
-      for (let check = 0; check < this.processing.maxChecks; check += 1) {
-        const status = await this.fetchImpl(
-          `${base}/${container}?fields=${encodeURIComponent("status_code,status")}`,
-          { headers: { authorization: `Bearer ${token}` } },
-        );
-        if (!status.ok) return instagramFailure(status, container);
-        const data = await status.json() as { status_code?: string };
-        if (data.status_code === "FINISHED") return this.publishContainer(base, token, job.accountRef, container);
-        if (data.status_code === "ERROR") {
-          return {
-            status: "failed",
-            failureCode: "provider-media-processing-error",
-            retryable: false,
-            providerCorrelationId: container,
-          };
-        }
-        if (check < this.processing.maxChecks - 1) await this.processing.sleep(this.processing.intervalMs);
+      if (!container) {
+        const item = media(job)[0];
+        const create = await this.post(base, token, job.accountRef, "media", {
+          media_type: "REELS", video_url: item?.url, caption: job.content,
+          share_to_feed: job.options?.instagram?.shareToFeed ?? false,
+        }, signal);
+        if (!create.ok) return instagramFailure(create);
+        container = (await create.json() as { id?: string }).id;
+        if (typeof container !== "string" || !container) return { status: "unknown" };
       }
 
-      return {
-        status: "failed",
-        failureCode: "provider-media-processing-pending",
-        retryable: true,
-        providerCorrelationId: container,
-      };
+      // Leave long waits to durable queue scheduling. A resumed command only
+      // reads its original Meta container and never uploads another video.
+      const checks = job.reelProcessingContainerId ? 1 : Math.min(this.processing.maxChecks, 3);
+      for (let check = 0; check < checks; check += 1) {
+        const status = await this.fetchImpl(
+          `${base}/${encodeURIComponent(container)}?fields=${encodeURIComponent("status_code,status")}`,
+          { headers: { authorization: `Bearer ${token}` }, signal },
+        );
+        if (!status.ok) {
+          const outcome = await instagramFailure(status, container);
+          return outcome.status === "failed" && outcome.retryable
+            ? pending(container, outcome.retryAfterSeconds) : outcome;
+        }
+        const data = await status.json() as { status_code?: string };
+        if (data.status_code === "FINISHED") {
+          publishStarted = true;
+          const outcome = await this.publishContainer(base, token, job.accountRef, container, signal);
+          return outcome.status === "failed" && outcome.retryable
+            ? { status: "unknown", failureCode: "instagram-reel-publish-unconfirmed", providerCorrelationId: container }
+            : outcome;
+        }
+        if (data.status_code === "PUBLISHED")
+          return { status: "unknown", failureCode: "instagram-reel-already-published-unconfirmed", providerCorrelationId: container };
+        if (data.status_code === "ERROR" || data.status_code === "EXPIRED")
+          return { status: "failed", failureCode: data.status_code === "ERROR" ? "provider-media-processing-error" : "instagram-reel-container-expired", retryable: false, providerCorrelationId: container };
+        if (data.status_code !== "IN_PROGRESS")
+          return { status: "unknown", failureCode: "instagram-reel-container-status-unconfirmed", providerCorrelationId: container };
+        if (check < checks - 1) await this.processing.sleep(this.processing.intervalMs);
+      }
+      return pending(container);
     } catch {
-      return { status: "unknown", ...(container ? { providerCorrelationId: container } : {}) };
+      return container && !publishStarted
+        ? pending(container)
+        : { status: "unknown", ...(container ? { providerCorrelationId: container, failureCode: "instagram-reel-publish-unconfirmed" } : {}) };
     }
   }
 
