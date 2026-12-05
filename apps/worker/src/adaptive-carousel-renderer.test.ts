@@ -95,3 +95,29 @@ describe("adaptive carousel renderer", () => {
     expect(store.putPrivateObject).not.toHaveBeenCalled();
   });
 });
+
+describe("production carousel punctuation", () => {
+  it("renders smart punctuation and preserves original copy lineage", async () => {
+    const body = "KTM’s guide — read the “model year” section…";
+    const updated: CarouselPlan = { ...plan, slides: [plan.slides[0]!, { ...plan.slides[1]!, body }, plan.slides[2]!] };
+    const store: CreativeObjectStorePort = { putPrivateObject: vi.fn(async input => ({ objectId: input.objectKey })) };
+    const service = new CreativeAssetProductionService(store, { carouselRenderer: new AdaptiveBitmapCarouselRenderer() });
+    const output = await service.produce({ workspaceId: "ws-1", brandId: "brand-1" }, updated);
+    expect(output.assets.filter(asset => asset.role === "carousel-slide")[1]?.layoutMetrics?.text.at(-1))
+      .toMatchObject({ role: "body", characterCount: body.length });
+    expect(updated.slides[1]?.body).toBe(body);
+    expect(output.sourceFingerprint).not.toBe(
+      (await service.produce({ workspaceId: "ws-1", brandId: "brand-1" }, { ...plan,
+        slides: [plan.slides[0]!, { ...plan.slides[1]!, body: 'KTM\'s guide - read the "model year" section...' }, plan.slides[2]!] })).sourceFingerprint,
+    );
+  });
+
+  it("does not silently drop unsupported glyphs, and names the field", async () => {
+    const store: CreativeObjectStorePort = { putPrivateObject: vi.fn(async input => ({ objectId: input.objectKey })) };
+    const service = new CreativeAssetProductionService(store, { carouselRenderer: new AdaptiveBitmapCarouselRenderer() });
+    await expect(service.produce({ workspaceId: "ws-1", brandId: "brand-1" }, { ...plan,
+      slides: [plan.slides[0]!, { ...plan.slides[1]!, body: "A 😀 symbol" }, plan.slides[2]!] }))
+      .rejects.toMatchObject({ name: "CarouselBitmapTextError", field: "body", message: expect.stringContaining("U+1F600") });
+    expect(store.putPrivateObject).not.toHaveBeenCalled();
+  });
+});

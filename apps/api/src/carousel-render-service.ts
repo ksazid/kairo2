@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { DomainValidationError } from "@kairo/domain";
 import { compileCarouselProject } from "@kairo/domain/carousel-project";
-import { AdaptiveBitmapCarouselRenderer } from "@kairo/worker/adaptive-carousel-renderer";
+import { AdaptiveBitmapCarouselRenderer, CarouselBitmapTextError } from "@kairo/worker/adaptive-carousel-renderer";
 import {
   CreativeAssetProductionService,
   type CreativeObjectStorePort,
@@ -37,7 +37,13 @@ export class CarouselRenderService {
           .toBuffer(),
     });
     const plan = compileCarouselProject(source.project);
-    const measured = renderer.render(plan, normalizedTheme(theme));
+    let measured: ReturnType<typeof renderer.render>;
+    try { measured = renderer.render(plan, normalizedTheme(theme)); }
+    catch (error) {
+      if (error instanceof CarouselBitmapTextError)
+        throw new DomainValidationError(`Slide ${error.slideNumber}, ${error.field}: ${error.message}`);
+      throw error;
+    }
     const quality = evaluateRenderedCarouselArtifactsQuality(source.project, measured.artifacts, {
       fontFamilies: [theme.headingFontLabel ?? "Kairo Bitmap", theme.bodyFontLabel ?? "Kairo Bitmap"],
       colors: [theme.background ?? [247, 247, 244], theme.foreground ?? [24, 24, 24], theme.accent ?? [72, 92, 75]],
