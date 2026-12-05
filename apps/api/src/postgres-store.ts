@@ -1,3 +1,4 @@
+import { requireWorkspace } from "./workspace-controls";
 import { canonicalizeHttpUrl } from "@kairo/domain/brand-brain-evidence-sanitizer";
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
@@ -32,6 +33,7 @@ export class PgKairoRepository implements KairoRepository {
     try {
       await client.query("begin");
       const workspaceId = await requireBrandWorkspace(client, accountId, brandId);
+      await requireWorkspace(client, accountId, workspaceId, true);
       const result = await client.query(`delete from brands where id=$1 and workspace_id=$2`, [brandId, workspaceId]);
       if (!result.rowCount) throw new ResourceNotFoundError("Brand not found");
       await client.query("commit");

@@ -3,6 +3,7 @@ import type { ExternalIdentity } from "@kairo/contracts";
 
 export interface IdentityVerifier {
   verify(authorizationHeader: string | undefined): Promise<ExternalIdentity | null>;
+  verifiedEmail?(authorizationHeader: string | undefined, identity: ExternalIdentity): Promise<string | undefined>;
 }
 
 export interface OidcJwtVerifierOptions {
@@ -46,6 +47,7 @@ export class OidcJwtVerifier implements IdentityVerifier {
         provider: this.options.issuer,
         subject: payload.sub,
         ...(typeof payload.email === "string" ? { email: payload.email } : {}),
+        ...(payload.email_verified === true ? { emailVerified: true } : {}),
         ...(typeof payload.name === "string" ? { displayName: payload.name } : {}),
       };
     } catch (error) {
@@ -56,4 +58,20 @@ export class OidcJwtVerifier implements IdentityVerifier {
       return null;
     }
   }
+  async verifiedEmail(authorizationHeader: string | undefined, identity: ExternalIdentity): Promise<string | undefined> {
+    if (identity.provider !== this.options.issuer) return;
+    if (identity.emailVerified === true && identity.email) return identity.email;
+    const token = bearerToken(authorizationHeader);
+    const endpoint = new URL("userinfo", this.options.issuer);
+    if (!token || endpoint.protocol !== "https:" || endpoint.username || endpoint.password) return;
+    try {
+      const response = await fetch(endpoint, { headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+        redirect: "error", signal: AbortSignal.timeout(6000),
+      });
+      if (!response.ok) return;
+      const body = await response.json() as { sub?: unknown; email?: unknown; email_verified?: unknown };
+      if (body.sub === identity.subject && body.email_verified === true && typeof body.email === "string") return body.email;
+    } catch { /* Missing verification must never grant membership. */ }
+  }
+
 }

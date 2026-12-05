@@ -1,3 +1,5 @@
+import { WorkspaceControls } from "./workspace-controls";
+import { registerWorkspaceControls } from "./workspace-controls-routes";
 import { randomUUID } from "node:crypto";
 import { ManualDraftService } from "./manual-draft";
 import { Pool } from "pg";
@@ -211,9 +213,12 @@ const simpleCreationWorkerId = `api-${randomUUID()}`;
 let simpleCreationService:SimpleCreationService|undefined;let simpleCreationRunning=false;
 if(ideaDeveloper){simpleCreationService=new SimpleCreationService(simpleCreationStore,researchStore,campaignStore,ideaDeveloper,undefined,undefined,contentGenerator,(accountId,brandId)=>coreStore.listBrandBrainFields(accountId,brandId),simpleCreationReviewer);}
 registerSimpleCreationRoutes(app,{coreStore,identityVerifier,service:simpleCreationService,manualDraft:new ManualDraftService(campaignStore,simpleCreationStore.homeMedia),...(homeMediaService?{homeMedia:homeMediaService}:{}),trigger:()=>void collectSimpleCreationTick()});
+const workspaceControls = new WorkspaceControls(pool);
+const requireBrandOwner = (accountId:string,brandId:string) => workspaceControls.requireBrandOwner(accountId,brandId);
+registerWorkspaceControls(app,{coreStore,identityVerifier,controls:workspaceControls});
 registerBrandRoutes(app,{store:coreStore,creator:brandCreator,identityVerifier});
 registerCommandSearchRoutes(app,{coreStore,identityVerifier,search:new PgCommandSearchRepository(pool)});
-registerOperationsRoutes(app,{store:operationsStore,coreStore,identityVerifier});
+registerOperationsRoutes(app,{store:operationsStore,coreStore,identityVerifier,requireOwner:requireBrandOwner});
 registerGuidedBrandBrainRoutes(app,{store:coreStore,identityVerifier,...(brandBrainGenerator?{generator:brandBrainGenerator}:{})});
 registerBrandDnaReadinessRoutes(app,{store:coreStore,identityVerifier});
 registerHunterRecommendationRoutes(app,{store:coreStore,identityVerifier,graphStore:brandIntelligenceGraphStore,discovery:discoveryService,onOpportunityDeveloped:async({accountId,brandId,opportunityId})=>{await conceptMockupAssets.generate(accountId,brandId,opportunityId);},...(hunter?{runner:hunter}:{})});
@@ -225,7 +230,7 @@ registerCarouselStudioRoutes(app,{coreStore,identityVerifier,store:carouselStore
 registerConceptMockupAssetRoutes(app,{store:coreStore,identityVerifier,service:conceptMockupAssets});
 registerSimplePublishFlowRoutes(app,{coreStore,identityVerifier,service:new SimplePublishFlowService(new PgSimplePublishFlowRepository(pool,carouselSigner))});
 registerExternalInstagramPostRoutes(app,{pool,coreStore,identityVerifier});
-registerBrandNotificationRoutes(app,{coreStore,identityVerifier,repository:new PgBrandNotificationRepository(pool)});
+registerBrandNotificationRoutes(app,{coreStore,identityVerifier,repository:new PgBrandNotificationRepository(pool),preferences:workspaceControls});
 
 const googleDrive=googleDriveConfig();
 let googleDriveService:GoogleDriveContentAssetService|undefined;
@@ -239,7 +244,7 @@ if(googleDrive){
     picker:{developerKey:googleDrive.pickerApiKey,appId:googleDrive.pickerAppId},
   });
 }
-registerGoogleDriveContentAssetRoutes(app,{coreStore,identityVerifier,...(googleDriveService?{service:googleDriveService}:{})});
+registerGoogleDriveContentAssetRoutes(app,{coreStore,identityVerifier,requireOwner:requireBrandOwner,...(googleDriveService?{service:googleDriveService}:{})});
 registerReadinessRoutes(app,{releaseSha:requiredEnv("KAIRO_RELEASE_SHA"),check:async()=>{await pool.query("select 1")}});
 registerInstagramInsightsRoutes(app,{coreStore,identityVerifier,store:new PgInstagramInsightsStatusStore(pool)});
 registerMetaMcpRoutes(app,{coreStore,identityVerifier,handler:new MetaMcpToolHandler(new KairoInstagramPublisher(new RepositoryInstagramPublishingOperations(publishingStore)),new StoredInstagramInsightsReader(analyticsStore))});
@@ -258,10 +263,10 @@ if(meta){
     vault,
     meta:new MetaInstagramOAuthClient(meta.appId,meta.appSecret,meta.graphVersion,meta.redirectUri),
   });
-  registerInstagramConnectionRoutes(app,{coreStore,identityVerifier,service:connectionService});
+  registerInstagramConnectionRoutes(app,{coreStore,identityVerifier,requireOwner:requireBrandOwner,service:connectionService});
   const direct=metaDirectInstagramConfig(meta.graphVersion);
   if(direct){
-    registerMetaChannelConnectionRoutes(app,{coreStore,identityVerifier,service:new MetaChannelConnectionService({
+    registerMetaChannelConnectionRoutes(app,{coreStore,identityVerifier,requireOwner:requireBrandOwner,service:new MetaChannelConnectionService({
       brands:coreStore,
       publishing:publishingStore,
       knowledge:coreStore,

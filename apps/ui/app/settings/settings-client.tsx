@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { SETTINGS_TABS, type SettingsTabId } from "../../lib/settings";
 import { canPublish, channelSettingsHref, type SettingsData } from "../../lib/settings-data";
+import { WorkspaceTeam, WorkspaceDataActions, AccountAlertPreferences } from "./workspace-team";
 import { AvatarSettingsClient } from "./avatar-settings-client";
 import styles from "./settings-system.module.css";
 
@@ -71,13 +72,17 @@ export function SettingsClient({ data, initialTab = "account" }: { data: Setting
       <p>{copy.description}</p>
     </header>
     <SettingsNav activeTab={activeTab} onChange={chooseTab}/>
+    {data.workspaces && data.workspaces.length > 1 ? <label>Settings workspace <select value={data.workspace?.id ?? ""} onChange={event => {
+      if(event.target.value) window.location.assign(`/settings?tab=${encodeURIComponent(activeTab)}&workspace=${encodeURIComponent(event.target.value)}`);
+    }}><option value="" disabled>Choose workspace</option>{data.workspaces.map(workspace => <option value={workspace.id} key={workspace.id}>{workspace.name}</option>)}</select></label> : null}
+
     <p className={styles.srStatus} role="status" aria-live="polite">{notice}</p>
     {!data.authenticated ? <p className={styles.runtimeNotice}><LockKeyhole aria-hidden="true"/>Sign in to load your account and workspace settings.</p> : null}
     {activeTab === "account" ? <AccountPanel data={data} onNotice={setNotice}/> : null}
     {activeTab === "workspace" ? <WorkspacePanel data={data} onNotice={setNotice}/> : null}
     {activeTab === "channels" ? <ChannelsPanel data={data} onNotice={setNotice}/> : null}
     {activeTab === "providers" ? <ProvidersPanel data={data} onNotice={setNotice}/> : null}
-    {activeTab === "team" ? <TeamPanel data={data} onNotice={setNotice}/> : null}
+    {activeTab === "team" ? <WorkspaceTeam key={data.workspace?.id ?? "none"} data={data}/> : null}
   </section>;
 }
 
@@ -116,15 +121,12 @@ function AccountPanel({ data, onNotice }: { data: SettingsData; onNotice: (messa
 
       <div>
         <section className={styles.sectionBlock}>
-          <header><h2>Notifications</h2><p>Kairo exposes truthful in-app operational notices; delivery preferences are not configured yet.</p></header>
-          <ToggleRow icon={BellRing} label="New discoveries" detail="Available in Kairo when new discoveries are present." checked disabled onChange={() => undefined}/>
-          <ToggleRow icon={ShieldCheck} label="Content approval" detail="Derived from real review state inside Kairo." checked disabled onChange={() => undefined}/>
-          <ToggleRow icon={CircleAlert} label="Publishing failures" detail="Derived from failed publishing commands." checked disabled onChange={() => undefined}/>
-          <ToggleRow icon={CloudCog} label="Weekly performance summary" detail="Email digest delivery is not enabled." checked={false} disabled onChange={() => undefined}/>
+          <header><h2>Notifications</h2><p>Manage your personal in-app alerts.</p></header>
+          {data.authenticated ? <AccountAlertPreferences/> : null}
         </section>
         <section className={styles.sectionBlock}>
           <header><h2>Privacy & Data</h2><p>Control access to your information.</p></header>
-          <ActionRow icon={Download} title="Data export" detail="No approved export workflow is configured." action="Unavailable" disabled onAction={() => onNotice("Data export is not enabled.")}/>
+          <ActionRow icon={Download} title="Personal data export" detail="A workspace owner can download a workspace summary from Brand & Workspace; it is not a personal-data export." action="Unavailable" disabled onAction={() => onNotice("Data export is not enabled.")}/>
           <ActionRow icon={LockKeyhole} title="Connected-source permissions" detail="Manage connections from the Brand Channels surface." action="Open Channels" onAction={() => onNotice("Open Channels & Publishing to review connected accounts.")}/>
           <ActionRow icon={Trash2} title="Delete account" detail="No account-deletion command is exposed in this release." tone="danger" action="Unavailable" disabled onAction={() => onNotice("Account deletion is not enabled.")}/>
         </section>
@@ -144,7 +146,7 @@ function WorkspacePanel({ data, onNotice }: { data: SettingsData; onNotice: (mes
       <section className={styles.formPanel}><header><h2>Brand identity</h2><p>Authoritative names from the current Workspace and Brand records.</p></header><ReadOnlyRow icon={Building2} label="Brand name" value={brandName}/><ReadOnlyRow icon={UsersRound} label="Workspace name" value={workspaceName}/><ReadOnlyRow icon={Globe2} label="Workspace URL" value="No workspace slug contract"/><ReadOnlyRow icon={CloudCog} label="Default timezone" value="Not configured"/><ReadOnlyRow icon={CreditCard} label="Billing currency" value="Not configured"/></section>
       <div>
         <section className={styles.formPanel}><header><h2>Plan & billing</h2><p>No billing provider or subscription contract is connected to Settings.</p></header><div className={styles.planRow}><span><small>Runtime plan</small><strong>Not available</strong><p>Kairo will show real plan and seat data when a billing contract exists.</p></span><b>—</b></div><ActionRow icon={Mail} title="Billing email" detail="Not configured" action="Unavailable" disabled onAction={() => onNotice("Billing is not configured.")}/><ActionRow icon={CreditCard} title="Payment method" detail="No payment details are stored by this surface" action="Unavailable" disabled onAction={() => onNotice("Billing is not configured.")}/></section>
-        <section className={styles.formPanel}><header><h2>Workspace ownership</h2><p>Only authenticated membership information is shown.</p></header><ActionRow icon={UsersRound} title="Your workspace role" detail={owner ? "Owner" : data.workspace ? "Member" : "No membership"} action="Read only" disabled onAction={() => onNotice("Workspace roles are read-only here.")}/><ActionRow icon={Trash2} title="Delete workspace" detail="No workspace-deletion command is exposed in this release." tone="danger" action="Unavailable" disabled onAction={() => onNotice("Workspace deletion is not enabled.")}/></section>
+        <section className={styles.formPanel}><header><h2>Workspace ownership</h2><p>Your role: {owner ? "Owner" : data.workspace ? "Member" : "No membership"}</p></header><WorkspaceDataActions data={data}/></section>
       </div>
     </div>
     <ReadOnlyFooter text="Workspace and Brand records are loaded from Kairo's authenticated API."/>
@@ -153,10 +155,10 @@ function WorkspacePanel({ data, onNotice }: { data: SettingsData; onNotice: (mes
 
 function ChannelsPanel({ data, onNotice }: { data: SettingsData; onNotice: (message: string) => void }) {
   const canonicalHref = data.brand ? channelSettingsHref(data.brand.id) : undefined;
-  const instagramConnectHref = data.brand ? `/channels/instagram/start?brand=${encodeURIComponent(data.brand.id)}` : undefined;
+  const instagramConnectHref = data.brand && data.workspace?.role === "owner" ? `/channels/instagram/start?brand=${encodeURIComponent(data.brand.id)}` : undefined;
   const channels = data.channels;
   return <div className={styles.stackPanel} role="tabpanel">
-    <section className={styles.formPanel}><header className={styles.panelHeader}><div><h2>Connected channels</h2><p>Connection, health, and publishing capability come from the authenticated channel API.</p></div>{instagramConnectHref ? <Link className={styles.primaryButton} href={instagramConnectHref}><Plus aria-hidden="true"/>Connect Instagram</Link> : <button className={styles.primaryButton} type="button" disabled><Plus aria-hidden="true"/>Choose a Brand</button>}</header>{channels.length ? <div className={styles.channelList}>{channels.map((channel) => {
+    <section className={styles.formPanel}><header className={styles.panelHeader}><div><h2>Connected channels</h2><p>Connection, health, and publishing capability come from the authenticated channel API.</p></div>{instagramConnectHref ? <Link className={styles.primaryButton} href={instagramConnectHref}><Plus aria-hidden="true"/>Connect Instagram</Link> : <button className={styles.primaryButton} type="button" disabled><Plus aria-hidden="true"/>{data.brand ? "Owner access required" : "Choose a Brand"}</button>}</header>{channels.length ? <div className={styles.channelList}>{channels.map((channel) => {
       const Icon = channel.channel === "instagram" ? Instagram : channel.channel === "linkedin" ? Linkedin : Globe2;
       const status = channel.status === "connected" ? "Connected" : channel.status === "reconnect-required" ? "Reconnect required" : "Disabled";
       return <article key={channel.id}><span><Icon aria-hidden="true"/></span><div><strong>{channel.displayName || channel.channel}</strong><small>{channel.accountRef}</small></div><b data-connected={channel.status === "connected"}>{status}</b><small>{canPublish(channel) ? "Publishing available" : "Publishing unavailable"}</small>{canonicalHref ? <Link className={styles.rowButton} href={canonicalHref}>View</Link> : <button className={styles.rowButton} type="button" disabled>Unavailable</button>}</article>;
@@ -179,14 +181,6 @@ function ProvidersPanel({ data, onNotice }: { data: SettingsData; onNotice: (mes
     </div>
     <section className={styles.formPanel}><header><h2>Provider rules</h2><p>Security boundaries are enforced in the runtime, not editable browser preferences.</p></header><ToggleRow icon={ShieldCheck} label="Require approved providers" detail="Locked on; unconfigured capabilities fail closed." checked disabled onChange={() => undefined}/><ActionRow icon={CreditCard} title="Monthly provider budget" detail="No workspace budget preference contract exists." action="Unavailable" disabled onAction={() => onNotice("Provider budgets are not enabled.")}/><ActionRow icon={Eye} title="Generation audit log" detail="No Settings projection is approved for provider audit records." action="Unavailable" disabled onAction={() => onNotice("Provider audit projection is not enabled.")}/></section>
     <ReadOnlyFooter text="Provider credentials and selections remain deployment-managed."/>
-  </div>;
-}
-
-function TeamPanel({ data, onNotice }: { data: SettingsData; onNotice: (message: string) => void }) {
-  const role = data.workspace?.role === "owner" ? "Owner" : "Member";
-  return <div className={styles.stackPanel} role="tabpanel">
-    <section className={styles.formPanel}><header className={styles.panelHeader}><div><h2>Your workspace access</h2><p>The current API exposes the signed-in member's role; it does not expose a team roster or invitation workflow.</p></div><button className={styles.primaryButton} type="button" disabled title="Team invitations require a separately approved contract."><Plus aria-hidden="true"/>Invites unavailable</button></header>{data.workspace ? <div className={styles.memberList}><article><span>{data.account.displayName.slice(0, 1).toUpperCase()}</span><div><strong>{data.account.displayName}</strong><small>{data.account.email ?? "No email returned"}</small></div><select aria-label={`${data.account.displayName} role`} value={role} disabled><option>{role}</option></select><b data-status="Active">Active</b><button className={styles.rowButton} type="button" disabled>Read only</button></article></div> : <p className={styles.emptyState}>No active Workspace membership was returned.</p>}</section>
-    <section className={styles.formPanel}><header><h2>Approved permission model</h2><p>Kairo currently stores only Owner and Member roles. Finer roles are not represented as active permissions.</p></header><div className={`${styles.permissionGrid} ${styles.compactPermissions}`}><span>Capability</span><b>Owner</b><b>Member</b>{[["Manage workspace",true,false],["Use Brand workflows",true,true],["Approve content",true,true],["Publish approved content",true,true],["View reports",true,true]].map(([label,...values]) => <div key={String(label)} className={styles.permissionRow}><strong>{String(label)}</strong>{values.map((value,index) => <span key={index}>{value ? <Check aria-label="Allowed"/> : <span aria-label="Not allowed">—</span>}</span>)}</div>)}</div></section>
   </div>;
 }
 

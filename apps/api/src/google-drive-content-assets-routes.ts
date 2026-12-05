@@ -7,6 +7,7 @@ export function registerGoogleDriveContentAssetRoutes(app: FastifyInstance, deps
   coreStore: KairoRepository;
   identityVerifier: IdentityVerifier;
   service?: GoogleDriveContentAssetService;
+  requireOwner?: (accountId: string, brandId: string) => Promise<void>;
 }) {
   const core = new KairoService(deps.coreStore);
 
@@ -18,6 +19,7 @@ export function registerGoogleDriveContentAssetRoutes(app: FastifyInstance, deps
   app.post<{ Params: { brandId: string; libraryId: string } }>("/api/v1/brands/:brandId/content-asset-libraries/:libraryId/google-drive/connect", async (request, reply) => {
     const account = await authenticate(request, reply, core, deps.identityVerifier); if (!account) return;
     const service = requireService(reply, deps.service); if (!service) return;
+    await deps.requireOwner?.(account.id, request.params.brandId);
     return service.begin(account.id, request.params.brandId, request.params.libraryId);
   });
 
@@ -31,6 +33,7 @@ export function registerGoogleDriveContentAssetRoutes(app: FastifyInstance, deps
   app.get<{ Params: { brandId: string; libraryId: string } }>("/api/v1/brands/:brandId/content-asset-libraries/:libraryId/google-drive/picker", async (request, reply) => {
     const account = await authenticate(request, reply, core, deps.identityVerifier); if (!account) return;
     const service = requireService(reply, deps.service); if (!service) return;
+    await deps.requireOwner?.(account.id, request.params.brandId);
     return service.pickerConfig(account.id, request.params.brandId, request.params.libraryId);
   });
 
@@ -38,6 +41,7 @@ export function registerGoogleDriveContentAssetRoutes(app: FastifyInstance, deps
     const account = await authenticate(request, reply, core, deps.identityVerifier); if (!account) return;
     const service = requireService(reply, deps.service); if (!service) return;
     if (!request.body?.fileId) throw new DomainValidationError("Google Drive folder id is required");
+    await deps.requireOwner?.(account.id, request.params.brandId);
     return service.selectRoot(account.id, request.params.brandId, request.params.libraryId, request.body.fileId);
   });
 
@@ -50,6 +54,7 @@ export function registerGoogleDriveContentAssetRoutes(app: FastifyInstance, deps
   app.post<{ Params: { brandId: string; libraryId: string } }>("/api/v1/brands/:brandId/content-asset-libraries/:libraryId/google-drive/disconnect", async (request, reply) => {
     const account = await authenticate(request, reply, core, deps.identityVerifier); if (!account) return;
     const service = requireService(reply, deps.service); if (!service) return;
+    await deps.requireOwner?.(account.id, request.params.brandId);
     await service.disconnect(account.id, request.params.brandId, request.params.libraryId);
     return reply.status(204).send();
   });

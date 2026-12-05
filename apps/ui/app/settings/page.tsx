@@ -8,11 +8,11 @@ import { KairoShell } from "../kairo-shell";
 import { SettingsClient } from "./settings-client";
 import styles from "./settings-page-header.module.css";
 
-type SearchParams = Promise<{ brand?: string; authError?: string; error?: string; notice?: string; tab?: string }>;
+type SearchParams = Promise<{ brand?: string; workspace?: string; authError?: string; error?: string; notice?: string; tab?: string }>;
 
 export default async function SettingsPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
-  const data = requirePageAuthentication(await getSettingsData(params.brand), "/settings");
+  const data = requirePageAuthentication(await getSettingsData(params.brand, params.workspace), "/settings");
 
   const activation = await readBrandDiscoveryActivation(data.authenticated, data.brand?.id);
   const readiness = describeDiscoveryReadiness({ authenticated: data.authenticated, brandId: data.brand?.id, activation, pathname: "/settings" });

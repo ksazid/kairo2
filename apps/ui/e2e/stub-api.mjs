@@ -70,8 +70,16 @@ let creationStatusLost = false;
 let creationPosts = 0;
 let manualDraftRequests = [];
 
+const teamFixtureCode = "Q".repeat(43);
+let teamMemberOnly = false;
+let teamInvitations = [];
+let alertPrefs = { approvalRequired: true, publishingFailed: true, connectionRequired: true };
+
 function resetState() {
   brands.splice(1);
+  teamMemberOnly = false;
+  teamInvitations = [];
+  alertPrefs = { approvalRequired: true, publishingFailed: true, connectionRequired: true };
   for (const item of baseOpportunities) opportunityStatus.set(item.id, item.status);
   creationStarted = false;
   manualDraftState = null;
@@ -339,6 +347,26 @@ const server = http.createServer(async (req, res) => {
     sectorReviewRequired = true;
     confirmedSector = null;
     return send(res, 200, { ok: true });
+  }
+
+  if (path === "/__e2e/team-member" && req.method === "POST") { teamMemberOnly = true; return send(res,200,{ok:true}); }
+  if (path === "/api/v1/workspaces/ws-1/team" && req.method === "GET") return send(res, 200, {
+    role: teamMemberOnly ? "member" : "owner", members: [{ accountId:"acct-1", displayName:"Kairo E2E",role:teamMemberOnly?"member":"owner",self:true }],
+    invitations: teamMemberOnly?[]:teamInvitations, truncated:false,
+  });
+  if (path === "/api/v1/workspaces/ws-1/invitations" && req.method === "POST") {
+    if (teamMemberOnly) return send(res,404,{detail:"Workspace owner access is required."});
+    const {email} = await body(req);
+    const invite = {id:"invite-1",email,expiresAt:"2099-12-10T00:00:00Z"};
+    teamInvitations=[invite];
+    return send(res,201,{...invite,code:teamFixtureCode});
+  }
+  if (path === "/api/v1/workspaces/ws-1/invitations/invite-1" && req.method === "DELETE") {
+    teamInvitations=[];return send(res,204,{});
+  }
+  if (path === "/api/v1/account/alert-preferences" && req.method === "GET") return send(res,200,alertPrefs);
+  if (path === "/api/v1/account/alert-preferences" && req.method === "PUT") {
+    alertPrefs = await body(req);return send(res,200,alertPrefs);
   }
 
   if (path === "/api/v1/session" && req.method === "GET") {

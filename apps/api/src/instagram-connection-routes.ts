@@ -7,11 +7,13 @@ export function registerInstagramConnectionRoutes(app: FastifyInstance, deps: {
   coreStore: KairoRepository;
   identityVerifier: IdentityVerifier;
   service: InstagramConnectionService;
+  requireOwner?: (accountId: string, brandId: string) => Promise<void>;
 }) {
   const core = new KairoService(deps.coreStore);
 
   app.post<{ Params: { brandId: string } }>("/api/v1/brands/:brandId/channels/instagram/connect", async (request, reply) => {
     const account = await authenticate(request, reply, core, deps.identityVerifier); if (!account) return;
+    await deps.requireOwner?.(account.id, request.params.brandId);
     return deps.service.begin(account.id, request.params.brandId);
   });
 
@@ -29,6 +31,7 @@ export function registerInstagramConnectionRoutes(app: FastifyInstance, deps: {
   app.post<{ Params: { brandId: string; intentId: string }; Body: { candidateId?: string } }>("/api/v1/brands/:brandId/channels/instagram/intents/:intentId/select", async (request, reply) => {
     const account = await authenticate(request, reply, core, deps.identityVerifier); if (!account) return;
     if (!request.body?.candidateId) throw new DomainValidationError("candidateId is required");
+    await deps.requireOwner?.(account.id, request.params.brandId);
     const selected = await deps.service.select(account.id, request.params.brandId, request.params.intentId, request.body.candidateId);
     const { credentialRef: _, ...safe } = selected;
     return safe;
@@ -36,6 +39,7 @@ export function registerInstagramConnectionRoutes(app: FastifyInstance, deps: {
 
   app.post<{ Params: { brandId: string; channelAccountId: string } }>("/api/v1/brands/:brandId/channels/instagram/:channelAccountId/disconnect", async (request, reply) => {
     const account = await authenticate(request, reply, core, deps.identityVerifier); if (!account) return;
+    await deps.requireOwner?.(account.id, request.params.brandId);
     await deps.service.disconnect(account.id, request.params.brandId, request.params.channelAccountId);
     return reply.status(204).send();
   });
