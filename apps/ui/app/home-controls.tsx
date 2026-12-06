@@ -21,6 +21,7 @@ type GenerationInput = {
   title?: string;
   direction?: string;
   source?: string;
+  supportingSource?: string;
   editorialBrief?: EditorialBrief;
   plannedAssetCount?: number;
 };
@@ -40,6 +41,7 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
   const [ownDirection, setOwnDirection] = useState("");
   const [themeEnabled, setThemeEnabled] = useState(false);
   const [ownSource, setOwnSource] = useState("");
+  const [supportingSource, setSupportingSource] = useState("");
   const [brief, setBrief] = useState<EditorialBrief>({ theme: "", audience: "", useCase: "", callToAction: "" });
   const [omitDates, setOmitDates] = useState(false);
   const [omitAnnouncements, setOmitAnnouncements] = useState(false);
@@ -66,7 +68,7 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
         ...(currentFormat === "campaign" && plannedAssets ? { plannedAssetCount: Number(plannedAssets) } : {}),
         ...(themeEnabled ? { editorialBrief: { ...brief,
           ...(omitDates || omitAnnouncements || excluded.length ? { restrictions: { omitDates, omitAnnouncements, excludedTerms: excluded } } : {})
-        }, source: ownSource.trim() } : {}),
+        }, source: ownSource.trim(), ...(supportingSource.trim() ? { supportingSource: supportingSource.trim() } : {}) } : {}),
       }, setOwnProgress);
     } catch (caught) {
       setOwnProgress("");
@@ -150,7 +152,11 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
         {omitDates ? <small>Dates, clock times, durations, and relative timing are excluded.</small> : null}
         <div className="viral-input"><input aria-label="Exclude words or phrases" value={excludedTerms} maxLength={970} onChange={event => setExcludedTerms(event.target.value)} placeholder="Exclude words or phrases, separated by commas"/></div>
         {!validExclusions ? <p role="status">Enter up to 12 exclusions, each 2–80 characters.</p> : null}
-        <div className="viral-input"><input aria-label="Evidence link" type="url" inputMode="url" maxLength={2000} placeholder="Public evidence link" value={ownSource} onChange={event => setOwnSource(event.target.value)}/></div>
+        <div className="viral-input">
+          <input aria-label="Evidence link" type="url" inputMode="url" maxLength={2000} placeholder="Public evidence link" value={ownSource} onChange={event => setOwnSource(event.target.value)}/>
+          <input aria-label="Second evidence link (optional)" type="url" inputMode="url" maxLength={2000} placeholder="Second evidence link (optional)" value={supportingSource} onChange={event => setSupportingSource(event.target.value)}/>
+        </div>
+        <small>Kairo checks for two relevant sources. Add a second link if you have one; otherwise Kairo looks for one.</small>
       </fieldset> : null}
       {brandId ? <ManualDraftComposer key={`draft:${brandId}`} brandId={brandId} initial={{ title: ownTitle, intent: [brief.theme, brief.useCase, ownDirection, ownSource, omitDates && "No dates", omitAnnouncements && "No announcement language", excluded.length && `Exclude: ${excluded.join(", ")}`].filter(Boolean).join(" · ").slice(0,1000), audience: brief.audience, cta: brief.callToAction, format: selectedFormat === "campaign" ? "image" : selectedFormat }}/> : null}
       {brandId ? <ResumeCreation key={`resume:${brandId}`} brandId={brandId}/> : null}
@@ -273,6 +279,12 @@ async function generateAndOpen(input: GenerationInput & { brandId: string }, onP
 
 function friendlyError(error: unknown, fallback: string) {
   const message = error instanceof Error ? error.message : fallback;
+  if (/^Explicit Research evidence is not sufficiently relevant:/i.test(message)) {
+    return "An evidence link didn’t match this idea closely enough. Replace it with a page that directly covers your topic.";
+  }
+  if (/^Research has insufficient relevant evidence:/i.test(message)) {
+    return "Kairo couldn’t find two relevant sources. Add or replace the second evidence link with a page that directly covers your topic.";
+  }
   if (/\b429\b|rate.?limit|too many requests|provider returned/i.test(message)) {
     return "Kairo’s AI provider is temporarily busy. Please try again in a moment.";
   }

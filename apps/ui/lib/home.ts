@@ -107,7 +107,7 @@ export function creationDestination(
   return `/campaigns/${campaign}?brand=${brand}`;
 }
 
-function publicHttpUrl(value: string): URL {
+export function publicHttpUrl(value: string): URL {
   let url: URL;
   try {
     url = new URL(value.trim());

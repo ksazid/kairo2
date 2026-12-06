@@ -136,7 +136,8 @@ test("a format switch and Instagram editorial brief reach the intended draft pre
   await area.getByLabel("Exclude words or phrases").fill("BYOK, launch price");
   const create = area.getByRole("button", { name: "Create idea", exact: true });
   await expect(create).toBeDisabled();
-  await area.getByLabel("Evidence link").fill("https://www.ktm.com/en-gb/models/naked-bike/2026-ktm-390-duke/technical-specifications.html");
+  await area.getByLabel("Evidence link", { exact: true }).fill("https://www.ktm.com/en-gb/models/naked-bike/2026-ktm-390-duke/technical-specifications.html");
+  await area.getByLabel("Second evidence link (optional)", { exact: true }).fill("https://example.com/second-model-guide");
 
   const started = page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/api/home/generate"));
   await page.getByRole("button", { name: "Carousel", exact: true }).click();
@@ -145,6 +146,7 @@ test("a format switch and Instagram editorial brief reach the intended draft pre
   expect(body).toMatchObject({
     format: "carousel",
     title: "Will the 390 Duke fit you?",
+    supportingSource: "https://example.com/second-model-guide",
     editorialBrief: { theme: "Duke 390 Owner Lab", audience: "First-time buyers", useCase: "Check their fit at the dealership", callToAction: "Save this checklist",
       restrictions: { omitDates: true, omitAnnouncements: true, excludedTerms: ["BYOK", "launch price"] } },
   });

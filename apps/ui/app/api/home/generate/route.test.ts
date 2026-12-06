@@ -46,6 +46,14 @@ describe("home generation route", () => {
       brandId: input.brandId, format: "carousel", title: input.title, source,
       direction: "Editorial brief:\nTheme: Duke 390 Owner Lab\nAudience: First-time buyers\nReader task: Check fit before a test ride\nCall to action: Save this checklist",
     });
+    expect((await post({ ...input, source, supportingSource: source + "#fit" })).status).toBe(400);
+    expect((await post({ ...input, source, supportingSource: "ftp://example.com/guide" })).status).toBe(400);
+    expect((await post({ ...input, source, supportingSource: "https://example.com/other-guide#section" })).status).toBe(202);
+    expect(startHomeCreation).toHaveBeenCalledTimes(2);
+    expect(startHomeCreation).toHaveBeenLastCalledWith(expect.objectContaining({
+      source,
+      direction: expect.stringContaining("\n\nSecond evidence link: https://example.com/other-guide"),
+    }));
   });
 
 });
