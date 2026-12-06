@@ -17,6 +17,7 @@ async function proxy(request: Request, method: "GET" | "POST" | "PATCH") {
   let verb: string = method;
   let body: unknown = payload;
   if (action === "bootstrap") { path += "/bootstrap"; verb = "POST"; body = {}; }
+  else if (action === "add-slide") { path += "/slides"; verb = "POST"; body = { expectedAssetVersion: payload.expectedAssetVersion, headline: payload.headline, body: payload.body }; }
   else if (action === "edit") { path += `/slides/${encodeURIComponent(String(slideId ?? ""))}/text`; verb = "PATCH"; body = { expectedAssetVersion: payload.expectedAssetVersion, headline: payload.headline, body: payload.body }; }
   else if (action === "render") { path = `/api/v1/brands/${encodeURIComponent(brandId as string)}/carousel-projects/${encodeURIComponent(String(projectId ?? ""))}/render`; verb = "POST"; body = { expectedAssetVersion: payload.expectedAssetVersion }; }
   else if (action === "delivery") { path = `/api/v1/brands/${encodeURIComponent(brandId as string)}/carousel-projects/${encodeURIComponent(String(projectId ?? ""))}/rendered-asset-versions/${encodeURIComponent(String(payload.versionId ?? ""))}/temporary-delivery`; verb = "POST"; body = {}; }

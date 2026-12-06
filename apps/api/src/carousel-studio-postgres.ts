@@ -52,6 +52,20 @@ export class PgCarouselStudioStore{
    );
   });
  }
+ async addSlide(accountId:string,brandId:string,campaignId:string,assetId:string,expected:number,input:{headline:string;body:string}){
+  const headline=required(input.headline,"headline",240),body=required(input.body,"body",2000);
+  return this.mutate(accountId,brandId,campaignId,assetId,expected,async(client,project)=>{
+   const slides=(await client.query(`select id,position,role from carousel_project_slides where project_id=$1 order by position`,[project.id])).rows;
+   if(slides.length>=10)throw new DomainValidationError("Instagram carousel allows at most 10 slides");
+   const cta=slides.at(-1);
+   if(!cta||cta.role!=="cta"||Number(cta.position)!==slides.length-1)throw new DomainValidationError("Carousel must end with a CTA");
+   const claimIds=project.supporting_claim_ids;
+   if(!Array.isArray(claimIds)||!claimIds.length)throw new DomainValidationError("Carousel requires at least one supporting Claim");
+   const now=this.now().toISOString();
+   await client.query(`update carousel_project_slides set position=$3,revision=revision+1,updated_at=$4 where project_id=$1 and id=$2`,[project.id,cta.id,slides.length,now]);
+   await client.query(`insert into carousel_project_slides(project_id,id,position,role,headline,body,supporting_claim_ids,updated_at) values($1,$2,$3,'list-item',$4,$5,$6::jsonb,$7)`,[project.id,`slide-${this.id()}`,slides.length-1,headline,body,JSON.stringify(claimIds),now]);
+  });
+ }
  async replaceImage(accountId:string,brandId:string,campaignId:string,assetId:string,slideId:string,expected:number,imageAssetId:string|null){return this.mutate(accountId,brandId,campaignId,assetId,expected,async(client,project)=>{const result=await client.query(`update carousel_project_slides set image_asset_id=$3,revision=revision+1,updated_at=$4 where project_id=$1 and id=$2 returning id`,[project.id,slideId,imageAssetId?required(imageAssetId,"imageAssetId",600):null,this.now().toISOString()]);if(!result.rowCount)throw new ResourceNotFoundError("Carousel slide not found")})}
  async reorder(accountId:string,brandId:string,campaignId:string,assetId:string,expected:number,slideIds:string[]){return this.mutate(accountId,brandId,campaignId,assetId,expected,async(client,project)=>{const rows=await client.query(`select id from carousel_project_slides where project_id=$1 order by position`,[project.id]),existing=rows.rows.map(row=>String(row.id));if(slideIds.length!==existing.length||new Set(slideIds).size!==existing.length||existing.some(id=>!slideIds.includes(id)))throw new DomainValidationError("slideIds must contain every project slide exactly once");await client.query(`update carousel_project_slides set position=position+100 where project_id=$1`,[project.id]);for(const[position,id]of slideIds.entries())await client.query(`update carousel_project_slides set position=$3,revision=revision+1,updated_at=$4 where project_id=$1 and id=$2`,[project.id,id,position,this.now().toISOString()])})}
  async changeStyle(accountId:string,brandId:string,campaignId:string,assetId:string,expected:number,input:{templateId:string;style:Record<string,unknown>}){return this.mutate(accountId,brandId,campaignId,assetId,expected,async(client,project)=>{await client.query(`update carousel_projects set template_id=$2,style=$3::jsonb where id=$1`,[project.id,required(input.templateId,"templateId",300),JSON.stringify(object(input.style,"style"))])})}
@@ -78,7 +92,7 @@ export class PgCarouselStudioStore{
       ? approvals.rows.find(row => row.rendered_version_id === approvedRenderVersionId)
       : approvals.rows[0];
     const render = approved ? renders.rows.find(row => row.id === approved.rendered_version_id)
-      : approvedRenderVersionId ? undefined : renders.rows[0];
+      : approvedRenderVersionId ? undefined : renders.rows.find(row => Number(row.project_revision) === Number(project.revision));
     const quality = qualityReport(render?.quality_report);
     const rendered = render?.status === "ready" ? await client.query(
       `select * from carousel_rendered_slide_assets where rendered_version_id=$1 order by position`, [render.id],
