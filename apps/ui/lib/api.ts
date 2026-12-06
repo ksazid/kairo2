@@ -369,6 +369,15 @@ export async function generateContentImage(brandId: string, campaignId: string, 
   );
 }
 
+export async function addCampaignPrivateDraft(brandId: string, campaignId: string, input: { requestId: string; format: string; topic: string; audience: string; cta: string; content: string }): Promise<{ assetId: string }> {
+  const token = await accessToken();
+  if (!token) throw new Error("Sign in to add a draft.");
+  return bodyOrError<{ assetId: string }>(
+    await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/campaigns/${encodeURIComponent(campaignId)}/private-drafts`, { method: "POST", body: JSON.stringify(input) }),
+    "Kairo could not add this draft. Retry to check the same request.",
+  );
+}
+
 export async function saveCampaignBookmark(brandId: string, campaignId: string, saved: boolean): Promise<{ saved: boolean }> {
   const token = await accessToken();
   if (!token) throw new Error("Sign in to save this campaign.");

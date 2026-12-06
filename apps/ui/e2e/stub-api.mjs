@@ -52,6 +52,7 @@ let activationUnavailable = false;
 let confirmedSector = null;
 const brandKitVoice = new Map();
 let campaignBookmarked = false;
+const campaignAddedDrafts = new Map();
 let hunterZeroResult = false;
 let editorialEvidenceRequested = false;
 let mediaDraft = false;
@@ -109,6 +110,7 @@ function resetState() {
   confirmedSector = null;
   brandKitVoice.clear();
   campaignBookmarked = false;
+  campaignAddedDrafts.clear();
   hunterZeroResult = false;
   editorialEvidenceRequested = false;
   mediaDraft = false;
@@ -194,7 +196,7 @@ function opportunitiesFor(brandId) {
 }
 
 function campaignDetail() {
-  return { saved: campaignBookmarked, campaign: { ...campaign, ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: matrixFixture?.format ?? (staleClaimDraft ? "text" : mediaDraft ? "image" : asset.format), ...(matrixFixture?.channel ? {channel:matrixFixture.channel} : staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }] };
+  return { saved: campaignBookmarked, campaign: { ...campaign, ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: matrixFixture?.format ?? (staleClaimDraft ? "text" : mediaDraft ? "image" : asset.format), ...(matrixFixture?.channel ? {channel:matrixFixture.channel} : staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }, ...campaignAddedDrafts.values()] };
 }
 
 function liveMetricsFor(brandId) {
@@ -599,6 +601,19 @@ const server = http.createServer(async (req, res) => {
 
   if (/\/campaigns$/.test(path) && req.method === "GET") {
     return send(res, 200, creationStarted ? [campaign] : []);
+  }
+
+  if (path.endsWith(`/campaigns/${campaign.id}/private-drafts`) && req.method === "POST") {
+    const input = await body(req);
+    if (brandId !== campaign.brandId || !creationStarted) return send(res, 404, { detail: "Campaign not found" });
+    if (!input.requestId || !input.topic || !input.content) return send(res, 400, { detail: "Draft details required" });
+    if (campaignAddedDrafts.has(input.requestId)) return send(res, 201, { assetId: campaignAddedDrafts.get(input.requestId).asset.id });
+    const assetId = `asset-draft-${campaignAddedDrafts.size + 1}`;
+    campaignAddedDrafts.set(input.requestId, {
+      asset: { ...asset, id: assetId, channel: "instagram", format: input.format, topic: input.topic, audience: input.audience, cta: input.cta, currentVersion: 1 },
+      versions: [{ ...version, id: `${assetId}-v1`, assetId, action: "manual-edit", actor: "user", content: input.content }],
+    });
+    return send(res, 201, { assetId });
   }
 
   if (path.endsWith(`/campaigns/${campaign.id}/bookmark`) && req.method === "PUT") {
