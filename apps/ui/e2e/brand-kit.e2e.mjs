@@ -72,7 +72,7 @@ test("two tabs adding the same Brand Kit guidance cannot silently overwrite the 
   const pending = second.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/api/brain"));
   await second.getByRole("button", { name: "Save and confirm" }).click();
   expect((await pending).postDataJSON()).toMatchObject({ expectedVersion: 0 });
-  await expect(second.getByRole("alert")).toContainText("changed; reload and retry");
+  await expect(second.getByRole("alert").filter({ hasText: "changed; reload and retry" })).toBeVisible();
   await expect(second.getByRole("textbox", { name: "Tone of voice" })).toHaveValue("Second tab unsaved");
   await page.reload();
   await page.getByRole("button", { name: "Open Voice", exact: true }).click();
