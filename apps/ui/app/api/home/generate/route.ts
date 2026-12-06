@@ -2,7 +2,7 @@ import { formatEditorialBrief, normalizeEditorialBrief } from "../../../../../..
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { getHomeCreation, startHomeCreation } from "../../../../lib/api";
-import { creationDestination, normalizeCreationFormat, viralConcept } from "../../../../lib/home";
+import { creationDestination, normalizeCreationFormat, publicHttpUrl, viralConcept } from "../../../../lib/home";
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
@@ -19,9 +19,14 @@ export async function POST(request: Request) {
       throw new Error("Use a single-line idea title for an original editorial brief.");
     }
     if (themed && !source) throw new Error("Add a public evidence link for the editorial brief.");
+    const supportingSource = body?.supportingSource == null || body.supportingSource === "" ? undefined : editorialEvidenceUrl(body.supportingSource);
+    if (supportingSource && (!themed || !source)) throw new Error("A second evidence link needs an editorial brief and a first link.");
+    if (themed && editorialEvidenceUrl(body?.source) === supportingSource) throw new Error("Add a different second evidence link.");
+    // Queue both URLs through the existing premise reader and its source checks.
     const direction = themed
-      ? [formatEditorialBrief(normalizeEditorialBrief(body?.editorialBrief)), notes.slice(0, 1000)].filter(Boolean).join("\n\n")
+      ? [formatEditorialBrief(normalizeEditorialBrief(body?.editorialBrief)), supportingSource && `Second evidence link: ${supportingSource}`, notes.slice(0, 1000)].filter(Boolean).join("\n\n")
       : notes;
+    if (themed && title.length + 2 + direction.length > 4000) throw new Error("Shorten the evidence links or the extra direction to fit the brief.");
     const format = normalizeCreationFormat(text(body?.format, 30));
     const count = body?.plannedAssetCount;
     if (count !== undefined && (format !== "campaign" || typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 100)) {
@@ -76,4 +81,15 @@ export async function GET(request: Request) {
 
 function text(value: unknown, max: number) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function editorialEvidenceUrl(value: unknown): string {
+  if (typeof value !== "string" || value.trim().length > 2000 || /[\s<>"']/u.test(value.trim())) throw new Error("Use a public evidence link of up to 2,000 characters.");
+  const url = publicHttpUrl(value);
+  if (url.username || url.password) throw new Error("Use an evidence link that does not contain login details.");
+  url.hash = "";
+  const result = url.toString();
+  // The queued input is limited to 4,000 characters, including the brief.
+  if (result.length > 2000) throw new Error("Use a shorter public evidence link.");
+  return result;
 }

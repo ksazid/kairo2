@@ -554,7 +554,10 @@ const server = http.createServer(async (req, res) => {
     creationPosts++;
     if (creationBusy) return send(res, 429, { detail: "Model provider returned 429" });
     plannedAssetCount = request.plannedAssetCount;
-    editorialEvidenceRequested = typeof request.input === "string" && request.input.includes('Restrictions: {"omitDates":true,"omitAnnouncements":true,"excludedTerms":["BYOK","launch price"]}');
+    editorialEvidenceRequested = typeof request.input === "string" &&
+      request.input.includes('Restrictions: {"omitDates":true,"omitAnnouncements":true,"excludedTerms":["BYOK","launch price"]}') &&
+      request.input.includes("Second evidence link: https://example.com/second-model-guide") &&
+      request.source === "https://www.ktm.com/en-gb/models/naked-bike/2026-ktm-390-duke/technical-specifications.html";
     creationStarted = true;
     return send(res, 202, {
       id: "creation-ai",
