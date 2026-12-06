@@ -1,6 +1,6 @@
 export const SETTINGS_TABS = [
   { id: "account", label: "Account & Profile" },
-  { id: "workspace", label: "Brand & Workspace" },
+  { id: "workspace", label: "Workspace" },
   { id: "avatar", label: "AI Creator Avatar" },
   { id: "channels", label: "Channels & Publishing" },
   { id: "providers", label: "AI & Media Providers" },

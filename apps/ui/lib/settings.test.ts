@@ -5,7 +5,7 @@ describe("Settings navigation", () => {
   it("keeps the six approved upper tabs in order", () => {
     expect(SETTINGS_TABS.map((tab) => tab.label)).toEqual([
       "Account & Profile",
-      "Brand & Workspace",
+      "Workspace",
       "AI Creator Avatar",
       "Channels & Publishing",
       "AI & Media Providers",

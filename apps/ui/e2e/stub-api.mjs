@@ -50,6 +50,7 @@ let lateMetricFixture = false;
 let sectorReviewRequired = false;
 let activationUnavailable = false;
 let confirmedSector = null;
+const brandKitVoice = new Map();
 let hunterZeroResult = false;
 let editorialEvidenceRequested = false;
 let mediaDraft = false;
@@ -105,6 +106,7 @@ function resetState() {
   sectorReviewRequired = false;
   activationUnavailable = false;
   confirmedSector = null;
+  brandKitVoice.clear();
   hunterZeroResult = false;
   editorialEvidenceRequested = false;
   mediaDraft = false;
@@ -226,7 +228,10 @@ function activation(brandId) {
   const ready = brandId === "brand-1" && !sectorMissing;
   const sector = confirmedSector ?? (sectorMissing ? null : "ai-technology");
   return {
-    brain: sector ? [{ fieldKey: "identity.sector-pack-id", section: "identity", value: sector, state: "confirmed", sourceIds: [], version: 1, updatedAt: "2026-11-24T00:00:00Z" }] : [],
+    brain: [
+      ...(sector ? [{ fieldKey: "identity.sector-pack-id", section: "identity", value: sector, state: "confirmed", sourceIds: [], version: 1, updatedAt: "2026-11-24T00:00:00Z" }] : []),
+      ...(brandKitVoice.has(brandId) ? [brandKitVoice.get(brandId)] : []),
+    ],
     sources: brandSources,
     status: ready ? "ready-for-hunter" : "needs-enrichment",
     hunterReady: ready,
@@ -437,6 +442,18 @@ const server = http.createServer(async (req, res) => {
   }
 
   const brandId = brandIdFrom(path);
+
+  if (path.endsWith("/brain/voice.tone") && req.method === "PUT") {
+    const input = await body(req);
+    const previous = brandKitVoice.get(brandId);
+    if (!brands.some(brand => brand.id === brandId) || input.section !== "voice" || typeof input.value !== "string" || !input.value.trim()) {
+      return send(res, 400, { detail: "Invalid Brand Kit voice" });
+    }
+    if (previous && input.expectedVersion !== previous.version) return send(res, 409, { detail: "Version conflict" });
+    const field = { fieldKey: "voice.tone", section: "voice", state: "confirmed", value: input.value, version: (previous?.version ?? 0) + 1, sourceIds: [], updatedAt: new Date().toISOString() };
+    brandKitVoice.set(brandId, field);
+    return send(res, 200, field);
+  }
 
   if (path.endsWith("/brain/identity.sector-pack-id") && req.method === "PUT") {
     const input = await body(req);

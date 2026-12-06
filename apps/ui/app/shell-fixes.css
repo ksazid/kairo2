@@ -156,10 +156,6 @@
 }
 
 @media (max-width: 620px) {
-  /* Keep Insights out of the compact bar, but show both Brain and Settings. */
-  .sidebar nav a:nth-child(6) { display: none; }
-  .sidebar nav a:nth-child(7) { display: flex; }
-
   .brand-switcher {
     flex: 1;
     min-width: 0;

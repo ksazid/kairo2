@@ -6,7 +6,7 @@ import type { ShellBrandOption } from "../lib/shell-data";
 
 function stableBrandPath(pathname: string) {
   if (pathname === "/") return "/";
-  for (const root of ["/discover", "/content", "/campaigns", "/calendar", "/insights", "/brand", "/settings"]) {
+  for (const root of ["/discover", "/content", "/campaigns", "/calendar", "/insights", "/brand-kit", "/brand", "/settings"]) {
     if (pathname === root) return root;
     if (pathname.startsWith(`${root}/`)) return root;
   }

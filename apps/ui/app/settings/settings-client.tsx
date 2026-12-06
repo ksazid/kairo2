@@ -45,7 +45,7 @@ import styles from "./settings-system.module.css";
 
 const tabCopy: Record<Exclude<SettingsTabId, "avatar">, { title: string; description: string }> = {
   account: { title: "Account & Profile", description: "Manage your personal information, security, notifications, and data preferences." },
-  workspace: { title: "Brand & Workspace", description: "Manage the Brand identity, workspace defaults, billing, and ownership." },
+  workspace: { title: "Workspace", description: "Manage workspace defaults, billing, and ownership." },
   channels: { title: "Channels & Publishing", description: "Control connected destinations, publishing defaults, and approval safeguards." },
   providers: { title: "AI & Media Providers", description: "Choose the approved services Kairo can use for intelligence and media generation." },
   team: { title: "Team & Permissions", description: "Invite collaborators and control who can review, publish, and manage the workspace." },
@@ -127,7 +127,7 @@ function AccountPanel({ data, onNotice }: { data: SettingsData; onNotice: (messa
         </section>
         <section className={styles.sectionBlock}>
           <header><h2>Privacy & Data</h2><p>Control access to your information.</p></header>
-          <ActionRow icon={Download} title="Personal data export" detail="A workspace owner can download a workspace summary from Brand & Workspace; it is not a personal-data export." action="Unavailable" disabled onAction={() => onNotice("Data export is not enabled.")}/>
+          <ActionRow icon={Download} title="Personal data export" detail="A workspace owner can download a workspace summary from Workspace; it is not a personal-data export." action="Unavailable" disabled onAction={() => onNotice("Data export is not enabled.")}/>
           <ActionRow icon={LockKeyhole} title="Connected-source permissions" detail="Manage connections from the Brand Channels surface." action="Open Channels" onAction={() => onNotice("Open Channels & Publishing to review connected accounts.")}/>
           <ActionRow icon={Trash2} title="Delete account" detail="No account-deletion command is exposed in this release." tone="danger" action="Unavailable" disabled onAction={() => onNotice("Account deletion is not enabled.")}/>
         </section>
@@ -139,18 +139,17 @@ function AccountPanel({ data, onNotice }: { data: SettingsData; onNotice: (messa
 
 function WorkspacePanel({ data, onNotice }: { data: SettingsData; onNotice: (message: string) => void }) {
   const workspaceName = data.workspace?.name ?? "No workspace";
-  const brandName = data.brand?.name ?? "No Brand";
   const owner = data.workspace?.role === "owner";
   return <div className={styles.workspacePanel} role="tabpanel">
-    <section className={styles.summaryBand}><span><Building2 aria-hidden="true"/></span><div><small>Authenticated workspace</small><h2>{workspaceName}</h2><p>{brandName} · {owner ? "Owner access" : data.workspace ? "Member access" : "No active membership"}</p></div><b data-connected={Boolean(data.workspace)}>{data.workspace ? <><CheckCircle2 aria-hidden="true"/>Active</> : "Unavailable"}</b></section>
+    <section className={styles.summaryBand}><span><Building2 aria-hidden="true"/></span><div><small>Authenticated workspace</small><h2>{workspaceName}</h2><p>{owner ? "Owner access" : data.workspace ? "Member access" : "No active membership"}</p></div><b data-connected={Boolean(data.workspace)}>{data.workspace ? <><CheckCircle2 aria-hidden="true"/>Active</> : "Unavailable"}</b></section>
     <div className={styles.twoColumns}>
-      <section className={styles.formPanel}><header><h2>Brand identity</h2><p>Authoritative names from the current Workspace and Brand records.</p></header><ReadOnlyRow icon={Building2} label="Brand name" value={brandName}/><ReadOnlyRow icon={UsersRound} label="Workspace name" value={workspaceName}/><ReadOnlyRow icon={Globe2} label="Workspace URL" value="No workspace slug contract"/><ReadOnlyRow icon={CloudCog} label="Default timezone" value="Not configured"/><ReadOnlyRow icon={CreditCard} label="Billing currency" value="Not configured"/></section>
+      <section className={styles.formPanel}><header><h2>Workspace details</h2><p>Administrative details for the selected workspace.</p></header><ReadOnlyRow icon={UsersRound} label="Workspace name" value={workspaceName}/><ReadOnlyRow icon={Globe2} label="Workspace URL" value="No workspace slug contract"/><ReadOnlyRow icon={CloudCog} label="Default timezone" value="Not configured"/><ReadOnlyRow icon={CreditCard} label="Billing currency" value="Not configured"/></section>
       <div>
         <WorkspaceBilling key={data.workspace?.id ?? "none"} workspaceId={data.workspace?.id} owner={owner}/>
         <section className={styles.formPanel}><header><h2>Workspace ownership</h2><p>Your role: {owner ? "Owner" : data.workspace ? "Member" : "No membership"}</p></header><WorkspaceDataActions data={data}/></section>
       </div>
     </div>
-    <ReadOnlyFooter text="Workspace and Brand records are loaded from Kairo's authenticated API."/>
+    <ReadOnlyFooter text="Workspace details are loaded from Kairo's authenticated API."/>
   </div>;
 }
 
