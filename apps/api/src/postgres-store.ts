@@ -126,7 +126,8 @@ export class PgKairoRepository implements KairoRepository {
       if (row) {
         await client.query(`update brand_brain_fields set section=$1, value=$2, state='confirmed', version=$3, confirmed_by_account_id=$4, updated_at=now() where id=$5`, [input.section, input.value, version, accountId, fieldId]);
       } else {
-        await client.query(`insert into brand_brain_fields (id, workspace_id, brand_id, section, field_key, value, state, version, confirmed_by_account_id) values ($1,$2,$3,$4,$5,$6,'confirmed',1,$7)`, [fieldId, workspaceId, brandId, input.section, fieldKey, input.value, accountId]);
+        const inserted = await client.query(`insert into brand_brain_fields (id, workspace_id, brand_id, section, field_key, value, state, version, confirmed_by_account_id) values ($1,$2,$3,$4,$5,$6,'confirmed',1,$7) on conflict (brand_id, field_key) do nothing`, [fieldId, workspaceId, brandId, input.section, fieldKey, input.value, accountId]);
+        if (!inserted.rowCount) throw new ConcurrencyConflictError("Brand Brain field changed; reload and retry");
       }
       await client.query(`delete from brand_brain_field_sources where field_id = $1`, [fieldId]);
       await audit(client, workspaceId, accountId, "brand_brain.confirmed", fieldId);
@@ -336,7 +337,7 @@ async function fetchSource(client: PoolClient, accountId: string, brandId: strin
 }
 
 function assertExpectedVersion(actual: number | undefined, expected: number | undefined): void {
-  if (expected !== undefined && actual !== expected) throw new ConcurrencyConflictError("Brand Brain field changed; reload and retry");
+  if (expected !== undefined && (actual ?? 0) !== expected) throw new ConcurrencyConflictError("Brand Brain field changed; reload and retry");
 }
 
 async function audit(client: PoolClient, workspaceId: string, accountId: string, eventType: string, subjectId: string): Promise<void> {

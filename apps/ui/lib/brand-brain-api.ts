@@ -64,7 +64,7 @@ export async function saveBrandBrainField(input: {
   const field = encodeURIComponent(input.fieldKey);
   await bodyOrError(await api(token, `/api/v1/brands/${brand}/brain/${field}`, {
     method: "PUT",
-    body: JSON.stringify({ section: input.section, value: input.value, ...(input.expectedVersion ? { expectedVersion: input.expectedVersion } : {}) }),
+    body: JSON.stringify({ section: input.section, value: input.value, ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}) }),
   }), "Kairo could not save this Brand Brain field.");
   return bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand Brain.");
 }

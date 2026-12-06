@@ -16,8 +16,11 @@ export async function POST(request: Request) {
       if (!fieldKey || !section || !value) return NextResponse.json({ error: "Field, section and value are required." }, { status: 400 });
       const validated = fieldKey === BRAND_PALETTE_FIELD ? normalizeBrandPalette(value) : value;
       if (!validated) return NextResponse.json({ error: BRAND_PALETTE_ERROR }, { status: 400 });
-      const expectedVersion = positiveInteger(body?.expectedVersion);
-      const activation = await saveBrandBrainField({ brandId, fieldKey, section, value: validated, ...(expectedVersion ? { expectedVersion } : {}) });
+      const expectedVersion = body?.expectedVersion === 0 ? 0 : positiveInteger(body?.expectedVersion);
+      if (body?.expectedVersion !== undefined && expectedVersion === undefined) {
+        return NextResponse.json({ error: "Field version must be a non-negative integer." }, { status: 400 });
+      }
+      const activation = await saveBrandBrainField({ brandId, fieldKey, section, value: validated, ...(expectedVersion !== undefined ? { expectedVersion } : {}) });
       return NextResponse.json(activation);
     }
 

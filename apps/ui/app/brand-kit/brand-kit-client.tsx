@@ -40,7 +40,7 @@ export function BrandKitClient({ brandId, brandName, activation }: { brandId?: s
       const response = await fetch("/api/brain", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "edit-field", brandId, fieldKey: edit.fieldKey, section: edit.section, value: edit.fieldKey === BRAND_PALETTE_FIELD ? normalizeBrandPalette(draft) : draft.trim(), expectedVersion: edit.version }),
+        body: JSON.stringify({ action: "edit-field", brandId, fieldKey: edit.fieldKey, section: edit.section, value: edit.fieldKey === BRAND_PALETTE_FIELD ? normalizeBrandPalette(draft) : draft.trim(), expectedVersion: edit.version ?? 0 }),
       });
       const result = await response.json() as BrandBrainRuntimeData & { error?: string };
       if (!response.ok || !Array.isArray(result.brain)) throw new Error(result.error ?? "Kairo could not confirm the change. Reload to check the saved value.");

@@ -37,6 +37,7 @@ export function registerContentImageGenerationRoutes(app: FastifyInstance, deps:
       const parent = entry.versions.at(-1);
       if (!parent || parent.version !== expectedVersion) throw new ResourceNotFoundError("Content Version not found");
       if ((parent.libraryAssetRefs ?? []).some((item) => item.kind === "image" || item.kind === "video")) throw new DomainValidationError("This Post already has production media. Remove or replace it before generating another image.");
+      const brandKit = await core.listBrandBrain(account.id, brand.id);
       let generated;
       try {
         generated = await deps.imageGenerator.generate(imagePrompt({
@@ -45,6 +46,7 @@ export function registerContentImageGenerationRoutes(app: FastifyInstance, deps:
           audience: entry.asset.audience,
           objective: detail.campaign.objective,
           caption: captionFrom(parent.content),
+          brandKit,
         }));
       } catch (error) {
         const provider = error instanceof ImageProviderFailure ? error : undefined;

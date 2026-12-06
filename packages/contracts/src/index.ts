@@ -78,6 +78,7 @@ export interface BrandBrainFieldDto {
 export interface PutBrandBrainFieldRequest {
   section: BrandBrainSection;
   value: string;
+  /** 0 requires the field to be absent; a positive number requires an exact existing version. */
   expectedVersion?: number;
 }
 

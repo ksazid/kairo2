@@ -314,11 +314,11 @@ export class KairoService {
     if (fieldKey === BRAND_SECTOR_FIELD_KEY && (section !== "identity" || !isCanonicalSectorPackId(value))) {
       throw new DomainValidationError("Choose a supported Brand sector");
     }
-    const expectedVersion = normalizeExpectedVersion(input.expectedVersion);
+    const expectedVersion = input.expectedVersion === 0 ? 0 : normalizeExpectedVersion(input.expectedVersion);
     return this.repository.putConfirmedBrandBrainField(accountId, brandId, fieldKey, {
       section,
       value,
-      ...(expectedVersion ? { expectedVersion } : {}),
+      ...(expectedVersion !== undefined ? { expectedVersion } : {}),
     });
   }
 

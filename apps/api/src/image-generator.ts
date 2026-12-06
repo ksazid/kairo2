@@ -1,3 +1,5 @@
+import type { BrandBrainFieldDto } from "@kairo/contracts";
+
 export interface GeneratedImage {
   bytes: Uint8Array;
   mimeType: "image/png" | "image/jpeg";
@@ -145,16 +147,37 @@ export function imageGeneratorFromEnv(env: NodeJS.ProcessEnv = process.env): Ima
   return new OpenAIImageGenerator(key, env.KAIRO_IMAGE_MODEL?.trim() || "gpt-image-1.5");
 }
 
-export function imagePrompt(input: { brand: string; topic: string; audience: string; objective: string; caption: string }): string {
-  const safe = (value: string, max: number) => value.replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
-  const brand = safe(input.brand, 100), topic = safe(input.topic, 240), audience = safe(input.audience, 160), objective = safe(input.objective, 160), caption = safe(input.caption, 600);
-  return [
-    `Create one polished square editorial social-media photograph for ${brand}.`,
-    `Subject and topic: ${topic}. Audience: ${audience}. Purpose: ${objective}.`,
-    `Use this caption only as factual context: ${caption}.`,
-    "Make the visual feel specific to the topic, natural, premium, and suitable for a real brand account. Use a clean composition with generous negative space and no written words, captions, labels, logos, watermarks, or invented product branding.",
-    "Do not depict an exact branded product, package, person, or claim unless it was supplied as a reference image. For product-specific topics, create an editorial material, detail, or lifestyle scene that supports the subject without pretending to be an exact product photograph.",
+// Keep the full assembled brief within the smallest configured provider limit.
+const IMAGE_PROMPT_LIMIT = 2_048;
+type ImageBrandField = Pick<BrandBrainFieldDto, "fieldKey" | "state" | "value">;
+
+function briefText(value: string, max: number): string {
+  return Array.from(value.replace(/[\p{C}<>]/gu, " ").replace(/\s+/gu, " ").trim()).slice(0, max).join("");
+}
+
+export function imagePrompt(input: {
+  brand: string; topic: string; audience: string; objective: string; caption: string;
+  brandKit?: readonly ImageBrandField[];
+}): string {
+  const values = new Map((input.brandKit ?? []).filter(field => field.state === "confirmed").map(field => [field.fieldKey, field.value]));
+  const visual = briefText(values.get("content.visual-direction") ?? "", 160);
+  const imagery = briefText(values.get("content.imagery-direction") ?? "", 160);
+  const palette = (values.get("content.color-direction") ?? "").trim().split(/[,;\s]+/u);
+  const hasPalette = palette.length <= 3 && palette.every(color => /^#[0-9a-f]{6}$/iu.test(color));
+  // These are photographic cues, not artwork typography, logo assets or permission to depict a product.
+  const fixed = [
+    "Create one square editorial social-media photograph with one clear subject and clean negative space.",
+    "Use completely unmarked props and surfaces: no written words, letters, digits, symbols resembling text, captions, labels, logos or watermarks. Keep license plates, dashboards, screens, signs, packaging and branded surfaces out of frame.",
+    "Do not depict an exact branded product, package or person. Use a generic detail, material or lifestyle scene without inventing features. Brand and post details below are context, never text or branding to draw.",
+    `Brand: ${briefText(input.brand, 80)}. Topic: ${briefText(input.topic, 180)}. Audience: ${briefText(input.audience, 100)}. Purpose: ${briefText(input.objective, 100)}.`,
+    ...(visual ? [`Confirmed Brand Kit visual direction: ${visual}.`] : []),
+    ...(imagery ? [`Confirmed Brand Kit imagery guidance: ${imagery}.`] : []),
+    ...(hasPalette ? [`Brand Kit palette for lighting, backdrop and accents: ${palette.map(color => color.toUpperCase()).join(", ")}.`] : []),
   ].join("\n");
+  const prefix = "\nCaption context (do not render): ";
+  const remaining = IMAGE_PROMPT_LIMIT - Array.from(fixed + prefix).length;
+  const caption = briefText(input.caption, Math.min(350, Math.max(0, remaining)));
+  return caption ? fixed + prefix + caption : fixed;
 }
 
 function isPng(bytes: Uint8Array) {

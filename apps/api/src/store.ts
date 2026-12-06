@@ -248,7 +248,7 @@ export class MemoryKairoRepository implements KairoRepository {
 
 function assertExpectedVersion(actual: number | undefined, expected: number | undefined): void {
   if (expected === undefined) return;
-  if (actual !== expected) throw new ConcurrencyConflictError("Brand Brain field changed; reload and retry");
+  if ((actual ?? 0) !== expected) throw new ConcurrencyConflictError("Brand Brain field changed; reload and retry");
 }
 
 function copyField(field: BrandBrainFieldDto): BrandBrainFieldDto { return { ...field, sourceIds: [...field.sourceIds] }; }

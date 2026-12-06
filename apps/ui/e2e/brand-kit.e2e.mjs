@@ -56,3 +56,25 @@ test("the palette editor keeps invalid values out of the save path", async ({ pa
   expect(invalidServerWrite.status()).toBe(400);
   expect(await invalidServerWrite.json()).toMatchObject({ error: expect.stringContaining("six-digit hex colors") });
 });
+
+test("two tabs adding the same Brand Kit guidance cannot silently overwrite the first save", async ({ page, context, request }) => {
+  await request.post("http://127.0.0.1:4189/__e2e/reset");
+  await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
+  const second = await context.newPage();
+  for (const [tab, value] of [[page, "First tab saved"], [second, "Second tab unsaved"]]) {
+    await tab.goto("/brand-kit?brand=brand-1");
+    await tab.getByRole("button", { name: "Open Voice", exact: true }).click();
+    await tab.getByRole("button", { name: "Add Tone of voice", exact: true }).click();
+    await tab.getByRole("textbox", { name: "Tone of voice" }).fill(value);
+  }
+  await page.getByRole("button", { name: "Save and confirm" }).click();
+  await expect(page.getByText("Tone of voice saved to Brand DNA.")).toBeVisible();
+  const pending = second.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/api/brain"));
+  await second.getByRole("button", { name: "Save and confirm" }).click();
+  expect((await pending).postDataJSON()).toMatchObject({ expectedVersion: 0 });
+  await expect(second.getByRole("alert").filter({ hasText: "changed; reload and retry" })).toBeVisible();
+  await expect(second.getByRole("textbox", { name: "Tone of voice" })).toHaveValue("Second tab unsaved");
+  await page.reload();
+  await page.getByRole("button", { name: "Open Voice", exact: true }).click();
+  await expect(page.getByText("First tab saved", { exact: true })).toBeVisible();
+});
