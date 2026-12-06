@@ -24,7 +24,7 @@ describePg("PostgreSQL VS-05 Campaign repository",()=>{
    const first = await core.createWorkspaceWithBrand(a.id, { workspaceName: "Campaign QA", brandName: "First" });
    const other = await core.createWorkspaceWithBrand(b.id, { workspaceName: "Other", brandName: "Other" });
    await pool.query("insert into workspace_memberships(workspace_id,account_id,role,active) values($1,$2,'member',true)", [first.workspace.id,b.id]);
-   await pool.query("insert into campaigns(id,workspace_id,brand_id,name,objective,supporting_claim_ids,status,created_at) values('qa-bookmark',$1,$2,'Campaign','QA','[]','draft',now())", [first.workspace.id, first.brand.id]);
+   await pool.query("insert into campaigns(id,workspace_id,brand_id,name,objective,supporting_claim_ids,status,created_at,manual_request_fingerprint) values('qa-bookmark',$1,$2,'Campaign','QA','[]','draft',now(),'bookmark-test')", [first.workspace.id, first.brand.id]);
    await expect(repo.setCampaignSaved(a.id, first.brand.id, "qa-bookmark", true)).resolves.toBe(true);
    await expect(repo.setCampaignSaved(a.id, first.brand.id, "qa-bookmark", true)).resolves.toBe(true);
    const otherInstance = new PgCampaignRepository(pool);
