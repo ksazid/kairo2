@@ -30,6 +30,22 @@ describePostgres("PostgreSQL VS-03 Hunter and Discover repository", () => {
     return { account, ...created };
   }
 
+  it("uses a single winner when blank Brand Kit editors concurrently create the same field", async () => {
+    const { account, brand } = await owner("new-brand-field");
+    const save = (value: string) => core.putConfirmedBrandBrainField(account.id, brand.id, "voice.tone", {
+      section: "voice", expectedVersion: 0, value,
+    });
+    const results = await Promise.allSettled([save("Friendly"), save("Practical")]);
+    const success = results.filter(result => result.status === "fulfilled");
+    expect(success).toHaveLength(1);
+    expect(results.find(result => result.status === "rejected")).toMatchObject({
+      reason: expect.objectContaining({ message: "Brand Brain field changed; reload and retry" }),
+    });
+    expect(await core.listBrandBrainFields(account.id, brand.id)).toMatchObject([
+      { fieldKey: "voice.tone", version: 1, value: success[0]?.value.value },
+    ]);
+  });
+
   const scores = { relevance: 0.9, evidence: 0.8, novelty: 0.8, timeliness: 0.8, brandAuthority: 0.7, audienceFit: 0.9 };
 
   it("reuses one global public Signal across isolated Brand Opportunities", async () => {

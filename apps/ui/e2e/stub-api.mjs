@@ -453,7 +453,7 @@ const server = http.createServer(async (req, res) => {
     if (!brands.some(brand => brand.id === brandId) || input.section !== "voice" || typeof input.value !== "string" || !input.value.trim()) {
       return send(res, 400, { detail: "Invalid Brand Kit voice" });
     }
-    if (previous && input.expectedVersion !== previous.version) return send(res, 409, { detail: "Version conflict" });
+    if (input.expectedVersion !== undefined && input.expectedVersion !== (previous?.version ?? 0)) return send(res, 409, { detail: "Brand Brain field changed; reload and retry" });
     const field = { fieldKey: "voice.tone", section: "voice", state: "confirmed", value: input.value, version: (previous?.version ?? 0) + 1, sourceIds: [], updatedAt: new Date().toISOString() };
     brandKitVoice.set(brandId, field);
     return send(res, 200, field);

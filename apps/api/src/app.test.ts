@@ -87,6 +87,22 @@ describe("VS-01 API", () => {
     await app.close();
   });
 
+  it("rejects a second first edit rather than replacing another tab's saved Brand Kit field", async () => {
+    const app = testApp();
+    const headers = { authorization: "Bearer test:editor" };
+    try {
+      const created = await app.inject({ method: "POST", url: "/api/v1/workspaces", headers, payload: { workspaceName: "Studio", brandName: "Kit" } });
+      const { brand } = created.json();
+      const url = `/api/v1/brands/${brand.id}/brain/voice.tone`;
+      const save = (value: string) => app.inject({ method: "PUT", url, headers, payload: { section: "voice", value, expectedVersion: 0 } });
+      expect((await save("First saved value")).statusCode).toBe(200);
+      const conflicting = await save("Stale tab value");
+      expect(conflicting.statusCode).toBe(409);
+      const current = await app.inject({ method: "GET", url: `/api/v1/brands/${brand.id}/brain`, headers });
+      expect(current.json()).toEqual(expect.arrayContaining([expect.objectContaining({ fieldKey: "voice.tone", value: "First saved value", version: 1 })]));
+    } finally { await app.close(); }
+  });
+
   it("returns customer-safe validation errors", async () => {
     const app = testApp();
     const response = await app.inject({
