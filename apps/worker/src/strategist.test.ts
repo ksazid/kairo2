@@ -47,7 +47,16 @@ describe("VS-04 Strategist orchestration", () => {
   it("rejects candidate Angles that reference unknown Claims", async () => {
     const sink = new FakeSink();
     const invalid = output({ candidates: [{ ...output().candidates[0]!, supportingClaimIds: ["invented-claim"] }, output().candidates[1]!] });
-    await expect(new StrategistOrchestrator(new FakeRuntime(invalid), sink).run(input)).rejects.toThrow(/unknown claim/i);
+    await expect(new StrategistOrchestrator(new FakeRuntime(invalid), sink).run(input)).rejects.toThrow(/unknown or unsupported claim/i);
+    expect(sink.saved).toHaveLength(0);
+  });
+
+  it("exposes only supported claims and rejects a provider choosing a known but unresolved claim", async () => {
+    const mixed = { ...research, claims: [...research.claims, { ...research.claims[0]!, id: "claim-rejected", text: "Unproven configuration", verificationState: "unresolved" as const }] };
+    const runtime = new FakeRuntime(output({ candidates: [{ ...output().candidates[0]!, supportingClaimIds: ["claim-rejected"] }, output().candidates[1]!] }));
+    const sink = new FakeSink();
+    await expect(new StrategistOrchestrator(runtime, sink).run({ ...input, research: mixed })).rejects.toThrow(/unsupported Claim/i);
+    expect(runtime.lastRequest?.task.context).toMatchObject({ research: { claims: [{ id: "claim-1" }] } });
     expect(sink.saved).toHaveLength(0);
   });
 

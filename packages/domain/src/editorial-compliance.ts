@@ -79,6 +79,12 @@ function seatLabelsImplyFact(part: string, values: readonly string[]): boolean {
   if (values.length) return true;
   return /\b(?:seat|saddle|heights?|adjustable|adjustment)\b/.test(part) && !/^(?:ask|check|confirm|find out|verify)\b/.test(part);
 }
+/** Recover plain measurements without promoting a model's interpretation of the table. */
+export function editorialSeatFitMeasurements(scope: EditorialDraftScope | undefined, sourceExcerpt: string): string[] {
+  return scope && seatFitTopic.test(seatText(scope.topic))
+    ? [...new Set(seatParts(seatText(sourceExcerpt)).flatMap(sourceSeatValues))]
+    : [];
+}
 export function seatFitEvidenceFinding(scope: EditorialDraftScope | undefined, content: string, evidenceTexts: readonly string[], evidenceKind: "source-excerpts" | "claim-summaries"): {code: "editorial-seat-fit-evidence"; severity: "revision"; message: string} | undefined {
   if (!scope || !seatFitTopic.test(seatText(scope.topic))) return;
   const evidence = evidenceTexts.flatMap(text => seatParts(seatText(text))).filter(part => /\b(?:seat|saddle)\b/.test(part));

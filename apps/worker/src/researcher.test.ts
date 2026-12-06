@@ -319,3 +319,21 @@ it("downgrades invented configurations before saving the editorial research doss
     .run({ ...input, idea: { ...input.idea, title: topic, premise }, query: topic, pinnedEvidence });
   expect(sink.saved[0]?.claims.map(claim => claim.verificationState)).toEqual(["supported", "unresolved", "unresolved"]);
 });
+
+it("recovers neutral pinned seat-height facts when the suggested configuration is rejected", async () => {
+  const sink = new FakeSink();
+  const topic = "KTM 390 Duke seat height";
+  const pinnedEvidence = [
+    { ...evidence[0]!, title: topic, summary: "Seat height\n820/800 mm Wheelbase 1357 mm" },
+    { ...evidence[1]!, title: topic + " dealer fit", summary: "Ask the dealer which seat is fitted." },
+  ];
+  const invented = { ...output().claims[0]!, text: "The standard seat is 820 mm and the optional seat is 800 mm." };
+  const premise = "Create useful Brand content\n\nInput: " + topic + "\n\n" + formatEditorialBrief({ theme: "Owner Lab", audience: "New riders", useCase: "Check seat fit", callToAction: "Ask the dealer" });
+  await new ResearcherOrchestrator(new FakeTools([]), new FakeRuntime(output({ claims: [invented] })), sink)
+    .run({ ...input, idea: { ...input.idea, title: topic, premise }, query: topic, pinnedEvidence });
+  const dossier = sink.saved[0]!;
+  expect(dossier.claims).toMatchObject([
+    { verificationState: "unresolved" },
+    { verificationState: "supported", text: "The cited source lists seat height as 820 mm or 800 mm.", evidenceIds: [dossier.evidence[0]!.id] }
+  ]);
+});

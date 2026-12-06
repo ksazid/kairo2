@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readEditorialBriefFromPremise } from "@kairo/contracts";
-import { seatFitEvidenceFinding } from "@kairo/domain/editorial-compliance";
+import { editorialSeatFitMeasurements, seatFitEvidenceFinding } from "@kairo/domain/editorial-compliance";
 import { prepareAgentInvocation, prepareToolRequest, type AgentRuntimePort, type DiscoveryEvidence, type ToolGatewayPort } from "@kairo/agent-contracts";
 import { createResearchDossier, type Claim, type ResearchDossier } from "@kairo/domain/research";
 
@@ -149,6 +149,21 @@ export class ResearcherOrchestrator {
         ? { ...claim, classification: "fact" as const, verificationState: "unresolved" as const, evidenceStrength: "weak" as const }
         : claim;
     });
+    // If the model turned every useful measurement into an unsupported
+    // configuration, recover the plain cited values rather than drafting from
+    // the rejected inference. Do not recover from loosely matched search hits.
+    if (!claims.some(claim => claim.verificationState === "supported")) {
+      for (const item of evidence.filter(item => relevantPinnedEvidence.some(source => source.sourceUrl === item.sourceUrl))) {
+        const measured = editorialSeatFitMeasurements(editorial, item.summary ?? "");
+        if (!measured.length) continue;
+        claims.push({
+          text: `The cited source lists seat height as ${measured.join(" or ")}.`,
+          classification: "fact", verificationState: "supported", evidenceStrength: "moderate",
+          confidence: 1, freshness: "fresh", evidenceIds: [item.id], firstPersonAuthorization: "not-applicable",
+        });
+        break;
+      }
+    }
     const dossier = createResearchDossier({
       id: researchId,
       workspaceId: input.workspaceId,
