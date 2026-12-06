@@ -47,3 +47,53 @@ export function editorialComplianceFindings(scope: EditorialDraftScope | undefin
   }
   return findings;
 }
+
+// Seat-fit claims are a closed evidence set. A table listing "820/800 mm"
+// provides two values, not the equipment or mechanism behind either value.
+const seatFitTopic = /\b(?:seat[\s-]+(?:heights?|fit|options?)|saddle[\s-]+height)\b/i;
+const fitDimension = /(?<![\w.])(\d{2,4}(?:\.\d+)?(?:\s*\/\s*\d{2,4}(?:\.\d+)?)*)\s*(mm|cm|inches|inch)\b/gi;
+const configuration = /\b(?:standard|stock|default|factory|optional|adjustable|adjustment|accessory|aftermarket|low(?:er(?:ed)?)?|tall(?:er)?|high(?:er)?)\b/gi;
+const unverifiedHow = /\b(?:visually (?:identify|tell|confirm)|(?:identify|tell|confirm) (?:it |which |the )?[^.!?\n]{0,40}\bby (?:looking|sight|eye)|(?:switch|swap|adjust) between)\b/i;
+function seatText(text: string): string {
+  return publicDraftText(text).normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/gu, "").replace(/[\u2010-\u2015\u2212]/gu, "-").toLowerCase();
+}
+function seatParts(text: string): string[] {
+  return text.replace(/\b(seat|saddle)\s+(heights?)\s*\n+\s*(?=\d)/g, "$1 $2: ")
+    .split(/(?<!\d)\.(?!\d)|[;!?\n]|\.(?=\s|$)/u).map(part => part.trim()).filter(Boolean);
+}
+function seatValues(part: string): string[] {
+  return [...part.matchAll(fitDimension)].flatMap(([, values, unit]) =>
+    values!.split("/").map(value => `${Number(value.trim())} ${unit!.replace(/inches?/, "inch")}`));
+}
+function sourceSeatValues(part: string): string[] {
+  // Extract only the measurement list adjacent to the named spec. Some
+  // public readers flatten a whole specs table onto the same line.
+  const list = /\b(?:seat|saddle)\s+heights?\s*(?:(?:is|are|of|as)\s*)?(?:[:=-]\s*)?((?:\d{2,4}(?:\.\d+)?(?:\s*\/\s*\d{2,4}(?:\.\d+)?)?\s*(?:mm|cm|inches|inch)\b)(?:(?:\s*,\s*|\s+(?:and|or)\s+)\d{2,4}(?:\.\d+)?\s*(?:mm|cm|inches|inch)\b)*)/gi;
+  return [...part.matchAll(list)].flatMap(([, measurement]) => seatValues(measurement!));
+}
+function seatLabels(part: string): string[] {
+  return [...part.matchAll(configuration)].map(([label]) => label);
+}
+function seatLabelsImplyFact(part: string, values: readonly string[]): boolean {
+  if (!seatLabels(part).length) return false;
+  if (values.length) return true;
+  return /\b(?:seat|saddle|heights?|adjustable|adjustment)\b/.test(part) && !/^(?:ask|check|confirm|find out|verify)\b/.test(part);
+}
+export function seatFitEvidenceFinding(scope: EditorialDraftScope | undefined, content: string, evidenceTexts: readonly string[], evidenceKind: "source-excerpts" | "claim-summaries"): {code: "editorial-seat-fit-evidence"; severity: "revision"; message: string} | undefined {
+  if (!scope || !seatFitTopic.test(seatText(scope.topic))) return;
+  const evidence = evidenceTexts.flatMap(text => seatParts(seatText(text))).filter(part => /\b(?:seat|saddle)\b/.test(part));
+  const measurements = new Set(evidence.flatMap(part => evidenceKind === "source-excerpts" ? sourceSeatValues(part)
+    : seatLabelsImplyFact(part, seatValues(part)) ? [] : seatValues(part)));
+  for (const part of seatParts(seatText(content))) {
+    const values = seatValues(part);
+    const labelled = seatLabelsImplyFact(part, values) || unverifiedHow.test(part);
+    // Exact match after normalization for assertions about configuration. A
+    // different sentence containing the same number is not evidence for the
+    // assignment. At readiness only model-generated summaries are available;
+    // those cannot establish configurations for either new or historic drafts.
+    const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
+    if (values.some(value => !measurements.has(value)) || (labelled && (evidenceKind === "claim-summaries" || !evidence.some(source => normalize(source) === normalize(part))))) {
+      return {code: "editorial-seat-fit-evidence", severity: "revision", message: "Kairo cannot verify one of the seat-height statements. Use only the listed measurements, without labeling them as standard or adjustable, and ask the dealer which seat is fitted."};
+    }
+  }
+}

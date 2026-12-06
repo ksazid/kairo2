@@ -1,3 +1,4 @@
+import { formatEditorialBrief } from "@kairo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { CampaignRepository } from "./campaign-service";
 import type { ResearchRepository } from "./research-service";
@@ -13,15 +14,18 @@ const locked: ApprovedCarouselReviewCopy = {
   ],
 };
 const caption = "The tank says 390 Duke. Start with your bike’s model year.";
-function fixture(carousel: ApprovedCarouselReviewCopy | null, format = "carousel") {
-  const versions = [{ id: "version-3", version: 3, content: caption, supportingClaimIds: [],
+function fixture(carousel: ApprovedCarouselReviewCopy | null, format = "carousel", seatFit?: { caption: string; claim?: string }) {
+  const idea = { premise: "Create useful Brand content\n\nInput: 390 Duke seat height\n\n" + formatEditorialBrief({ theme: "Owner Lab", audience: "New riders", useCase: "Check seat fit", callToAction: "Ask the dealer" }) };
+  const research = seatFit ? { getIdeaBundle: async () => ({ idea, research: { evidence: [], claims: [{ id: "claim-a", text: seatFit.claim ?? "KTM lists seat heights of 820 mm and 800 mm.", evidenceIds: [], classification: "fact", freshness: "fresh", verificationState: "supported", firstPersonAuthorization: "not-applicable" }] } }) } : {};
+
+  const versions = [{ id: "version-3", version: 3, content: seatFit?.caption ?? caption, supportingClaimIds: seatFit ? ["claim-a"] : [],
     libraryAssetRefs: format === "image" ? [{ kind: "image" }] : [] }];
-  const campaigns = { getCampaign: async () => ({ campaign: { workspaceId: "workspace", brandId: "brand" },
+  const campaigns = { getCampaign: async () => ({ campaign: { workspaceId: "workspace", brandId: "brand", ...(seatFit ? { ideaId: "idea-a" } : {}) },
     assets: [{ asset: { id: "asset", currentVersion: 3, channel: "instagram", format }, versions }] }) } as unknown as CampaignRepository;
   const getApprovedCarouselReviewCopy = vi.fn(async () => carousel);
   const review = { getApprovedCarouselReviewCopy, saveReview: async (_account: string, value: ContentReview) => value } as unknown as ReviewRepository;
   const evaluate = vi.fn(async (_input: Parameters<CriticEvaluationPort["evaluate"]>[0]) => ({ passed: true, score: 90, findings: [] }));
-  const service = new ReviewService(campaigns, {} as ResearchRepository, review, { evaluate });
+  const service = new ReviewService(campaigns, research as ResearchRepository, review, { evaluate });
   const call = () => service.review("account", "brand", "campaign", "asset", { expectedVersion: 3, brandContextVersion: "brand@current", revisionCycle: 0 });
   return { getApprovedCarouselReviewCopy, evaluate, call };
 }
@@ -47,5 +51,27 @@ describe("Instagram carousel readiness", () => {
     expect((await f.call()).status).toBe("passed");
     expect(f.getApprovedCarouselReviewCopy).not.toHaveBeenCalled();
     expect(f.evaluate.mock.calls[0]?.[0]).not.toHaveProperty("carousel");
+  });
+});
+
+describe("Seat-fit carousel approval", () => {
+  const safe = "KTM lists the seat height as 820/800 mm. Ask the dealer which seat is fitted.";
+  const unsafe = "The standard seat is 820 mm. The low seat is 800 mm.";
+  it("flags invented configurations in the caption before consulting the critic", async () => {
+    const f = fixture(locked, "carousel", { caption: unsafe, claim: unsafe });
+    const result = await f.call();
+    expect(result.status).toBe("revision-required");
+    expect(result.critic?.findings).toContainEqual(expect.objectContaining({ code: "editorial-seat-fit-evidence" }));
+    expect(f.evaluate).not.toHaveBeenCalled();
+  });
+  it("blocks an unsupported claim added to a locked carousel slide", async () => {
+    const f = fixture({ ...locked, slides: [{ headline: "Seat height", body: unsafe }] }, "carousel", { caption: safe });
+    expect((await f.call()).status).toBe("revision-required");
+    expect(f.evaluate).not.toHaveBeenCalled();
+  });
+  it("lets a neutral sourced caption and locked cards reach the normal critic", async () => {
+    const f = fixture({ ...locked, slides: [{ headline: "Seat height", body: safe }] }, "carousel", { caption: safe });
+    expect((await f.call()).status).toBe("passed");
+    expect(f.evaluate).toHaveBeenCalledOnce();
   });
 });
