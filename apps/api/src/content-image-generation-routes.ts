@@ -49,13 +49,14 @@ export function registerContentImageGenerationRoutes(app: FastifyInstance, deps:
       } catch (error) {
         const provider = error instanceof ImageProviderFailure ? error : undefined;
         // Never log provider payloads, transport errors or credential-bearing request headers.
-        request.log.warn({ imageGenerationFailure: provider?.kind ?? "unclassified", providerStatus: provider?.providerStatus }, "Image generation failed");
+        request.log.warn({ imageGenerationFailure: provider?.kind ?? "unclassified", providerStatus: provider?.providerStatus,
+          imageProvider: provider?.provider }, "Image generation failed");
         return reply.status(502).send({ type: "about:blank", title: "Image generation failed", status: 502,
           detail: provider?.message ?? "Kairo could not generate the image. Try again.",
           code: provider ? `image_generation_${provider.kind.replace("-", "_")}` : "image_generation_failed", correlationId: request.id });
       }
       const media = await deps.homeMedia.saveGeneratedImage(account.id, detail.campaign.workspaceId, brand.id, {
-        name: generatedName(entry.asset.topic), mimeType: generated.mimeType, bytes: generated.bytes,
+        name: generatedName(entry.asset.topic, generated.mimeType), mimeType: generated.mimeType, bytes: generated.bytes,
       });
       const currentIds = (parent.libraryAssetRefs ?? []).map((reference) => reference.libraryAssetId);
       await selection.select(account.id, brand.id, request.params.campaignId, entry.asset.id, {
@@ -74,9 +75,9 @@ function captionFrom(content: string) {
   return content.slice(0, 900);
 }
 
-function generatedName(topic: string) {
+function generatedName(topic: string, mimeType: "image/jpeg" | "image/png") {
   const clean = topic.replace(/[\u0000-\u001f<>:"/\\|?*]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "Social post";
-  return `AI generated — ${clean}.png`;
+  return `AI generated — ${clean}.${mimeType === "image/jpeg" ? "jpg" : "png"}`;
 }
 
 async function authenticate(request: FastifyRequest, reply: FastifyReply, service: KairoService, verifier: IdentityVerifier) {
