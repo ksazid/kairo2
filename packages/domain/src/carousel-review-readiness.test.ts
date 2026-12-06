@@ -25,7 +25,7 @@ function fixture(carousel: ApprovedCarouselReviewCopy | null, format = "carousel
   const getApprovedCarouselReviewCopy = vi.fn(async () => carousel);
   const review = { getApprovedCarouselReviewCopy, saveReview: async (_account: string, value: ContentReview) => value } as unknown as ReviewRepository;
   const evaluate = vi.fn(async (_input: Parameters<CriticEvaluationPort["evaluate"]>[0]) => ({ passed: true, score: 90, findings: [] }));
-  const service = new ReviewService(campaigns, research as ResearchRepository, review, { evaluate });
+  const service = new ReviewService(campaigns, research as unknown as ResearchRepository, review, { evaluate });
   const call = () => service.review("account", "brand", "campaign", "asset", { expectedVersion: 3, brandContextVersion: "brand@current", revisionCycle: 0 });
   return { getApprovedCarouselReviewCopy, evaluate, call };
 }
