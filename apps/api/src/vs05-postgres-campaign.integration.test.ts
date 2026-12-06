@@ -18,6 +18,26 @@ describePg("PostgreSQL VS-05 Campaign repository",()=>{
  const { pool, setup, cleanup } = isolatedTestPostgres(connectionString); const core=new PgKairoRepository(pool); const research=new PgResearchRepository(pool); const repo=new PgCampaignRepository(pool);
  beforeAll(setup, 30_000);
   beforeEach(async()=>{await pool.query("truncate content_approvals,content_reviews,content_versions,content_assets,campaigns,angles,claim_evidence,claims,evidence_references,research_dossiers,ideas,brand_opportunity_signals,brand_opportunities,public_signals,knowledge_source_derivations,brand_brain_field_sources,brand_brain_fields,knowledge_sources,audit_events,brands,workspace_memberships,workspaces,external_identities,accounts cascade");}); afterAll(cleanup);
+ it("persists bookmarks per account without leaking across brands or inactive memberships", async () => {
+   const a = await core.resolveAccount({ provider: "test", subject: "bookmarks-a" });
+   const b = await core.resolveAccount({ provider: "test", subject: "bookmarks-b" });
+   const first = await core.createWorkspaceWithBrand(a.id, { workspaceName: "Campaign QA", brandName: "First" });
+   const other = await core.createWorkspaceWithBrand(b.id, { workspaceName: "Other", brandName: "Other" });
+   await pool.query("insert into workspace_memberships(workspace_id,account_id,role,active) values($1,$2,'member',true)", [first.workspace.id,b.id]);
+   await pool.query("insert into campaigns(id,workspace_id,brand_id,name,objective,supporting_claim_ids,status,created_at,manual_request_fingerprint) values('qa-bookmark',$1,$2,'Campaign','QA','[]','draft',now(),'bookmark-test')", [first.workspace.id, first.brand.id]);
+   await expect(repo.setCampaignSaved(a.id, first.brand.id, "qa-bookmark", true)).resolves.toBe(true);
+   await expect(repo.setCampaignSaved(a.id, first.brand.id, "qa-bookmark", true)).resolves.toBe(true);
+   const otherInstance = new PgCampaignRepository(pool);
+   await expect(otherInstance.getCampaign(a.id, first.brand.id, "qa-bookmark")).resolves.toMatchObject({ saved:true });
+   await expect(otherInstance.getCampaign(b.id, first.brand.id, "qa-bookmark")).resolves.toMatchObject({ saved:false });
+   await expect(otherInstance.setCampaignSaved(b.id, first.brand.id, "qa-bookmark", false)).resolves.toBe(false);
+   await expect(otherInstance.getCampaign(a.id, first.brand.id, "qa-bookmark")).resolves.toMatchObject({ saved:true });
+   await expect(otherInstance.setCampaignSaved(b.id, other.brand.id, "qa-bookmark", true)).rejects.toThrow("Campaign not found");
+   await pool.query("update workspace_memberships set active=false where workspace_id=$1 and account_id=$2", [first.workspace.id,b.id]);
+   await expect(otherInstance.setCampaignSaved(b.id, first.brand.id, "qa-bookmark", true)).rejects.toThrow("Campaign not found");
+   await expect(otherInstance.setCampaignSaved(a.id, first.brand.id, "qa-bookmark", false)).resolves.toBe(false);
+   await expect(repo.getCampaign(a.id, first.brand.id, "qa-bookmark")).resolves.toMatchObject({ saved:false });
+ });
  it("round-trips an optional campaign asset target through the async creation store", async () => {
    const account=await core.resolveAccount({provider:"test",subject:"planned-campaign"});
    const made=await core.createWorkspaceWithBrand(account.id,{workspaceName:"Plan Studio",brandName:"Brand"});

@@ -7,11 +7,12 @@ import { appendContentVersion, createCampaign, createContentAsset, createInitial
 import type { ContentAssetLibraryRepository } from "./content-asset-library";
 import { assertVideoProjectScope, parseVideoProject, type VideoProject } from "./video-project";
 
-export interface CampaignDetail { campaign: Campaign; assets: Array<{ asset: ContentAsset; versions: ContentVersion[] }> }
+export interface CampaignDetail { campaign: Campaign; saved?: boolean; assets: Array<{ asset: ContentAsset; versions: ContentVersion[] }> }
 export interface CampaignRepository {
   saveCampaign(accountId: string, campaign: Campaign): Promise<Campaign>;
   listCampaigns(accountId: string, brandId: string): Promise<Campaign[]>;
   getCampaign(accountId: string, brandId: string, campaignId: string): Promise<CampaignDetail | null>;
+  setCampaignSaved?(accountId: string, brandId: string, campaignId: string, saved: boolean): Promise<boolean>;
   saveAssetWithVersion(accountId: string, asset: ContentAsset, version: ContentVersion): Promise<CampaignDetail>;
   appendVersion(accountId: string, brandId: string, campaignId: string, assetId: string, expectedVersion: number, build: (asset: ContentAsset, parent: ContentVersion) => ContentVersion): Promise<CampaignDetail>;
 }
@@ -37,6 +38,10 @@ export class CampaignService {
   }
   list(accountId: string, brandId: string): Promise<Campaign[]> { return this.campaigns.listCampaigns(accountId, brandId); }
   get(accountId: string, brandId: string, campaignId: string): Promise<CampaignDetail | null> { return this.campaigns.getCampaign(accountId, brandId, campaignId); }
+  async setSaved(accountId: string, brandId: string, campaignId: string, saved: boolean): Promise<boolean> {
+    if (!this.campaigns.setCampaignSaved) throw new DomainValidationError("Saving campaigns is not configured.");
+    return this.campaigns.setCampaignSaved(accountId, brandId, campaignId, saved);
+  }
   async createAsset(accountId: string, brandId: string, campaignId: string, input: { channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; content: string; libraryAssetRefs?: ContentLibraryAssetReference[] }): Promise<CampaignDetail> {
     const detail = await this.campaigns.getCampaign(accountId, brandId, campaignId);
     if (!detail) throw new ResourceNotFoundError("Campaign not found");

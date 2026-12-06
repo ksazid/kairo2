@@ -27,6 +27,6 @@ export default async function CampaignPreviewPage({ params, searchParams }: { pa
     proTipAction="Learn more"
     proTipHref="#campaign-overview"
   >
-    <CampaignPreviewClient campaign={campaign} brandId={data.brandId} authenticated={data.authenticated} campaignsHref={campaignsHref}/>
+    <CampaignPreviewClient key={`${data.brandId}:${campaignId}`} campaign={campaign} initialSaved={data.details.find(detail => detail.campaign.id === campaignId)?.saved} brandId={data.brandId} authenticated={data.authenticated} campaignsHref={campaignsHref}/>
   </KairoShell>;
 }

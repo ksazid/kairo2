@@ -88,6 +88,7 @@ export type ContentVersionView = {
 };
 
 export type CampaignDetailView = {
+  saved?: boolean;
   campaign: CampaignView;
   assets: Array<{ asset: ContentAssetView; versions: ContentVersionView[] }>;
 };
@@ -365,6 +366,15 @@ export async function generateContentImage(brandId: string, campaignId: string, 
   return bodyOrError<{ mediaAssetId: string; source: "generated"; mimeType: string; contentVersion: number }>(
     await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/campaigns/${encodeURIComponent(campaignId)}/assets/${encodeURIComponent(assetId)}/generate-image`, { method: "POST", body: JSON.stringify({ expectedVersion }) }),
     "Kairo could not generate this image.",
+  );
+}
+
+export async function saveCampaignBookmark(brandId: string, campaignId: string, saved: boolean): Promise<{ saved: boolean }> {
+  const token = await accessToken();
+  if (!token) throw new Error("Sign in to save this campaign.");
+  return bodyOrError<{ saved: boolean }>(
+    await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/campaigns/${encodeURIComponent(campaignId)}/bookmark`, { method: "PUT", body: JSON.stringify({ saved }) }),
+    "Kairo could not update this campaign bookmark.",
   );
 }
 

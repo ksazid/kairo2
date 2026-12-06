@@ -25,12 +25,34 @@ import {
 import { campaignReadiness, type CampaignAsset as CampaignAssetItem, type CampaignChannel, type CampaignItem } from "../../../lib/campaigns";
 import { contentPreviewHref, type ContentItem } from "../../../lib/content";
 
-export function CampaignPreviewClient({ campaign, brandId, authenticated, campaignsHref }: { campaign: CampaignItem; brandId?: string; authenticated: boolean; campaignsHref: string }) {
+export function CampaignPreviewClient({ campaign, initialSaved, brandId, authenticated, campaignsHref }: { campaign: CampaignItem; initialSaved?: boolean; brandId?: string; authenticated: boolean; campaignsHref: string }) {
   const router = useRouter();
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState(initialSaved);
+  const [savingBookmark, setSavingBookmark] = useState(false);
   const [channel, setChannel] = useState<CampaignChannel | "All">("All");
   const [notice, setNotice] = useState("");
   const scheduledAssets = campaign.assets.filter((asset) => asset.scheduledAt && (channel === "All" || asset.destination === channel));
+
+  async function toggleBookmark() {
+    if (!brandId || typeof saved !== "boolean" || savingBookmark) return;
+    setSavingBookmark(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/campaigns/bookmark", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ brandId, campaignId: campaign.id, saved: !saved }),
+      });
+      const result = await response.json() as { saved?: boolean; error?: string };
+      if (!response.ok || result.saved !== !saved) throw new Error(result.error ?? "Kairo could not update this bookmark.");
+      setSaved(result.saved);
+      setNotice(result.saved ? "Campaign saved." : "Campaign removed from saved.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Kairo could not update this bookmark.");
+    } finally {
+      setSavingBookmark(false);
+    }
+  }
 
   function openCampaignContent(action: "continue" | "schedule" | "publish") {
     const asset = campaign.assets.find((entry) => entry.publishCommand?.status !== "published") ?? campaign.assets[0];
@@ -61,7 +83,7 @@ export function CampaignPreviewClient({ campaign, brandId, authenticated, campai
         <div><span className="campaign-preview-readiness">{campaign.totalAssets ? <b style={{ "--campaign-progress": `${Math.round((campaign.readyAssets / campaign.totalAssets) * 100)}%` } as React.CSSProperties}/> : null}{campaignReadiness(campaign)}</span>
         {campaign.plannedAssetCount !== undefined ? <span>{campaign.plannedAssetCount} planned</span> : null}</div>
       </div>
-      <aside><button className="campaign-continue" type="button" onClick={() => openCampaignContent("continue")}><Rocket/>Continue campaign</button><button type="button" aria-pressed={saved} onClick={() => setSaved((value) => !value)}>{saved ? <Save/> : <Bookmark/>}{saved ? "Saved" : "Save"}</button></aside>
+      <aside><button className="campaign-continue" type="button" onClick={() => openCampaignContent("continue")}><Rocket/>Continue campaign</button><button type="button" aria-pressed={saved} disabled={savingBookmark || typeof saved !== "boolean"} onClick={() => void toggleBookmark()}>{saved ? <Save aria-hidden="true"/> : <Bookmark aria-hidden="true"/>}{savingBookmark ? "Updating…" : saved === undefined ? "Saving unavailable" : saved ? "Saved" : "Save"}</button></aside>
     </header>
 
     {notice ? <p className="campaign-notice" role="status">{notice}</p> : null}
