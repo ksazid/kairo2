@@ -1,0 +1,12 @@
+.tab[data-current="true"] { border-bottom-color: #a66eff; color: #bd92ff; }
+.panelNote { padding: 14px 18px; border-top: 1px solid var(--line-soft); color: #aeb7c4; font-size: 12px; }
+.field { grid-template-columns: 26px minmax(0, 1fr) auto; gap: 12px; }
+.field .value { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.field > div { align-items: center; gap: 10px; }
+.field textarea { background: #0b131d; border: 1px solid #4a576a; color: var(--text); border-radius: 7px; padding: 9px; margin-top: 6px; min-height: 78px; resize: vertical; font: inherit; }
+@media (max-width: 620px) {
+  .summary { grid-template-columns: 50px minmax(0, 1fr); }
+  .summary > button { grid-column: 2; justify-self: start; }
+  .field { grid-template-columns: 22px minmax(0, 1fr); }
+  .field > div { grid-column: 2; justify-content: flex-start; }
+}
