@@ -1,11 +1,15 @@
 import { isolatedTestPostgres } from "./testing/isolated-postgres";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildApp } from "./app";
 import { createCampaign, createContentAsset, createInitialContentVersion } from "@kairo/domain/campaign";
 import { PgKairoRepository } from "./postgres-store";
 import { PgResearchRepository } from "./research-postgres-store";
 import { PgSimpleCreationStore } from "./simple-creation-postgres";
 import { ManualDraftService } from "./manual-draft";
-import { PgHomeMediaRepository } from "./home-media";
+import { HomeMediaService, PgHomeMediaRepository } from "./home-media";
+import { PgContentAssetLibraryRepository } from "./content-asset-library-postgres-store";
+import { registerContentImageGenerationRoutes } from "./content-image-generation-routes";
+import { S3PrivateUploadSigner, S3TemporaryObjectSigner } from "./private-object-storage";
 import { PgCampaignRepository } from "./campaign-postgres-store";
 import { createIdea, createResearchDossier, type Angle } from "@kairo/domain/research";
 
@@ -57,6 +61,56 @@ describePg("PostgreSQL VS-05 Campaign repository",()=>{
    expect(await repo.listCampaigns(b.id, other.brand.id)).toHaveLength(0);
    const commands = await pool.query("select id from publish_commands where asset_id=$1", [one.assetId]);
    expect(commands.rowCount).toBe(0);
+ });
+
+ it.each([["image/jpeg", ".jpg"], ["image/png", ".png"]] as const)(
+  "generates and attaches %s in a new private draft version on fully migrated PostgreSQL", async (mimeType, extension) => {
+   const identity = { provider: "test", subject: "generated-private-draft" };
+   const account = await core.resolveAccount(identity);
+   const made = await core.createWorkspaceWithBrand(account.id, { workspaceName: "Generated QA", brandName: "Test Brand" });
+   const media = new PgHomeMediaRepository(pool);
+   const assetLibrary = new PgContentAssetLibraryRepository(pool);
+   const at = "2026-12-01T10:00:00Z";
+   const draftService = new ManualDraftService(repo, media, () => new Date(at));
+   const draft = await draftService.save(account.id, made.workspace.id, made.brand.id, {
+     requestId: "63d138a8-d676-46e6-97b8-894eb3fd1820", title: "Test notebook",
+     caption: "Original private caption.", format: "image", mediaAssetIds: [],
+   });
+   const config = { endpoint: "https://objects.example.test", region: "auto", bucket: "private-media",
+     provider: "s3-private", accessKeyId: "fixture-access", secretAccessKey: "fixture-secret" };
+   const bytes = Uint8Array.from([1, 2, 3, 4]);
+   const put = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(null, { status: 200 }));
+   const generated = vi.fn(async () => ({ bytes, mimeType, model: "fixture" }));
+   const homeMedia = new HomeMediaService(media, new S3PrivateUploadSigner(config), new S3TemporaryObjectSigner(config),
+     config.provider, put as typeof fetch, () => new Date(at));
+   const identityVerifier = { verify: async (auth: string | undefined) => auth === "Bearer fixture" ? identity : null };
+   const app = buildApp({ store: core, identityVerifier });
+   registerContentImageGenerationRoutes(app, { coreStore: core, campaignStore: repo, libraryStore: assetLibrary,
+     identityVerifier, homeMedia, imageGenerator: { generate: generated } });
+   try {
+     const url = `/api/v1/brands/${made.brand.id}/campaigns/${draft.campaignId}/assets/${draft.assetId}/generate-image`;
+     const send = () => app.inject({ method: "POST", url, headers: { authorization: "Bearer fixture" }, payload: { expectedVersion: 1 } });
+     const result = await send();
+     expect(result.statusCode).toBe(201);
+     const reply = result.json();
+     expect(reply).toMatchObject({ source: "generated", mimeType, contentVersion: 2 });
+     expect(JSON.stringify(reply)).not.toContain("X-Amz-");
+     expect(put).toHaveBeenCalledOnce();
+     expect(put.mock.calls[0]?.[1]).toMatchObject({ method: "PUT", headers: { "content-type": mimeType } });
+     const ready = await media.listReady(account.id, made.brand.id);
+     expect(ready).toMatchObject([{
+       id: reply.mediaAssetId, libraryAssetId: reply.mediaAssetId, source: "generated", mimeType,
+     }]);
+     expect(ready[0]?.fileName.endsWith(extension)).toBe(true);
+     const saved = await repo.getCampaign(account.id, made.brand.id, draft.campaignId);
+     expect(saved?.assets[0]?.versions).toMatchObject([
+       { version: 1, content: "Original private caption." },
+       { version: 2, content: "Original private caption.", libraryAssetRefs: [{ libraryAssetId: reply.mediaAssetId, mimeType }] },
+     ]);
+     expect((await send()).statusCode).toBe(409);
+     expect(generated).toHaveBeenCalledOnce();
+     expect((await pool.query("select id from publish_commands where asset_id=$1", [draft.assetId])).rowCount).toBe(0);
+   } finally { await app.close(); }
  });
 
  it("leases a recoverable AI request once and does not claim it before retry is due", async () => {
