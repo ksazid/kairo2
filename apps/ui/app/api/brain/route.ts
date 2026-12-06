@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { BRAND_PALETTE_ERROR, BRAND_PALETTE_FIELD, normalizeBrandPalette } from "../../../lib/brand-kit";
 import { addBrandBrainSource, refreshBrandBrainSource, saveBrandBrainField, saveBrandDiscoveryTopic, setBrandBrainSourceStatus } from "../../../lib/brand-brain-api";
 
 export async function POST(request: Request) {
@@ -13,8 +14,10 @@ export async function POST(request: Request) {
       const section = text(body?.section, 40);
       const value = text(body?.value, 10_000);
       if (!fieldKey || !section || !value) return NextResponse.json({ error: "Field, section and value are required." }, { status: 400 });
+      const validated = fieldKey === BRAND_PALETTE_FIELD ? normalizeBrandPalette(value) : value;
+      if (!validated) return NextResponse.json({ error: BRAND_PALETTE_ERROR }, { status: 400 });
       const expectedVersion = positiveInteger(body?.expectedVersion);
-      const activation = await saveBrandBrainField({ brandId, fieldKey, section, value, ...(expectedVersion ? { expectedVersion } : {}) });
+      const activation = await saveBrandBrainField({ brandId, fieldKey, section, value: validated, ...(expectedVersion ? { expectedVersion } : {}) });
       return NextResponse.json(activation);
     }
 

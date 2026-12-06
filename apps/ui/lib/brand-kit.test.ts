@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectBrandKit } from "./brand-kit";
+import { normalizeBrandPalette, projectBrandKit } from "./brand-kit";
 import type { BrandBrainFieldInput } from "./brand-brain-view-model";
 
 const base = { sourceIds: [], updatedAt: "2026-12-06T14:00:00.000Z" };
@@ -32,5 +32,15 @@ describe("Brand Kit", () => {
     expect(kit["boundaries.prohibited-subjects"]).toMatchObject({ group: "rules", value: "Stunt riding", status: "Needs review", version: 2 });
     expect(project([])["boundaries.owner-directive"]).toBeUndefined();
     expect(project([])["boundaries.prohibited-subjects"]).toBeUndefined();
+  });
+});
+
+describe("Brand Kit carousel palette", () => {
+  it("normalizes one to three supported hex colors without changing their order", () => {
+    expect(normalizeBrandPalette("#102030, #f8f8f8; #8840be")).toBe("#102030, #F8F8F8, #8840BE");
+    expect(normalizeBrandPalette("#1010dd")).toBe("#1010DD");
+  });
+  it.each(["", "#GGGGGG", "#123", "navy", "#111111, #222222, #333333, #444444"] as const)("rejects an unusable palette %s", (value) => {
+    expect(normalizeBrandPalette(value)).toBeUndefined();
   });
 });

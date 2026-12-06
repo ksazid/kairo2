@@ -32,3 +32,27 @@ test("Brand Kit stands beside Brain and persists voice in the shared Brand DNA",
   await page.getByRole("tab", { name: "Brand DNA" }).click();
   await expect(page.getByText("Short and practical", { exact: true })).toBeVisible();
 });
+
+test("the palette editor keeps invalid values out of the save path", async ({ page, context, request }) => {
+  await request.post("http://127.0.0.1:4189/__e2e/reset");
+  await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
+  await page.goto("/brand-kit?brand=brand-1");
+  await page.getByRole("button", { name: "Open Visuals", exact: true }).click();
+  await page.getByRole("button", { name: "Add Color palette", exact: true }).click();
+  const palette = page.getByRole("textbox", { name: "Color palette" });
+  const save = page.getByRole("button", { name: "Save and confirm" });
+  for (const invalid of ["#GGGGGG", "#123", "navy", "#111111, #222222, #333333, #444444"]) {
+    await palette.fill(invalid);
+    await expect(palette).toHaveAttribute("aria-invalid", "true");
+    await expect(save).toBeDisabled();
+    await expect(page.getByText(/^Enter one to three six-digit hex colors, for example/)).toBeVisible();
+  }
+  await palette.fill("#102030, #f8f8f8, #8840be");
+  await expect(save).toBeEnabled();
+  await expect(palette).toHaveAttribute("aria-invalid", "false");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Add Color palette", exact: true })).toBeVisible();
+  const invalidServerWrite = await page.request.post("/api/brain", { data: { action: "edit-field", brandId: "brand-1", fieldKey: "content.color-direction", section: "content-strategy", value: "#GGGGGG" } });
+  expect(invalidServerWrite.status()).toBe(400);
+  expect(await invalidServerWrite.json()).toMatchObject({ error: expect.stringContaining("six-digit hex colors") });
+});

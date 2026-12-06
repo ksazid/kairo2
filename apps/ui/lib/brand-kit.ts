@@ -22,7 +22,7 @@ const fieldDefinitions = [
   ["voice", "voice.vocabulary", "voice", "Preferred words"],
   ["voice", "voice.prohibited-wording", "voice", "Words to avoid"],
   ["visuals", "content.visual-direction", "content-strategy", "Visual direction"],
-  ["visuals", "content.color-direction", "content-strategy", "Color palette", "For carousels, enter up to three hex colors in this order: background, text, accent."],
+  ["visuals", "content.color-direction", "content-strategy", "Color palette", "For carousels, enter one to three six-digit hex colors in this order: background, text, accent."],
   ["visuals", "content.typography-direction", "content-strategy", "Typography guidance"],
   ["visuals", "content.imagery-direction", "content-strategy", "Imagery guidance"],
   ["visuals", "content.logo-guidance", "content-strategy", "Logo usage guidance"],
@@ -53,3 +53,14 @@ export function projectBrandKit(data?: Pick<BrandBrainRuntimeData, "brain">) {
 }
 
 export type BrandKitField = ReturnType<typeof projectBrandKit>[number];
+
+
+export const BRAND_PALETTE_FIELD = "content.color-direction";
+export const BRAND_PALETTE_ERROR = "Enter one to three six-digit hex colors, for example #102030, #F8F8F8, #8840BE.";
+
+export function normalizeBrandPalette(input: string): string | undefined {
+  const values = input.trim().split(/[,;\s]+/u);
+  return values.length <= 3 && values.every(value => /^#[0-9a-f]{6}$/iu.test(value))
+    ? values.map(value => value.toUpperCase()).join(", ")
+    : undefined;
+}
