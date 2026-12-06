@@ -23,6 +23,19 @@ describe("VS-05 Campaign API", () => {
     const edited = await app.inject({ method: "POST", url: `/api/v1/brands/${brandId}/campaigns/${campaign.json().id}/assets/${asset.id}/versions`, headers, payload: { expectedVersion: 1, content: "Second version" } }); expect(edited.statusCode).toBe(201); expect(edited.json().assets[0].versions).toHaveLength(2);
     const generated=await app.inject({method:"POST",url:`/api/v1/brands/${brandId}/campaigns/${campaign.json().id}/assets/${asset.id}/generate`,headers,payload:{expectedVersion:2,action:"simplify",brandContextVersion:`${brandId}@1`}});expect(generated.statusCode).toBe(201);expect(generated.json().assets[0].versions[2]).toMatchObject({content:"Simpler generated version",actor:"ai",action:"simplify",provenance:{model:"draft-1"}});
     const stale = await app.inject({ method: "POST", url: `/api/v1/brands/${brandId}/campaigns/${campaign.json().id}/assets/${asset.id}/versions`, headers, payload: { expectedVersion: 1, content: "Stale" } }); expect(stale.statusCode).toBe(409);
+    const campaignUrl = `/api/v1/brands/${brandId}/campaigns/${campaign.json().id}`;
+    const bookmarkUrl = `${campaignUrl}/bookmark`;
+    expect((await app.inject({ url: campaignUrl, headers })).json().saved).toBe(false);
+    expect((await app.inject({ method: "PUT", url: bookmarkUrl, payload: { saved: true } })).statusCode).toBe(401);
+    expect((await app.inject({ method: "PUT", url: bookmarkUrl, headers, payload: { saved: "yes" } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "PUT", url: bookmarkUrl, headers: { authorization: "Bearer test:outside" }, payload: { saved: true } })).statusCode).toBe(404);
+    for (const saved of [true, true, false]) {
+      const updated = await app.inject({ method: "PUT", url: bookmarkUrl, headers, payload: { saved } });
+      expect(updated.statusCode).toBe(200);
+      expect(updated.headers["cache-control"]).toContain("no-store");
+      expect(updated.json()).toEqual({ saved });
+      expect((await app.inject({ url: campaignUrl, headers })).json().saved).toBe(saved);
+    }
     await app.close();
   });
 });

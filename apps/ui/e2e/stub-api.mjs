@@ -51,6 +51,7 @@ let sectorReviewRequired = false;
 let activationUnavailable = false;
 let confirmedSector = null;
 const brandKitVoice = new Map();
+let campaignBookmarked = false;
 let hunterZeroResult = false;
 let editorialEvidenceRequested = false;
 let mediaDraft = false;
@@ -107,6 +108,7 @@ function resetState() {
   activationUnavailable = false;
   confirmedSector = null;
   brandKitVoice.clear();
+  campaignBookmarked = false;
   hunterZeroResult = false;
   editorialEvidenceRequested = false;
   mediaDraft = false;
@@ -192,7 +194,7 @@ function opportunitiesFor(brandId) {
 }
 
 function campaignDetail() {
-  return { campaign: { ...campaign, ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: matrixFixture?.format ?? (staleClaimDraft ? "text" : mediaDraft ? "image" : asset.format), ...(matrixFixture?.channel ? {channel:matrixFixture.channel} : staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }] };
+  return { saved: campaignBookmarked, campaign: { ...campaign, ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: matrixFixture?.format ?? (staleClaimDraft ? "text" : mediaDraft ? "image" : asset.format), ...(matrixFixture?.channel ? {channel:matrixFixture.channel} : staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }] };
 }
 
 function liveMetricsFor(brandId) {
@@ -597,6 +599,14 @@ const server = http.createServer(async (req, res) => {
 
   if (/\/campaigns$/.test(path) && req.method === "GET") {
     return send(res, 200, creationStarted ? [campaign] : []);
+  }
+
+  if (path.endsWith(`/campaigns/${campaign.id}/bookmark`) && req.method === "PUT") {
+    const input = await body(req);
+    if (brandId !== campaign.brandId || !creationStarted) return send(res, 404, { detail: "Campaign not found" });
+    if (typeof input.saved !== "boolean") return send(res, 400, {detail:"Invalid bookmark"});
+    campaignBookmarked = input.saved;
+    return send(res, 200, { saved: campaignBookmarked });
   }
 
   if (path.endsWith(`/campaigns/${campaign.id}`) && req.method === "GET") {

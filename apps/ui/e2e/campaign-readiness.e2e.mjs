@@ -31,3 +31,20 @@ test("Campaign list and detail separate actual readiness and publication from a 
   await expect(page.getByText("No scheduled assets.", { exact: true })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Campaign channel" }).getByRole("button", { name: "LinkedIn" })).toHaveCount(0);
 });
+
+test("Campaign Save and Unsave persist and a failed write preserves the last saved state", async ({ request, page }) => {
+  expect((await request.post(brand + "/simple-creations", { data: { goal: "Fixture campaign bookmark" } })).ok()).toBe(true);
+  await page.goto("/campaigns/campaign-ai?brand=brand-1");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Campaign saved." })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.route("**/api/campaigns/bookmark", route => route.fulfill({ status: 503, json: { error: "Save temporarily unavailable" } }), { times: 1 });
+  await page.getByRole("button", { name: "Saved", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Save temporarily unavailable" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Saved", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Campaign removed from saved." })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveAttribute("aria-pressed", "false");
+});
