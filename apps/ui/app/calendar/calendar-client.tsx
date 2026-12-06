@@ -120,7 +120,7 @@ export function CalendarClient({ initialItems, brandId, initialNow }: { initialI
   }
 
   function openItem(item: CalendarItem) {
-    if (writing.current) return;
+    if (zoneSource === "loading" || writing.current) return;
     setError("");
     const local = item.scheduledAt ? zonedWallTime(item.scheduledAt, zone) : undefined;
     setDrawer({ itemId: item.id, date: local?.slice(0, 10) ?? dateKey(anchor), time: local?.slice(11) ?? "10:00", open: true });
@@ -231,7 +231,7 @@ export function CalendarClient({ initialItems, brandId, initialNow }: { initialI
       </div>
       <aside className="calendar-unscheduled">
         <header><div><h2>Unscheduled</h2><p>Open a draft to check approval and destination.</p></div><span>{unscheduled.length}</span></header>
-        <div>{unscheduled.length ? unscheduled.map((item) => <button key={item.id} type="button" draggable={calendarCanSchedule(item)} onDragStart={(event) => event.dataTransfer.setData("text/calendar-item", item.id)} onClick={() => openItem(item)}><img src={item.image} alt=""/><span><small><ChannelIcon item={item}/>{item.channel}</small><strong>{item.title}</strong><em>{item.formatLabel} · {item.statusLabel}</em></span><MoreHorizontal aria-hidden="true"/></button>) : <p className="calendar-empty-rail">No unscheduled content for these filters.</p>}</div>
+        <div>{unscheduled.length ? unscheduled.map((item) => <button key={item.id} type="button" disabled={zoneSource === "loading"} draggable={zoneSource !== "loading" && calendarCanSchedule(item)} onDragStart={(event) => event.dataTransfer.setData("text/calendar-item", item.id)} onClick={() => openItem(item)}><img src={item.image} alt=""/><span><small><ChannelIcon item={item}/>{item.channel}</small><strong>{item.title}</strong><em>{item.formatLabel} · {item.statusLabel}</em></span><MoreHorizontal aria-hidden="true"/></button>) : <p className="calendar-empty-rail">No unscheduled content for these filters.</p>}</div>
         <Link href={brandId ? `/content?brand=${encodeURIComponent(brandId)}` : "/content"}>View all drafts <ChevronRight aria-hidden="true"/></Link>
         {publishingActivity.length ? <section className="calendar-publishing-activity" aria-label="Publishing activity">
           <h2>Publishing activity</h2>
