@@ -102,6 +102,13 @@ describePg("PostgreSQL VS-05 Campaign repository",()=>{
    const identity = { provider: "test", subject: "generated-private-draft" };
    const account = await core.resolveAccount(identity);
    const made = await core.createWorkspaceWithBrand(account.id, { workspaceName: "Generated QA", brandName: "Test Brand" });
+   await core.putConfirmedBrandBrainField(account.id, made.brand.id, "content.imagery-direction", {
+     section: "content-strategy", value: "Use muted natural textures",
+   });
+   const another = await core.createWorkspaceWithBrand(account.id, { workspaceName: "Unrelated QA", brandName: "Another Brand" });
+   await core.putConfirmedBrandBrainField(account.id, another.brand.id, "content.imagery-direction", {
+     section: "content-strategy", value: "Other brand only",
+   });
    const media = new PgHomeMediaRepository(pool);
    const assetLibrary = new PgContentAssetLibraryRepository(pool);
    const at = "2026-12-01T10:00:00Z";
@@ -114,7 +121,7 @@ describePg("PostgreSQL VS-05 Campaign repository",()=>{
      provider: "s3-private", accessKeyId: "fixture-access", secretAccessKey: "fixture-secret" };
    const bytes = Uint8Array.from([1, 2, 3, 4]);
    const put = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(null, { status: 200 }));
-   const generated = vi.fn(async () => ({ bytes, mimeType, model: "fixture" }));
+   const generated = vi.fn(async (_prompt: string) => ({ bytes, mimeType, model: "fixture" }));
    const homeMedia = new HomeMediaService(media, new S3PrivateUploadSigner(config), new S3TemporaryObjectSigner(config),
      config.provider, put as typeof fetch, () => new Date(at));
    const identityVerifier = { verify: async (auth: string | undefined) => auth === "Bearer fixture" ? identity : null };
@@ -143,6 +150,8 @@ describePg("PostgreSQL VS-05 Campaign repository",()=>{
      ]);
      expect((await send()).statusCode).toBe(409);
      expect(generated).toHaveBeenCalledOnce();
+     expect(generated.mock.calls[0]?.[0]).toContain("Use muted natural textures");
+     expect(generated.mock.calls[0]?.[0]).not.toContain("Other brand only");
      expect((await pool.query("select id from publish_commands where asset_id=$1", [draft.assetId])).rowCount).toBe(0);
    } finally { await app.close(); }
  });

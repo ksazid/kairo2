@@ -56,6 +56,43 @@ it("builds an editorial prompt without treating the image as an exact branded pr
   expect(prompt).toContain("Do not depict an exact branded product");
 });
 
+it("passes only confirmed visual cues; no inferred imagery, logo or typography instruction", () => {
+  const input = { brand: "Brand", topic: "Ride notes", audience: "Riders", objective: "Education", caption: "Don't forget your notes" };
+  const prompt = imagePrompt({ ...input, brandKit: [
+    { fieldKey: "content.visual-direction", state: "confirmed", value: "Warm natural light" },
+    { fieldKey: "content.imagery-direction", state: "inferred", value: "Unapproved imagery" },
+    { fieldKey: "content.color-direction", state: "confirmed", value: "#aa8833 #080809" },
+    { fieldKey: "content.typography-direction", state: "confirmed", value: "This font name must not be sent" },
+    { fieldKey: "content.logo-guidance", state: "confirmed", value: "Logo tag must not be sent" },
+  ] });
+  expect(prompt).toContain("Warm natural light");
+  expect(prompt).toContain("#AA8833, #080809");
+  expect(prompt).toContain("license plates, dashboards");
+  expect(prompt).not.toMatch(/unapproved imagery|font name|Logo tag/i);
+  const stale = imagePrompt({ ...input, brandKit: [
+    { fieldKey: "content.visual-direction", state: "stale", value: "Stale direction" },
+    { fieldKey: "content.color-direction", state: "confirmed", value: "#aabbcc rogue" },
+  ] });
+  expect(stale).not.toMatch(/stale direction|#AABBCC|rogue/i);
+});
+
+it("keeps required no-lettering direction and confirmed visual cues within the provider budget for long Unicode fields", () => {
+  const long = "🏍️".repeat(2200);
+  const prompt = imagePrompt({
+    brand: long, topic: long, audience: long, objective: long, caption: long,
+    brandKit: [
+      { fieldKey: "content.visual-direction", state: "confirmed", value: "Soft lighting " + long },
+      { fieldKey: "content.imagery-direction", state: "confirmed", value: "Detail closeups " + long },
+      { fieldKey: "content.color-direction", state: "confirmed", value: "#112233 #EEEEEE #883300" },
+    ],
+  });
+  expect(Array.from(prompt).length).toBeLessThanOrEqual(2048);
+  expect(prompt).toContain("no written words");
+  expect(prompt).toContain("Soft lighting");
+  expect(prompt).toContain("Detail closeups");
+  expect(prompt).toContain("#112233, #EEEEEE, #883300");
+});
+
 describe("CloudflareImageGenerator", () => {
   const account = "1234567890abcdef".repeat(2);
   const token = "private-test-fixture";
