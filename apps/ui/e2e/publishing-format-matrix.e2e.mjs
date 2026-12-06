@@ -51,6 +51,8 @@ test("approved carousel restores the exact signed slides after reload without re
   await preview.getByRole("button", { name: "Next card" }).click();
   await preview.getByRole("button", { name: "Next card" }).click();
   await expect(preview.getByRole("img", { name: /card 3/ })).toHaveAttribute("src", "https://cdn.kairo.test/card-3.jpg");
+  await expect(preview.getByText("3/3", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Cards (3)" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Start carousel slides" })).toHaveCount(0);
   await expect(page.getByText("Production media is missing.", { exact: false })).toHaveCount(0);
   version = "stale-version";
