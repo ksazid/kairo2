@@ -1713,3 +1713,12 @@ main { min-width: 0; margin-left: 218px; }
 .manual-draft-composer label { display: grid; gap: 5px; font-size: 13px; }
 .manual-draft-composer input, .manual-draft-composer select, .manual-draft-composer textarea { width: 100%; max-width: 100%; border: 1px solid var(--line); background: #0c141e; color: #d7deea; border-radius: 6px; padding: 8px; font: inherit; }
 .manual-draft-composer p { font-size: 13px; overflow-wrap: anywhere; }
+
+button.campaign-add-asset { width: calc(100% - 40px); background: transparent; }
+.campaign-draft-form { margin: 8px 20px 20px; }
+.campaign-draft-form fieldset { display: grid; gap: 12px; min-width: 0; border: 1px solid #3b4859; border-radius: 8px; padding: 14px; }
+.campaign-draft-form label { display: grid; gap: 5px; }
+.campaign-draft-form :is(input, select, textarea) { width: 100%; color: inherit; background: transparent; border: 1px solid #627088; border-radius: 6px; padding: 8px; font: inherit; }
+.campaign-draft-form select option { color: #141622; background: #fff; }
+.campaign-draft-form fieldset div { display: flex; flex-wrap: wrap; gap: 8px; }
+.campaign-draft-form button { border: 1px solid #627088; border-radius: 6px; padding: 8px 12px; }

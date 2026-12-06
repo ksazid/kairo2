@@ -1,6 +1,7 @@
 import { isolatedTestPostgres } from "./testing/isolated-postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app";
+import { CampaignService } from "@kairo/domain/campaign-service";
 import { createCampaign, createContentAsset, createInitialContentVersion } from "@kairo/domain/campaign";
 import { PgKairoRepository } from "./postgres-store";
 import { PgResearchRepository } from "./research-postgres-store";
@@ -37,6 +38,19 @@ describePg("PostgreSQL VS-05 Campaign repository",()=>{
    await expect(otherInstance.setCampaignSaved(b.id, first.brand.id, "qa-bookmark", true)).rejects.toThrow("Campaign not found");
    await expect(otherInstance.setCampaignSaved(a.id, first.brand.id, "qa-bookmark", false)).resolves.toBe(false);
    await expect(repo.getCampaign(a.id, first.brand.id, "qa-bookmark")).resolves.toMatchObject({ saved:false });
+ });
+ it("creates one private draft for concurrent retries of the same campaign request", async () => {
+   const a = await core.resolveAccount({ provider: "test", subject: "add-private-draft" });
+   const first = await core.createWorkspaceWithBrand(a.id, { workspaceName: "Campaign QA", brandName: "First" });
+   await pool.query("insert into campaigns(id,workspace_id,brand_id,name,objective,supporting_claim_ids,status,created_at,manual_request_fingerprint) values('qa-add',$1,$2,'Campaign','QA','[]','draft',now(),'add-test')", [first.workspace.id, first.brand.id]);
+   const service = new CampaignService(repo, research);
+   const request = { requestId: "qa-private-campaign-request", format: "carousel", topic: "Private caption", audience: "Owners", cta: "Save this", content: "Try a worksheet." };
+   const submit = () => service.addPrivateDraft(a.id, first.brand.id, "qa-add", request);
+   const [firstResult, secondResult] = await Promise.all([submit(), submit()]);
+   expect(firstResult).toEqual(secondResult);
+   const detail = await repo.getCampaign(a.id, first.brand.id, "qa-add");
+   expect(detail?.assets).toHaveLength(1);
+   expect(detail?.assets[0]).toMatchObject({ asset: { id: firstResult.assetId, campaignId: "qa-add", currentVersion: 1 }, versions: [{ content: request.content }] });
  });
  it("round-trips an optional campaign asset target through the async creation store", async () => {
    const account=await core.resolveAccount({provider:"test",subject:"planned-campaign"});

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readEditorialBriefFromPremise, type EditorialDraftScope } from "@kairo/contracts";
 import { editorialComplianceFindings } from "./editorial-compliance";
 import { ConcurrencyConflictError, DomainValidationError, ResourceNotFoundError } from "./index";
@@ -49,6 +49,35 @@ export class CampaignService {
     const asset = createContentAsset({ id: randomUUID(), campaign: detail.campaign, channel: input.channel, format: input.format, audience: input.audience, topic: input.topic, hookType: input.hookType, cta: input.cta, createdAt: this.now().toISOString() });
     const version = createInitialContentVersion({ id: randomUUID(), asset, content: input.content, supportingClaimIds: detail.campaign.supportingClaimIds, actor: "user", action: "manual-edit", createdAt: this.now().toISOString(), libraryAssetRefs: normalizeLibraryAssetRefs(input.libraryAssetRefs ?? []) });
     return this.campaigns.saveAssetWithVersion(accountId, { ...asset, currentVersion: 1 }, version);
+  }
+  async addPrivateDraft(accountId: string, brandId: string, campaignId: string, input: { requestId: string; format: string; topic: string; audience: string; cta: string; content: string }): Promise<{ assetId: string }> {
+    if (!input || typeof input.requestId !== "string" || !/^[a-z0-9-]{16,80}$/i.test(input.requestId)) throw new DomainValidationError("Draft request ID is invalid.");
+    if (!["image", "carousel", "reel"].includes(input.format)) throw new DomainValidationError("Choose an Instagram format.");
+    if (typeof input.content !== "string" || input.content.trim().length > 2_200 || videoProjectOrNull(input.content)) throw new DomainValidationError("Enter a plain Instagram caption of up to 2,200 characters.");
+    const detail = await this.campaigns.getCampaign(accountId, brandId, campaignId);
+    if (!detail) throw new ResourceNotFoundError("Campaign not found");
+    const digest = (values: string[]) => createHash("sha256").update(JSON.stringify(values)).digest("hex");
+    const assetId = `campaign-draft-${digest([accountId, detail.campaign.workspaceId, brandId, campaignId, input.requestId])}`;
+    const createdAt = this.now().toISOString();
+    const asset = createContentAsset({ id: assetId, campaign: detail.campaign, channel: "instagram", format: input.format, audience: input.audience, topic: input.topic, hookType: "campaign-draft", cta: input.cta, createdAt });
+    const firstVersionId = `draft-version-${digest([assetId, asset.format, asset.audience, asset.topic, asset.cta, input.content.trim()])}`;
+    const version = createInitialContentVersion({ id: firstVersionId, asset, content: input.content, supportingClaimIds: detail.campaign.supportingClaimIds, actor: "user", action: "manual-edit", createdAt });
+    function alreadySaved(current: CampaignDetail | null): boolean {
+      const match = current?.assets.find(entry => entry.asset.id === assetId);
+      if (!match) return false;
+      if (match.versions[0]?.id !== firstVersionId) throw new ConcurrencyConflictError("This request already saved different draft details. Reopen the campaign before adding another draft.");
+      return true;
+    }
+    if (!alreadySaved(detail)) {
+      try {
+        await this.campaigns.saveAssetWithVersion(accountId, { ...asset, currentVersion: 1 }, version);
+      } catch (error) {
+        // A concurrent retry, or a read failure after commit, must not create
+        // another asset. Confirm it only if the original payload matches.
+        if (!alreadySaved(await this.campaigns.getCampaign(accountId, brandId, campaignId))) throw error;
+      }
+    }
+    return { assetId };
   }
   async prepareGeneratedAsset(accountId: string, brandId: string, campaignId: string, input: { channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; seedContent: string; assetId?: string; libraryAssetRefs?: ContentLibraryAssetReference[] }): Promise<ContentAsset> {
     if (!this.generator) throw new DomainValidationError("Content generation is not configured");

@@ -48,3 +48,40 @@ test("Campaign Save and Unsave persist and a failed write preserves the last sav
   await page.reload();
   await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveAttribute("aria-pressed", "false");
 });
+
+test("Add asset stays in its campaign and an ambiguous save can be retried without duplication", async ({ request, page }) => {
+  expect((await request.post(brand + "/simple-creations", { data: { goal: "Fixture campaign add draft" } })).ok()).toBe(true);
+  await page.goto("/campaigns/campaign-ai?brand=brand-1");
+  const add = page.getByRole("button", { name: "Add asset", exact: true });
+  await add.click();
+  const form = page.getByRole("form", { name: "Add private draft to this campaign" });
+  await form.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(add).toBeFocused();
+  await add.click();
+  await expect(page).toHaveURL(/\/campaigns\/campaign-ai\?brand=brand-1$/);
+  await form.getByLabel("Draft title").fill("Private carousel QA");
+  await form.getByLabel("Instagram format").selectOption("carousel");
+  await form.getByLabel("Audience").fill("Test readers");
+  await form.getByLabel("Call to action").fill("Save the checklist");
+  await form.getByLabel("Draft caption").fill("A private test caption.");
+  let firstId;
+  await page.route("**/api/campaigns/private-drafts", async route => {
+    firstId = route.request().postDataJSON().requestId;
+    const saved = await route.fetch();
+    expect(saved.status()).toBe(201);
+    await route.fulfill({ status: 502, json: { error: "Save could not be confirmed. Retry the same draft." } });
+  }, { times: 1 });
+  const save = form.getByRole("button", { name: "Save private draft", exact: true });
+  await save.click();
+  await expect(form.getByRole("alert")).toContainText("Retry the same draft");
+  await expect(form.getByLabel("Draft caption")).toHaveValue("A private test caption.");
+  const retry = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/api/campaigns/private-drafts"));
+  await save.click();
+  expect((await retry).postDataJSON()).toMatchObject({ requestId: firstId, brandId: "brand-1", campaignId: "campaign-ai", format: "carousel" });
+  await expect(page).toHaveURL(/\/content\/campaign-ai\/asset-draft-1\?brand=brand-1$/);
+  await page.goto("/campaigns/campaign-ai?brand=brand-1");
+  await expect(page.getByText("Private carousel QA", { exact: true })).toHaveCount(1);
+  const detail = await (await request.get(campaign)).json();
+  expect(detail.assets.filter(entry => entry.asset.topic === "Private carousel QA")).toHaveLength(1);
+  expect(await (await request.get(brand + "/calendar")).json()).toEqual([]);
+});

@@ -17,13 +17,13 @@ import {
   MousePointer2,
   Play,
   PlaySquare,
-  Plus,
   Rocket,
   Save,
   Users,
 } from "lucide-react";
 import { campaignReadiness, type CampaignAsset as CampaignAssetItem, type CampaignChannel, type CampaignItem } from "../../../lib/campaigns";
 import { contentPreviewHref, type ContentItem } from "../../../lib/content";
+import { CampaignNewDraft } from "./campaign-new-draft";
 
 export function CampaignPreviewClient({ campaign, initialSaved, brandId, authenticated, campaignsHref }: { campaign: CampaignItem; initialSaved?: boolean; brandId?: string; authenticated: boolean; campaignsHref: string }) {
   const router = useRouter();
@@ -107,7 +107,7 @@ export function CampaignPreviewClient({ campaign, initialSaved, brandId, authent
       <section className="campaign-content-set" id="campaign-content-set">
         <header><div><h2>Content set</h2><p>Coordinated assets for this campaign</p></div><span>{campaign.totalAssets} {campaign.totalAssets === 1 ? "asset" : "assets"}</span></header>
         <div>{campaign.assets.map((asset) => <CampaignAsset key={asset.id} item={asset} brandId={brandId}/>)}</div>
-        <Link className="campaign-add-asset" href={brandId ? `/?brand=${encodeURIComponent(brandId)}` : "/"}><Plus/>Add asset</Link>
+        {authenticated && brandId ? <CampaignNewDraft brandId={brandId} campaignId={campaign.id} audience={campaign.audience}/> : null}
       </section>
     </div>
 

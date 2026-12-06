@@ -36,6 +36,19 @@ describe("VS-05 Campaign API", () => {
       expect(updated.json()).toEqual({ saved });
       expect((await app.inject({ url: campaignUrl, headers })).json().saved).toBe(saved);
     }
+    const draftUrl = `${campaignUrl}/private-drafts`;
+    const draft = { requestId: "audit-campaign-draft-1", format: "carousel", topic: "Private caption", audience: "Founders", cta: "Save this", content: "Try a worksheet." };
+    expect((await app.inject({ method: "POST", url: draftUrl, headers: { authorization: "Bearer test:outside" }, payload: draft })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: draftUrl, headers, payload: { ...draft, format: "video" } })).statusCode).toBe(400);
+    const firstDraft = await app.inject({ method: "POST", url: draftUrl, headers, payload: draft });
+    expect(firstDraft.statusCode).toBe(201);
+    const sameDraft = await app.inject({ method: "POST", url: draftUrl, headers, payload: draft });
+    expect(sameDraft.json()).toEqual(firstDraft.json());
+    const changed = await app.inject({ method: "POST", url: draftUrl, headers, payload: { ...draft, content: "Other caption." } });
+    expect(changed.statusCode).toBe(409);
+    const scoped = (await app.inject({ url: campaignUrl, headers })).json();
+    expect(scoped.assets).toHaveLength(2);
+    expect(scoped.assets[1]).toMatchObject({ asset: { id: firstDraft.json().assetId, campaignId: campaign.json().id, channel: "instagram", format: "carousel", status: "draft", currentVersion: 1 }, versions: [{ content: "Try a worksheet." }] });
     await app.close();
   });
 });
