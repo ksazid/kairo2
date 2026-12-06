@@ -31,8 +31,12 @@ const fieldDefinitions = [
   ["rules", "goals.objectives", "goals", "Content objectives"],
   ["rules", "boundaries.excluded-topics", "boundaries", "Topics to avoid", "If none apply, enter “No excluded topics”."],
   ["rules", "boundaries.claims-to-avoid", "boundaries", "Claims to avoid"],
+  ["rules", "boundaries.prohibited-subjects", "boundaries", "Existing prohibited subjects"],
+  ["rules", "boundaries.owner-directive", "boundaries", "Owner’s content rules"],
   ["examples", "voice.examples", "voice", "Examples of on-brand copy", "Paste approved examples. Avoid private information."],
 ] as const satisfies readonly (readonly [BrandKitSection, string, string, string, string?])[];
+
+const existingOnly = new Set(["boundaries.prohibited-subjects", "boundaries.owner-directive"]);
 
 export function projectBrandKit(data?: Pick<BrandBrainRuntimeData, "brain">) {
   const values = new Map(data?.brain.map(field => [field.fieldKey, field]));
@@ -45,7 +49,7 @@ export function projectBrandKit(data?: Pick<BrandBrainRuntimeData, "brain">) {
       version: field?.version,
       status: !active ? "Not set" : active.state === "confirmed" ? "Confirmed" : "Needs review",
     } as const;
-  });
+  }).filter(field => !existingOnly.has(field.fieldKey) || field.status !== "Not set");
 }
 
 export type BrandKitField = ReturnType<typeof projectBrandKit>[number];

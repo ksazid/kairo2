@@ -23,4 +23,14 @@ describe("Brand Kit", () => {
     const kit = project([{ ...base, fieldKey: "audience.primary", section: "audience", value: "Old description", state: "stale", version: 4 }]);
     expect(kit["audience.primary"]).toMatchObject({ status: "Not set", value: "", version: 4 });
   });
+  it("keeps existing owner and prohibited-subject rules on their original Brand DNA keys", () => {
+    const kit = project([
+      { ...base, fieldKey: "boundaries.owner-directive", section: "boundaries", value: "Do not encourage speeding", state: "confirmed", version: 3 },
+      { ...base, fieldKey: "boundaries.prohibited-subjects", section: "boundaries", value: "Stunt riding", state: "inferred", version: 2 },
+    ]);
+    expect(kit["boundaries.owner-directive"]).toMatchObject({ group: "rules", value: "Do not encourage speeding", status: "Confirmed", version: 3 });
+    expect(kit["boundaries.prohibited-subjects"]).toMatchObject({ group: "rules", value: "Stunt riding", status: "Needs review", version: 2 });
+    expect(project([])["boundaries.owner-directive"]).toBeUndefined();
+    expect(project([])["boundaries.prohibited-subjects"]).toBeUndefined();
+  });
 });
