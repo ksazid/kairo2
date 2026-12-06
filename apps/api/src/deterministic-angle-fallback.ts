@@ -7,9 +7,8 @@ export function deterministicFallbackAngles(input: {
   idea: { id: string; title: string };
   research: ResearchDossier;
 }): Angle[] {
-  const supported = input.research.claims.filter((claim) => claim.verificationState === "supported");
-  const claims = supported.length ? supported : input.research.claims;
-  if (!claims.length) throw new Error("Deterministic Angle fallback requires at least one Research Claim");
+  const claims = input.research.claims.filter((claim) => claim.verificationState === "supported");
+  if (!claims.length) throw new Error("Kairo could not verify a usable claim. Add a source that directly supports the idea, or revise the brief.");
   const first = claims[0]!;
   const second = claims[1] ?? first;
   const uncertainty = input.research.unresolvedUncertainties[0];

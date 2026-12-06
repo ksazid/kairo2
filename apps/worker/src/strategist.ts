@@ -35,6 +35,8 @@ export class StrategistOrchestrator {
     if (input.research.workspaceId !== input.workspaceId || input.research.brandId !== input.brandId || input.research.ideaId !== input.idea.id) {
       throw new Error("Research scope does not match Idea scope");
     }
+    const supportedClaims = input.research.claims.filter(claim => claim.verificationState === "supported");
+    if (supportedClaims.length === 0) throw new Error("Kairo could not verify a usable claim. Add a source that directly supports the idea, or revise the brief.");
     const invocation = prepareAgentInvocation({
       role: "strategist",
       scope: { visibility: "brand-private", workspaceId: input.workspaceId, brandId: input.brandId },
@@ -45,8 +47,7 @@ export class StrategistOrchestrator {
         context: {
           idea: input.idea,
           research: {
-            summary: input.research.summary,
-            claims: input.research.claims.map((claim) => ({ id: claim.id, text: claim.text, classification: claim.classification, verificationState: claim.verificationState, confidence: claim.confidence })),
+            claims: supportedClaims.map((claim) => ({ id: claim.id, text: claim.text, classification: claim.classification, verificationState: claim.verificationState, confidence: claim.confidence })),
             unresolvedUncertainties: input.research.unresolvedUncertainties,
           },
         },
@@ -57,10 +58,10 @@ export class StrategistOrchestrator {
     const result = await this.runtime.invoke<StrategistOutput>(invocation);
     if (!isStrategistOutput(result.output)) throw new Error("Strategist output failed schema validation");
     if (result.output.candidates.length < 2) throw new Error("Strategist must return two candidate Angles");
-    const knownClaims = new Set(input.research.claims.map((claim) => claim.id));
+    const knownClaims = new Set(supportedClaims.map((claim) => claim.id));
     for (const candidate of result.output.candidates) {
       if (!candidate.supportingClaimIds.length || candidate.supportingClaimIds.some((id) => !knownClaims.has(id))) {
-        throw new Error("Candidate Angle references an unknown Claim");
+        throw new Error("Candidate Angle references an unknown or unsupported Claim");
       }
     }
     const provenance = { runtime: result.metadata.runtime, ...(result.metadata.provider ? { provider: result.metadata.provider } : {}), ...(result.metadata.model ? { model: result.metadata.model } : {}), ...(result.metadata.costUsd !== undefined ? { costUsd: result.metadata.costUsd } : {}), latencyMs: result.metadata.latencyMs };
