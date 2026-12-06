@@ -2,7 +2,7 @@
 
 import { BookOpen, ChevronRight, CircleAlert, Pencil, ShieldCheck } from "lucide-react";
 import { useState } from "react";
-import { BRAND_KIT_SECTIONS, projectBrandKit, type BrandKitField, type BrandKitSection } from "../../lib/brand-kit";
+import { BRAND_KIT_SECTIONS, BRAND_PALETTE_ERROR, BRAND_PALETTE_FIELD, normalizeBrandPalette, projectBrandKit, type BrandKitField, type BrandKitSection } from "../../lib/brand-kit";
 import type { BrandBrainRuntimeData } from "../../lib/brand-brain-runtime";
 import ui from "../settings/settings-system.module.css";
 import styles from "./brand-kit.module.css";
@@ -19,6 +19,7 @@ export function BrandKitClient({ brandId, brandName, activation }: { brandId?: s
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const fields = projectBrandKit(data);
+  const paletteError = edit?.fieldKey === BRAND_PALETTE_FIELD && draft.trim() && !normalizeBrandPalette(draft) ? BRAND_PALETTE_ERROR : undefined;
   const firstSuggestion = fields.find(field => field.status === "Needs review");
 
   function switchView(next: View) {
@@ -32,14 +33,14 @@ export function BrandKitClient({ brandId, brandName, activation }: { brandId?: s
     setDraft(field.value);
   }
   async function save() {
-    if (!edit || !brandId || !data || !draft.trim() || saving) return;
+    if (!edit || !brandId || !data || !draft.trim() || paletteError || saving) return;
     setSaving(true);
     setNotice(undefined);
     try {
       const response = await fetch("/api/brain", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "edit-field", brandId, fieldKey: edit.fieldKey, section: edit.section, value: draft.trim(), expectedVersion: edit.version }),
+        body: JSON.stringify({ action: "edit-field", brandId, fieldKey: edit.fieldKey, section: edit.section, value: edit.fieldKey === BRAND_PALETTE_FIELD ? normalizeBrandPalette(draft) : draft.trim(), expectedVersion: edit.version }),
       });
       const result = await response.json() as BrandBrainRuntimeData & { error?: string };
       if (!response.ok || !Array.isArray(result.brain)) throw new Error(result.error ?? "Kairo could not confirm the change. Reload to check the saved value.");
@@ -85,10 +86,11 @@ export function BrandKitClient({ brandId, brandName, activation }: { brandId?: s
         {fields.filter(field => field.group === view).map(field => <div key={field.fieldKey} className={`${ui.editableRow} ${styles.field}`}>
           <BookOpen aria-hidden="true"/>
           <span><strong>{field.label}</strong>{field.help ? <small>{field.help}</small> : null}
-            {edit?.fieldKey === field.fieldKey ? <textarea aria-label={field.label} autoFocus required value={draft} maxLength={10_000} disabled={saving} onChange={event => setDraft(event.currentTarget.value)}/> : <small className={styles.value}>{field.value || "Not set"}</small>}
+            {edit?.fieldKey === field.fieldKey ? <textarea aria-label={field.label} aria-invalid={Boolean(paletteError)} aria-describedby={paletteError ? "brand-kit-palette-error" : undefined} autoFocus required value={draft} maxLength={10_000} disabled={saving} onChange={event => setDraft(event.currentTarget.value)}/> : <small className={styles.value}>{field.value || "Not set"}</small>}
           </span>
           {edit?.fieldKey === field.fieldKey ? <div>
-            <button type="button" disabled={saving || !draft.trim()} onClick={() => void save()}>{saving ? "Saving…" : "Save and confirm"}</button>
+            {paletteError ? <small id="brand-kit-palette-error">{paletteError}</small> : null}
+            <button type="button" disabled={saving || !draft.trim() || Boolean(paletteError)} onClick={() => void save()}>{saving ? "Saving…" : "Save and confirm"}</button>
             <button type="button" disabled={saving} onClick={() => { setEdit(undefined); setNotice(undefined); }}>Cancel</button>
           </div> : <div><small>{field.status}</small><button className={ui.textButton} type="button" aria-label={`${field.value ? "Edit" : "Add"} ${field.label}`} disabled={Boolean(edit)} onClick={() => startEdit(field)}><Pencil aria-hidden="true"/>{field.value ? "Edit" : "Add"}</button></div>}
         </div>)}
