@@ -1,3 +1,4 @@
+import { formatEditorialBrief } from "@kairo/contracts";
 import { describe, expect, it } from "vitest";
 import type { AgentInvocationRequest, AgentRuntimePort, AgentRuntimeResult, DiscoveryEvidence, ToolGatewayPort, ToolRequest, ToolResult } from "@kairo/agent-contracts";
 import type { ResearchDossier } from "@kairo/domain/research";
@@ -301,4 +302,20 @@ it("rejects Alphafly 3 and unrelated keyword matches when researching Alphafly 4
   const runtime = new FakeRuntime(output());
   await expect(new ResearcherOrchestrator(new FakeTools(sources),runtime,new FakeSink()).run({...input,idea:{id:"nike",title:"Nike Alphafly 4 marathon racing",premise:"Explain marathon racing performance"},query:"Nike Alphafly 4 marathon racing performance"})).rejects.toThrow(/insufficient relevant evidence/i);
   expect(runtime.calls).toBe(0);
+});
+
+it("downgrades invented configurations before saving the editorial research dossier", async () => {
+  const sink = new FakeSink();
+  const topic = "KTM 390 Duke seat height";
+  const pinnedEvidence = [
+    { ...evidence[0]!, title: topic, summary: "Seat height\n820/800 mm" },
+    { ...evidence[1]!, title: topic + " dealer fit", summary: "Ask the dealer which seat is fitted." },
+  ];
+  const supported = { ...output().claims[0]!, text: "KTM lists the seat height as 820 mm or 800 mm." };
+  const invented = { ...supported, text: "The standard seat is 820 mm and the optional seat is 800 mm." };
+  const uncited = { ...supported, evidenceIds: ["evidence-2"] };
+  const premise = "Create useful Brand content\n\nInput: " + topic + "\n\n" + formatEditorialBrief({ theme: "Owner Lab", audience: "New riders", useCase: "Check seat fit", callToAction: "Ask the dealer" });
+  await new ResearcherOrchestrator(new FakeTools([]), new FakeRuntime(output({ claims: [supported, invented, uncited] })), sink)
+    .run({ ...input, idea: { ...input.idea, title: topic, premise }, query: topic, pinnedEvidence });
+  expect(sink.saved[0]?.claims.map(claim => claim.verificationState)).toEqual(["supported", "unresolved", "unresolved"]);
 });

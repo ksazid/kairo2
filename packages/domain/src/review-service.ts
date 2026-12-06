@@ -1,5 +1,5 @@
 import { readEditorialBriefFromPremise, type EditorialDraftScope } from "@kairo/contracts";
-import { editorialComplianceFindings } from "./editorial-compliance";
+import { editorialComplianceFindings, seatFitEvidenceFinding } from "./editorial-compliance";
 import { publicCopyFindings } from "./publishable-copy";
 import { randomUUID } from "node:crypto";
 import { ConcurrencyConflictError, DomainValidationError, ResourceNotFoundError } from "./index";
@@ -118,6 +118,15 @@ export class ReviewService {
     }
     const pending = requestContentReview({ id: randomUUID(), ...scope, truth, requestedAt });
     const copyFindings = [...publicCopyFindings(entry.asset.channel, version.content), ...editorialComplianceFindings(editorial, version.content)];
+    const supportedFacts = version.supportingClaimIds.flatMap((id) => {
+      const claim = claims.get(id);
+      return claim?.classification === "fact" && claim.verificationState === "supported" && claim.freshness === "fresh" ? [claim.text] : [];
+    });
+    const checkSeatFit = (copy: string) => {
+      const finding = seatFitEvidenceFinding(editorial, copy, supportedFacts, "claim-summaries");
+      if (finding && !copyFindings.some(existing => existing.code === finding.code)) copyFindings.push(finding);
+    };
+    checkSeatFit(version.content);
     const isInstagramCarousel = entry.asset.channel === "instagram" && entry.asset.format.trim().toLowerCase() === "carousel";
     const requiresLockedSlides = isInstagramCarousel && Boolean(this.reviews.getApprovedCarouselReviewCopy);
     const carousel = requiresLockedSlides
@@ -127,6 +136,7 @@ export class ReviewService {
     }
     if (carousel) {
       const slideText = [carousel.coverHook, ...carousel.slides.flatMap(slide => [slide.headline, slide.body]), carousel.cta].join("\n");
+      checkSeatFit(slideText);
       for (const finding of editorialComplianceFindings(editorial, slideText)) {
         if (!copyFindings.some(existing => existing.code === finding.code && existing.message === finding.message)) copyFindings.push(finding);
       }
