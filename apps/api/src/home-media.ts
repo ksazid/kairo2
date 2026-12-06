@@ -114,20 +114,22 @@ export class PgHomeMediaRepository implements HomeMediaRepository {
       );
       if (!membership.rowCount) throw new ResourceNotFoundError("Brand not found");
       const libraryId = await ensureKairoMediaLibrary(client, value.workspaceId, value.brandId, readyAt);
-      await client.query(
-        `insert into media_assets(
-          id,account_id,workspace_id,brand_id,source,object_key,original_filename,kind,mime_type,size_bytes,status,ready_at,library_asset_id,created_at,updated_at
-        ) values($1,$2,$3,$4,'generated',$5,$6,'image',$7,$8,'ready',$9,$1,$9,$9)`,
-        [value.id,value.accountId,value.workspaceId,value.brandId,value.objectKey,value.fileName,value.mimeType,value.sizeBytes,readyAt],
-      );
+      // media_assets.library_asset_id is an immediate foreign key; index the
+      // parent first. Both writes still commit or roll back together.
       await client.query(
         `insert into content_library_assets(
           id,workspace_id,brand_id,library_id,external_id,name,kind,mime_type,size_bytes,modified_at,provider_ref,preview_ref,indexed_at
         ) values($1,$2,$3,$4,$1,$5,'image',$6,$7,$8,null,null,$8)`,
         [value.id,value.workspaceId,value.brandId,libraryId,value.fileName,value.mimeType,value.sizeBytes,readyAt],
       );
+      await client.query(
+        `insert into media_assets(
+          id,account_id,workspace_id,brand_id,source,object_key,original_filename,kind,mime_type,size_bytes,status,ready_at,library_asset_id,created_at,updated_at
+        ) values($1,$2,$3,$4,'generated',$5,$6,'image',$7,$8,'ready',$9,$1,$9,$9)`,
+        [value.id,value.accountId,value.workspaceId,value.brandId,value.objectKey,value.fileName,value.mimeType,value.sizeBytes,readyAt],
+      );
       await client.query("commit");
-      return { ...value, readyAt };
+      return { ...value, readyAt, libraryAssetId: value.id };
     } catch (error) {
       await client.query("rollback");
       throw error;

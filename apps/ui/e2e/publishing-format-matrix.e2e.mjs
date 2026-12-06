@@ -70,8 +70,21 @@ test("approved carousel restores the exact signed slides after reload without re
 
 test("Calendar schedules an approved native Reel with publish-reel only", async ({ page, request }) => {
   await request.post(fixture, { data: { channel: "instagram", format: "reel", capabilities: ["publish-reel"] } });
-  await page.goto("/calendar?brand=brand-1");
-  await page.getByRole("button", { name: /Instagram AI workflows your team can use this week Reel/ }).click();
+  let releaseHydration;
+  const hydration = new Promise(resolve => { releaseHydration = resolve; });
+  await page.route(/\/_next\/static\/chunks\/.*\.js(?:\?|$)/, async route => {
+    await hydration;
+    await route.continue();
+  });
+  const reel = page.getByRole("button", { name: /Instagram AI workflows your team can use this week Reel/ });
+  try {
+    await page.goto("/calendar?brand=brand-1", { waitUntil: "commit" });
+    await expect(reel).toBeDisabled();
+  } finally {
+    releaseHydration();
+  }
+  await expect(reel).toBeEnabled();
+  await reel.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Approved destination:", { exact: false })).toBeVisible();
   await dialog.getByRole("textbox", { name: "Date", exact: true }).fill("2099-12-10");
