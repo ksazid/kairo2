@@ -50,6 +50,9 @@ let lateMetricFixture = false;
 let onboardingMode = "";
 let onboardingDelay = false;
 let onboardingCreates = 0;
+// Opt-in journey tests run through one freshly added Brand rather than Acme.
+let journeyBrandId;
+let journeyHunterRan = false;
 const onboardingSources = new Map();
 let sectorReviewRequired = false;
 let sectorReviewAlsoMissingAudience = false;
@@ -117,6 +120,8 @@ function resetState() {
   onboardingMode = "";
   onboardingDelay = false;
   onboardingCreates = 0;
+  journeyBrandId = undefined;
+  journeyHunterRan = false;
   onboardingSources.clear();
   sectorReviewRequired = false;
   sectorReviewAlsoMissingAudience = false;
@@ -206,11 +211,11 @@ function opportunities() {
 }
 
 function opportunitiesFor(brandId) {
-  return brandId === "brand-1" ? opportunities() : [];
+  return brandId === (journeyBrandId ?? campaign.brandId) && (!journeyBrandId || journeyHunterRan) ? opportunities() : [];
 }
 
 function campaignDetail() {
-  return { saved: campaignBookmarked, campaign: { ...campaign, ...(manualDraftState?.format === "carousel" && !manualDraftState.claimId ? { ideaId: null } : {}), ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: matrixFixture?.format ?? (staleClaimDraft ? "text" : mediaDraft ? "image" : asset.format), ...(matrixFixture?.channel ? {channel:matrixFixture.channel} : staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }, ...campaignAddedDrafts.values()] };
+  return { saved: campaignBookmarked, campaign: { ...campaign, brandId: journeyBrandId ?? campaign.brandId, ...(manualDraftState?.format === "carousel" && !manualDraftState.claimId ? { ideaId: null } : {}), ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: matrixFixture?.format ?? (staleClaimDraft ? "text" : mediaDraft ? "image" : asset.format), ...(matrixFixture?.channel ? {channel:matrixFixture.channel} : staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }, ...campaignAddedDrafts.values()] };
 }
 
 function liveMetricsFor(brandId) {
@@ -245,7 +250,7 @@ function activation(brandId) {
   const setupMode = onboardingSources.get(brandId)?.mode;
   const sectorMissing = setupMode === "sector" || (brandId === "brand-1" && sectorReviewRequired && !confirmedSector);
   const needsAudience = brandId === "brand-1" && sectorReviewAlsoMissingAudience;
-  const ready = setupMode === "ready" || (brandId === "brand-1" && !sectorMissing && !needsAudience);
+  const ready = (setupMode === "ready" || setupMode === "journey") || (brandId === "brand-1" && !sectorMissing && !needsAudience);
   const sector = confirmedSector ?? (sectorMissing ? null : "ai-technology");
   return {
     brain: [
@@ -299,6 +304,9 @@ function send(res, status, body, headers = {}) {
   res.writeHead(status, {
     "content-type": "application/json",
     "cache-control": "no-store",
+    // The full journey reads the receipt after a polling delay and a hard reload.
+    // Avoid reusing a loopback connection that the fixture may have just expired.
+    ...(journeyBrandId ? { connection: "close" } : {}),
     ...headers
   });
   res.end(payload);
@@ -529,6 +537,7 @@ const server = http.createServer(async (req, res) => {
       brands.push(created);
       if (onboardingMode) {
         onboardingCreates++;
+        if (onboardingMode === "journey") journeyBrandId = id;
         onboardingSources.set(id, { mode: onboardingMode, sources: [] });
         if (onboardingDelay) await new Promise(resolve => setTimeout(resolve, 750));
       }
@@ -537,6 +546,14 @@ const server = http.createServer(async (req, res) => {
   }
 
   const brandId = brandIdFrom(path);
+  const campaignBrandId = journeyBrandId ?? campaign.brandId;
+  const activeChannelAccount = journeyBrandId
+    ? { ...account, id: "channel-journey-instagram", accountRef: "ig-studio-north", displayName: "Studio North Instagram" }
+    : account;
+  if (journeyBrandId && path.startsWith("/api/v1/brands/") && brandId !== journeyBrandId &&
+      /\/(?:campaigns\/|simple-creations(?:\/|$)|opportunities\/)/.test(path)) {
+    return send(res, 404, { detail: "Not found for this Brand." });
+  }
   if (path === `/api/v1/brands/${brandId}` && req.method === "GET") {
     const found = brands.find(brand => brand.id === brandId);
     return found ? send(res, 200, { workspaceId: workspace.id, ...found }) : send(res, 404, {});
@@ -597,7 +614,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (/\/brain\/activation$/.test(path) && req.method === "GET") return activationUnavailable ? send(res, 503, { detail: "Fixture activation unavailable" }) : send(res, 200, activation(brandId));
   if (/\/hunter-runs\/latest$/.test(path) && req.method === "GET") {
-    if (brandId !== "brand-1") return send(res, 200, null);
+    if (brandId !== campaignBrandId || (journeyBrandId && !journeyHunterRan)) return send(res, 200, null);
     return send(res, 200, {
       runId: "hunter-run-1",
       trigger: "manual",
@@ -614,6 +631,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (/\/recommendations$/.test(path) && req.method === "POST") {
+    if (journeyBrandId) {
+      if (brandId !== journeyBrandId || !(onboardingSources.get(brandId)?.sources.length)) {
+        return send(res, 409, { detail: "Set up this Brand before finding ideas." });
+      }
+      journeyHunterRan = true;
+    }
     return send(res, 200, hunterZeroResult
       ? { evidenceCount: 8, candidateCount: 4, opportunityCount: 0, degradedSources: [], diagnostics: zeroDiagnostics }
       : { evidenceCount: 8, candidateCount: 5, opportunityCount: opportunitiesFor(brandId).length, degradedSources: [] });
@@ -679,6 +702,7 @@ const server = http.createServer(async (req, res) => {
     return send(res, 400, { detail: "Use a public link." });
   }
   if (/\/simple-creations$/.test(path) && req.method === "POST") {
+    if (journeyBrandId && !journeyHunterRan) return send(res, 409, { detail: "Find an idea for this Brand first." });
     const request = await body(req);
     creationPosts++;
     if (creationBusy) return send(res, 429, { detail: "Model provider returned 429" });
@@ -740,12 +764,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (/\/campaigns$/.test(path) && req.method === "GET") {
-    return send(res, 200, creationStarted ? [campaign] : []);
+    return send(res, 200, creationStarted && (!journeyBrandId || brandId === journeyBrandId) ? [{ ...campaign, brandId: campaignBrandId }] : []);
   }
 
   if (path.endsWith(`/campaigns/${campaign.id}/private-drafts`) && req.method === "POST") {
     const input = await body(req);
-    if (brandId !== campaign.brandId || !creationStarted) return send(res, 404, { detail: "Campaign not found" });
+    if (brandId !== campaignBrandId || !creationStarted) return send(res, 404, { detail: "Campaign not found" });
     if (!input.requestId || !input.topic || !input.content) return send(res, 400, { detail: "Draft details required" });
     if (campaignAddedDrafts.has(input.requestId)) return send(res, 201, { assetId: campaignAddedDrafts.get(input.requestId).asset.id });
     const assetId = `asset-draft-${campaignAddedDrafts.size + 1}`;
@@ -758,20 +782,20 @@ const server = http.createServer(async (req, res) => {
 
   if (path.endsWith(`/campaigns/${campaign.id}/bookmark`) && req.method === "PUT") {
     const input = await body(req);
-    if (brandId !== campaign.brandId || !creationStarted) return send(res, 404, { detail: "Campaign not found" });
+    if (brandId !== campaignBrandId || !creationStarted) return send(res, 404, { detail: "Campaign not found" });
     if (typeof input.saved !== "boolean") return send(res, 400, {detail:"Invalid bookmark"});
     campaignBookmarked = input.saved;
     return send(res, 200, { saved: campaignBookmarked });
   }
 
   if (path.endsWith(`/campaigns/${campaign.id}`) && req.method === "GET") {
-    return brandId === campaign.brandId && creationStarted ? send(res, 200, campaignDetail()) : send(res, 404, { detail: "Campaign not found" });
+    return brandId === campaignBrandId && creationStarted ? send(res, 200, campaignDetail()) : send(res, 404, { detail: "Campaign not found" });
   }
 
   if (/\/ideas$/.test(path) && req.method === "GET") return send(res, 200, []);
   if (/\/learnings$/.test(path) && req.method === "GET") return send(res, 200, []);
-  if (/\/calendar$/.test(path) && req.method === "GET") return send(res, 200, commands);
-  if (/\/channel-accounts$/.test(path) && req.method === "GET") return send(res, 200, [matrixFixture ? { ...account, channel:matrixFixture.channel, capabilities:matrixFixture.capabilities } : staleClaimDraft ? { ...account, channel: "linkedin", displayName: "Acme LinkedIn", accountRef: "li-acme", capabilities: ["publish-text"] } : account]);
+  if (/\/calendar$/.test(path) && req.method === "GET") return send(res, 200, !journeyBrandId || brandId === journeyBrandId ? commands : []);
+  if (/\/channel-accounts$/.test(path) && req.method === "GET") return send(res, 200, [matrixFixture ? { ...account, channel:matrixFixture.channel, capabilities:matrixFixture.capabilities } : staleClaimDraft ? { ...account, channel: "linkedin", displayName: "Acme LinkedIn", accountRef: "li-acme", capabilities: ["publish-text"] } : brandId === campaignBrandId || !journeyBrandId ? activeChannelAccount : account]);
 
   if (path.endsWith("/content-asset-libraries") && req.method === "GET") return send(res, 200, []);
   if (path.endsWith("/content-assets") && req.method === "GET") return send(res, 200, uploadComplete ? [uploadedImage] : []);
@@ -853,16 +877,22 @@ const server = http.createServer(async (req, res) => {
   if (path.endsWith(`/campaigns/${campaign.id}/assets/${asset.id}/approve`) && req.method === "POST") {
     const input = await body(req);
     if (input.expectedVersion !== latestVersion().version || review?.versionId !== latestVersion().id) return send(res, 409, { detail: "Content Version is stale" });
+    if (journeyBrandId && input.destination?.accountRef !== activeChannelAccount.accountRef) {
+      return send(res, 409, { detail: "Wrong Brand destination." });
+    }
     approval = {
       versionId: latestVersion().id,
       approvedAt: "2026-10-02T00:10:00Z",
-      destination: input.destination ?? { channel: account.channel, accountRef: account.accountRef }
+      destination: input.destination ?? { channel: activeChannelAccount.channel, accountRef: activeChannelAccount.accountRef }
     };
     return send(res, 200, approval);
   }
 
   if (path.endsWith(`/campaigns/${campaign.id}/assets/${asset.id}/schedule`) && req.method === "POST") {
     const input = await body(req);
+    if (journeyBrandId && input.channelAccountId !== activeChannelAccount.id) {
+      return send(res, 409, { detail: "Wrong Brand destination." });
+    }
     publishingRequests.push({expectedVersion:input.expectedVersion,channelAccountId:input.channelAccountId,
       contentType:input.contentType,scheduledFor:input.scheduledFor,publishNowFrom:input.publishNowFrom});
     if (input.expectedVersion !== latestVersion().version || approval?.versionId !== latestVersion().id) {
