@@ -2,10 +2,11 @@
 
 import { BarChart3, FileImage, LayoutGrid, Link2, Megaphone, PlaySquare, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { ManualDraftComposer } from "./content/manual-draft-composer";
+import type { HomeLinkAnalysis } from "@kairo/contracts";
 import type { EditorialBrief } from "../../../packages/contracts/src/editorial-brief";
-import { creationFormatLabel, normalizeCreationFormat, type CreationFormat, type ViralConcept } from "../lib/home";
+import { creationFormatLabel, normalizeCreationFormat, type CreationFormat } from "../lib/home";
 
 const formats = [
   { label: "Post", value: "image", Icon: FileImage },
@@ -13,6 +14,8 @@ const formats = [
   { label: "Carousel", value: "carousel", Icon: LayoutGrid },
   { label: "Campaign", value: "campaign", Icon: Megaphone },
 ] as const;
+
+const evidenceLabel = { "page-text": "Page text", "post-description": "Public post description", "video-description": "Public video description", "video-title": "Video title only" } as const;
 
 type GenerationInput = {
   brandId?: string;
@@ -30,7 +33,16 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
   const router = useRouter();
   const [switchingFormat, startFormatSwitch] = useTransition();
   const [url, setUrl] = useState("");
-  const [concept, setConcept] = useState<ViralConcept | null>(null);
+  const [analysis, setAnalysis] = useState<{ brandId: string; url: string; result: HomeLinkAnalysis } | null>(null);
+  const linkRequest = useRef<AbortController | null>(null);
+  const linkResult = analysis?.brandId === brandId && analysis?.url === url.trim() ? analysis.result : null;
+  const concept = linkResult?.status === "read" ? linkResult : null;
+  useEffect(() => {
+    setAnalysing(false);
+    return () => { linkRequest.current?.abort(); linkRequest.current = null; };
+  }, [brandId]);
+  const [linkReady, setLinkReady] = useState(false);
+  useEffect(() => { setLinkReady(true); }, []);
   const [analysing, setAnalysing] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
@@ -83,24 +95,44 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
     startFormatSwitch(() => router.replace(`${next.pathname}${next.search}`));
   }
 
+  function changeLink(value: string) {
+    linkRequest.current?.abort();
+    linkRequest.current = null;
+    setUrl(value);
+    setAnalysis(null);
+    setAnalysing(false);
+    setError("");
+  }
+
   async function analyse() {
-    if (!url.trim() || analysing) return;
+    const submittedUrl = url.trim();
+    if (!submittedUrl || analysing) return;
+    if (!brandId) { window.location.assign("/auth/login"); return; }
+    const controller = new AbortController();
+    linkRequest.current?.abort();
+    linkRequest.current = controller;
     setAnalysing(true);
-    setConcept(null);
+    setAnalysis(null);
     setError("");
     try {
       const response = await fetch("/api/home/analyse", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ url: url.trim() }),
+        body: JSON.stringify({ brandId, url: submittedUrl }),
+        signal: controller.signal,
       });
-      const body = await response.json().catch(() => ({})) as { concept?: ViralConcept; error?: string };
-      if (!response.ok || !body.concept) throw new Error(body.error ?? "Kairo could not analyse that link.");
-      setConcept(body.concept);
+      const body = await response.json().catch(() => ({})) as HomeLinkAnalysis & { error?: string };
+      if (!response.ok || (body.status !== "read" && body.status !== "unavailable")) {
+        throw new Error(body.error ?? "Kairo could not analyse that link.");
+      }
+      if (!controller.signal.aborted) setAnalysis({ brandId, url: submittedUrl, result: body });
     } catch (caught) {
-      setError(friendlyError(caught, "Kairo could not analyse that link."));
+      if (!controller.signal.aborted) setError(friendlyError(caught, "Kairo could not analyse that link."));
     } finally {
-      setAnalysing(false);
+      if (linkRequest.current === controller) {
+        linkRequest.current = null;
+        setAnalysing(false);
+      }
     }
   }
 
@@ -113,7 +145,7 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
     setGenerating(true);
     setError("");
     try {
-      await generateAndOpen({ brandId, format: concept.format, source: url.trim(), title: concept.title }, () => undefined);
+      await generateAndOpen({ brandId, format: concept.suggestion.format, source: concept.source.url, title: concept.suggestion.title }, () => undefined);
     } catch (caught) {
       setError(friendlyError(caught, "Kairo could not create this content."));
       setGenerating(false);
@@ -125,10 +157,17 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
       {formats.map(({ label, value, Icon }) => <button key={value} type="button" aria-pressed={selectedFormat === value} data-active={selectedFormat === value} onClick={() => selectFormat(value)}><Icon aria-hidden="true"/>{label}</button>)}
     </div>
     <section className="viral-strip">
-      <div className="viral-copy"><Link2 aria-hidden="true"/><span><strong>Start from a link</strong><small>Kairo suggests an angle from the URL type. It does not import or verify the original post.</small></span></div>
-      <div className="viral-input"><input aria-label="Viral content URL" type="url" inputMode="url" value={url} onChange={event => { setUrl(event.target.value); setConcept(null); setError(""); }} placeholder="Paste Instagram, YouTube or TikTok link..."/><button type="button" disabled={!url.trim() || analysing} onClick={() => void analyse()}>{analysing ? "Checking link…" : "Suggest an angle"}</button></div>
+      <div className="viral-copy"><Link2 aria-hidden="true"/><span><strong>Start from a link</strong><small>Kairo checks for readable public text. It doesn’t watch videos or inspect slides.</small></span></div>
+      <div className="viral-input"><input aria-label="Viral content URL" type="url" inputMode="url" disabled={!linkReady} value={url} onChange={event => changeLink(event.target.value)} maxLength={2000} placeholder="Paste a public post, video or web page link…"/><button type="button" disabled={!linkReady || !url.trim() || analysing} onClick={() => void analyse()}>{analysing ? "Checking link…" : "Analyse link"}</button></div>
       {error ? <p className="viral-error" role="alert">{error}</p> : null}
-      {concept ? <div className="viral-concept" role="status"><span><Sparkles aria-hidden="true"/><small>Link-based idea · {concept.sourceLabel}</small><strong>{concept.title}</strong><em>{creationFormatLabel(concept.format)} · {concept.reason}</em></span><button type="button" disabled={generating} onClick={() => void createFromConcept()}><Sparkles aria-hidden="true"/>{generating ? "Creating…" : "Create with Kairo"}</button></div> : null}
+      {linkResult?.status === "unavailable" ? <p className="viral-error" role="status">{linkResult.message}</p> : null}
+      {concept ? <div className="viral-concept" role="status"><span>
+        <Sparkles aria-hidden="true"/>
+        <small>What Kairo read · {evidenceLabel[concept.evidence.kind]} · <a href={concept.source.url} target="_blank" rel="noopener noreferrer">{concept.source.label}</a></small>
+        <p>{concept.evidence.excerpt}</p>
+        <strong>{concept.suggestion.title}</strong>
+        <em>{creationFormatLabel(concept.suggestion.format)} suggested · {concept.suggestion.reason}</em>
+      </span><button type="button" disabled={generating} onClick={() => void createFromConcept()}><Sparkles aria-hidden="true"/>{generating ? "Creating…" : "Create with Kairo"}</button></div> : null}
     </section>
     <section className="viral-strip editorial-creation" aria-label="Create your own idea">
       <div className="viral-copy"><Sparkles aria-hidden="true"/><span><strong>Your idea</strong><small>Use a specific Brand topic when Hunter has no relevant signal.</small></span></div>

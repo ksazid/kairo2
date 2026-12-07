@@ -422,3 +422,13 @@ export function instagramReelShortcode(input: unknown): string | undefined {
     return /^\/(?:[A-Za-z0-9._]+\/)?reels?\/([A-Za-z0-9_-]{1,100})\/?$/.exec(url.pathname)?.[1];
   } catch { return undefined; }
 }
+
+
+export type HomeLinkAnalysis =
+  | { status: "unavailable"; message: string }
+  | {
+    status: "read";
+    source: { url: string; label: string; retrievedAt: string };
+    evidence: { kind: "page-text" | "post-description" | "video-description" | "video-title"; excerpt: string };
+    suggestion: { format: "carousel" | "reel"; title: string; reason: string };
+  };
