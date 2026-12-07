@@ -77,7 +77,7 @@ test("one brief opens the weekly queue without separate research or render click
   await link.click();
   await page.setViewportSize({ width: 1365, height: 980 });
   await expect(page.getByRole("heading", { name: "Prepare your Instagram week" })).toBeVisible();
-  const start = page.getByRole("button", { name: "Prepare next week’s Instagram content" });
+  const start = page.getByRole("button", { name: "Prepare private drafts" });
   await expect(start).toBeVisible();
   await expect(page.getByLabel("Instagram account")).toHaveValue("weekly-ig");
   await page.getByLabel("Time zone").fill("Europe/Malta");

@@ -47,7 +47,7 @@
 .briefMeta svg,.privacy svg,.queuePrivacy svg { color: var(--violet-2); flex: none; }
 .privacy { margin: 14px 0; }
 .queuePrivacy { margin: 12px 0 16px; }
-.primary { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 6px 15px; border-radius: 8px; background: var(--violet-2); color: #141023; border: 1px solid var(--violet-2); font-weight: 700; }
+.notice .primary { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 6px 15px; border-radius: 8px; background: var(--violet-2); color: #141023; border: 1px solid var(--violet-2); font-weight: 700; }
 .primary:disabled { opacity: .65; }
 .primary:focus-visible { outline: 2px solid var(--violet-2); outline-offset: 3px; }
 .overview .summaryCount { color: var(--lime); font-weight: 700; }
@@ -58,5 +58,5 @@
 .slides a { min-width: 0; }
 @media (max-width: 690px) {
   .details { grid-template-areas: "artwork" "copy"; grid-template-columns: minmax(0,1fr); }
-  .primary { width: 100%; }
+  .notice .primary { width: 100%; }
 }

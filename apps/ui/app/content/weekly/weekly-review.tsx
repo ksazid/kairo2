@@ -108,7 +108,7 @@ export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleCha
     {error ? <div role="alert" className={styles.notice}>{error} <button type="button" onClick={() => setRefresh(value => value + 1)}>Refresh plan</button></div> : null}
     {!brandId ? <p className={styles.notice}>Choose a Brand to prepare next week’s content.</p> : !hasRead && !error ? <p role="status">Loading your weekly plan…</p> : null}
     {hasRead && !data && !brief && selectedWeek ? <div className={styles.notice}>
-      <h2>Prepare the week of {dateLabel(selectedWeek)}</h2>
+      <h2>Week of {dateLabel(selectedWeek)}</h2>
       {fixedDestination ? <ul className={styles.briefMeta} aria-label="Brief details">
         <li><Instagram size={16} aria-hidden="true"/>{fixedDestination.name}</li>
         <li><CalendarDays size={16} aria-hidden="true"/>{fixedTimeZone}</li>
@@ -123,7 +123,7 @@ export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleCha
         <label>Time zone<input required readOnly={!!fixedTimeZone} value={timeZone} onChange={event => setZoneOverride(event.target.value)}/></label>
         </> : null}
         <button type="submit" className={styles.primary} disabled={!channel || !timeZone.trim() || starting}>
-          {starting ? "Saving brief…" : "Prepare next week’s Instagram content"}
+          {starting ? "Saving brief…" : "Prepare private drafts"}
         </button>
       </form> : <Link className={styles.action} href={`/settings?tab=channels&brand=${encodeURIComponent(brandId ?? "")}`}>Connect Instagram</Link>}
     </div> : null}
