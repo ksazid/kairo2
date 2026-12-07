@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Ref } from "react";
+
+export type CarouselReadiness = { version: number; status: "checking" | "needs-slides" | "needs-slide-approval" | "ready" | "unavailable" };
 
 type Slide = { id: string; headline: string; body: string; imageAssetId?: string; renderedUrl?: string; qualityFindings?: Array<{ message: string; severity: string }> };
-type Review = { id: string; templateId?: string; assetVersion: number; renderVersionId: string; status: string; slides: Slide[]; qualitySummary: { errors: number; warnings: number; advisories: number } };
+type Review = { id: string; contentVersionId?: string; templateId?: string; assetVersion: number; renderVersionId: string; status: string; slides: Slide[]; qualitySummary: { errors: number; warnings: number; advisories: number } };
 type Photo = { id: string; name: string; kind: string; privateMedia?: boolean };
 type Delivery = { slides: Array<{ publicUrl?: string }> };
 
-export function CarouselStudio({ brandId, campaignId, assetId, onImages }: { brandId: string; campaignId: string; assetId: string; onImages?: (images: string[]) => void }) {
+export function CarouselStudio({ brandId, campaignId, assetId, contentVersion, contentVersionId, headingRef, onImages, onReadiness }: { brandId: string; campaignId: string; assetId: string; contentVersion: number; contentVersionId?: string; headingRef?: Ref<HTMLHeadingElement>; onImages?: (images: string[]) => void; onReadiness?: (result: CarouselReadiness) => void }) {
   const [review, setReview] = useState<Review | null>(null);
   const [drafts, setDrafts] = useState<Record<string, { headline: string; body: string }>>({});
   const [newSlide, setNewSlide] = useState({ headline: "", body: "" });
@@ -95,13 +97,20 @@ export function CarouselStudio({ brandId, campaignId, assetId, onImages }: { bra
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Carousel request failed."); }
     finally { setBusy(false); }
   }
+  const slideStatus = review?.status;
+  const slidesBelongToDraft = Boolean(contentVersionId && review?.contentVersionId === contentVersionId);
+  useEffect(() => {
+    onReadiness?.({ version: contentVersion, status: slideStatus === "approved" ? (slidesBelongToDraft ? "ready" : "unavailable")
+      : slideStatus ? "needs-slide-approval" : loadState === "empty" ? "needs-slides"
+      : loadState === "error" ? "unavailable" : "checking" });
+  }, [contentVersion, loadState, onReadiness, slideStatus, slidesBelongToDraft]);
   const hasPendingEdits = review?.slides.some(slide => {
     const draft = drafts[slide.id];
     return draft && (draft.headline !== slide.headline || draft.body !== slide.body);
   }) ?? false;
   const hasNewSlide = Boolean(newSlide.headline.trim() || newSlide.body.trim());
   return <section className="content-review-findings" aria-label="Carousel Studio">
-    <h2>Carousel Studio</h2>
+    <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined} className={headingRef ? "review-focus-target" : undefined}>Carousel Studio</h2>
     <p>Build and inspect every production slide before publishing. Slides render at 1080 × 1350.</p>
     {!review ? loadState === "loading" ? <p role="status">Loading Carousel Studio…</p>
       : loadState === "error" ? <><p role="alert">Kairo could not load Carousel Studio. The existing slides have not been changed.</p><button type="button" onClick={() => { setLoadState("loading"); setLoadAttempt(value => value + 1); }}>Reload Carousel Studio</button></>
@@ -115,7 +124,7 @@ export function CarouselStudio({ brandId, campaignId, assetId, onImages }: { bra
       : <>
       <p>Template: {review.templateId === "kairo-editorial-v1" ? "Editorial Cards" : "Classic"}</p>
       <p role="status">{review.status} · {review.slides.length} slides · {review.qualitySummary.errors} blocking errors</p>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 250px), 1fr))", gap: 16 }}>
         {review.slides.map((slide, index) => <div key={slide.id} style={{ border: "1px solid #343a52", padding: 16, borderRadius: 12 }}>
           <h3>Slide {index + 1}</h3>
           {images[index] ? <img src={images[index]} alt={`Rendered slide ${index + 1}`} style={{ width: "100%", aspectRatio: "4 / 5", objectFit: "contain" }}/> : null}

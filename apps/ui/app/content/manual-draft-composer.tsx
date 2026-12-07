@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, Ref } from "react";
 
 type Format = "image" | "carousel" | "reel";
 type Draft = { title: string; caption: string; intent: string; audience: string; cta: string; format: Format };
@@ -9,7 +9,7 @@ type Source = { campaignId: string; campaignName: string; claimId: string; text:
 const sourceKey = (source: Source) => JSON.stringify([source.campaignId, source.claimId]);
 const blank: Draft = { title: "", caption: "", intent: "", audience: "", cta: "", format: "image" };
 
-export function ManualDraftComposer({ brandId, initial = {}, label = "Write a draft without AI", requireSource = false }: { brandId: string; initial?: Partial<Draft>; label?: string; requireSource?: boolean }) {
+export function ManualDraftComposer({ brandId, initial = {}, label = "Write a draft without AI", requireSource = false, openerRef }: { brandId: string; initial?: Partial<Draft>; label?: string; requireSource?: boolean; openerRef?: Ref<HTMLButtonElement> }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(blank);
@@ -90,7 +90,7 @@ export function ManualDraftComposer({ brandId, initial = {}, label = "Write a dr
   }
 
   return <section className="manual-draft-composer" aria-label={label}>
-    <button className="editorial-toggle" type="button" aria-expanded={open} aria-controls={id} disabled={busy} onClick={() => {
+    <button ref={openerRef} className={openerRef ? "editorial-toggle review-focus-target" : "editorial-toggle"} type="button" aria-expanded={open} aria-controls={id} disabled={busy} onClick={() => {
       if (!open && !draft.title && !draft.caption) setDraft({ ...blank, ...initial });
       setOpen(!open);
     }}>{open ? "Hide draft form" : label}</button>

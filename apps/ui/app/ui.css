@@ -1748,3 +1748,14 @@ button.campaign-add-asset { width: calc(100% - 40px); background: transparent; }
   .is-onboarding-sources .brand-source-list .brand-source-actions { justify-content: flex-start; flex-wrap: wrap; }
   .is-onboarding-sources .brand-source-list .brand-source-actions button { min-height: 44px; font-size: 12px; }
 }
+
+
+/* Carousel recovery actions use the existing review panel and keep focus clear of the sticky header. */
+.carousel-review-next-step { margin: 0 0 12px; }
+.carousel-review-next-step p { margin: 0 0 6px; }
+.carousel-review-next-step button { margin: 0; min-height: 36px; }
+.review-focus-target { scroll-margin-top: 85px; }
+.review-focus-target:focus-visible { outline: 2px solid var(--violet-2); outline-offset: 3px; }
+@media (max-width: 720px) {
+  .carousel-review-next-step button { min-height: 44px; }
+}
