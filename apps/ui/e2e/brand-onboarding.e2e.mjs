@@ -119,3 +119,76 @@ for (const [mode, action, outcome] of [
     }
   });
 }
+
+for (const viewport of [{ width: 1360, height: 900 }, { width: 390, height: 844 }]) {
+  test(`one new Brand reaches a confirmed publish receipt at ${viewport.width}px`, async ({ page, request }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize(viewport);
+    expect((await request.post(`${api}/__e2e/onboarding`, { data: { mode: "journey" } })).ok()).toBe(true);
+    const ledger = async () => (await request.get(`${api}/__e2e/publish-state`)).json();
+    const providerStatus = async (status) => expect((await request.post(`${api}/__e2e/publish-state`, { data: { status } })).ok()).toBe(true);
+    const topic = "AI workflows your team can use this week";
+
+    await test.step("Add one Brand and retain its starting source", async () => {
+      await (await fill(page)).click();
+      await expect(result(page)).toContainText("Studio North was added.");
+      await page.reload();
+      await expect(result(page)).toContainText("Studio North was added.");
+      await page.getByRole("tab", { name: "Sources", exact: true }).click();
+      await expect(page.getByRole("tabpanel", { name: "Sources", exact: true }).getByRole("link", { name: /example.com/ })).toHaveAttribute("href", publicUrl);
+      expect((await (await request.get(`${api}/__e2e/onboarding`)).json()).creates).toBe(1);
+    });
+
+    await test.step("Find an idea for this Brand and make a private draft", async () => {
+      await result(page).getByRole("link", { name: "Find ideas", exact: true }).click();
+      await expect(page).toHaveURL(/\/discover\?brand=brand-2$/);
+      await page.getByRole("button", { name: "Refresh discovery" }).click();
+      const idea = page.getByRole("row").filter({ hasText: topic });
+      await expect(idea).toBeVisible();
+      await idea.getByRole("link", { name: "Preview", exact: true }).click();
+      await expect(page).toHaveURL(/\/discover\/opp-ai\?brand=brand-2$/);
+      await page.getByRole("button", { name: "Create draft", exact: true }).click();
+      await expect(page).toHaveURL(/\/content\/campaign-ai\/asset-ai\?brand=brand-2$/);
+      await expect(page.getByLabel("Content caption")).toHaveValue("Five practical AI workflows your operations team can use this week.");
+      expect((await ledger()).requests).toHaveLength(0);
+    });
+
+    const controls = page.getByRole("region", { name: "Approval actions" });
+    const opener = controls.getByRole("button", { name: "Publish now", exact: true });
+    const confirmation = page.getByRole("dialog", { name: "Publish now?" });
+    const receiptUrl = "https://www.instagram.com/p/E2EPublishReceipt/";
+    await test.step("Review and lock the draft, with no publishing side effect", async () => {
+      await expect(opener).toHaveCount(0);
+      await page.getByRole("button", { name: "Check readiness", exact: true }).click();
+      await controls.getByRole("button", { name: "Approve & Lock", exact: true }).click();
+      await expect(controls.getByRole("button", { name: "Approved & Locked", exact: true })).toBeVisible();
+      await page.reload();
+      await expect(opener).toBeEnabled();
+      expect((await ledger()).requests).toHaveLength(0);
+      await opener.click();
+      await expect(confirmation.getByText("Studio North Instagram · Instagram", { exact: true })).toBeVisible();
+      await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(confirmation).toHaveCount(0);
+      expect((await ledger()).requests).toHaveLength(0);
+    });
+
+    await test.step("Submit once; verify the simulated receipt, reload, and check Brand scope", async () => {
+      await providerStatus("scheduled");
+      await opener.click();
+      await confirmation.getByRole("button", { name: "Confirm publish", exact: true }).click();
+      await expect(controls.getByText("Queued for publishing", { exact: true })).toBeVisible();
+      const receipt = controls.getByRole("link", { name: "View on Instagram", exact: true });
+      await expect(receipt).toHaveCount(0);
+      await providerStatus("published");
+      await expect(receipt).toHaveAttribute("href", receiptUrl, { timeout: 14_000 });
+      await page.reload();
+      await expect(receipt).toHaveAttribute("href", receiptUrl);
+      const data = await ledger();
+      expect(data.requests).toEqual([expect.objectContaining({ expectedVersion: 1, channelAccountId: "channel-journey-instagram", contentType: "carousel" })]);
+      expect(data.commands).toEqual([expect.objectContaining({ versionId: "version-ai-1", status: "published", publishedUrl: receiptUrl })]);
+      await page.goto("/content?brand=brand-1");
+      await expect(page.getByRole("heading", { name: "Content", exact: true })).toBeVisible();
+      await expect(page.getByText(topic, { exact: true })).toHaveCount(0);
+    });
+  });
+}
