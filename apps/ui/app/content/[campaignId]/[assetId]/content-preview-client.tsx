@@ -2,6 +2,7 @@
 
 import {
   Bookmark,
+  ImageMinus,
   CalendarDays,
   Check,
   ChevronLeft,
@@ -32,7 +33,7 @@ import { CarouselStudio } from "./carousel-studio";
 type LibraryAsset = { id: string; name: string; kind: string; mimeType: string; previewRef?: string; libraryId: string };
 type MediaLibraryResponse = { libraries: Array<{ id: string; name: string; status: string; provider: string }>; assets: LibraryAsset[]; uploadsAvailable?: boolean };
 
-type ContentAction = "save" | "review" | "approve" | "schedule" | "publish-now" | "resume-instagram-reel" | "resume-instagram-carousel" | "generate-image" | "link-external-reel" | "claim-recovery-options" | "recover-claim";
+type ContentAction = "save" | "review" | "approve" | "schedule" | "publish-now" | "resume-instagram-reel" | "resume-instagram-carousel" | "generate-image" | "remove-draft-image" | "link-external-reel" | "claim-recovery-options" | "recover-claim";
 
 export function ContentPreviewClient({ item: serverItem, brandName = "Brand", authenticated, actionContext: serverContext, externalPost }: { item: ContentItem; brandName?: string; authenticated: boolean; actionContext?: ContentPreviewActionContext; externalPost?: ExternalInstagramPostLink | null }) {
   const router = useRouter();
@@ -336,7 +337,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       setRecoveryChoice("");
       return;
     }
-    if ((action === "save" || action === "generate-image" || action === "recover-claim") && !(await bindAppendedVersion(result?.version, action === "generate-image" && copyChanged))) return;
+    if ((action === "save" || action === "generate-image" || action === "remove-draft-image" || action === "recover-claim") && !(await bindAppendedVersion(result?.version, (action === "generate-image" || action === "remove-draft-image") && copyChanged))) return;
     if (action === "review") { setReviewStatus(result?.review?.status ?? null); setReviewFindings(contentReviewFindings(result?.review)); setEditorialClaims(result?.review?.truth?.editorialClaims); }
     if (action === "approve") {
       setApproved(true);
@@ -477,7 +478,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
           {media.length > 1 ? <div className="social-dots" aria-label="Carousel position">{media.map((_, index) => <button type="button" key={index} aria-label={`Show card ${index + 1}`} aria-pressed={slide === index} onClick={() => setSlide(index)}/>)}</div> : null}
         </div>
 
-        <section className="content-ai-assistance"><div><h3>AI assistance</h3><p>Improve your content with Kairo.</p></div><div><button type="button" disabled={pending} onClick={() => refine("improve")}><Sparkles/>Improve copy</button><button type="button" disabled={pending} onClick={() => refine("shorten")}><WandSparkles/>Shorten</button><button type="button" disabled={pending} onClick={() => refine("tone")}><WandSparkles/>Change tone</button><button type="button" disabled={pending} onClick={() => refine("ideas")}><Sparkles/>More ideas</button>{authenticated && copyChanged ? <button className="save-content-version" type="button" disabled={pending} onClick={() => run("save", { content: contentWithCaption(item.rawContent, caption) })}><Check/>Save version</button> : null}{authenticated && actionContext && missingMedia && item.format === "image" && !approved ? <button className="save-content-version" type="button" disabled={pending || copyChanged} onClick={() => run("generate-image")}><Sparkles/>Generate image</button> : null}</div>{authenticated && missingMedia && item.format === "image" ? <p>Generated images are saved to Brand media and need your review before approval.</p> : null}{notice ? <p role="status">{notice}</p> : null}{error ? <p className="content-action-error" role="alert">{error}</p> : null}{needsLatest || serverAdvanced ? <button type="button" disabled={busy || transitionPending} onClick={() => void recoverVersion()}>Load latest version</button> : null}</section>
+        <section className="content-ai-assistance"><div><h3>AI assistance</h3><p>Improve your content with Kairo.</p></div><div><button type="button" disabled={pending} onClick={() => refine("improve")}><Sparkles/>Improve copy</button><button type="button" disabled={pending} onClick={() => refine("shorten")}><WandSparkles/>Shorten</button><button type="button" disabled={pending} onClick={() => refine("tone")}><WandSparkles/>Change tone</button><button type="button" disabled={pending} onClick={() => refine("ideas")}><Sparkles/>More ideas</button>{authenticated && copyChanged ? <button className="save-content-version" type="button" disabled={pending} onClick={() => run("save", { content: contentWithCaption(item.rawContent, caption) })}><Check/>Save version</button> : null}{authenticated && actionContext && missingMedia && !item.hasLibraryImage && item.format === "image" && !approved && !publishingLocked ? <button className="save-content-version" type="button" disabled={pending || copyChanged} onClick={() => run("generate-image")}><Sparkles/>Generate image</button> : null}{authenticated && actionContext && item.format === "image" && item.hasLibraryImage && !approved && !publishingLocked && ["instagram", "facebook"].includes(item.rawChannel) ? <button className="save-content-version" type="button" disabled={pending} onClick={() => run("remove-draft-image")}><ImageMinus aria-hidden="true"/>Remove image from draft</button> : null}</div>{authenticated && missingMedia && !item.hasLibraryImage && item.format === "image" ? <p>Generated images are saved to Brand media and need your review before approval.</p> : null}{notice ? <p role="status">{notice}</p> : null}{error ? <p className="content-action-error" role="alert">{error}</p> : null}{needsLatest || serverAdvanced ? <button type="button" disabled={busy || transitionPending} onClick={() => void recoverVersion()}>Load latest version</button> : null}</section>
       </section>
 
       <aside className="content-preview-rail" aria-label="Content context">

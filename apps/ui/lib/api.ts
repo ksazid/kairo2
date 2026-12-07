@@ -369,6 +369,15 @@ export async function generateContentImage(brandId: string, campaignId: string, 
   );
 }
 
+export async function selectContentLibraryAssets(brandId: string, campaignId: string, assetId: string, expectedVersion: number, libraryAssetIds: string[]) {
+  const token = await accessToken();
+  if (!token) throw new Error("Sign in to update draft media.");
+  return bodyOrError<CampaignDetailView>(
+    await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/campaigns/${encodeURIComponent(campaignId)}/assets/${encodeURIComponent(assetId)}/library-assets`, { method: "POST", body: JSON.stringify({ expectedVersion, libraryAssetIds }) }),
+    "Kairo could not update draft media.",
+  );
+}
+
 export async function addCampaignPrivateDraft(brandId: string, campaignId: string, input: { requestId: string; format: string; topic: string; audience: string; cta: string; content: string }): Promise<{ assetId: string }> {
   const token = await accessToken();
   if (!token) throw new Error("Sign in to add a draft.");
