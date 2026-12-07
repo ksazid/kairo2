@@ -190,3 +190,39 @@ test("Calendar drawer traps keyboard focus, closes with Escape and returns to it
   await expect(open).toBeFocused();
   expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
 });
+
+async function seedCancelledCalendarCommand(request) {
+  await approveFixture(request);
+  const scheduledFor = firstDate + "T12:30:00.000Z";
+  expect((await request.post(publishAsset + "/schedule", {
+    data: { expectedVersion: 1, contentType: "image", scheduledFor },
+  })).ok()).toBe(true);
+  expect((await request.post(stub + "/publish-commands/command-ai/cancel", {
+    data: { expectedScheduledFor: scheduledFor },
+  })).ok()).toBe(true);
+}
+
+test.describe("Calendar time controls before client startup", () => {
+  test.use({ javaScriptEnabled: false });
+  test("the cancelled activity and Week time-slot controls are not initially actionable", async ({ page, request }) => {
+    await seedCancelledCalendarCommand(request);
+    await page.goto("/calendar?brand=brand-1");
+    const activity = page.getByRole("region", { name: "Publishing activity", exact: true });
+    await expect(activity.getByRole("button", { name: new RegExp(topic) })).toBeDisabled();
+    await expect(page.getByTestId("calendar-week-view").getByRole("button", { name: /^Schedule at / }).first()).toBeDisabled();
+  });
+});
+
+test("cancelled activity reopens the existing command on the first click after reload", async ({ page, request }) => {
+  await seedCancelledCalendarCommand(request);
+  await page.goto("/calendar?brand=brand-1", { waitUntil: "domcontentloaded" });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const button = page.getByRole("region", { name: "Publishing activity", exact: true })
+    .getByRole("button", { name: new RegExp(topic) });
+  await button.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: topic, exact: true })).toBeVisible();
+  expect(await (await request.get(stub + "/calendar")).json()).toMatchObject([
+    { id: "command-ai", status: "cancelled", scheduledFor: firstDate + "T12:30:00.000Z" },
+  ]);
+});
