@@ -12,6 +12,7 @@ import {
 import { projectBrandIntelligenceSnapshot, type BrandIntelligenceSnapshot } from "@kairo/domain/brand-intelligence-snapshot";
 import type { HunterRunRepository } from "@kairo/domain/hunter-run-record";
 import { selectWeeklyInstagramTopics } from "@kairo/domain/weekly-instagram-topics";
+import { readWeeklyInstagramBatchInput, readWeeklyInstagramWeek, requireMatchingBatch, type WeeklyInstagramBatchInput, type WeeklyInstagramBatchRepository } from "./weekly-instagram-batch";
 import { projectBrandIntelligenceProfile, type BrandIntelligenceProfile } from "@kairo/domain/source-policy";
 import { selectSectorIntelligencePack } from "@kairo/domain/sector-packs";
 import type { HunterRunInput, HunterRunResult } from "@kairo/worker/hunter";
@@ -46,6 +47,7 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
   discovery?: DiscoveryService;
   discoveryPlanStore?: BrandDiscoveryPlanRepository;
   hunterRunStore?: HunterRunRepository;
+  weeklyInstagramBatches?: WeeklyInstagramBatchRepository;
   onOpportunityDeveloped?: (input: { accountId: string; brandId: string; opportunityId: string; ideaId: string }) => Promise<void>;
 }) {
   const core = new KairoService(options.store);
@@ -54,6 +56,10 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
   const planStore = options.discoveryPlanStore ?? discoveryPlanStoreFromEnv();
   const plans = planStore ? new BrandDiscoveryPlanService(planStore) : undefined;
   const runStore = options.hunterRunStore ?? hunterRunStoreFromEnv();
+  const getExactRecentRun = async (accountId: string, brandId: string, workspaceId: string, runId: string) =>
+    (await runStore?.listRecent(accountId, brandId, 100))?.find((candidate) =>
+      candidate.runId === runId && candidate.brandId === brandId && candidate.workspaceId === workspaceId);
+
 
   app.get<{ Params: { brandId: string }; Querystring: { limit?: string } }>(
     "/api/v1/brands/:brandId/hunter-runs",
@@ -88,8 +94,7 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
       const brand = await core.getBrand(account.id, brandId);
       if (!runStore || !options.discovery) return unavailableRunHistory(reply, request.id);
       // This authenticated preview is intentionally bounded to the same recent history as Hunter.
-      const run = (await runStore.listRecent(account.id, brandId, 100)).find((candidate) =>
-        candidate.runId === runId && candidate.brandId === brandId && candidate.workspaceId === brand.workspaceId);
+      const run = await getExactRecentRun(account.id, brandId, brand.workspaceId, runId);
       if (!run) return reply.status(404).send({
         type: "about:blank", title: "Not Found", status: 404,
         detail: "Hunter run not found", code: "not-found", correlationId: request.id,
@@ -100,6 +105,44 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
         .send(selectWeeklyInstagramTopics(run, opportunities, new Date()));
     },
   );
+
+  const weeklyBatches = options.weeklyInstagramBatches;
+  if (weeklyBatches) {
+    app.get<{ Params: { brandId: string; weekOf: string } }>(
+      "/api/v1/brands/:brandId/weekly-instagram-batches/:weekOf",
+      async (request, reply) => {
+        const account = await authenticate(request, reply, core, options.identityVerifier);
+        if (!account) return;
+        const { brandId, weekOf } = request.params;
+        await core.getBrand(account.id, brandId);
+        return reply.header("Cache-Control", "private, no-store")
+          .send(await weeklyBatches.get(account.id, brandId, readWeeklyInstagramWeek(weekOf)));
+      },
+    );
+    app.post<{ Params: { brandId: string }; Body: WeeklyInstagramBatchInput }>(
+      "/api/v1/brands/:brandId/weekly-instagram-batches",
+      async (request, reply) => {
+        const account = await authenticate(request, reply, core, options.identityVerifier);
+        if (!account) return;
+        const { brandId } = request.params;
+        const brand = await core.getBrand(account.id, brandId);
+        const plan = readWeeklyInstagramBatchInput(request.body);
+        const saved = await weeklyBatches.get(account.id, brandId, plan.weekOf);
+        if (saved) return reply.header("Cache-Control", "private, no-store").send(requireMatchingBatch(saved, plan));
+        if (!runStore || !options.discovery) return unavailableRunHistory(reply, request.id);
+        const exactRun = await getExactRecentRun(account.id, brandId, brand.workspaceId, plan.runId);
+        if (!exactRun) return reply.status(404).send({
+          type: "about:blank", title: "Not Found", status: 404,
+          detail: "Hunter run not found", code: "not-found", correlationId: request.id,
+        });
+        const opportunities = exactRun.status === "succeeded" && exactRun.opportunityCount > 0
+          ? await options.discovery.list(account.id, brandId) : [];
+        const selection = selectWeeklyInstagramTopics(exactRun, opportunities, new Date());
+        const batch = await weeklyBatches.put(account.id, { workspaceId: brand.workspaceId, brandId }, plan, selection);
+        return reply.header("Cache-Control", "private, no-store").send(batch);
+      },
+    );
+  }
 
   app.post<{ Params: { brandId: string } }>(
     "/api/v1/brands/:brandId/recommendations",
