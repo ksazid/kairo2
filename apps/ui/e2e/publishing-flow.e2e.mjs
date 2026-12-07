@@ -24,7 +24,7 @@ async function approveOpportunity(page) {
 
   await expect(page).toHaveURL(/\/discover\/opp-ai\?brand=brand-1/);
   await expect(page.getByRole("heading", { name: "AI workflows your team can use this week", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Create with Kairo" }).click();
+  await page.getByRole("button", { name: "Create draft" }).click();
 
   await expect(page).toHaveURL(/\/content\/campaign-ai\/asset-ai\?brand=brand-1/, { timeout: 15_000 });
   await expect(page.getByRole("heading", { name: "AI workflows your team can use this week", exact: true })).toBeVisible();

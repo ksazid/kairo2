@@ -159,7 +159,7 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
     </div>
     <section className="viral-strip">
       <div className="viral-copy"><Link2 aria-hidden="true"/><span><strong>Start from a link</strong><small>Kairo checks for readable public text. It doesn’t watch videos or inspect slides.</small></span></div>
-      <div className="viral-input"><input aria-label="Viral content URL" type="url" inputMode="url" disabled={!clientReady} value={url} onChange={event => changeLink(event.target.value)} maxLength={2000} placeholder="Paste a public post, video or web page link…"/><button type="button" disabled={!clientReady || !url.trim() || analysing} onClick={() => void analyse()}>{analysing ? "Checking link…" : "Analyse link"}</button></div>
+      <div className="viral-input"><input aria-label="Public content link" type="url" inputMode="url" disabled={!clientReady} value={url} onChange={event => changeLink(event.target.value)} maxLength={2000} placeholder="Paste a public post, video or web page link…"/><button type="button" disabled={!clientReady || !url.trim() || analysing} onClick={() => void analyse()}>{analysing ? "Checking link…" : "Check link"}</button></div>
       {error ? <p className="viral-error" role="alert">{error}</p> : null}
       {linkResult?.status === "unavailable" ? <p className="viral-error" role="status">{linkResult.message}</p> : null}
       {concept ? <div className="viral-concept" role="status"><span>
@@ -168,11 +168,11 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
         <p>{concept.evidence.excerpt}</p>
         <strong>{concept.suggestion.title}</strong>
         <em>{creationFormatLabel(concept.suggestion.format)} suggested · {concept.suggestion.reason}</em>
-      </span><button type="button" disabled={generating} onClick={() => void createFromConcept()}><Sparkles aria-hidden="true"/>{generating ? "Creating…" : "Create with Kairo"}</button></div> : null}
+      </span><button type="button" disabled={generating} onClick={() => void createFromConcept()}><Sparkles aria-hidden="true"/>{generating ? "Creating draft…" : "Create draft"}</button></div> : null}
     </section>
     <section className="viral-strip editorial-creation" aria-label="Create your own idea">
-      <div className="viral-copy"><Sparkles aria-hidden="true"/><span><strong>Your idea</strong><small>Use a specific Brand topic when Hunter has no relevant signal.</small></span></div>
-      <div className="viral-input editorial-main"><input aria-label="Idea title" disabled={!clientReady} value={ownTitle} maxLength={240} onChange={event => setOwnTitle(event.target.value)} placeholder="What should this post explain?"/><input aria-label="Idea direction" disabled={!clientReady} value={ownDirection} maxLength={1000} onChange={event => setOwnDirection(event.target.value)} placeholder={themeEnabled ? "Optional extra direction" : "Audience and evidence boundary"}/><button type="button" disabled={!clientReady || !ownReady || generating || switchingFormat} onClick={() => void createOwnIdea()}>{generating ? "Creating…" : "Create idea"}</button></div>
+      <div className="viral-copy"><Sparkles aria-hidden="true"/><span><strong>Start from your idea</strong><small>Give Kairo a topic for a private draft, or write your own without AI.</small></span></div>
+      <div className="viral-input editorial-main"><input aria-label="Idea title" disabled={!clientReady} value={ownTitle} maxLength={240} onChange={event => setOwnTitle(event.target.value)} placeholder="What should this post explain?"/><input aria-label="Idea direction" disabled={!clientReady} value={ownDirection} maxLength={1000} onChange={event => setOwnDirection(event.target.value)} placeholder={themeEnabled ? "Optional extra direction" : "Audience and evidence boundary"}/><button type="button" disabled={!clientReady || !ownReady || generating || switchingFormat} onClick={() => void createOwnIdea()}>{generating ? "Creating draft…" : selectedFormat === "campaign" ? "Draft a campaign" : "Draft from idea"}</button></div>
       {selectedFormat === "campaign" ? <div className="viral-input"><label>Planned assets (optional) <input type="number" min={1} max={100} step={1} value={plannedAssets} onChange={event => setPlannedAssets(event.target.value)} /></label>{!validPlan ? <p role="status">Enter a whole number from 1 to 100.</p> : null}</div> : null}
       <button className="editorial-toggle" type="button" aria-expanded={themeEnabled} aria-controls="editorial-brief" onClick={() => setThemeEnabled(value => !value)}>{themeEnabled ? "Hide editorial brief" : "Add an Instagram editorial brief"}</button>
       {themeEnabled ? <fieldset id="editorial-brief" className="editorial-brief">
@@ -198,7 +198,7 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
         </div>
         <small>Kairo checks for two relevant sources. Add a second link if you have one; otherwise Kairo looks for one.</small>
       </fieldset> : null}
-      {brandId ? <ManualDraftComposer key={`draft:${brandId}`} brandId={brandId} initial={{ title: ownTitle, intent: [brief.theme, brief.useCase, ownDirection, ownSource, omitDates && "No dates", omitAnnouncements && "No announcement language", excluded.length && `Exclude: ${excluded.join(", ")}`].filter(Boolean).join(" · ").slice(0,1000), audience: brief.audience, cta: brief.callToAction, format: selectedFormat === "campaign" ? "image" : selectedFormat }}/> : null}
+      {brandId ? <ManualDraftComposer key={`draft:${brandId}`} brandId={brandId} label="Write my own" initial={{ title: ownTitle, intent: [brief.theme, brief.useCase, ownDirection, ownSource, omitDates && "No dates", omitAnnouncements && "No announcement language", excluded.length && `Exclude: ${excluded.join(", ")}`].filter(Boolean).join(" · ").slice(0,1000), audience: brief.audience, cta: brief.callToAction, format: selectedFormat === "campaign" ? "image" : selectedFormat }}/> : null}
       {brandId ? <ResumeCreation key={`resume:${brandId}`} brandId={brandId}/> : null}
       {ownProgress ? <p role="status">{ownProgress}</p> : null}
       {ownError ? <p className="viral-error" role="alert">{ownError}</p> : null}
@@ -219,7 +219,7 @@ export function CreateButton({ brandId, opportunityId, title, direction, format 
     if (busy) return;
     setBusy(true);
     setError("");
-    setMessage("Starting your creation…");
+    setMessage("Starting your private draft…");
     try {
       await generateAndOpen({ brandId, opportunityId, title, direction, format }, setMessage);
     } catch (caught) {
@@ -229,7 +229,7 @@ export function CreateButton({ brandId, opportunityId, title, direction, format 
     }
   }
 
-  return <div className="create-action"><button type="button" className="create-button" disabled={busy} onClick={() => void create()}><Sparkles aria-hidden="true"/>{busy ? "Creating…" : "Create with Kairo"}</button>{message ? <span role="status">{message}</span> : null}{error ? <span className="create-error" role="alert">{error}</span> : null}</div>;
+  return <div className="create-action"><button type="button" className="create-button" disabled={busy} onClick={() => void create()}><Sparkles aria-hidden="true"/>{busy ? "Creating draft…" : !brandId ? "Sign in to create" : format === "campaign" ? "Draft a campaign" : "Create draft"}</button>{brandId && !message && !error ? <span>Private until you publish.</span> : null}{message ? <span role="status">{message}</span> : null}{error ? <span className="create-error" role="alert">{error}</span> : null}</div>;
 }
 
 type SavedRequest = { requestId: string; signature: string; creationId?: string };

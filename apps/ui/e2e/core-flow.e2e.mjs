@@ -134,7 +134,7 @@ test("a format switch and Instagram editorial brief reach the intended draft pre
   await expect(area.getByText("Dates, clock times, durations, and relative timing are excluded.", { exact: true })).toBeVisible();
   await area.getByLabel("Exclude release and feature announcements").check();
   await area.getByLabel("Exclude words or phrases").fill("BYOK, launch price");
-  const create = area.getByRole("button", { name: "Create idea", exact: true });
+  const create = area.getByRole("button", { name: "Draft from idea", exact: true });
   await expect(create).toBeDisabled();
   await area.getByLabel("Evidence link", { exact: true }).fill("https://www.ktm.com/en-gb/models/naked-bike/2026-ktm-390-duke/technical-specifications.html");
   await area.getByLabel("Second evidence link (optional)", { exact: true }).fill("https://example.com/second-model-guide");
