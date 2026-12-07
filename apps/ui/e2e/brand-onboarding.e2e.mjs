@@ -74,3 +74,48 @@ for (const mode of ["partial", "partial-stored"]) {
     expect(state.creates).toBe(1);
   });
 }
+
+for (const [mode, action, outcome] of [
+  ["partial-becomes-ready", "Save source", "ready"],
+  ["partial-stored-becomes-ready", "Refresh example.com", "ready"],
+  ["partial-stored", "Refresh example.com", "needs DNA"],
+  ["partial-retry-fails", "Refresh example.com", "failed"],
+]) {
+  test(`recovery reflects current readiness after ${action}: ${outcome}`, async ({ page, request }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await request.post(`${api}/__e2e/onboarding`, { data: { mode } });
+    await (await fill(page)).click();
+    await expect(result(page)).toContainText("could not finish analysing");
+    await result(page).getByRole("link", { name: "Review sources", exact: true }).click();
+    const sources = page.getByRole("tabpanel", { name: "Sources", exact: true });
+    const retry = sources.getByRole("button", { name: action, exact: true });
+    if (action.startsWith("Refresh")) {
+      const row = sources.getByRole("article", { name: "example.com" });
+      await expect(row).toBeVisible();
+      const bounds = await retry.boundingBox();
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
+      expect(await row.evaluate(el => el.parentElement.scrollWidth <= el.parentElement.clientWidth + 1)).toBe(true);
+    }
+    await retry.click();
+    if (outcome === "failed") {
+      await expect(sources.getByText("Kairo could not analyze example.com. The saved source was not changed.")).toBeVisible();
+      await expect(result(page)).toContainText("could not finish analysing");
+    } else {
+      await expect(result(page)).not.toContainText("could not finish analysing");
+      await expect(result(page)).toContainText(outcome === "ready" ? "ready to look for ideas" : "audience and positioning");
+    }
+    await page.reload();
+    await expect(result(page)).toContainText(outcome === "ready" ? "ready to look for ideas"
+      : outcome === "needs DNA" ? "audience and positioning" : "could not finish analysing");
+    expect((await (await request.get(`${api}/__e2e/onboarding`)).json()).creates).toBe(1);
+    if (outcome === "ready") {
+      const writes = [];
+      page.on("request", req => { if (req.method() === "POST") writes.push(req.url()); });
+      await result(page).getByRole("link", { name: "Find ideas", exact: true }).click();
+      await expect(page).toHaveURL(/\/discover\?brand=brand-2$/);
+      expect(writes).toEqual([]);
+    } else {
+      await expect(result(page).getByRole("link", { name: "Find ideas", exact: true })).toHaveCount(0);
+    }
+  });
+}

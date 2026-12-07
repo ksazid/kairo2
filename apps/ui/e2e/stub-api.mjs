@@ -563,14 +563,16 @@ const server = http.createServer(async (req, res) => {
     const input = await body(req);
     if (!input.publicReferenceSourceId) {
       const fixture = onboardingSources.get(brandId);
-      if (fixture && fixture.mode !== "partial") {
+      if (fixture && !(fixture.mode === "partial" || fixture.mode === "partial-becomes-ready")) {
         fixture.sources = [{ id: "onboarded-source", type: "website", status: "active", title: new URL(input.publicReferenceUrl).hostname, sourceUrl: input.publicReferenceUrl }];
       }
-      const unavailable = fixture?.mode === "partial" || fixture?.mode === "partial-stored";
+      const unavailable = fixture?.mode.startsWith("partial");
       return send(res, 200, { generatorStatus: unavailable ? "unavailable" : "generated", sourceIds: fixture?.sources.map(source => source.id) ?? ["src-1"] });
     }
     const source = (onboardingSources.get(brandId)?.sources ?? brandSources).find(row => row.id === input.publicReferenceSourceId && row.status === "active");
-    const available = !!source && !source.sourceUrl.includes("unavailable");
+    const fixture = onboardingSources.get(brandId);
+    const available = !!source && !source.sourceUrl.includes("unavailable") && fixture?.mode !== "partial-retry-fails";
+    if (available && (fixture?.mode === "partial-becomes-ready" || fixture?.mode === "partial-stored-becomes-ready")) fixture.mode = "ready";
     return send(res, 200, { sourceIds: available ? [source.id] : [], generatorStatus: available ? "generated" : "unavailable" });
   }
   if (/\/brain\/activation$/.test(path) && req.method === "GET") return activationUnavailable ? send(res, 503, { detail: "Fixture activation unavailable" }) : send(res, 200, activation(brandId));
