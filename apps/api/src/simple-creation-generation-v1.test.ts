@@ -47,6 +47,24 @@ describe("Create with Kairo generation v1", () => {
     expect(harness.store.row(created.id)?.status).toBe("ready");
   });
 
+  it("keeps weekly work private and on Instagram even when Hunter recommends another destination", async () => {
+    const harness = createHarness({ critic: "passed" });
+    harness.research.seedOpportunity({ accountId: "account-a", premise: "Use the owner guide", channel: "linkedin" });
+    const input = {
+      requestId: "aa942ddd-1f93-4a56-a112-799a7ae471b9",
+      goal: "Prepare the private weekly draft",
+      contentPreference: "carousel" as const,
+      ideaId: "idea-opportunity",
+    };
+    const first = await harness.service.start("account-a", "workspace-a", "brand-a", input, "weekly-instagram");
+    expect(await harness.service.start("account-a", "workspace-a", "brand-a", input, "weekly-instagram")).toEqual(first);
+    expect(await harness.service.runOnce("worker-a")).toBe(true);
+    expect(await harness.service.runOnce("worker-b")).toBe(false);
+    expect(harness.generator.inputs).toHaveLength(1);
+    expect(harness.generator.inputs[0]?.asset).toMatchObject({ channel: "instagram", format: "carousel" });
+    expect(harness.store.row(first.id)?.recommendation).toMatchObject({ channel: "instagram", format: "carousel" });
+  });
+
   it("preserves custom-idea creation through Researcher -> Strategist -> Drafter", async () => {
     const harness = createHarness({ critic: "passed" });
     const created = await harness.service.start("account-a", "workspace-a", "brand-a", {
@@ -235,7 +253,7 @@ type StoredBundle = {
 class MemoryResearchRepository implements ResearchRepository {
   private bundles = new Map<string, StoredBundle>();
 
-  seedOpportunity(input: { accountId: string; premise: string }) {
+  seedOpportunity(input: { accountId: string; premise: string; channel?: string }) {
     const idea: Idea = {
       id: "idea-opportunity",
       workspaceId: "workspace-a",
@@ -246,7 +264,9 @@ class MemoryResearchRepository implements ResearchRepository {
       status: "angles-ready",
       createdAt: now().toISOString(),
     };
-    this.bundles.set(idea.id, { accountId: input.accountId, idea, research: dossier(idea), angles: angles(idea) });
+    this.bundles.set(idea.id, { accountId: input.accountId, idea, research: dossier(idea),
+      angles: angles(idea).map(angle => ({ ...angle, recommendedChannel: input.channel ?? angle.recommendedChannel })),
+    });
   }
 
   develop(accountId: string, ideaId: string) {

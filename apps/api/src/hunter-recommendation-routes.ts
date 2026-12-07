@@ -11,6 +11,7 @@ import {
 } from "@kairo/domain/brand-discovery-plan";
 import { projectBrandIntelligenceSnapshot, type BrandIntelligenceSnapshot } from "@kairo/domain/brand-intelligence-snapshot";
 import type { HunterRunRepository } from "@kairo/domain/hunter-run-record";
+import type { WeeklyInstagramCreation } from "./weekly-instagram-creation";
 import { selectWeeklyInstagramTopics } from "@kairo/domain/weekly-instagram-topics";
 import { readWeeklyInstagramBatchInput, readWeeklyInstagramWeek, requireMatchingBatch, type WeeklyInstagramBatchInput, type WeeklyInstagramBatchRepository } from "./weekly-instagram-batch";
 import { projectBrandIntelligenceProfile, type BrandIntelligenceProfile } from "@kairo/domain/source-policy";
@@ -48,6 +49,7 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
   discoveryPlanStore?: BrandDiscoveryPlanRepository;
   hunterRunStore?: HunterRunRepository;
   weeklyInstagramBatches?: WeeklyInstagramBatchRepository;
+  weeklyInstagramCreation?: WeeklyInstagramCreation;
   onOpportunityDeveloped?: (input: { accountId: string; brandId: string; opportunityId: string; ideaId: string }) => Promise<void>;
 }) {
   const core = new KairoService(options.store);
@@ -106,6 +108,34 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
     },
   );
 
+  const weeklyCreation = options.weeklyInstagramCreation;
+  if (weeklyCreation) {
+    app.get<{ Params: { brandId: string; weekOf: string } }>(
+      "/api/v1/brands/:brandId/weekly-instagram-batches/:weekOf/progress",
+      async (request, reply) => {
+        const account = await authenticate(request, reply, core, options.identityVerifier);
+        if (!account) return;
+        const { brandId, weekOf } = request.params;
+        const { workspaceId } = await core.getBrand(account.id, brandId);
+        return reply.header("Cache-Control", "private, no-store").send(await weeklyCreation.progress(
+          { accountId: account.id, workspaceId, brandId }, readWeeklyInstagramWeek(weekOf),
+        ));
+      },
+    );
+    app.post<{ Params: { brandId: string; weekOf: string; opportunityId: string }; Body: { retry?: unknown } }>(
+      "/api/v1/brands/:brandId/weekly-instagram-batches/:weekOf/items/:opportunityId/prepare",
+      async (request, reply) => {
+        const account = await authenticate(request, reply, core, options.identityVerifier);
+        if (!account) return;
+        const { brandId, weekOf, opportunityId } = request.params;
+        const { workspaceId } = await core.getBrand(account.id, brandId);
+        return reply.header("Cache-Control", "private, no-store").send(await weeklyCreation.prepareItem(
+          { accountId: account.id, workspaceId, brandId }, readWeeklyInstagramWeek(weekOf),
+          opportunityId, request.body?.retry === true,
+        ));
+      },
+    );
+  }
   const weeklyBatches = options.weeklyInstagramBatches;
   if (weeklyBatches) {
     app.get<{ Params: { brandId: string; weekOf: string } }>(

@@ -23,6 +23,8 @@ import{registerReadinessRoutes}from"./readiness-routes";
 import{registerGuidedBrandBrainRoutes}from"./guided-brand-brain-routes";
 import{registerHunterRecommendationRoutes}from"./hunter-recommendation-routes";
 import { PgWeeklyInstagramBatchRepository } from "./weekly-instagram-batch-postgres";
+import { WeeklyInstagramCreation } from "./weekly-instagram-creation";
+import { PgHunterClosedLoopStore } from "./batch7-closed-loop-store";
 import{configuredHunterSourceRegistry,createHunterToolGateway}from"./hunter-tool-gateway";
 import{PgBrandIntelligenceGraphStore}from"./brand-intelligence-graph-store";
 import{HomeLinkAnalyzer}from"./home-link-analysis";
@@ -232,7 +234,10 @@ registerCommandSearchRoutes(app,{coreStore,identityVerifier,search:new PgCommand
 registerOperationsRoutes(app,{store:operationsStore,coreStore,identityVerifier,requireOwner:requireBrandOwner});
 registerGuidedBrandBrainRoutes(app,{store:coreStore,identityVerifier,...(brandBrainGenerator?{generator:brandBrainGenerator}:{})});
 registerBrandDnaReadinessRoutes(app,{store:coreStore,identityVerifier});
-registerHunterRecommendationRoutes(app,{store:coreStore,identityVerifier,graphStore:brandIntelligenceGraphStore,discovery:discoveryService,...(process.env.KAIRO_WEEKLY_INSTAGRAM_PREVIEW === "1" ? { weeklyInstagramBatches: new PgWeeklyInstagramBatchRepository(pool) } : {}),onOpportunityDeveloped:async({accountId,brandId,opportunityId})=>{await conceptMockupAssets.generate(accountId,brandId,opportunityId);},...(hunter?{runner:hunter}:{})});
+const weeklyInstagramBatches = process.env.KAIRO_WEEKLY_INSTAGRAM_PREVIEW === "1" ? new PgWeeklyInstagramBatchRepository(pool) : undefined;
+const weeklyInstagramCreation = weeklyInstagramBatches && simpleCreationService && contentGenerator
+  ? new WeeklyInstagramCreation(weeklyInstagramBatches, new PgHunterClosedLoopStore(pool), simpleCreationService, () => void collectSimpleCreationTick()) : undefined;
+registerHunterRecommendationRoutes(app,{store:coreStore,identityVerifier,graphStore:brandIntelligenceGraphStore,discovery:discoveryService,...(weeklyInstagramBatches ? { weeklyInstagramBatches } : {}),...(weeklyInstagramCreation ? { weeklyInstagramCreation } : {}),onOpportunityDeveloped:async({accountId,brandId,opportunityId})=>{await conceptMockupAssets.generate(accountId,brandId,opportunityId);},...(hunter?{runner:hunter}:{})});
 registerChannelAccountGroupRoutes(app,{coreStore,groupStore,channelStore:publishingStore,identityVerifier});
 registerContentAssetLibraryRoutes(app,{coreStore,libraryStore:contentAssetLibraryStore,identityVerifier});
 registerContentAssetSelectionRoutes(app,{coreStore,campaignStore,libraryStore:contentAssetLibraryStore,identityVerifier});

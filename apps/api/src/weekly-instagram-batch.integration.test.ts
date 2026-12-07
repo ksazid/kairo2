@@ -11,6 +11,14 @@ import type { BrandOpportunityDto } from "@kairo/contracts";
 import { registerHunterRecommendationRoutes } from "./hunter-recommendation-routes";
 
 
+import { PgDiscoveryRepository } from "./discovery-postgres-store";
+import { PgResearchRepository } from "./research-postgres-store";
+import { PgCampaignRepository } from "./campaign-postgres-store";
+import { PgSimpleCreationStore } from "./simple-creation-postgres";
+import { SimpleCreationService } from "./simple-creation";
+import { PgHunterClosedLoopStore } from "./batch7-closed-loop-store";
+import { WeeklyInstagramCreation } from "./weekly-instagram-creation";
+
 const url = process.env.KAIRO_TEST_PG_ADMIN_URL;
 const postgres = url ? describe : describe.skip;
 postgres("weekly Instagram batch persistence", () => {
@@ -90,6 +98,58 @@ postgres("weekly Instagram batch persistence", () => {
       } finally { await replacement.close(); }
     } finally { await server.close(); }
     expect((await pool.query("select count(*)::int as count from simple_creation_requests")).rows[0].count).toBe(0);
+    const realDiscovery = new DiscoveryService(new PgDiscoveryRepository(pool));
+    const selected = sampleSelection(owner.input.runId);
+    for (const [index, topic] of selected.topics.entries()) {
+      const row = await realDiscovery.recordCandidate(owner.account.id, owner.scope.brandId, {
+        signal: { title: topic.title, sourceUrl: topic.sources[0]!.sourceUrl, platform: "website", provider: "fixture",
+          retrievedAt: "2026-12-07T10:00:00Z" },
+        title: topic.title, rationale: "Useful to riders.", whyNow: "Practical owner advice.",
+        developmentDirection: topic.direction, brandContextVersion: "snapshot",
+        scores: { relevance: .9, evidence: .9, novelty: .9, timeliness: .9, brandAuthority: .9, audienceFit: .9 },
+      });
+      expect(row.opportunity).not.toBeNull();
+      selected.topics[index]!.opportunityId = row.opportunity!.id;
+    }
+    const workPlan = await batches.put(owner.account.id, owner.scope, { ...owner.input, weekOf: "2026-12-28" }, selected);
+    const scope = { ...owner.scope, accountId: owner.account.id };
+    const jobs = new PgSimpleCreationStore(pool);
+    const jobService = new SimpleCreationService(jobs, new PgResearchRepository(pool), new PgCampaignRepository(pool),
+      { develop: async () => { throw new Error("Uncalled outside of the fixture worker"); } });
+    const pipeline = () => new WeeklyInstagramCreation(new PgWeeklyInstagramBatchRepository(pool),
+      new PgHunterClosedLoopStore(pool), jobService);
+    const [itemA, itemB] = workPlan.items;
+    const queued = await Promise.all([
+      pipeline().prepareItem(scope, workPlan.weekOf, itemA!.opportunityId, false),
+      pipeline().prepareItem(scope, workPlan.weekOf, itemA!.opportunityId, false),
+    ]);
+    expect(queued[0]).toEqual(queued[1]);
+    expect(queued[0]!.state).toBe("preparing-caption");
+    expect((await pipeline().progress(scope, workPlan.weekOf)).items.map(item => item.state)).toEqual(["preparing-caption", "planned"]);
+    await pipeline().prepareItem(scope, workPlan.weekOf, itemB!.opportunityId, false);
+    const a = await jobs.claim("first", 120);
+    const b = await jobs.claim("second", 120);
+    expect(a?.weeklyInstagram).toBe(true);
+    expect(b?.weeklyInstagram).toBe(true);
+    const aJob = await jobService.getByRequestId(scope.accountId, scope.workspaceId, scope.brandId, itemA!.creationRequestId);
+    const [failedJob, failedWorker] = a?.id === aJob.id ? [a, "first"] : [b, "second"];
+    expect(failedJob?.id).toBe(aJob.id);
+    await jobs.advance(aJob.id, failedWorker!, "needs-attention", { failureReason: "Fixture failure" });
+    const before = await pipeline().progress(scope, workPlan.weekOf);
+    expect(before.items[0]).toMatchObject({ state: "needs-attention", canRetry: true });
+    const recovered = await Promise.all([
+      pipeline().prepareItem(scope, workPlan.weekOf, itemA!.opportunityId, true),
+      pipeline().prepareItem(scope, workPlan.weekOf, itemA!.opportunityId, true),
+    ]);
+    expect(recovered[0]).toMatchObject({ state: "preparing-caption", canRetry: false });
+    expect((await pipeline().progress(scope, workPlan.weekOf)).items[1]).toEqual(before.items[1]);
+    const latched = await jobs.claim("retry", 120);
+    expect(latched).toMatchObject({ id: aJob.id, weeklyRetryUsed: true });
+    await jobs.advance(aJob.id, "retry", "needs-attention", { failureReason: "Fixture failure persists" });
+    expect(await pipeline().prepareItem(scope, workPlan.weekOf, itemA!.opportunityId, true))
+      .toMatchObject({ state: "needs-attention", canRetry: false });
+    expect((await pool.query("select count(*)::int as count from simple_creation_requests")).rows[0].count).toBe(2);
+    expect((await pool.query("select count(*)::int as count from ideas")).rows[0].count).toBe(2);
     expect((await pool.query("select count(*)::int as count from publish_commands")).rows[0].count).toBe(0);
   });
 });

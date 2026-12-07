@@ -28,6 +28,13 @@ export class PgWeeklyInstagramBatchRepository implements WeeklyInstagramBatchRep
     return result.rows[0] ? toBatch(result.rows[0]) : null;
   }
 
+  async getOwned(accountId: string, brandId: string, weekOf: string): Promise<WeeklyInstagramBatch | null> {
+    const result = await this.pool.query<Row>(`select ${columns} from weekly_instagram_batches b
+      join workspace_memberships m on m.workspace_id=b.workspace_id and m.account_id=$1 and m.active=true
+      where b.brand_id=$2 and b.week_of=$3 and b.created_by_account_id=$1`, [accountId, brandId, weekOf]);
+    return result.rows[0] ? toBatch(result.rows[0]) : null;
+  }
+
   async put(accountId: string, scope: { workspaceId: string; brandId: string }, input: WeeklyInstagramBatchInput,
     selection: WeeklyInstagramTopicSelection): Promise<WeeklyInstagramBatch> {
     const id = randomUUID();
