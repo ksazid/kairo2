@@ -304,6 +304,9 @@ function send(res, status, body, headers = {}) {
   res.writeHead(status, {
     "content-type": "application/json",
     "cache-control": "no-store",
+    // The full journey reads the receipt after a polling delay and a hard reload.
+    // Avoid reusing a loopback connection that the fixture may have just expired.
+    ...(journeyBrandId ? { connection: "close" } : {}),
     ...headers
   });
   res.end(payload);
