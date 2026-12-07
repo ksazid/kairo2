@@ -71,7 +71,11 @@ test("one brief opens the weekly queue without separate research or render click
     await page.screenshot({ path: join(proofDir, "Kairo-weekly-entry-phone.png"), fullPage: false, animations: "disabled", style: "nextjs-portal { visibility: hidden; }" });
     await page.setViewportSize({ width: 1365, height: 980 });
   }
+  // The actual Content entry must be reachable at phone width, not just its direct URL.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(link).toBeVisible();
   await link.click();
+  await page.setViewportSize({ width: 1365, height: 980 });
   const start = page.getByRole("button", { name: "Prepare next week’s Instagram content" });
   await expect(start).toBeVisible();
   await expect(page.getByLabel("Instagram account")).toHaveValue("weekly-ig");

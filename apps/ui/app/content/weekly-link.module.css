@@ -1,0 +1,13 @@
+.link {
+  min-height: 44px;
+  max-width: 250px;
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--violet-2);
+  background: var(--panel);
+}
+.link:hover { border-color: var(--violet-2); background: var(--panel-hover); }
+.link:focus-visible { outline: 2px solid var(--violet-2); outline-offset: 3px; }

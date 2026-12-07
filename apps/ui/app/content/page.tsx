@@ -1,3 +1,4 @@
+import weeklyStyles from "./weekly-link.module.css";
 import { weeklyBrandVisible } from "../../lib/weekly-pilot";
 import Link from "next/link";
 import { ManualDraftComposer } from "./manual-draft-composer";
@@ -28,7 +29,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Sear
     proTipHref="#content-list"
   >
     {data.brandId && weeklyBrandVisible(data.brandId)
-      ? <p><Link className="classic-link" style={{ maxWidth: 250 }} href={`/content/weekly?brand=${encodeURIComponent(data.brandId)}`}>
+      ? <p><Link className={weeklyStyles.link} href={`/content/weekly?brand=${encodeURIComponent(data.brandId)}`}>
         Weekly Instagram content
       </Link></p> : null}
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
