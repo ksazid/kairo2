@@ -121,3 +121,20 @@ test("rejects generated artwork without losing the caption or requiring manual u
   expect(latest.version.libraryAssetRefs[0].libraryAssetId).toBe("generated-fixture-4");
   expect(latest.approval).toBeNull();
 });
+
+
+test("caption tools are honest local edits and More ideas opens real Discovery", async ({ page }) => {
+  await page.goto(path);
+  const local = "My new first sentence. Keep the second sentence for now.";
+  await caption(page).fill(local);
+  await page.getByRole("button", { name: "Keep first sentence" }).click();
+  await expect(caption(page)).toHaveValue("My new first sentence.");
+  await expect(page.getByRole("status").filter({ hasText: "Save version to keep the change" })).toBeVisible();
+  const link = page.getByRole("link", { name: "Explore more ideas" });
+  await expect(link).toHaveAttribute("href", "/discover?brand=brand-1");
+  const opened = page.context().waitForEvent("page");
+  await link.click();
+  const discover = await opened;
+  await expect(discover).toHaveURL(/\/discover\?brand=brand-1$/);
+  await expect(caption(page)).toHaveValue("My new first sentence.");
+});
