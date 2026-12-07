@@ -24,7 +24,32 @@ export class PgCarouselStudioStore{
       const inherited=await this.readRenderSource(accountId,brandId,String(previous.id),client,workspaceId);
       input={contentVersionId:String(row.content_version_id),templateId:String(previous.template_id),style:inherited.style,project:{...inherited.project,caption:content}};
     }else{
-    const sentences=content.split(/(?<=[.!?])\s+/).filter(Boolean),insight=(sentences.slice(0,2).join(" ")||content).slice(0,2000),style=await this.brandStyle(accountId,brandId);input={contentVersionId:String(row.content_version_id),templateId,style,project:{schemaVersion:1,format:"carousel",structure:"listicle",coverHook:required(row.topic,"topic",300),slides:[{id:"hook",role:"hook",headline:required(row.topic,"topic",240),body:`For ${required(row.audience,"audience",400)}.`,supportingClaimIds:claimIds},{id:"insight",role:"list-item",headline:required(row.hook_type,"hookType",240),body:insight,supportingClaimIds:claimIds},{id:"cta",role:"cta",headline:"Your next step",body:required(row.cta,"cta",500),supportingClaimIds:claimIds}],caption:content,cta:required(row.cta,"cta",500),supportingClaimIds:claimIds}}}}finally{client.release()}return this.upsert(accountId,brandId,campaignId,assetId,input,true)}
+      const sentences = content.split(/(?<=[.!?])\s+/).filter(Boolean);
+      const insight = (sentences.slice(0, 2).join(" ") || content).slice(0, 2000);
+      const manual = row.hook_type === "Owner-written";
+      const audience = required(row.audience, "audience", 400);
+      const authoredCta = required(row.cta, "cta", 500);
+      // The manual draft keeps placeholder metadata for older readers. Keep it
+      // out of slide copy while preserving the validated three-part layout.
+      const coverBody = manual && audience === "Not specified" ? "A source-backed takeaway." : `For ${audience}.`;
+      const cta = manual && authoredCta === "Not specified" ? "Save this for later." : authoredCta;
+      const topic = required(row.topic, "topic", 300);
+      input = {
+        contentVersionId: String(row.content_version_id), templateId, style: await this.brandStyle(accountId, brandId),
+        project: {
+          schemaVersion: 1, format: "carousel", structure: "listicle", coverHook: topic, caption: content, cta,
+          supportingClaimIds: claimIds,
+          slides: [
+            { id: "hook", role: "hook", headline: required(topic, "topic", 240), body: coverBody, supportingClaimIds: claimIds },
+            { id: "insight", role: "list-item", headline: manual ? "Key takeaway" : required(row.hook_type, "hookType", 240), body: insight, supportingClaimIds: claimIds },
+            { id: "cta", role: "cta", headline: "Your next step", body: cta, supportingClaimIds: claimIds },
+          ],
+        },
+      };
+    }
+  } finally { client.release(); }
+  return this.upsert(accountId, brandId, campaignId, assetId, input, true);
+ }
  private async brandStyle(accountId:string,brandId:string):Promise<Record<string,unknown>>{
     const fields = this.brandBrain ? await this.brandBrain(accountId, brandId) : [];
     // Suggestions are for review; do not make a sampled palette a Brand rule.

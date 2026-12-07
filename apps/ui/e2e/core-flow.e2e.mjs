@@ -171,3 +171,20 @@ test("late provider metrics distinguish measured zero from an unavailable count"
   await expect(evidence.getByRole("link")).toHaveAttribute("href","https://www.instagram.com/p/E2EPublishReceipt/");
   expect(await (await request.get(stub+"/api/v1/brands/brand-1/calendar")).json()).toEqual([]);
 });
+
+
+test("Content search reports zero items honestly and Clear filters restores results", async ({ page, request }) => {
+  await request.post("http://127.0.0.1:4189/api/v1/brands/brand-1/simple-creations", {
+    data: { goal: "Create a private card for filter controls" },
+  });
+  await page.goto("/content?brand=brand-1");
+  const search = page.getByRole("searchbox", { name: "Search Content" });
+  await expect(page.getByRole("link", { name: "Open preview", exact: true })).toHaveCount(1);
+  await search.fill("no match for this fixture");
+  await expect(page.getByRole("heading", { name: "No content matches these filters", exact: true })).toBeVisible();
+  await expect(page.getByText("0 content items", { exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Content pages" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear filters", exact: true }).click();
+  await expect(search).toHaveValue("");
+  await expect(page.getByRole("link", { name: "Open preview", exact: true })).toHaveCount(1);
+});

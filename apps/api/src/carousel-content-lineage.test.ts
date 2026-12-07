@@ -13,13 +13,17 @@ const slides = ["hook", "list-item", "cta"].map((role, i) => ({
   body: "Reviewed slide body", supporting_claim_ids: ["claim"], updated_at: "2026-12-04T05:30:00Z",
 }));
 const nextProject = { ...priorProject, id: "carousel-next", revision: 1, caption: "Current caption", content_version_id: "v2" };
-function fixture(options: { currentId?: string; hasCurrentDraft?: boolean } = {}) {
+function fixture(options: { currentId?: string; hasCurrentDraft?: boolean; manual?: { audience: string; cta: string } } = {}) {
   const query = vi.fn(async (sql: string, values?: unknown[]) => {
     if (sql.includes("select b.workspace_id")) return { rows: [{ workspace_id: "workspace" }] };
     if (sql.includes("c.supporting_claim_ids campaign_claim_ids")) {
+      if (options.manual) return { rows: [{
+        content_version_id: "v2", content: "The documented workflow has a review step.", format: "carousel",
+        hook_type: "Owner-written", topic: "Workflow", version_claim_ids: ["claim"], ...options.manual,
+      }] };
       return { rows: [{ content_version_id: "v2", content: "Current caption", format: "carousel", supporting_claim_ids: ["claim"] }] };
     }
-    if (sql.includes("select id,template_id")) return { rows: [priorProject] };
+    if (sql.includes("select id,template_id")) return { rows: options.manual ? [] : [priorProject] };
     if (sql.includes("select * from carousel_projects") && sql.includes("id=$3") && values?.[2] === "prior") return { rows: [priorProject] };
     if (sql.includes("max(version)")) return { rows: [{ version: 4 }] };
     if (sql.includes("for update of a")) return { rows: [{ id: options.currentId ?? "v2" }] };
@@ -49,6 +53,30 @@ describe("carousel projects follow the exact caption version", () => {
     await store.bootstrap("owner", "brand", "campaign", "asset", "kairo-editorial-v1");
     const insert = query.mock.calls.find(([sql]) => sql.includes("insert into carousel_projects"));
     expect(insert?.[1]?.[11]).toBe("kairo-brand");
+  });
+
+  it.each(["kairo-brand", "kairo-editorial-v1"] as const)(
+    "keeps placeholder metadata out of new manual slides under %s", async template => {
+      const { query, store } = fixture({ manual: { audience: "Not specified", cta: "Not specified" } });
+      await store.bootstrap("owner", "brand", "campaign", "asset", template);
+      const insert = query.mock.calls.find(([sql]) => sql.includes("insert into carousel_projects"));
+      expect(insert?.[1]?.[9]).toBe("Save this for later.");
+      expect(insert?.[1]?.[11]).toBe(template);
+      const inserts = query.mock.calls.filter(([sql]) => sql.includes("insert into carousel_project_slides")).map(([, values]) => values?.slice(4, 6));
+      expect(inserts).toEqual([
+        ["Workflow", "A source-backed takeaway."],
+        ["Key takeaway", "The documented workflow has a review step."],
+        ["Your next step", "Save this for later."],
+      ]);
+    },
+  );
+
+  it("retains a manual author's audience and call to action", async () => {
+    const { query, store } = fixture({ manual: { audience: "Operations teams", cta: "Compare the two options." } });
+    await store.bootstrap("owner", "brand", "campaign", "asset");
+    const inserts = query.mock.calls.filter(([sql]) => sql.includes("insert into carousel_project_slides")).map(([, values]) => values?.slice(4, 6));
+    expect(inserts[0]).toEqual(["Workflow", "For Operations teams."]);
+    expect(inserts[2]).toEqual(["Your next step", "Compare the two options."]);
   });
 
   it("keeps an existing current draft on repeated bootstrap", async () => {
