@@ -29,9 +29,12 @@ export default async function ContentPage({ searchParams }: { searchParams: Sear
     proTipHref="#content-list"
   >
     {data.brandId && weeklyBrandVisible(data.brandId)
-      ? <p><Link className={weeklyStyles.link} href={`/content/weekly?brand=${encodeURIComponent(data.brandId)}`}>
-        Weekly Instagram content
-      </Link></p> : null}
+      ? <section className={weeklyStyles.entry} aria-label="Weekly Instagram planning">
+        <div><h2>Plan your Instagram week</h2><p>Turn source-backed ideas into up to two private carousel drafts.</p></div>
+        <Link className={weeklyStyles.link} href={`/content/weekly?brand=${encodeURIComponent(data.brandId)}`}>
+          Weekly Instagram content <span aria-hidden="true">›</span>
+        </Link>
+      </section> : null}
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
     {data.brandId ? <ManualDraftComposer key={data.brandId} brandId={data.brandId}/> : null}
     <ContentClient initialItems={items} brandId={data.brandId}/>
