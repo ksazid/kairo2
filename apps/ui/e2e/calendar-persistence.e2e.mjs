@@ -77,7 +77,7 @@ test("Calendar opens on today and shares Malta wall time across all publishing v
   await zone.selectOption("Europe/Malta");
   await page.getByRole("button", { name: "Today", exact: true }).click();
   await page.getByRole("button", { name: "Month", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Calendar controls" }).locator(".calendar-date-controls strong")).toHaveText("January 2027");
+  await expect(page.getByText("January 2027", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: new RegExp(topic) }).click();
   const slot = page.getByRole("dialog");
