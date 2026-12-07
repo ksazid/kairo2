@@ -87,6 +87,8 @@ let manualDraftRequests = [];
 const teamFixtureCode = "Q".repeat(43);
 let teamMemberOnly = false;
 let directoryUnavailable;
+let directoryFailuresRemaining;
+let directoryFailuresServed = 0;
 let sandboxBilling = "off";
 let presenterDraftFixture = null;
 let presenterLastWrite = null;
@@ -97,6 +99,8 @@ function resetState() {
   brands.splice(1);
   teamMemberOnly = false;
   directoryUnavailable = undefined;
+  directoryFailuresRemaining = undefined;
+  directoryFailuresServed = 0;
   sandboxBilling = "off";
   presenterDraftFixture = null;
   presenterLastWrite = null;
@@ -299,6 +303,13 @@ function activation(brandId) {
   };
 }
 
+function shouldFailDirectory(target) {
+  if (directoryUnavailable !== target || directoryFailuresRemaining === 0) return false;
+  if (directoryFailuresRemaining !== undefined) directoryFailuresRemaining--;
+  directoryFailuresServed++;
+  return true;
+}
+
 function send(res, status, body, headers = {}) {
   const payload = body === undefined ? "" : JSON.stringify(body);
   res.writeHead(status, {
@@ -333,10 +344,13 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
   if (path === "/__e2e/directory-unavailable" && req.method === "POST") {
-    const { target } = await body(req);
+    const { target, once } = await body(req);
     directoryUnavailable = target === "session" || target === "brands" ? target : undefined;
+    directoryFailuresRemaining = once === true ? 1 : undefined;
+    directoryFailuresServed = 0;
     return send(res, 200, { ok: true });
   }
+  if (path === "/__e2e/directory-unavailable" && req.method === "GET") return send(res, 200, { failures: directoryFailuresServed });
   if (path === "/__e2e/metric-retry" && req.method === "POST") {
     metricRetryState = "failed";
     return send(res, 200, { ok: true });
@@ -521,7 +535,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (path === "/api/v1/session" && req.method === "GET") {
-    if (directoryUnavailable === "session") return send(res, 503, { detail: "Fixture: session unavailable" });
+    if (shouldFailDirectory("session")) return send(res, 503, { detail: "Fixture: session unavailable" });
     return send(res, 200, {
       account: { id: "acct-1", email: "e2e@kairo.local", displayName: "Kairo E2E" },
       workspaces: [workspace]
@@ -529,7 +543,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (path === `/api/v1/workspaces/${workspace.id}/brands`) {
-    if (req.method === "GET") return directoryUnavailable === "brands" ? send(res, 503, { detail: "Fixture: directory unavailable" }) : send(res, 200, brands);
+    if (req.method === "GET") return shouldFailDirectory("brands") ? send(res, 503, { detail: "Fixture: directory unavailable" }) : send(res, 200, brands);
     if (req.method === "POST") {
       const input = await body(req);
       const id = `brand-${brands.length + 1}`;
