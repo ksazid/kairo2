@@ -79,7 +79,7 @@ export function SettingsClient({ data, initialTab = "account" }: { data: Setting
 
     <p className={styles.srStatus} role="status" aria-live="polite">{notice}</p>
     {!data.authenticated ? <p className={styles.runtimeNotice}><LockKeyhole aria-hidden="true"/>Sign in to load your account and workspace settings.</p> : null}
-    {activeTab === "account" ? <AccountPanel data={data} onNotice={setNotice}/> : null}
+    {activeTab === "account" ? <AccountPanel data={data} onNotice={setNotice} onOpenChannels={() => chooseTab("channels")}/> : null}
     {activeTab === "workspace" ? <WorkspacePanel data={data} onNotice={setNotice}/> : null}
     {activeTab === "channels" ? <ChannelsPanel data={data} onNotice={setNotice}/> : null}
     {activeTab === "providers" ? <ProvidersPanel data={data} onNotice={setNotice}/> : null}
@@ -93,7 +93,7 @@ function SettingsNav({ activeTab, onChange }: { activeTab: SettingsTabId; onChan
   </div>;
 }
 
-function AccountPanel({ data, onNotice }: { data: SettingsData; onNotice: (message: string) => void }) {
+function AccountPanel({ data, onNotice, onOpenChannels }: { data: SettingsData; onNotice: (message: string) => void; onOpenChannels: () => void }) {
   const name = data.account.displayName;
   const email = data.account.email ?? "Not provided by the identity provider";
   const role = data.workspace?.role === "owner" ? "Owner" : data.workspace ? "Member" : "No workspace";
@@ -128,7 +128,7 @@ function AccountPanel({ data, onNotice }: { data: SettingsData; onNotice: (messa
         <section className={styles.sectionBlock}>
           <header><h2>Privacy & Data</h2><p>Control access to your information.</p></header>
           <ActionRow icon={Download} title="Personal data export" detail="A workspace owner can download a workspace summary from Workspace; it is not a personal-data export." action="Unavailable" disabled onAction={() => onNotice("Data export is not enabled.")}/>
-          <ActionRow icon={LockKeyhole} title="Connected-source permissions" detail="Manage connections from the Brand Channels surface." action="Open Channels" onAction={() => onNotice("Open Channels & Publishing to review connected accounts.")}/>
+          <ActionRow icon={LockKeyhole} title="Connected-source permissions" detail="Manage connections from the Brand Channels surface." action="Open Channels" onAction={onOpenChannels}/>
           <ActionRow icon={Trash2} title="Delete account" detail="No account-deletion command is exposed in this release." tone="danger" action="Unavailable" disabled onAction={() => onNotice("Account deletion is not enabled.")}/>
         </section>
       </div>

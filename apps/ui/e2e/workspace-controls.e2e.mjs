@@ -37,3 +37,11 @@ test("account settings save and reload personal in-app alert preferences", async
   await page.reload();
   await expect(option).not.toBeChecked();
 });
+
+test("Account Open Channels opens the real Channels and Publishing panel", async ({ page }) => {
+  await page.goto("/settings?tab=account&brand=brand-1");
+  await page.getByRole("button", { name: "Open Channels", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Channels & Publishing", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { name: "Connected channels", exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("brand")).toBe("brand-1");
+});

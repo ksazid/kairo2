@@ -67,7 +67,9 @@ export function CalendarClient({ initialItems, brandId, initialNow }: { initialI
   const [zone, setZone] = useState("UTC");
   const [zoneSource, setZoneSource] = useState<"loading" | "browser" | "selected">("loading");
   const [today, setToday] = useState(() => zonedCalendarDate(initialNow, "UTC"));
-  const zones = useMemo(() => publishingZones(zone), [zone]);
+  // The server and browser can ship different ICU time-zone lists. Only the
+  // browser catalog should populate this disabled selector after hydration.
+  const zones = useMemo(() => zoneSource === "loading" ? [] : publishingZones(zone), [zone, zoneSource]);
   const [channel, setChannel] = useState<CalendarChannel>("all");
   const [campaign, setCampaign] = useState("all");
   const [drawer, setDrawer] = useState<DrawerState>({ date: "", time: "10:00", open: false });
