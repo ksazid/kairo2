@@ -14,7 +14,7 @@ import {
   Settings2,
   Sparkles,
 } from "lucide-react";
-import { getShellBrandOptions } from "../lib/shell-data";
+import { getShellContext } from "../lib/shell-data";
 import { BrandSwitcher } from "./brand-switcher";
 import { UserMenu } from "./user-menu";
 import { Notifications } from "./notifications";
@@ -46,7 +46,7 @@ export async function KairoShell({
 }) {
   const discoverQuery = brandId ? `?brand=${encodeURIComponent(brandId)}` : "";
   const channelsHref = brandId ? `/settings?tab=channels&brand=${encodeURIComponent(brandId)}` : "/settings?tab=channels";
-  const brandOptions = authenticated ? await getShellBrandOptions() : [];
+  const shell = authenticated ? await getShellContext() : { brands: [], accountName: "Account" };
   const nav = [
     { label: "Home" as const, Icon: HomeIcon, href: brandId ? `/?brand=${encodeURIComponent(brandId)}` : "/" },
     { label: "Discover" as const, Icon: Compass, href: `/discover${discoverQuery}` },
@@ -67,11 +67,11 @@ export async function KairoShell({
     </aside>
     <main>
       <header className="topbar">
-        <BrandSwitcher authenticated={authenticated} brandId={brandId} brandName={brandName} brands={brandOptions}/>
+        <BrandSwitcher authenticated={authenticated} brandId={brandId} brandName={brandName} brands={shell.brands}/>
         <span className={`ready-dot${discoveryReadiness?.canRun ? " is-ready" : ""}`}><i aria-hidden="true"/>{discoveryReadiness?.label ?? (authenticated ? (brandId ? "Brand selected" : "Choose a Brand") : "Preview mode")}</span>
         <div className="top-spacer"/>
         <Notifications key={brandId ?? "none"} brandId={authenticated ? brandId : undefined}/>
-        {authenticated ? <UserMenu brandId={brandId}/> : <a className="profile auth-profile" href="/auth/login"><span>SK</span><strong>Sign in</strong></a>}
+        {authenticated ? <UserMenu brandId={brandId} accountName={shell.accountName}/> : <a className="profile auth-profile" href="/auth/login"><span aria-hidden="true">K</span><strong>Sign in</strong></a>}
       </header>
       <div className={`workspace ${workspaceClassName}`.trim()}>{children}</div>
     </main>

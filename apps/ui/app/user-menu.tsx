@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Building2, ChevronDown, LogOut, Plus, Settings2, UserRound } from "lucide-react";
 
-export function UserMenu({ brandId }: { brandId?: string }) {
+export function UserMenu({ brandId, accountName }: { brandId?: string; accountName: string }) {
+  const initials = accountName.split(/\s+/).slice(0, 2).map(part => [...part][0] ?? "").join("").toLocaleUpperCase();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const brandQuery = brandId ? `&brand=${encodeURIComponent(brandId)}` : "";
@@ -26,8 +27,8 @@ export function UserMenu({ brandId }: { brandId?: string }) {
   }, []);
 
   return <div className="user-menu" ref={root}>
-    <button className="profile user-menu-trigger" type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
-      <span>SK</span><strong>Sazzad</strong><ChevronDown aria-hidden="true" data-open={open}/>
+    <button className="profile user-menu-trigger" type="button" aria-label={`Account menu for ${accountName}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
+      <span aria-hidden="true">{initials}</span><strong>{accountName}</strong><ChevronDown aria-hidden="true" data-open={open}/>
     </button>
     {open ? <div className="user-menu-panel" role="menu" aria-label="User menu">
       <Link href={`/settings?tab=account${brandQuery}`} role="menuitem" onClick={() => setOpen(false)}><UserRound aria-hidden="true"/><span><strong>Account & Profile</strong><small>Your personal details</small></span></Link>
