@@ -24,6 +24,13 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    return d.service.getByRequestId(a.id,b.workspaceId,b.id,q.params.requestId);
  });
 
+ app.get<{Params:{brandId:string}}>("/api/v1/brands/:brandId/manual-draft-sources", async (q, r) => {
+   const a = await auth(q, r, core, d.identityVerifier);
+   if (!a) return;
+   const brand = await core.getBrand(a.id, q.params.brandId);
+   if (!d.manualDraft) return r.status(503).send({ detail: "Draft sources are unavailable." });
+   return d.manualDraft.listSources(a.id, brand.id);
+ });
  app.post<{ Params: { brandId: string }; Body: Record<string, unknown> }>("/api/v1/brands/:brandId/manual-drafts", async (q, r) => {
    const a = await auth(q, r, core, d.identityVerifier);
    if (!a) return;

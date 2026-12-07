@@ -1,13 +1,15 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 type Format = "image" | "carousel" | "reel";
 type Draft = { title: string; caption: string; intent: string; audience: string; cta: string; format: Format };
+type Source = { campaignId: string; campaignName: string; claimId: string; text: string; links: { title: string; url: string }[] };
+const sourceKey = (source: Source) => JSON.stringify([source.campaignId, source.claimId]);
 const blank: Draft = { title: "", caption: "", intent: "", audience: "", cta: "", format: "image" };
 
-export function ManualDraftComposer({ brandId, initial = {} }: { brandId: string; initial?: Partial<Draft> }) {
+export function ManualDraftComposer({ brandId, initial = {}, label = "Write a draft without AI", requireSource = false }: { brandId: string; initial?: Partial<Draft>; label?: string; requireSource?: boolean }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(blank);
@@ -15,6 +17,27 @@ export function ManualDraftComposer({ brandId, initial = {} }: { brandId: string
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
+  const [sources, setSources] = useState<Source[]>([]);
+  const [sourceState, setSourceState] = useState<"loading" | "ready" | "error">("loading");
+  const [sourceAttempt, setSourceAttempt] = useState(0);
+  const [selection, setSelection] = useState("");
+  const source = sourceState === "ready" ? sources.find(item => sourceKey(item) === selection) : undefined;
+  useEffect(() => {
+    if (!open || draft.format !== "carousel") return;
+    const controller = new AbortController();
+    setSourceState("loading");
+    fetch(`/api/content/manual-draft?brandId=${encodeURIComponent(brandId)}`, { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const body: { sources: Source[] } = await response.json();
+        if (!controller.signal.aborted) {
+          setSources(body.sources);
+          setSelection(value => body.sources.some(item => sourceKey(item) === value) ? value : "");
+          setSourceState("ready");
+        }
+      }).catch(() => { if (!controller.signal.aborted) setSourceState("error"); });
+    return () => controller.abort();
+  }, [open, draft.format, brandId, sourceAttempt]);
   const pending = useRef(false);
   const uploaded = useRef(new Map<File, string>());
   const request = useRef<{ key: string; signature: string } | null>(null);
@@ -22,8 +45,12 @@ export function ManualDraftComposer({ brandId, initial = {} }: { brandId: string
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending.current) return;
+    if (pending.current || (draft.format === "carousel" && (sourceState === "loading" || (requireSource && !source)))) return;
     if (!draft.title.trim() || !draft.caption.trim()) { setError("Enter a title and caption."); return; }
+    if (draft.format === "carousel" && source && draft.caption.trim().length > 2200) {
+      setError("Enter an Instagram caption of up to 2,200 characters."); return;
+    }
+    const evidence = draft.format === "carousel" && source ? { sourceCampaignId: source.campaignId, claimId: source.claimId } : {};
     pending.current = true;
     setBusy(true);
     setError("");
@@ -38,7 +65,7 @@ export function ManualDraftComposer({ brandId, initial = {} }: { brandId: string
         }
         mediaAssetIds.push(mediaId);
       }
-      const signature = JSON.stringify([brandId, draft, mediaAssetIds]);
+      const signature = JSON.stringify([brandId, draft, mediaAssetIds, evidence]);
       if (request.current && request.current.signature !== signature) {
         throw new Error("The earlier save was not confirmed. Restore those details and retry to avoid creating a second draft.");
       }
@@ -46,7 +73,7 @@ export function ManualDraftComposer({ brandId, initial = {} }: { brandId: string
       setProgress("Saving your draft without AI…");
       const response = await fetch("/api/content/manual-draft", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...draft, brandId, mediaAssetIds, requestId: request.current.key }),
+        body: JSON.stringify({ ...draft, ...evidence, brandId, mediaAssetIds, requestId: request.current.key }),
       });
       const body = await response.json().catch(() => null) as { destination?: string; error?: string } | null;
       if (!response.ok || !body?.destination?.startsWith("/content/")) {
@@ -62,21 +89,34 @@ export function ManualDraftComposer({ brandId, initial = {} }: { brandId: string
     }
   }
 
-  return <section className="manual-draft-composer" aria-label="Write a draft without AI">
+  return <section className="manual-draft-composer" aria-label={label}>
     <button className="editorial-toggle" type="button" aria-expanded={open} aria-controls={id} disabled={busy} onClick={() => {
       if (!open && !draft.title && !draft.caption) setDraft({ ...blank, ...initial });
       setOpen(!open);
-    }}>{open ? "Hide draft form" : "Write a draft without AI"}</button>
+    }}>{open ? "Hide draft form" : label}</button>
     {open ? <form id={id} onSubmit={save} className="editorial-brief">
       <p>Save your own caption and artwork. Nothing is scheduled or published.</p>
       <fieldset disabled={busy || Boolean(error && request.current)}>
         <legend>Draft details</legend>
         <label>Draft title<input required maxLength={240} value={draft.title} onChange={event => text("title", event.target.value)}/></label>
         <div><label htmlFor={`${id}-caption`}>Caption</label><textarea id={`${id}-caption`} required rows={5} maxLength={20_000} value={draft.caption} onChange={event => text("caption", event.target.value)}/></div>
-        <label>Format<select value={draft.format} onChange={event => { setFiles([]); setDraft(previous => ({ ...previous, format: event.target.value as Format })); }}>
+        <div><label htmlFor={`${id}-format`}>Format</label><select id={`${id}-format`} disabled={requireSource} value={draft.format} onChange={event => { setFiles([]); setSelection(""); setDraft(previous => ({ ...previous, format: event.target.value as Format })); }}>
           <option value="image">Instagram image</option><option value="carousel">Instagram carousel</option><option value="reel">Instagram Reel</option>
-        </select></label>
-        <label>Editorial intent (optional)<textarea rows={2} maxLength={1000} value={draft.intent} onChange={event => text("intent", event.target.value)}/></label>
+        </select></div>
+        {draft.format === "carousel" ? <fieldset>
+          <legend>Carousel evidence</legend>
+          <p>Choose an existing claim that supports your caption. {requireSource ? "Your original caption stays unchanged." : "Without one you can save the caption, but you won’t be able to start slides."}</p>
+          {sourceState === "loading" ? <p role="status">Loading campaign evidence…</p> : null}
+          {sourceState === "error" ? <><p role="alert">Kairo could not load campaign evidence.</p><button type="button" onClick={() => setSourceAttempt(value => value + 1)}>Retry evidence</button></> : null}
+          {sourceState === "ready" && !sources.length ? <p>No current claims are available. Create a sourced campaign from a researched idea first.</p> : null}
+          {sourceState === "ready" && sources.length ? <div><label htmlFor={`${id}-claim`}>Supporting claim</label><select id={`${id}-claim`} value={selection} onChange={event => setSelection(event.target.value)}>
+            <option value="">{requireSource ? "Choose a claim" : "None (save caption only)"}</option>
+            {sources.map(item => <option key={sourceKey(item)} value={sourceKey(item)}>{item.campaignName}: {item.text}</option>)}
+          </select></div> : null}
+          {sourceState === "ready" && source ? <><p>This draft will be added to {source.campaignName} and use its goal.</p>
+            <ul>{source.links.map((link, index) => <li key={index}><a href={link.url} target="_blank" rel="noreferrer">{link.title || "Open source"}</a></li>)}</ul></> : null}
+        </fieldset> : null}
+        {!source ? <label>Editorial intent (optional)<textarea rows={2} maxLength={1000} value={draft.intent} onChange={event => text("intent", event.target.value)}/></label> : null}
         <label>Audience (optional)<input maxLength={500} value={draft.audience} onChange={event => text("audience", event.target.value)}/></label>
         <label>Call to action (optional)<input maxLength={500} value={draft.cta} onChange={event => text("cta", event.target.value)}/></label>
         <label>Artwork (optional)<input key={draft.format} type="file" multiple={draft.format === "carousel"} accept={draft.format === "reel" ? "video/mp4" : "image/jpeg,image/png,image/webp"} onChange={event => {
@@ -86,7 +126,7 @@ export function ManualDraftComposer({ brandId, initial = {} }: { brandId: string
         }}/></label>
         {files.length ? <p>{files.map(file => file.name).join(", ")}</p> : null}
       </fieldset>
-      <button type="submit" className="editorial-toggle" disabled={busy}>{busy ? "Saving…" : error && request.current ? "Check or retry the same save" : "Save draft"}</button>
+      <button type="submit" className="editorial-toggle" disabled={busy || (draft.format === "carousel" && (sourceState === "loading" || (requireSource && !source)))}>{busy ? "Saving…" : error && request.current ? "Check or retry the same save" : draft.format === "carousel" && !source && !requireSource ? "Save caption only" : "Save draft"}</button>
       {progress ? <p role="status">{progress}</p> : null}
       {error ? <p className="viral-error" role="alert">{error}</p> : null}
     </form> : null}

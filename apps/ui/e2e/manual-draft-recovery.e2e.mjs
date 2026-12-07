@@ -47,3 +47,46 @@ test("the browser can recover the same AI creation after losing the status and r
   await expect(page.getByRole("link", { name: "Open finished draft", exact: true })).toBeVisible();
   expect(await (await request.get(`${api}/__e2e/creation-resume`)).json()).toEqual({ posts: 1 });
 });
+
+
+test("a manual carousel can select campaign evidence and start slides without publishing", async ({ page, context, request }) => {
+  await request.post(`${api}/__e2e/reset`);
+  await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
+  await page.goto("/?brand=brand-1");
+  await page.getByRole("button", { name: "Write a draft without AI" }).click();
+  const draft = page.getByRole("region", { name: "Write a draft without AI" });
+  await draft.getByLabel("Format", { exact: true }).selectOption("carousel");
+  await expect(draft.getByText("Without one you can save the caption", { exact: false })).toBeVisible();
+  await draft.getByLabel("Draft title").fill("Practical workflows");
+  await draft.getByLabel("Caption", { exact: true }).fill("The documented workflow has a review step.");
+  await draft.getByLabel("Supporting claim").selectOption({ label: "AI Workflow Education: The documented workflow has a review step." });
+  await expect(draft.getByRole("link", { name: "Workflow documentation" })).toHaveAttribute("href", "https://example.com/workflow");
+  await draft.getByRole("button", { name: "Save draft", exact: true }).click();
+  const studio = page.getByRole("region", { name: "Carousel Studio" });
+  await studio.getByRole("button", { name: "Start carousel slides" }).click();
+  await expect(studio.getByLabel("Slide 1 headline")).toBeVisible();
+  await page.reload();
+  await expect(studio.getByLabel("Slide 1 headline")).toBeVisible();
+  const state = await (await request.get(`${api}/__e2e/manual-draft-state`)).json();
+  expect(state.draft).toMatchObject({ sourceCampaignId: "campaign-ai", claimId: "current-workflow-claim", mediaAssetIds: [] });
+  expect(state.commands).toBe(0);
+});
+
+test("a caption-only carousel explains its blocker and offers a sourced copy", async ({ page, context, request }) => {
+  await request.post(`${api}/__e2e/reset`);
+  await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
+  await page.goto("/?brand=brand-1");
+  await page.getByRole("button", { name: "Write a draft without AI" }).click();
+  const draft = page.getByRole("region", { name: "Write a draft without AI" });
+  await draft.getByLabel("Format", { exact: true }).selectOption("carousel");
+  await draft.getByLabel("Draft title").fill("Practical workflows");
+  await draft.getByLabel("Caption", { exact: true }).fill("Keep this caption.");
+  await draft.getByRole("button", { name: "Save caption only" }).click();
+  const studio = page.getByRole("region", { name: "Carousel Studio" });
+  await expect(studio.getByText("The original draft stays here.", { exact: false })).toBeVisible();
+  await expect(studio.getByRole("button", { name: "Start carousel slides" })).toHaveCount(0);
+  await studio.getByRole("button", { name: "Create sourced copy" }).click();
+  await expect(studio.getByLabel("Caption", { exact: true })).toHaveValue("Keep this caption.");
+  await expect(studio.getByRole("button", { name: "Save draft", exact: true })).toBeDisabled();
+  expect((await (await request.get(`${api}/__e2e/manual-draft-state`)).json()).commands).toBe(0);
+});

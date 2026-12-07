@@ -6,6 +6,7 @@ export type ContentPreviewActionContext = {
   brandId: string;
   reviewStatus: "review" | "revision-required" | "passed" | "archived" | null;
   approved: boolean;
+  ownerCarouselNeedsEvidence?: boolean;
   findings: ContentReviewFinding[];
   editorialClaims?: EditorialReviewClaimView[];
   eligibleAccounts: ChannelAccountView[];
@@ -38,6 +39,7 @@ export function projectContentPreview(data: ContentData, campaignId: string, ass
     brandId: data.brandId,
     reviewStatus: currentReview?.status ?? null,
     approved: Boolean(currentApproval),
+    ...(entry.asset.format === "carousel" && detail.campaign.ideaId === null ? { ownerCarouselNeedsEvidence: true } : {}),
     findings: contentReviewFindings(currentReview),
     editorialClaims: currentReview?.truth?.editorialClaims,
     eligibleAccounts,
