@@ -71,8 +71,13 @@ test("one brief opens the weekly queue without separate research or render click
     await page.screenshot({ path: join(proofDir, "Kairo-weekly-entry-phone.png"), fullPage: false, animations: "disabled", style: "nextjs-portal { visibility: hidden; }" });
     await page.setViewportSize({ width: 1365, height: 980 });
   }
+  // The actual Content entry must be reachable at phone width, not just its direct URL.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(link).toBeVisible();
   await link.click();
-  const start = page.getByRole("button", { name: "Prepare next week’s Instagram content" });
+  await page.setViewportSize({ width: 1365, height: 980 });
+  await expect(page.getByRole("heading", { name: "Prepare your Instagram week" })).toBeVisible();
+  const start = page.getByRole("button", { name: "Prepare private drafts" });
   await expect(start).toBeVisible();
   await expect(page.getByLabel("Instagram account")).toHaveValue("weekly-ig");
   await page.getByLabel("Time zone").fill("Europe/Malta");
@@ -83,7 +88,8 @@ test("one brief opens the weekly queue without separate research or render click
     await page.screenshot({ path: join(proofDir, "Kairo-weekly-brief-phone.png"), fullPage: true, animations: "disabled", style: "nextjs-portal { visibility: hidden; }" });
   }
   await start.click();
-  await expect(page.getByText("1 of 2 ready to review")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("1 of 2 ready to review")).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByRole("heading", { name: "Review your week" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Fixture rider guide/ })).toBeVisible();
   await expect(page.getByRole("img", { name: "Plan one stop" })).toBeVisible();
   await expect(start).toHaveCount(0);

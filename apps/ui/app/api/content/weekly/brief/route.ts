@@ -1,3 +1,4 @@
+import { weeklyRequestAllowed } from "../../../../../lib/weekly-pilot";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 const noStore = { "cache-control": "private, no-store" };
@@ -14,6 +15,7 @@ async function handle(request: Request, method: "GET" | "POST") {
     (method === "POST" && (!isKey(input?.channelAccountId) || typeof input?.timeZone !== "string" || input.timeZone.length > 200))) {
     return NextResponse.json({ error: "Choose an Instagram account, a week and a time zone." }, { status: 400, headers: noStore });
   }
+  if (!weeklyRequestAllowed(brand, weekOf)) return NextResponse.json({ error: "Preview unavailable." }, { status: 404, headers: noStore });
   const base = (process.env.KAIRO_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
   try {
     const response = await fetch(`${base}/api/v1/brands/${encodeURIComponent(brand)}/weekly-instagram-briefs${method === "GET" ? `/${encodeURIComponent(weekOf)}` : ""}`, {

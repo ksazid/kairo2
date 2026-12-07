@@ -42,3 +42,21 @@
 .form label { display: grid; gap: 5px; font-size: 13px; }
 .form input,.form select { min-height: 44px; padding: 6px 10px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .form button { border-color: var(--violet-2); }
+.briefMeta { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 14px 0 0; padding: 0; list-style: none; }
+.briefMeta li,.privacy,.queuePrivacy { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; }
+.briefMeta svg,.privacy svg,.queuePrivacy svg { color: var(--violet-2); flex: none; }
+.privacy { margin: 14px 0; }
+.queuePrivacy { margin: 12px 0 16px; }
+.notice .primary { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 6px 15px; border-radius: 8px; background: var(--violet-2); color: #141023; border: 1px solid var(--violet-2); font-weight: 700; }
+.primary:disabled { opacity: .65; }
+.primary:focus-visible { outline: 2px solid var(--violet-2); outline-offset: 3px; }
+.overview .summaryCount { color: var(--lime); font-weight: 700; }
+.itemReason { margin: 12px 0 0; color: var(--text); overflow-wrap: anywhere; }
+.details { grid-template-areas: "artwork copy"; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+.artwork { grid-area: artwork; min-width: 0; }
+.postCopy { grid-area: copy; min-width: 0; }
+.slides a { min-width: 0; }
+@media (max-width: 690px) {
+  .details { grid-template-areas: "artwork" "copy"; grid-template-columns: minmax(0,1fr); }
+  .notice .primary { width: 100%; }
+}

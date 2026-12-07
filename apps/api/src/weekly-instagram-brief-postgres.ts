@@ -1,3 +1,4 @@
+import type { WeeklyPilot } from "@kairo/contracts/weekly-pilot";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { ConcurrencyConflictError, DomainValidationError } from "@kairo/domain";
@@ -10,7 +11,7 @@ const map = (r: Row): WeeklyBrief => ({ id: r.id, workspaceId: r.workspace_id, b
   weekOf: r.week_of, timeZone: r.time_zone, channelAccountId: r.channel_account_id, stage: r.stage,
   ...(r.note ? { note: r.note } : {}), createdAt: r.created_at.toISOString(), workingSince: r.working_since.toISOString() });
 export class PgWeeklyBriefStore implements WeeklyBriefStore {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pool, private readonly pilot?: WeeklyPilot) {}
 
   async start(scope: BriefScope, input: BriefInput): Promise<WeeklyBrief> {
     const result = await this.pool.query<Row>(`insert into weekly_instagram_briefs as b
@@ -33,8 +34,9 @@ export class PgWeeklyBriefStore implements WeeklyBriefStore {
   async read(scope: BriefScope, weekOf: string): Promise<WeeklyBrief | null> {
     const r = await this.pool.query<Row>(`select ${cols} from weekly_instagram_briefs b
       join workspace_memberships m on m.workspace_id=b.workspace_id and m.account_id=$1 and m.active=true
-      where b.account_id=$1 and b.workspace_id=$2 and b.brand_id=$3 and b.week_of=$4`,
-    [scope.accountId,scope.workspaceId,scope.brandId,weekOf]);
+      where b.account_id=$1 and b.workspace_id=$2 and b.brand_id=$3 and b.week_of=$4
+        and ($5::text is null or (b.channel_account_id=$5 and b.time_zone=$6))`,
+    [scope.accountId,scope.workspaceId,scope.brandId,weekOf,this.pilot?.channelAccountId??null,this.pilot?.timeZone??null]);
     return r.rows[0] ? map(r.rows[0]) : null;
   }
 
@@ -54,11 +56,17 @@ export class PgWeeklyBriefStore implements WeeklyBriefStore {
         select b.id from weekly_instagram_briefs b join workspace_memberships m
           on m.workspace_id=b.workspace_id and m.account_id=b.account_id and m.active=true
         where b.stage in ('queued','researching','preparing') and b.next_check_at<=now() and b.lease_expires_at<=now()
+        and ($2::text is null or (b.workspace_id=$2 and b.brand_id=$3 and b.channel_account_id=$4
+          and b.week_of=$5 and b.time_zone=$6 and exists (
+            select 1 from channel_accounts c where c.id=b.channel_account_id and c.workspace_id=b.workspace_id
+              and c.brand_id=b.brand_id and c.channel='instagram' and c.status='connected'
+              and c.capabilities ? 'publish-carousel')))
         order by b.next_check_at,b.created_at for update of b skip locked limit 1
       ) update weekly_instagram_briefs b
         set lease_id=$1,lease_expires_at=now()+interval '15 minutes',
             stage=case when stage='queued' then 'researching' else stage end
-        from next where b.id=next.id returning ${cols}`,[leaseId]);
+        from next where b.id=next.id returning ${cols}`,[leaseId,this.pilot?.workspaceId??null,this.pilot?.brandId??null,
+      this.pilot?.channelAccountId??null,this.pilot?.weekOf??null,this.pilot?.timeZone??null]);
     return r.rows[0] ? { ...map(r.rows[0]), leaseId } : null;
   }
 

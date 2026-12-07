@@ -1,3 +1,4 @@
+import { weeklyRequestAllowed } from "../../../../lib/weekly-pilot";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
@@ -15,6 +16,7 @@ async function handle(request: Request, action: "read" | "retry" | "retry-slides
   if (!(brand && week && safeKey(brand) && safeWeek(week)) || (action !== "read" && !safeKey(item)) || (action === "retry-slides" && !safeKey(version))) {
     return NextResponse.json({ error: "Choose a Brand and a valid week." }, { status: 400 });
   }
+  if (!weeklyRequestAllowed(brand, week)) return NextResponse.json({ error: "Preview unavailable." }, { status: 404, headers: noStore });
   const base = (process.env.KAIRO_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
   const path = `/api/v1/brands/${encodeURIComponent(brand)}/weekly-instagram-batches/${encodeURIComponent(week)}`;
   try {

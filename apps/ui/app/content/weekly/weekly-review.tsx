@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { CalendarDays, CheckCircle2, Image as ImageIcon, Instagram, RefreshCw } from "lucide-react";
+import { CalendarDays, CheckCircle2, Image as ImageIcon, Instagram, LockKeyhole, RefreshCw } from "lucide-react";
 import styles from "./weekly-review.module.css";
 
 type Status = "planned" | "preparing-caption" | "needs-attention" | "caption-ready" | "rendering-slides" | "slides-need-attention" | "media-ready";
@@ -19,8 +19,8 @@ const labels: Record<Status,string> = {
   "media-ready": "Ready to review",
 };
 
-export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleChannels }: {
-  brandId?: string; week?: string; fixture: boolean; accountNames: Record<string, string>;
+export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleChannels, fixedTimeZone }: {
+  brandId?: string; week?: string; fixedTimeZone?: string; fixture: boolean; accountNames: Record<string, string>;
   eligibleChannels: Array<{ id: string; name: string }>;
 }) {
   const [data, setData] = useState<Week | null>(null);
@@ -32,7 +32,7 @@ export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleCha
   const [zoneOverride, setZoneOverride] = useState<string | null>(null);
   useEffect(() => { setLocalDefault(nextLocalWeek()); }, []);
   const selectedWeek = week || localDefault?.week;
-  const timeZone = zoneOverride ?? localDefault?.zone ?? "";
+  const timeZone = fixedTimeZone ?? zoneOverride ?? localDefault?.zone ?? "";
   const [error, setError] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -94,25 +94,36 @@ export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleCha
     finally { setPending(null); }
   }
 
+  const title = data ? "Review your week" : brief?.stage === "needs-attention" ? "Your brief needs attention" :
+    brief ? "Preparing your week" : "Prepare your Instagram week";
+  const fixedDestination = fixedTimeZone && eligibleChannels.length === 1 ? eligibleChannels[0] : undefined;
+  const readyCount = data?.items.filter(item => item.state === "media-ready").length ?? 0;
   return <section className={styles.page} aria-labelledby="weekly-title">
     <Link href={brandId ? `/content?brand=${encodeURIComponent(brandId)}` : "/content"} className={styles.back}>‹ Back to Content</Link>
-    <div className={styles.eyebrow}><Instagram size={16} aria-hidden="true"/> INSTAGRAM · WEEKLY REVIEW</div>
-    <h1 id="weekly-title">Review your week</h1>
-    <p className={styles.intro}>Check the captions, slides and sources together. Nothing here is approved or scheduled.</p>
+    <div className={styles.eyebrow}><Instagram size={16} aria-hidden="true"/> INSTAGRAM · WEEKLY CONTENT</div>
+    <h1 id="weekly-title">{title}</h1>
+    <p className={styles.intro}>{data ? "Check each carousel’s slides, caption and sources. Edit only what needs changing." :
+      "One request gets you up to two source-backed carousel drafts, ready to check in one place."}</p>
     {fixture ? <p className={styles.fixture}>Test preview · No live posts</p> : null}
     {error ? <div role="alert" className={styles.notice}>{error} <button type="button" onClick={() => setRefresh(value => value + 1)}>Refresh plan</button></div> : null}
     {!brandId ? <p className={styles.notice}>Choose a Brand to prepare next week’s content.</p> : !hasRead && !error ? <p role="status">Loading your weekly plan…</p> : null}
     {hasRead && !data && !brief && selectedWeek ? <div className={styles.notice}>
-      <h2>Prepare the week of {dateLabel(selectedWeek)}</h2>
-      <p>Kairo will look for supported topics and prepare up to two private Instagram carousels.</p>
+      <h2>Week of {dateLabel(selectedWeek)}</h2>
+      {fixedDestination ? <ul className={styles.briefMeta} aria-label="Brief details">
+        <li><Instagram size={16} aria-hidden="true"/>{fixedDestination.name}</li>
+        <li><CalendarDays size={16} aria-hidden="true"/>{fixedTimeZone}</li>
+      </ul> : null}
+      <p className={styles.privacy}><LockKeyhole size={15} aria-hidden="true"/>Private drafts only. Nothing will be scheduled or published.</p>
       {eligibleChannels.length ? <form onSubmit={event => { event.preventDefault(); void start(); }} className={styles.form}>
+        {!fixedDestination ? <>
         <label>Instagram account<select required value={channel} onChange={event => setChannel(event.target.value)}>
           {eligibleChannels.length !== 1 ? <option value="">Choose an account</option> : null}
           {eligibleChannels.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}
         </select></label>
-        <label>Time zone<input required value={timeZone} onChange={event => setZoneOverride(event.target.value)}/></label>
-        <button type="submit" className={styles.action} disabled={!channel || !timeZone.trim() || starting}>
-          {starting ? "Saving brief…" : "Prepare next week’s Instagram content"}
+        <label>Time zone<input required readOnly={!!fixedTimeZone} value={timeZone} onChange={event => setZoneOverride(event.target.value)}/></label>
+        </> : null}
+        <button type="submit" className={styles.primary} disabled={!channel || !timeZone.trim() || starting}>
+          {starting ? "Saving brief…" : "Prepare private drafts"}
         </button>
       </form> : <Link className={styles.action} href={`/settings?tab=channels&brand=${encodeURIComponent(brandId ?? "")}`}>Connect Instagram</Link>}
     </div> : null}
@@ -126,8 +137,9 @@ export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleCha
       <div className={styles.overview}>
         <span><CalendarDays size={18} aria-hidden="true"/><strong>Week of {dateLabel(data.weekOf)}</strong></span>
         <span><Instagram size={18} aria-hidden="true"/>{accountNames[data.channelAccountId] ?? "Saved Instagram account"}</span>
-        <span role="status">{data.items.filter(item => item.state === "media-ready").length} of {data.items.length} ready to review</span>
+        <span role="status" className={styles.summaryCount}>{readyCount} of {data.items.length} ready to review</span>
       </div>
+      <p className={styles.queuePrivacy}><LockKeyhole size={15} aria-hidden="true"/>Private drafts. Suggested times are not scheduled.</p>
       {data.degradedSourceCount > 0 ? <p className={styles.notice}>Some sources couldn’t be read. Only supported items are shown.</p> : null}
       <ol className={styles.list} aria-label="Weekly drafts">{data.items.map((item, index) => <li key={item.opportunityId} className={styles.card}>
         <div className={styles.cardHeader}>
@@ -137,19 +149,19 @@ export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleCha
           </span>
         </div>
         <p className={styles.fit}>{item.brandFitReason}</p>
-        <p className={styles.proposed}>Proposed: {slotLabel(data.weekOf, index)} at 18:00 ({data.timeZone}). Not scheduled.</p>
-        <div className={styles.details}>
-          <div>
+        {item.state === "media-ready" ? <p className={styles.proposed}>Proposed: {slotLabel(data.weekOf, index)} at 18:00 ({data.timeZone}). Not scheduled.</p> : null}
+        {item.reason ? <p className={styles.itemReason}>{item.reason}</p> : !item.caption ? <p className={styles.fit}>A complete caption and slides will appear here when ready.</p> : null}
+        {item.caption || item.evidence?.length || item.slides?.length ? <div className={styles.details}>
+          <div className={styles.postCopy}>
             {item.caption ? <><h3>Caption</h3><p className={styles.caption}>{item.caption}</p></> : null}
             {item.evidence?.length ? <><h3>Sources</h3><ul className={styles.sources}>
               {item.evidence.filter(source => safeLink(source.url, false, true)).map(source => <li key={source.url}>
                 <a href={source.url} target="_blank" rel="noreferrer">{source.title} ↗</a>
               </li>)}
             </ul></> : null}
-            {item.reason ? <p className={styles.reason}>{item.reason}</p> : !item.caption ? <p className={styles.reason}>A complete caption and slides will appear here before this item is ready.</p> : null}
           </div>
-          <div>
-            <h3>Slides</h3>
+          <div className={styles.artwork}>
+            <h3>Carousel slides</h3>
             {item.slides?.length ? <div className={styles.slides}>{item.slides.filter(slide => safeLink(slide.imageUrl, fixture)).map(slide =>
               <a key={slide.position} href={slide.imageUrl} target="_blank" rel="noreferrer" aria-label={`Open slide ${slide.position + 1}: ${slide.headline}`}>
                 <img src={slide.imageUrl} alt={slide.headline} width="1080" height="1350" referrerPolicy="no-referrer"/>
@@ -157,7 +169,7 @@ export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleCha
               </a>
             )}</div> : <p className={styles.empty}><ImageIcon size={20} aria-hidden="true"/>No completed slides yet</p>}
           </div>
-        </div>
+        </div> : null}
         <div className={styles.actions}>
           {item.campaignId && item.assetId ? <Link className={styles.action} href={`/content/${encodeURIComponent(item.campaignId)}/${encodeURIComponent(item.assetId)}?brand=${encodeURIComponent(brandId)}`}>Open draft editor</Link> : null}
           {item.canRetry ? <button className={styles.action} type="button" disabled={pending !== null} onClick={() => void retry(item.opportunityId)}><RefreshCw size={15} aria-hidden="true"/>{pending === item.opportunityId ? "Retrying…" : "Retry this item"}</button> : null}
