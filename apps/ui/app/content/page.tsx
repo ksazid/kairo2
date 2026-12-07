@@ -1,3 +1,4 @@
+import { weeklyBrandVisible } from "../../lib/weekly-pilot";
 import Link from "next/link";
 import { ManualDraftComposer } from "./manual-draft-composer";
 import { getContentData } from "../../lib/api";
@@ -26,7 +27,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Sear
     proTipAction="Learn more"
     proTipHref="#content-list"
   >
-    {process.env.KAIRO_WEEKLY_INSTAGRAM_PREVIEW === "1" && data.brandId
+    {data.brandId && weeklyBrandVisible(data.brandId)
       ? <p><Link className="classic-link" style={{ maxWidth: 250 }} href={`/content/weekly?brand=${encodeURIComponent(data.brandId)}`}>
         Weekly Instagram content
       </Link></p> : null}

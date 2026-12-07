@@ -1,3 +1,4 @@
+import { readWeeklyPilot } from "@kairo/contracts/weekly-pilot";
 import { SandboxBillingStore } from "./sandbox-billing-store";
 import { registerSandboxBilling } from "./sandbox-billing-routes";
 import { sandboxBillingConfig, StripeSandboxBillingProvider } from "./sandbox-billing-provider";
@@ -238,11 +239,12 @@ registerOperationsRoutes(app,{store:operationsStore,coreStore,identityVerifier,r
 registerGuidedBrandBrainRoutes(app,{store:coreStore,identityVerifier,...(brandBrainGenerator?{generator:brandBrainGenerator}:{})});
 registerBrandDnaReadinessRoutes(app,{store:coreStore,identityVerifier});
 const carouselStore=new PgCarouselStudioStore(pool,undefined,undefined,carouselSigner,(accountId,brandId)=>coreStore.listBrandBrainFields(accountId,brandId)),carouselRenderer=privateCarouselStorage?new CarouselRenderService(carouselStore,new S3PrivateCreativeObjectStore(privateCarouselStorage),privateCarouselStorage.provider,homeMediaService ? (accountId,brandId,id,workspaceId)=>homeMediaService.readCarouselPhoto(accountId,brandId,id,workspaceId) : undefined):undefined;
-const weeklyInstagramBatches = process.env.KAIRO_WEEKLY_INSTAGRAM_PREVIEW === "1" ? new PgWeeklyInstagramBatchRepository(pool) : undefined;
+const weeklyPilot = readWeeklyPilot(process.env);
+const weeklyInstagramBatches = weeklyPilot ? new PgWeeklyInstagramBatchRepository(pool) : undefined;
 const weeklyInstagramCreation = weeklyInstagramBatches && simpleCreationService && contentGenerator
   ? new WeeklyInstagramCreation(weeklyInstagramBatches, new PgHunterClosedLoopStore(pool), simpleCreationService, () => void collectSimpleCreationTick(),
     carouselRenderer ? new WeeklyInstagramRender(campaignStore, researchStore, carouselStore, carouselRenderer, new PgWeeklyRenderAttempts(pool)) : undefined) : undefined;
-const weeklyBriefs = registerHunterRecommendationRoutes(app,{store:coreStore,identityVerifier,graphStore:brandIntelligenceGraphStore,discovery:discoveryService,...(weeklyInstagramBatches ? { weeklyInstagramBatches } : {}),...(weeklyInstagramCreation ? { weeklyInstagramCreation } : {}),...(weeklyInstagramCreation && carouselRenderer ? {weeklyBriefStore:new PgWeeklyBriefStore(pool)} : {}),onOpportunityDeveloped:async({accountId,brandId,opportunityId})=>{await conceptMockupAssets.generate(accountId,brandId,opportunityId);},...(hunter?{runner:hunter}:{})});
+const weeklyBriefs = registerHunterRecommendationRoutes(app,{store:coreStore,identityVerifier,graphStore:brandIntelligenceGraphStore,discovery:discoveryService,...(weeklyInstagramBatches ? { weeklyInstagramBatches } : {}),...(weeklyInstagramCreation ? { weeklyInstagramCreation } : {}),...(weeklyPilot ? {weeklyPilot} : {}),...(weeklyInstagramCreation && carouselRenderer && weeklyPilot ? {weeklyBriefStore:new PgWeeklyBriefStore(pool, weeklyPilot)} : {}),onOpportunityDeveloped:async({accountId,brandId,opportunityId})=>{await conceptMockupAssets.generate(accountId,brandId,opportunityId);},...(hunter?{runner:hunter}:{})});
 registerChannelAccountGroupRoutes(app,{coreStore,groupStore,channelStore:publishingStore,identityVerifier});
 registerContentAssetLibraryRoutes(app,{coreStore,libraryStore:contentAssetLibraryStore,identityVerifier});
 registerContentAssetSelectionRoutes(app,{coreStore,campaignStore,libraryStore:contentAssetLibraryStore,identityVerifier});

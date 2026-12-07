@@ -1,3 +1,4 @@
+import type { WeeklyPilot } from "@kairo/contracts/weekly-pilot";
 import { Pool } from "pg";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DomainValidationError, KairoService, type KairoRepository } from "@kairo/domain";
@@ -52,6 +53,7 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
   weeklyInstagramBatches?: WeeklyInstagramBatchRepository;
   weeklyInstagramCreation?: WeeklyInstagramCreation;
   weeklyBriefStore?: WeeklyBriefStore;
+  weeklyPilot?: WeeklyPilot;
   onOpportunityDeveloped?: (input: { accountId: string; brandId: string; opportunityId: string; ideaId: string }) => Promise<void>;
 }) {
   const core = new KairoService(options.store);
@@ -160,6 +162,11 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
   );
 
   const briefStore = options.weeklyBriefStore;
+  const pilot = options.weeklyPilot;
+  const outsidePilot = (workspaceId: string, brandId: string, weekOf: string) =>
+    pilot && (workspaceId !== pilot.workspaceId || brandId !== pilot.brandId || weekOf !== pilot.weekOf);
+  const weeklyUnavailable = (reply: FastifyReply) => reply.status(404).header("Cache-Control", "private, no-store")
+    .send({ title: "Weekly preview unavailable", status: 404 });
   const weeklyCreation = options.weeklyInstagramCreation;
   if (weeklyCreation) {
     app.get<{ Params: { brandId: string; weekOf: string } }>(
@@ -169,6 +176,11 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
         if (!account) return;
         const { brandId, weekOf } = request.params;
         const { workspaceId } = await core.getBrand(account.id, brandId);
+        if (outsidePilot(workspaceId, brandId, weekOf)) return weeklyUnavailable(reply);
+        if (pilot) {
+          const brief = await briefStore?.read({ accountId: account.id, workspaceId, brandId }, weekOf);
+          if (!brief || brief.channelAccountId !== pilot.channelAccountId || brief.timeZone !== pilot.timeZone) return weeklyUnavailable(reply);
+        }
         return reply.header("Cache-Control", "private, no-store").send(await weeklyCreation.progress(
           { accountId: account.id, workspaceId, brandId }, readWeeklyInstagramWeek(weekOf),
         ));
@@ -181,8 +193,13 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
         if (!account) return;
         const { brandId, weekOf, opportunityId } = request.params;
         const { workspaceId } = await core.getBrand(account.id, brandId);
+        if (outsidePilot(workspaceId, brandId, weekOf)) return weeklyUnavailable(reply);
         const scope = { accountId: account.id, workspaceId, brandId };
         const week = readWeeklyInstagramWeek(weekOf);
+        if (pilot) {
+          const brief = await briefStore?.read(scope, week);
+          if (!brief || brief.channelAccountId !== pilot.channelAccountId || brief.timeZone !== pilot.timeZone) return weeklyUnavailable(reply);
+        }
         const row = await weeklyCreation.prepareItem(scope, week, opportunityId, request.body?.retry === true);
         if (request.body?.retry === true && row.state === "preparing-caption") await briefStore?.resume(scope, week);
         return reply.header("Cache-Control", "private, no-store").send(row);
@@ -195,12 +212,17 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
         if (!account) return;
         const { brandId, weekOf, opportunityId } = request.params;
         const { workspaceId } = await core.getBrand(account.id, brandId);
+        if (outsidePilot(workspaceId, brandId, weekOf)) return weeklyUnavailable(reply);
         const version = request.body?.expectedContentVersionId;
         if (typeof version !== "string" || !version.trim() || version.length > 200) {
           throw new DomainValidationError("The current caption version is required.");
         }
         const scope = { accountId: account.id, workspaceId, brandId };
         const week = readWeeklyInstagramWeek(weekOf);
+        if (pilot) {
+          const brief = await briefStore?.read(scope, week);
+          if (!brief || brief.channelAccountId !== pilot.channelAccountId || brief.timeZone !== pilot.timeZone) return weeklyUnavailable(reply);
+        }
         const row = await weeklyCreation.renderItem(scope, week, opportunityId, version);
         if (row.state === "media-ready") await briefStore?.resume(scope, week);
         return reply.header("Cache-Control", "private, no-store").send(row);
@@ -208,7 +230,7 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
     );
   }
   const weeklyBatches = options.weeklyInstagramBatches;
-  if (weeklyBatches) {
+  if (weeklyBatches && !pilot) {
     app.get<{ Params: { brandId: string; weekOf: string } }>(
       "/api/v1/brands/:brandId/weekly-instagram-batches/:weekOf",
       async (request, reply) => {
@@ -268,6 +290,8 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
         const { brandId } = request.params;
         const { workspaceId } = await core.getBrand(account.id, brandId);
         const { weekOf, channelAccountId, timeZone } = readWeeklyInstagramBatchInput({ ...request.body, runId: "weekly" });
+        if (outsidePilot(workspaceId, brandId, weekOf) ||
+          pilot && (channelAccountId !== pilot.channelAccountId || timeZone !== pilot.timeZone)) return weeklyUnavailable(reply);
         const brief = await briefStore.start({ accountId: account.id, workspaceId, brandId }, { weekOf, channelAccountId, timeZone });
         return reply.status(202).header("Cache-Control", "private, no-store").send(briefView(brief));
       },
@@ -279,6 +303,7 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
         if (!account) return;
         const { brandId, weekOf } = request.params;
         const { workspaceId } = await core.getBrand(account.id, brandId);
+        if (outsidePilot(workspaceId, brandId, weekOf)) return weeklyUnavailable(reply);
         const brief = await briefStore.read({ accountId: account.id, workspaceId, brandId }, readWeeklyInstagramWeek(weekOf));
         return reply.header("Cache-Control", "private, no-store").send(brief ? briefView(brief) : null);
       },

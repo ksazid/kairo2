@@ -19,8 +19,8 @@ const labels: Record<Status,string> = {
   "media-ready": "Ready to review",
 };
 
-export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleChannels }: {
-  brandId?: string; week?: string; fixture: boolean; accountNames: Record<string, string>;
+export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleChannels, fixedTimeZone }: {
+  brandId?: string; week?: string; fixedTimeZone?: string; fixture: boolean; accountNames: Record<string, string>;
   eligibleChannels: Array<{ id: string; name: string }>;
 }) {
   const [data, setData] = useState<Week | null>(null);
@@ -32,7 +32,7 @@ export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleCha
   const [zoneOverride, setZoneOverride] = useState<string | null>(null);
   useEffect(() => { setLocalDefault(nextLocalWeek()); }, []);
   const selectedWeek = week || localDefault?.week;
-  const timeZone = zoneOverride ?? localDefault?.zone ?? "";
+  const timeZone = fixedTimeZone ?? zoneOverride ?? localDefault?.zone ?? "";
   const [error, setError] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -110,7 +110,7 @@ export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleCha
           {eligibleChannels.length !== 1 ? <option value="">Choose an account</option> : null}
           {eligibleChannels.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}
         </select></label>
-        <label>Time zone<input required value={timeZone} onChange={event => setZoneOverride(event.target.value)}/></label>
+        <label>Time zone<input required readOnly={!!fixedTimeZone} value={timeZone} onChange={event => setZoneOverride(event.target.value)}/></label>
         <button type="submit" className={styles.action} disabled={!channel || !timeZone.trim() || starting}>
           {starting ? "Saving brief…" : "Prepare next week’s Instagram content"}
         </button>

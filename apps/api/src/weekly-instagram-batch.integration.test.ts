@@ -270,14 +270,16 @@ postgres("weekly Instagram batch persistence", () => {
     }
     const briefInput = { weekOf: "2027-01-04", channelAccountId: owner.input.channelAccountId, timeZone: owner.input.timeZone };
     const associations: string[] = [];
-    function startApp() {
+    const pilot = { workspaceId: owner.scope.workspaceId, brandId: owner.scope.brandId, ...briefInput };
+    function startApp(pilotOnly = true) {
       const verifier = { verify: async (authorization?: string) =>
         authorization === "Bearer local-fixture" ? { provider: "test", subject: "weekly-owner" } : null };
       const api = buildApp({ store: core, identityVerifier: verifier });
       const runner = registerHunterRecommendationRoutes(api, {
         store: core, identityVerifier: verifier, weeklyInstagramBatches: batches,
         hunterRunStore: hunter, discovery: realDiscovery, weeklyInstagramCreation: mediaPipeline(),
-        weeklyBriefStore: new PgWeeklyBriefStore(pool),
+        weeklyBriefStore: new PgWeeklyBriefStore(pool, pilotOnly ? pilot : undefined),
+        ...(pilotOnly ? { weeklyPilot: pilot } : {}),
         runner: { async runForAuthorizedBrand(input) {
           expect((await hunter.getById(scope.accountId, scope.brandId, input.hunterRunId!))?.status).toBe("running");
           associations.push(input.hunterRunId!);
@@ -301,6 +303,16 @@ postgres("weekly Instagram batch persistence", () => {
     }
     const route = `/api/v1/brands/${owner.scope.brandId}/weekly-instagram-briefs`;
     const intake = startApp();
+    const submit = (payload: typeof briefInput) => intake.api.inject({ method: "POST", url: route, headers, payload });
+    for (const payload of [
+      { ...briefInput, weekOf: "2027-01-11" },
+      { ...briefInput, channelAccountId: randomUUID() },
+      { ...briefInput, timeZone: "UTC" },
+    ]) expect((await submit(payload)).statusCode).toBe(404);
+    const wrongWeek = { ...briefInput, weekOf: "2027-01-11" };
+    const outOfScope = await new PgWeeklyBriefStore(pool).start(scope, wrongWeek);
+    expect(await intake.runner.runOnce()).toBe(false);
+    expect(associations).toEqual([]);
     const [submission, duplicate] = await Promise.all([1, 2].map(() => intake.api.inject({
       method: "POST", url: route, headers, payload: briefInput,
     })));
@@ -335,16 +347,18 @@ postgres("weekly Instagram batch persistence", () => {
       expect(await processor.runner.runOnce()).toBe(false);
       // An interrupted earlier worker already wrote its run identity.
       // Even if it never committed a result, do not repeat external research.
-      const interruptedInput = { ...briefInput, weekOf: "2027-01-11" };
-      const interrupted = await processor.api.inject({ method: "POST", url: route, headers, payload: interruptedInput });
-      const interruptedId = interrupted.json().id;
+      const interruptedInput = wrongWeek;
+      const interruptedId = outOfScope.id;
+      const unscopedFixture = startApp(false);
       await hunter.start(scope.accountId, {
         ...scope, fixedRunId: interruptedId, snapshotVersion: "fixture-stop", planVersion: "fixture-stop",
         trigger: "manual", startedAt: "2026-01-01T10:00:00Z",
       });
-      expect(await processor.runner.runOnce()).toBe(true);
-      expect((await processor.api.inject({ url: `${route}/${interruptedInput.weekOf}`, headers })).json())
-        .toMatchObject({ stage: "needs-attention" });
+      try {
+        expect(await unscopedFixture.runner.runOnce()).toBe(true);
+        expect((await unscopedFixture.api.inject({ url: `${route}/${interruptedInput.weekOf}`, headers })).json())
+          .toMatchObject({ stage: "needs-attention" });
+      } finally { await unscopedFixture.api.close(); }
       expect(associations).toEqual([briefId]);
       expect(await batches.get(scope.accountId, scope.brandId, interruptedInput.weekOf)).toBeNull();
     } finally { await processor.api.close(); }
