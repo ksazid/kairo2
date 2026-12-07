@@ -19,7 +19,7 @@ const headingFile = fileURLToPath(new URL("../assets/fonts/BarlowCondensed-Bold.
 const bodyFile = fileURLToPath(new URL("../assets/fonts/Barlow-Medium.ttf", import.meta.url));
 const font = { heading: { name: "Barlow Condensed Bold", file: headingFile }, body: { name: "Barlow Medium", file: bodyFile } };
 const safe = { x: 78, y: 76, width: 924, height: 1198 };
-const textBottom = 910;
+const panel = { x: 78, y: 792, width: 924, height: 454 };
 const colors = (rgb: readonly [number, number, number]) => `#${rgb.map(v => v.toString(16).padStart(2, "0")).join("")}`;
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const markup = (input: string) => input.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -40,8 +40,26 @@ function registerFonts(): Promise<void> {
   return fontsReady;
 }
 
-export async function prepareEditorialCarousel(plan: CarouselPlan, theme: NormalizedCreativeRenderTheme): Promise<CarouselRendererPort> {
+export async function prepareEditorialPhoto(bytes: Uint8Array, mimeType: string, background: readonly [number, number, number]) {
+  const format = { "image/jpeg": "jpeg", "image/png": "png", "image/webp": "webp" }[mimeType];
+  try {
+    const photo = sharp(Buffer.from(bytes), { limitInputPixels: 24_000_000, failOn: "warning" });
+    const details = await photo.metadata();
+    if (!format || details.format !== format || (details.pages ?? 1) !== 1) throw new Error("Unsupported photo");
+    return await photo.rotate().resize(panel.width, panel.height, { fit: "contain", background: colors(background) })
+      .flatten({ background: colors(background) }).toColourspace("srgb").png({ palette: false }).toBuffer();
+  } catch {
+    throw new DomainValidationError("Editorial Cards needs a readable, still JPEG, PNG or WebP photo under 24 megapixels.");
+  }
+}
+
+export async function prepareEditorialCarousel(plan: CarouselPlan, theme: NormalizedCreativeRenderTheme, photos: readonly (Buffer | null)[] = []): Promise<CarouselRendererPort> {
   if (theme.width !== 1080 || theme.height !== 1350) throw new DomainValidationError("Editorial Cards requires the 1080 × 1350 carousel preset.");
+  if (photos.length && photos.length !== plan.slides.length) throw new Error("Editorial photos do not match the slide set");
+  const identities = photos.map(photo => photo ? sha256(photo) : null);
+  if (JSON.stringify(identities.some(Boolean) ? identities : []) !== JSON.stringify(theme.carouselPhotoFingerprints ?? [])) {
+    throw new Error("Editorial photos do not match their render identities");
+  }
   await registerFonts();
   const sourceFingerprint = carouselSourceFingerprint(plan, theme, EDITORIAL_CAROUSEL_VERSION);
   const artifacts: RenderedCreativeArtifact[] = [];
@@ -51,6 +69,8 @@ export async function prepareEditorialCarousel(plan: CarouselPlan, theme: Normal
     const fg = colors(theme.foreground), bg = colors(theme.background), accent = colors(theme.accent);
     const overlays: OverlayOptions[] = [];
     const metrics: CreativeTextLayoutMetric[] = [];
+    const photo = photos[index];
+    const textBottom = photo ? 762 : 910;
     let y = cover ? 225 : 201;
     async function add(copy: string, role: CreativeTextLayoutMetric["role"], sizes: number[], maxHeight: number) {
       if (!supported.test(copy)) throw new DomainValidationError(`Slide ${index + 1} has characters not supported by the Editorial Cards fonts. Edit the slide text or use Classic.`);
@@ -84,6 +104,7 @@ export async function prepareEditorialCarousel(plan: CarouselPlan, theme: Normal
     const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350"><rect width="1080" height="1350" fill="${bg}"/><rect x="78" y="88" width="924" height="6" fill="${fg}" opacity=".22"/><rect x="78" y="88" width="${progress}" height="6" fill="${accent}"/><rect x="78" y="952" width="924" height="294" rx="22" fill="${accent}" opacity=".12"/><g stroke="${accent}" opacity=".82" stroke-linecap="round" stroke-linejoin="round">${motif}</g></svg>`);
     const step = await sharp({ text: { text: `<span foreground="${accent}">${String(index + 1).padStart(2, "0")}</span>`, font: `${font.heading.name} 46`, fontfile: headingFile, dpi: 72, rgba: true } }).png().toBuffer();
     overlays.push({ input: step, left: 78, top: 118 });
+    if (photo) overlays.push({ input: photo, left: panel.x, top: panel.y });
     // libvips composites in RGBA even over an opaque SVG; the shared thumbnail
     // and publishing contract accepts an 8-bit RGB PNG only.
     const composed = await sharp(svg).composite(overlays).png().toBuffer();

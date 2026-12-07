@@ -21,14 +21,14 @@ function project(): CarouselProject {
   };
 }
 
-function fixture(draft = project(), templateId = "kairo-editorial-v1", accent = [255, 122, 33]) {
+function fixture(draft = project(), templateId = "kairo-editorial-v1", accent = [255, 122, 33], photoSource?: ConstructorParameters<typeof CarouselRenderService>[3]) {
   const putPrivateObject = vi.fn<CreativeObjectStorePort["putPrivateObject"]>(async (i) => ({ objectId: i.objectKey }));
   const saveRenderedVersion = vi.fn<PgCarouselStudioStore["saveRenderedVersion"]>();
   const getRenderSource = vi.fn().mockResolvedValue({
     workspaceId: "workspace-1", brandId: "brand-1", revision: 3, version: 1, templateId,
     project: draft, style: { background: [23, 25, 30], foreground: [245, 241, 232], accent },
   });
-  const service = new CarouselRenderService({ getRenderSource, saveRenderedVersion } as unknown as PgCarouselStudioStore, { putPrivateObject }, "fixture");
+  const service = new CarouselRenderService({ getRenderSource, saveRenderedVersion } as unknown as PgCarouselStudioStore, { putPrivateObject }, "fixture", photoSource);
   return { render: () => service.render("owner", "brand-1", "project-1", 3), putPrivateObject, saveRenderedVersion };
 }
 
@@ -48,6 +48,47 @@ describe("Editorial Cards production render pipeline", () => {
     const first = record.slides.map(s => s.sha256);
     await render();
     expect(saveRenderedVersion.mock.calls[1]![3].slides.map(s => s.sha256)).toEqual(first);
+  });
+
+  it("composites a private Brand photo only on its chosen slide and changes the exact output identity when replaced", async () => {
+    const draft = project();
+    draft.slides[1]!.imageAssetId = "owned-photo";
+    const image = (background: string) => sharp({ create: { width: 720, height: 420, channels: 3, background } }).png().toBuffer();
+    let bytes = await image("#ef2148");
+    const photoSource = vi.fn(async () => ({ bytes, mimeType: "image/png" }));
+    const photos = fixture(draft, undefined, undefined, photoSource);
+    const plain = fixture();
+    await photos.render();
+    await plain.render();
+    expect(photoSource).toHaveBeenCalledExactlyOnceWith("owner", "brand-1", "owned-photo", "workspace-1");
+    const initial = photos.saveRenderedVersion.mock.calls[0]![3];
+    const noPhoto = plain.saveRenderedVersion.mock.calls[0]![3];
+    expect(initial.slides[0]!.sha256).toBe(noPhoto.slides[0]!.sha256);
+    expect(initial.slides[1]!.sha256).not.toBe(noPhoto.slides[1]!.sha256);
+    expect(initial.slides[2]!.sha256).toBe(noPhoto.slides[2]!.sha256);
+    const imageBytes = photos.putPrivateObject.mock.calls[1]![0].bytes;
+    const pixel = await sharp(imageBytes).extract({ left: 540, top: 1000, width: 1, height: 1 }).raw().toBuffer();
+    expect(pixel[0]).toBeGreaterThan(220);
+    expect(pixel[1]).toBeLessThan(50);
+    await photos.render();
+    expect(photos.saveRenderedVersion.mock.calls[1]![3].manifestObjectKey).toBe(initial.manifestObjectKey);
+    bytes = await image("#1437ef");
+    await photos.render();
+    expect(photos.saveRenderedVersion.mock.calls[2]![3].manifestObjectKey).not.toBe(initial.manifestObjectKey);
+  });
+
+  it("does not write or silently fall back when a selected Brand photo is unavailable or invalid", async () => {
+    const draft = project();
+    draft.slides[1]!.imageAssetId = "photo";
+    for (const [source, message] of [
+      [async () => { throw new Error("storage detail"); }, /^Slide 2: The selected Brand photo is unavailable/],
+      [async () => ({ bytes: Buffer.from("not an image"), mimeType: "image/png" }), /^Slide 2: Editorial Cards needs/],
+    ] as const) {
+      const photo = fixture(draft, undefined, undefined, source);
+      await expect(photo.render()).rejects.toThrow(message);
+      expect(photo.putPrivateObject).not.toHaveBeenCalled();
+      expect(photo.saveRenderedVersion).not.toHaveBeenCalled();
+    }
   });
 
   it("does not use the editorial renderer for Classic projects", async () => {

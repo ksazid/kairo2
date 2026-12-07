@@ -67,7 +67,7 @@ export interface HomeMediaRepository {
   createGeneratedReady(value: StoredMediaAsset, readyAt: string): Promise<StoredMediaAsset>;
   getUploadingForCompletion(accountId: string, brandId: string, assetId: string): Promise<StoredMediaAsset | null>;
   markReady(asset: StoredMediaAsset, readyAt: string): Promise<StoredMediaAsset>;
-  listReady(accountId: string, brandId: string): Promise<StoredMediaAsset[]>;
+  listReady(accountId: string, brandId: string, ids?: string[]): Promise<StoredMediaAsset[]>;
   requireAssets(accountId: string, brandId: string, ids: string[]): Promise<HomeMediaReference[]>;
 }
 
@@ -185,14 +185,14 @@ export class PgHomeMediaRepository implements HomeMediaRepository {
     }
   }
 
-  async listReady(accountId: string, brandId: string) {
+  async listReady(accountId: string, brandId: string, ids?: string[]) {
     const result = await this.pool.query(
       `select a.*
          from media_assets a
          join workspace_memberships m on m.workspace_id=a.workspace_id and m.account_id=$1 and m.active=true
-        where a.brand_id=$2 and a.status='ready'
+        where a.brand_id=$2 and a.status='ready' and ($3::text[] is null or a.id=any($3::text[]))
         order by a.ready_at desc nulls last,a.created_at desc`,
-      [accountId, brandId],
+      [accountId, brandId, ids ?? null],
     );
     return result.rows.map(mapAsset);
   }
@@ -294,6 +294,51 @@ export class HomeMediaService {
 
   requireAssets(accountId: string, brandId: string, ids: string[]) {
     return this.repository.requireAssets(accountId, brandId, ids);
+  }
+
+  async requireCarouselPhoto(accountId: string, brandId: string, assetId: string) {
+    const id = identifier(assetId, "mediaAssetId");
+    const [photo] = await this.repository.requireAssets(accountId, brandId, [id]);
+    if (photo?.id !== id || photo.kind !== "image" || !IMAGE_MIME.has(photo.mimeType)) {
+      throw new DomainValidationError("Choose a JPEG, PNG or WebP photo from this Brand's media library.");
+    }
+  }
+
+  async readCarouselPhoto(accountId: string, brandId: string, assetId: string, workspaceId: string) {
+    const id = identifier(assetId, "mediaAssetId");
+    await this.requireCarouselPhoto(accountId, brandId, id);
+    const [photo] = await this.repository.listReady(accountId, brandId, [id]);
+    if (!photo || photo.id !== id || photo.brandId !== brandId || photo.workspaceId !== workspaceId ||
+        photo.objectKey !== privateMediaObjectKey(workspaceId, brandId, id) ||
+        !Number.isSafeInteger(photo.sizeBytes) || photo.sizeBytes < 1 || photo.sizeBytes > IMAGE_MAX_BYTES) {
+      throw new DomainValidationError("This slide photo is unavailable.");
+    }
+    const url = await this.deliverySigner.sign({ storageProvider: this.storageProvider, objectKey: photo.objectKey, expiresInSeconds: 120 });
+    const error = "This slide photo could not be read. Re-select a valid Brand photo.";
+    try {
+      const response = await this.fetcher(url, { redirect: "error", signal: AbortSignal.timeout(8000) });
+      const length = sizeFromHeaders(response.headers);
+      const contentType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+      if (!response.ok || !response.body || contentType !== photo.mimeType ||
+          (length !== undefined && length !== photo.sizeBytes)) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new Error(error);
+      }
+      const reader = response.body.getReader();
+      const bytes = new Uint8Array(photo.sizeBytes);
+      let offset = 0;
+      try {
+        for (;;) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          if (offset + chunk.value.byteLength > bytes.byteLength) throw new Error(error);
+          bytes.set(chunk.value, offset);
+          offset += chunk.value.byteLength;
+        }
+      } finally { await reader.cancel().catch(() => undefined); }
+      if (offset !== bytes.byteLength) throw new Error(error);
+      return { bytes, mimeType: photo.mimeType };
+    } catch { throw new DomainValidationError(error); }
   }
 
   async saveGeneratedImage(accountId: string, workspaceId: string, brandId: string, input: { name: string; mimeType: string; bytes: Uint8Array }) {

@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 
-type Slide = { id: string; headline: string; body: string; renderedUrl?: string; qualityFindings?: Array<{ message: string; severity: string }> };
+type Slide = { id: string; headline: string; body: string; imageAssetId?: string; renderedUrl?: string; qualityFindings?: Array<{ message: string; severity: string }> };
 type Review = { id: string; templateId?: string; assetVersion: number; renderVersionId: string; status: string; slides: Slide[]; qualitySummary: { errors: number; warnings: number; advisories: number } };
+type Photo = { id: string; name: string; kind: string; privateMedia?: boolean };
 type Delivery = { slides: Array<{ publicUrl?: string }> };
 
 export function CarouselStudio({ brandId, campaignId, assetId, onImages }: { brandId: string; campaignId: string; assetId: string; onImages?: (images: string[]) => void }) {
@@ -11,6 +12,10 @@ export function CarouselStudio({ brandId, campaignId, assetId, onImages }: { bra
   const [drafts, setDrafts] = useState<Record<string, { headline: string; body: string }>>({});
   const [newSlide, setNewSlide] = useState({ headline: "", body: "" });
   const [templateId, setTemplateId] = useState<"kairo-brand" | "kairo-editorial-v1">("kairo-brand");
+  const [photos, setPhotos] = useState<Photo[] | null>(null);
+  const [photoSlide, setPhotoSlide] = useState("");
+  const [photoChoice, setPhotoChoice] = useState("");
+  const [photoLoad, setPhotoLoad] = useState<"idle" | "loading" | "error">("idle");
   const [images, setImages] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -50,6 +55,19 @@ export function CarouselStudio({ brandId, campaignId, assetId, onImages }: { bra
     void load();
     return () => controller.abort();
   }, [brandId, campaignId, assetId, loadAttempt, onImages]);
+  async function openPhotos(slide: Slide) {
+    setPhotoSlide(slide.id);
+    setPhotoChoice(slide.imageAssetId ?? "");
+    setPhotoLoad("loading");
+    try {
+      const response = await fetch(`/api/content/media?${new URLSearchParams({ brandId, kind: "image" })}`, { cache: "no-store" });
+      if (!response.ok) throw new Error("Photos unavailable");
+      const data = await response.json() as { assets: Photo[] };
+      setPhotos(data.assets.filter(asset => asset.kind === "image" && asset.privateMedia === true));
+      setPhotoLoad("idle");
+    } catch { setPhotos(null); setPhotoLoad("error"); }
+  }
+
   async function run(action: string, fields: Record<string, unknown> = {}) {
     setBusy(true); setError(""); setNotice("");
     try {
@@ -70,6 +88,7 @@ export function CarouselStudio({ brandId, campaignId, assetId, onImages }: { bra
             return [slide.id, preserve ? draft : { headline: slide.headline, body: slide.body }];
           })));
         }
+        if (action === "photo") { setPhotoSlide(""); setPhotoChoice(""); }
         if (action === "add-slide") setNewSlide({ headline: "", body: "" });
         setImages([]); onImages?.([]);
       }
@@ -90,7 +109,7 @@ export function CarouselStudio({ brandId, campaignId, assetId, onImages }: { bra
         <legend>Carousel template</legend>
         <label style={{ display: "block" }}><input type="radio" name="carousel-template" checked={templateId === "kairo-brand"} onChange={() => setTemplateId("kairo-brand")} /> Classic (default)</label>
         <label style={{ display: "block" }}><input type="radio" name="carousel-template" checked={templateId === "kairo-editorial-v1"} onChange={() => setTemplateId("kairo-editorial-v1")} /> Editorial Cards</label>
-        <p>Editorial Cards uses larger type and numbered layouts in your Brand colors. It is for text-led slides and applies when there is no prior slide set.</p>
+        <p>Editorial Cards uses larger type and numbered layouts in your Brand colors. Add an optional photo from your Brand media after starting. This template applies when there is no prior slide set.</p>
         <button type="button" onClick={() => void run("bootstrap", templateId === "kairo-brand" ? {} : { templateId })}>Start carousel slides</button>
       </fieldset> : null
       : <>
@@ -101,6 +120,18 @@ export function CarouselStudio({ brandId, campaignId, assetId, onImages }: { bra
           <h3>Slide {index + 1}</h3>
           {images[index] ? <img src={images[index]} alt={`Rendered slide ${index + 1}`} style={{ width: "100%", aspectRatio: "4 / 5", objectFit: "contain" }}/> : null}
           {review.status !== "approved" ? <><label>Headline<input disabled={busy} aria-label={`Slide ${index + 1} headline`} value={drafts[slide.id]?.headline ?? slide.headline} onChange={event => setDrafts(current => ({ ...current, [slide.id]: { ...current[slide.id], headline: event.target.value, body: current[slide.id]?.body ?? slide.body } }))}/></label><label>Body<textarea disabled={busy} aria-label={`Slide ${index + 1} body`} value={drafts[slide.id]?.body ?? slide.body} onChange={event => setDrafts(current => ({ ...current, [slide.id]: { headline: current[slide.id]?.headline ?? slide.headline, body: event.target.value } }))}/></label><button type="button" disabled={busy || (drafts[slide.id]?.headline === slide.headline && drafts[slide.id]?.body === slide.body)} onClick={() => void run("edit", { slideId: slide.id, expectedAssetVersion: review.assetVersion, ...drafts[slide.id] })}>Save slide {index + 1}</button></> : null}
+          {review.templateId === "kairo-editorial-v1" && slide.imageAssetId ? <p>Photo attached</p> : null}
+          {review.templateId === "kairo-editorial-v1" && review.status !== "approved" ? <>
+            <button type="button" disabled={busy || hasPendingEdits || photoLoad === "loading"} onClick={() => void openPhotos(slide)}>{slide.imageAssetId ? "Change" : "Choose"} photo for slide {index + 1}</button>
+            {slide.imageAssetId ? <button type="button" disabled={busy || hasPendingEdits} onClick={() => void run("photo", { slideId: slide.id, imageAssetId: null, expectedAssetVersion: review.assetVersion })}>Remove photo from slide {index + 1}</button> : null}
+            {photoSlide === slide.id ? <fieldset disabled={busy}>
+              <legend>Brand photo for slide {index + 1}</legend>
+              {photoLoad === "loading" ? <p role="status">Loading Brand photos…</p> : photoLoad === "error" ? <p role="alert">Could not load Brand photos. Choose photo to retry.</p> : !photos?.length ? <p>No photos in this Brand’s media library yet.</p> :
+              <><label>Choose from Brand media<select value={photoChoice} onChange={(event) => setPhotoChoice(event.target.value)}><option value="">Select a photo</option>{photos.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+              <button type="button" disabled={hasPendingEdits || !photoChoice || photoChoice === slide.imageAssetId || !photos.some(item => item.id === photoChoice)} onClick={() => void run("photo", { slideId: slide.id, imageAssetId: photoChoice, expectedAssetVersion: review.assetVersion })}>Use photo for slide {index + 1}</button></>}
+              <button type="button" onClick={() => setPhotoSlide("")}>Cancel photo selection</button>
+            </fieldset> : null}
+          </> : null}
           {slide.qualityFindings?.map((finding, i) => <p key={i}>{finding.severity}: {finding.message}</p>)}
         </div>)}
       </div>

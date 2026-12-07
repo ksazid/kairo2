@@ -24,7 +24,7 @@ export async function GET(request: Request) {
       uploadsResponse.ok ? uploadsResponse.json() as Promise<Array<{ id: string; previewUrl: string }>> : Promise.resolve([]),
     ]);
     const previews = new Map(uploads.map((item) => [item.id, item.previewUrl]));
-    return NextResponse.json({ libraries, assets: assets.map((asset) => ({ ...asset, previewRef: previews.get(asset.id) ?? asset.previewRef })), uploadsAvailable: uploadsResponse.ok });
+    return NextResponse.json({ libraries, assets: assets.map((asset) => ({ ...asset, previewRef: previews.get(asset.id) ?? asset.previewRef, privateMedia: previews.has(asset.id) })), uploadsAvailable: uploadsResponse.ok });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Kairo could not load media." }, { status: 502 });
   }

@@ -25,6 +25,13 @@ async function proxy(request: Request, method: "GET" | "POST" | "PATCH") {
   }
   else if (action === "add-slide") { path += "/slides"; verb = "POST"; body = { expectedAssetVersion: payload.expectedAssetVersion, headline: payload.headline, body: payload.body }; }
   else if (action === "edit") { path += `/slides/${encodeURIComponent(String(slideId ?? ""))}/text`; verb = "PATCH"; body = { expectedAssetVersion: payload.expectedAssetVersion, headline: payload.headline, body: payload.body }; }
+  else if (action === "photo") {
+    const id = payload.imageAssetId;
+    if (typeof slideId !== "string" || !slideId || (id !== null && (typeof id !== "string" || !/^[a-zA-Z0-9._-]{1,200}$/.test(id)))) {
+      return NextResponse.json({ error: "Choose a photo from this Brand's media library." }, { status: 400 });
+    }
+    path += `/slides/${encodeURIComponent(slideId)}/image`; verb = "PATCH"; body = { expectedAssetVersion: payload.expectedAssetVersion, imageAssetId: id };
+  }
   else if (action === "render") { path = `/api/v1/brands/${encodeURIComponent(brandId as string)}/carousel-projects/${encodeURIComponent(String(projectId ?? ""))}/render`; verb = "POST"; body = { expectedAssetVersion: payload.expectedAssetVersion }; }
   else if (action === "delivery") { path = `/api/v1/brands/${encodeURIComponent(brandId as string)}/carousel-projects/${encodeURIComponent(String(projectId ?? ""))}/rendered-asset-versions/${encodeURIComponent(String(payload.versionId ?? ""))}/temporary-delivery`; verb = "POST"; body = {}; }
   else if (action === "approve") { path += "/approve"; verb = "POST"; body = { expectedAssetVersion: payload.expectedAssetVersion, renderVersionId: payload.renderVersionId }; }
