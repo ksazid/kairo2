@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { oidcAudience, oidcClient, oidcClientSecret, oidcConfiguration, oidcFailureDiagnostic } from "../../../lib/auth";
-import { encodeOidcTransaction, OIDC_TRANSACTION_COOKIE, OIDC_TRANSACTION_MAX_AGE_SECONDS, safeReturnTo } from "../../../lib/auth-session";
+import { encodeOidcTransaction, OIDC_TRANSACTION_COOKIE, OIDC_TRANSACTION_MAX_AGE_SECONDS } from "../../../lib/auth-session";
+import { authenticationRetry, safeSignInDestination } from "../../../lib/auth-retry";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
+  const returnTo = safeSignInDestination(request.nextUrl.searchParams.get("returnTo"));
   try {
     const oidc = oidcClient();
     const configuration = await oidcConfiguration();
@@ -19,7 +21,7 @@ export async function GET(request: NextRequest) {
       state,
     };
     const response = NextResponse.redirect(oidc.buildAuthorizationUrl(configuration, parameters));
-    response.cookies.set(OIDC_TRANSACTION_COOKIE, encodeOidcTransaction({ state, codeVerifier, returnTo: safeReturnTo(request.nextUrl.searchParams.get("returnTo")), createdAt: Date.now() }, oidcClientSecret()), {
+    response.cookies.set(OIDC_TRANSACTION_COOKIE, encodeOidcTransaction({ state, codeVerifier, returnTo, createdAt: Date.now() }, oidcClientSecret()), {
       httpOnly: true,
       secure: request.nextUrl.protocol === "https:",
       sameSite: "lax",
@@ -29,14 +31,6 @@ export async function GET(request: NextRequest) {
     return response;
   } catch {
     console.error("OIDC authentication failure", oidcFailureDiagnostic("login"));
-    return authFailure(request, "Authentication service is temporarily unavailable. Please try again.");
+    return authenticationRetry(request, "unavailable", returnTo);
   }
-}
-
-function authFailure(request: NextRequest, message: string) {
-  const target = new URL("/", request.url);
-  target.searchParams.set("authError", message);
-  const response = NextResponse.redirect(target);
-  response.cookies.set(OIDC_TRANSACTION_COOKIE, "", { httpOnly: true, secure: request.nextUrl.protocol === "https:", sameSite: "lax", path: "/auth", maxAge: 0 });
-  return response;
 }
