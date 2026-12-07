@@ -228,8 +228,10 @@ for (const width of [1360, 390]) {
     const controls = page.getByRole("region", { name: "Approval actions" });
     const opener = controls.getByRole("button", { name: "Publish now", exact: true });
     const ledger = async () => (await request.get(`${stubUrl}/__e2e/publish-state`)).json();
+    await expect(opener).toBeEnabled();
     await opener.focus();
-    await opener.press("Enter");
+    await expect(opener).toBeFocused();
+    await page.keyboard.press("Enter");
     const confirmation = page.getByRole("dialog", { name: "Publish now?" });
     const cancel = confirmation.getByRole("button", { name: "Cancel" });
     await expect(confirmation.getByText("AI workflows your team can use this week", { exact: true })).toBeVisible();
