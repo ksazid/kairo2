@@ -70,7 +70,7 @@ const tabs: Array<{ id: TabId; label: string }> = [
 
 const NO_EXCLUDED_TOPICS = "No excluded topics";
 
-export function BrandBrainClient({ brandId, activation, initialTab = "overview" }: { brandId?: string; activation?: BrandBrainRuntimeData; initialTab?: "overview" | "dna" }) {
+export function BrandBrainClient({ brandId, activation, initialTab = "overview", openSector = false, sectorReview = false }: { brandId?: string; activation?: BrandBrainRuntimeData; initialTab?: "overview" | "dna"; openSector?: boolean; sectorReview?: boolean }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [runtime, setRuntime] = useState<BrandBrainRuntimeData | undefined>(activation);
@@ -78,8 +78,10 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview" 
   const [topics, setTopics] = useState<DiscoveryTopic[]>(() => projectRuntimeTopics(activation));
   const [sources, setSources] = useState<BrandSourceUi[]>(() => projectRuntimeSources(activation));
   const [learnings, setLearnings] = useState<BrandLearningUi[]>(() => projectRuntimeLearnings(activation));
-  const [editingField, setEditingField] = useState<string | null>(null);
-  const [fieldDraft, setFieldDraft] = useState("");
+  const [editingField, setEditingField] = useState<string | null>(openSector ? "sector" : null);
+  const [fieldDraft, setFieldDraft] = useState(() => openSector ? editableValue(fields.find((field) => field.key === "sector")?.value) : "");
+  const [sectorSaved, setSectorSaved] = useState(false);
+  const [sectorError, setSectorError] = useState("");
   const [notice, setNotice] = useState(activation ? "Brand Brain loaded from live Brand intelligence." : "");
   const [saving, setSaving] = useState(false);
   const pending = reviewCount(fields);
@@ -102,7 +104,14 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview" 
 
   function startFieldEdit(field: BrandBrainField) {
     setEditingField(field.key);
-    setFieldDraft(field.value === "Not known yet" ? "" : field.value);
+    setFieldDraft(editableValue(field.value));
+    if (field.key === "sector") setSectorError("");
+  }
+
+  function cancelFieldEdit() {
+    setEditingField(null);
+    setFieldDraft("");
+    setSectorError("");
   }
 
   async function saveField(field: BrandBrainField) {
@@ -111,22 +120,26 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview" 
       return;
     }
     setSaving(true);
+    if (field.key === "sector") setSectorError("");
     try {
       const response = await fetch("/api/brain", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "edit-field", brandId, fieldKey: field.fieldKey, section: field.section, value: fieldDraft, ...(field.version ? { expectedVersion: field.version } : {}) }),
+        body: JSON.stringify({ action: "edit-field", brandId, fieldKey: field.fieldKey, section: field.section, value: fieldDraft, ...(field.version || (field.key === "sector" && sectorReview) ? { expectedVersion: field.version ?? 0 } : {}) }),
       });
       const body = await response.json() as BrandBrainRuntimeData & { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Kairo could not save this field.");
       applyRuntime(body);
       setEditingField(null);
       setFieldDraft("");
+      if (field.key === "sector" && sectorReview) setSectorSaved(body.sectorClassification?.status === "ready");
       setNotice(body.sectorClassification && body.sectorClassification.status !== "ready"
         ? `${field.label} saved. ${body.sectorClassification.reason}`
         : `${field.label} confirmed. Brand Intelligence and the Discovery Plan were recalculated.`);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Kairo could not save this field.");
+      const message = error instanceof Error ? error.message : "Kairo could not save this field.";
+      if (field.key === "sector") setSectorError(message);
+      else setNotice(message);
     } finally {
       setSaving(false);
     }
@@ -321,7 +334,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview" 
     {activeTab !== "sources" ? <p className="brand-sr-status" role="status" aria-live="polite">{notice}</p> : null}
 
     {activeTab === "overview" ? <OverviewPanel runtime={runtime} fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} cancelEdit={() => setEditingField(null)} reviewSuggestions={reviewSuggestions} brandId={brandId} saving={saving}/> : null}
-    {activeTab === "dna" ? <DnaPanel fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} confirmNoBoundaries={confirmNoBoundaries} cancelEdit={() => setEditingField(null)} saving={saving}/> : null}
+    {activeTab === "dna" ? <DnaPanel fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} confirmNoBoundaries={confirmNoBoundaries} cancelEdit={cancelFieldEdit} saving={saving} sectorError={sectorError} sectorReview={sectorReview} sectorSaved={sectorSaved} discoverHref={sectorSaved && readinessState.canRun && brandId ? `/discover?brand=${encodeURIComponent(brandId)}` : undefined}/> : null}
     {activeTab === "discovery" ? <DiscoveryPanel runtime={runtime} topics={topics} brandId={brandId} onEditTopic={editTopic} saving={saving}/> : null}
     {activeTab === "sources" ? <SourcesPanel runtime={runtime} sources={sources} onAddSource={addSource} onRefresh={refreshSource} onSetStatus={setSourceStatus} saving={saving} notice={notice} brandId={brandId}/> : null}
     {activeTab === "learning" ? <LearningPanel learnings={learnings} brandId={brandId}/> : null}
@@ -382,10 +395,10 @@ function OverviewPanel({ runtime, fields, editingField, fieldDraft, setFieldDraf
   </div>;
 }
 
-function DnaPanel({ fields, editingField, fieldDraft, setFieldDraft, startFieldEdit, saveField, confirmNoBoundaries, cancelEdit, saving }: { fields: BrandBrainField[]; editingField: string | null; fieldDraft: string; setFieldDraft: (value: string) => void; startFieldEdit: (field: BrandBrainField) => void; saveField: (field: BrandBrainField) => void; confirmNoBoundaries: (field: BrandBrainField) => void; cancelEdit: () => void; saving: boolean }) {
-  return <div id="brand-panel-dna" role="tabpanel" aria-labelledby="brand-tab-dna" className="brand-section-panel">
+function DnaPanel({ fields, editingField, fieldDraft, setFieldDraft, startFieldEdit, saveField, confirmNoBoundaries, cancelEdit, saving, sectorError, sectorReview, sectorSaved, discoverHref }: { fields: BrandBrainField[]; editingField: string | null; fieldDraft: string; setFieldDraft: (value: string) => void; startFieldEdit: (field: BrandBrainField) => void; saveField: (field: BrandBrainField) => void; confirmNoBoundaries: (field: BrandBrainField) => void; cancelEdit: () => void; saving: boolean; sectorError: string; sectorReview: boolean; sectorSaved: boolean; discoverHref?: string }) {
+  return <div id="brand-panel-dna" role="tabpanel" aria-labelledby="brand-tab-dna" className={`brand-section-panel${sectorReview ? " is-sector-review" : ""}`}>
     <header className="brand-section-header"><div><span><Brain aria-hidden="true"/>Editable Brand model</span><h2>Brand DNA</h2><p>Click any value to correct or confirm what Kairo uses for recommendations and creation.</p></div><div className="brand-legend"><span><i className="confirmed"/>Confirmed</span><span><i className="suggested"/>AI suggested</span><span><i className="review"/>Needs review</span></div></header>
-    <div className="brand-field-table" role="list"><div className="brand-field-head" aria-hidden="true"><span>Brand context</span><span>Source / evidence</span><span>Status</span><span>Edit</span></div>{fields.map((field) => <BrandFieldRow key={field.key} field={field} editing={editingField === field.key} draft={editingField === field.key ? fieldDraft : field.value} setDraft={setFieldDraft} onEdit={() => startFieldEdit(field)} onSave={() => saveField(field)} onConfirmNone={field.key === "boundaries" && field.state !== "confirmed" ? () => confirmNoBoundaries(field) : undefined} onCancel={cancelEdit} saving={saving}/>)}</div>
+    <div className="brand-field-table" role="list"><div className="brand-field-head" aria-hidden="true"><span>Brand context</span><span>Source / evidence</span><span>Status</span><span>Edit</span></div>{fields.map((field) => <BrandFieldRow key={field.key} field={field} editing={editingField === field.key} draft={editingField === field.key ? fieldDraft : field.value} setDraft={setFieldDraft} onEdit={() => startFieldEdit(field)} onSave={() => saveField(field)} onConfirmNone={field.key === "boundaries" && field.state !== "confirmed" ? () => confirmNoBoundaries(field) : undefined} onCancel={cancelEdit} saving={saving} sectorError={field.key === "sector" ? sectorError : undefined} sectorReview={field.key === "sector" && sectorReview} sectorSaved={field.key === "sector" && sectorSaved} discoverHref={field.key === "sector" ? discoverHref : undefined}/>)}</div>
   </div>;
 }
 
@@ -478,8 +491,44 @@ function FieldReviewRow({ field, expanded, draft, setDraft, onEdit, onSave, onCa
   return <section className={`brand-review-row ${expanded ? "is-expanded" : ""}`}><header><span><UserRound aria-hidden="true"/><span><strong>{field.label}</strong><small>{field.description}</small></span></span><StateLabel state={field.state}/>{expanded ? <ChevronDown aria-hidden="true"/> : <button type="button" onClick={onEdit} aria-label={`Edit ${field.label}`}><ChevronRight aria-hidden="true"/></button>}</header>{expanded ? <div className="brand-inline-editor"><label htmlFor={`overview-${field.key}`}>{field.description}</label><textarea id={`overview-${field.key}`} value={draft} onChange={(event) => setFieldDraftOrNoop(setDraft, event.target.value)} rows={3}/><div className="brand-evidence"><small>Evidence</small><span>{field.evidence.map((item) => <i key={item}>{item}</i>)}</span><p>{field.origin ? `${originLabel(field.origin)} · ${confidenceLabel(field.confidence)}` : "Evidence unavailable"}</p></div><div className="brand-editor-actions"><button type="button" onClick={onSave} disabled={saving}>{saving ? "Saving…" : "Save & confirm"}</button><button type="button" onClick={onCancel} disabled={saving}>Cancel</button></div></div> : <p>{field.value}</p>}</section>;
 }
 
-function BrandFieldRow({ field, editing, draft, setDraft, onEdit, onSave, onConfirmNone, onCancel, saving }: { field: BrandBrainField; editing: boolean; draft: string; setDraft: (value: string) => void; onEdit: () => void; onSave: () => void; onConfirmNone?: () => void; onCancel: () => void; saving: boolean }) {
-  return <div className={`brand-field-row ${editing ? "is-editing" : ""}`} role="listitem"><div className="brand-field-value"><span><strong>{field.label}</strong><small>{field.description}</small></span>{editing ? field.key === "sector" ? <select aria-label="Edit Brand sector" value={draft} onChange={(event) => setDraft(event.target.value)}><option value="">Choose a sector</option>{BRAND_SECTOR_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <textarea aria-label={`Edit ${field.label}`} value={draft} onChange={(event) => setDraft(event.target.value)} rows={2}/> : <p>{field.key === "sector" ? brandSectorLabel(field.value) : field.value}</p>}</div><div className="brand-field-evidence">{field.evidence.map((item) => <span key={item}>{item}</span>)}</div><StateLabel state={field.state}/><div className="brand-field-actions">{editing ? <><button className="save" type="button" onClick={onSave} disabled={saving}><Check aria-hidden="true"/>{saving ? "Saving…" : "Save"}</button><button type="button" onClick={onCancel} disabled={saving}><X aria-hidden="true"/>Cancel</button></> : <>{onConfirmNone ? <button className="save" type="button" onClick={onConfirmNone} disabled={saving}><Check aria-hidden="true"/>Confirm none</button> : null}<button type="button" onClick={onEdit} aria-label={`Edit ${field.label}`}><Pencil aria-hidden="true"/></button></>}</div></div>;
+function editableValue(value?: string) {
+  return value === "Not known yet" ? "" : value ?? "";
+}
+
+function BrandFieldRow({ field, editing, draft, setDraft, onEdit, onSave, onConfirmNone, onCancel, saving, sectorError, sectorReview, sectorSaved, discoverHref }: { field: BrandBrainField; editing: boolean; draft: string; setDraft: (value: string) => void; onEdit: () => void; onSave: () => void; onConfirmNone?: () => void; onCancel: () => void; saving: boolean; sectorError?: string; sectorReview?: boolean; sectorSaved?: boolean; discoverHref?: string }) {
+  const selectorRef = useRef<HTMLSelectElement>(null);
+  const editRef = useRef<HTMLButtonElement>(null);
+  const discoverRef = useRef<HTMLAnchorElement>(null);
+  const wasEditing = useRef(false);
+  const sector = field.key === "sector";
+  useEffect(() => {
+    if (!sector) return;
+    if (editing) selectorRef.current?.focus();
+    else if (wasEditing.current) (discoverRef.current ?? editRef.current)?.focus();
+    wasEditing.current = editing;
+  }, [editing, sector]);
+
+  return <div className={`brand-field-row ${editing ? "is-editing" : ""}`} role="listitem">
+    <div className="brand-field-value">
+      <span><strong>{field.label}</strong><small>{field.description}</small></span>
+      {editing ? sector
+        ? <select ref={selectorRef} aria-label="Edit Brand sector" value={draft} onChange={(event) => setDraft(event.target.value)}><option value="">Choose a sector</option>{BRAND_SECTOR_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+        : <textarea aria-label={`Edit ${field.label}`} value={draft} onChange={(event) => setDraft(event.target.value)} rows={2}/>
+        : <p>{sector ? brandSectorLabel(field.value) : field.value}</p>}
+      {sectorError && editing ? <p role="alert">{sectorError}</p> : null}
+      {sectorSaved && !editing ? <p>Sector confirmed.{discoverHref ? "" : " Review the remaining requirements before finding ideas."}</p> : null}
+    </div>
+    <div className="brand-field-evidence">{field.evidence.map((item) => <span key={item}>{item}</span>)}</div>
+    <StateLabel state={field.state}/>
+    <div className="brand-field-actions">{editing ? <>
+      <button className="save" type="button" onClick={onSave} disabled={saving || (sector && !draft)}><Check aria-hidden="true"/>{saving ? "Saving…" : sectorReview ? "Confirm sector" : "Save"}</button>
+      <button type="button" onClick={onCancel} disabled={saving}><X aria-hidden="true"/>Cancel</button>
+    </> : <>
+      {onConfirmNone ? <button className="save" type="button" onClick={onConfirmNone} disabled={saving}><Check aria-hidden="true"/>Confirm none</button> : null}
+      {discoverHref ? <Link className="brand-text-button" ref={discoverRef} href={discoverHref}>Find ideas <ArrowRight aria-hidden="true"/></Link> : null}
+      <button ref={editRef} type="button" onClick={onEdit} aria-label={`Edit ${field.label}`}><Pencil aria-hidden="true"/></button>
+    </>}</div>
+  </div>;
 }
 
 function TopicRow({ topic, index, onEdit, saving }: { topic: DiscoveryTopic; index: number; onEdit: () => void; saving: boolean }) {
