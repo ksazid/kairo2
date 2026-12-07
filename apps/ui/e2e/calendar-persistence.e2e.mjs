@@ -190,3 +190,21 @@ test("Calendar drawer traps keyboard focus, closes with Escape and returns to it
   await expect(open).toBeFocused();
   expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
 });
+
+test.describe("Calendar time controls before client startup", () => {
+  test.use({ javaScriptEnabled: false });
+  test("the cancelled activity and Week time-slot controls are not initially actionable", async ({ page, request }) => {
+    await approveFixture(request);
+    const scheduledFor = firstDate + "T12:30:00.000Z";
+    expect((await request.post(publishAsset + "/schedule", {
+      data: { expectedVersion: 1, contentType: "image", scheduledFor },
+    })).ok()).toBe(true);
+    expect((await request.post(stub + "/publish-commands/command-ai/cancel", {
+      data: { expectedScheduledFor: scheduledFor },
+    })).ok()).toBe(true);
+    await page.goto("/calendar?brand=brand-1");
+    const activity = page.getByRole("region", { name: "Publishing activity", exact: true });
+    await expect(activity.getByRole("button", { name: new RegExp(topic) })).toBeDisabled();
+    await expect(page.getByTestId("calendar-week-view").getByRole("button", { name: /^Schedule at / }).first()).toBeDisabled();
+  });
+});
