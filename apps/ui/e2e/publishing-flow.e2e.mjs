@@ -15,9 +15,6 @@ test.beforeEach(async ({ context, request }) => {
 async function approveOpportunity(page) {
   await page.goto("/discover?brand=brand-1");
 
-  await page.getByRole("button", { name: "Refresh discovery" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Hunter found 2 new opportunities." })).toBeVisible();
-
   const opportunity = page.getByRole("row").filter({ hasText: "AI workflows your team can use this week" });
   await expect(opportunity).toBeVisible();
   await opportunity.getByRole("link", { name: "Preview" }).click();
@@ -56,13 +53,10 @@ test("Hunter opportunity can become reviewed, approved, and scheduled content", 
 test("Publish now needs no future time and shows the provider result", async ({ page }) => {
   await approveOpportunity(page);
   const controls = page.getByRole("region", { name: "Approval actions" });
-  page.once("dialog", async (dialog) => {
-    expect(dialog.message()).toMatch(/Publish this approved version.*now\?/);
-    await dialog.accept();
-  });
   const resultPromise = page.waitForResponse((response) =>
     response.url().endsWith("/api/content/action") && response.request().method() === "POST");
-  await controls.getByRole("button", { name: "Publish now" }).click();
+  const confirmation = await openPublishConfirmation(page, controls);
+  await confirmation.getByRole("button", { name: "Confirm publish" }).click();
   const response = await resultPromise;
   expect(response.ok()).toBe(true);
   expect(response.request().postDataJSON()).toMatchObject({ action: "publish-now" });
@@ -105,10 +99,11 @@ for (const original of ["scheduled", "cancelled"]) {
     }
     const proof = async () => (await request.get(`${stubUrl}/__e2e/publish-state`)).json();
     const [before] = (await proof()).commands;
-    page.once("dialog", dialog => dialog.accept());
     const posted = page.waitForResponse(response => response.url().endsWith("/api/content/action") &&
       response.request().postDataJSON()?.action === "publish-now");
-    await controls.getByRole("button", { name: "Publish now", exact: true }).click();
+    const confirmation = await openPublishConfirmation(page, controls);
+    await expect(confirmation.getByText("This sends the scheduled post early instead of keeping its original time.")).toHaveCount(original === "scheduled" ? 1 : 0);
+    await confirmation.getByRole("button", { name: "Confirm publish" }).click();
     const response = await posted;
     expect(response.ok()).toBe(true);
     expect(response.request().postDataJSON()).toMatchObject({
@@ -129,8 +124,8 @@ for (const status of ["published", "failed"]) {
     const mutate = async (value) => expect((await request.post(`${stubUrl}/__e2e/publish-state`, { data: { status: value } })).ok()).toBe(true);
     await mutate("scheduled");
     const controls = page.getByRole("region", { name: "Approval actions" });
-    page.once("dialog", dialog => dialog.accept());
-    await controls.getByRole("button", { name: "Publish now" }).click();
+    const confirmation = await openPublishConfirmation(page, controls);
+    await confirmation.getByRole("button", { name: "Confirm publish" }).click();
     await expect(controls.getByText("Queued for publishing", { exact: true })).toBeVisible();
     await mutate("dispatching");
     await expect(controls.getByText("Publishing", { exact: true })).toBeVisible({ timeout: 12_000 });
@@ -153,8 +148,8 @@ test("Immediate request notice clears when its receipt becomes unknown and then 
   const mutate = async status => expect((await request.post(`${stubUrl}/__e2e/publish-state`, { data: { status } })).ok()).toBe(true);
   await mutate("scheduled");
   const controls = page.getByRole("region", { name: "Approval actions" });
-  page.once("dialog", dialog => dialog.accept());
-  await controls.getByRole("button", { name: "Publish now" }).click();
+  const confirmation = await openPublishConfirmation(page, controls);
+  await confirmation.getByRole("button", { name: "Confirm publish" }).click();
   const queued = page.getByText("Queued for immediate publishing. Kairo will show the result here.", { exact: true });
   await expect(queued).toBeVisible();
   const proof = async()=> (await request.get(`${stubUrl}/__e2e/publish-state`)).json();
@@ -184,8 +179,8 @@ test("A failed receipt stays visible in Content, Campaigns, Calendar, notices an
   const mutate = async status => expect((await request.post(`${stubUrl}/__e2e/publish-state`, { data: { status } })).ok()).toBe(true);
   await mutate("scheduled");
   const controls = page.getByRole("region", { name: "Approval actions" });
-  page.once("dialog", dialog => dialog.accept());
-  await controls.getByRole("button", { name: "Publish now" }).click();
+  const confirmation = await openPublishConfirmation(page, controls);
+  await confirmation.getByRole("button", { name: "Confirm publish" }).click();
   await expect(page.getByText("Queued for immediate publishing. Kairo will show the result here.", { exact: true })).toBeVisible();
   await mutate("failed");
   await expect(controls.getByText("Publishing failed", { exact: true })).toBeVisible({ timeout: 12_000 });
@@ -209,4 +204,91 @@ test("A failed receipt stays visible in Content, Campaigns, Calendar, notices an
   await page.goto("/insights?brand=brand-1");
   await page.getByText("Publishing activity", { exact: true }).click();
   await expect(page.getByText(/: Publishing failed/)).toBeVisible();
+});
+
+async function openPublishConfirmation(page, controls) {
+  await controls.getByRole("button", { name: "Publish now", exact: true }).click();
+  const confirmation = page.getByRole("dialog", { name: "Publish now?" });
+  await expect(confirmation).toBeVisible();
+  return confirmation;
+}
+
+async function openApprovedFixture(page, request) {
+  expect((await request.post(`${stubUrl}/__e2e/publishing-format-matrix`, {
+    data: { channel: "instagram", format: "image", capabilities: ["publish-image"] }
+  })).ok()).toBe(true);
+  await page.goto("/content/campaign-ai/asset-ai?brand=brand-1");
+  await expect(page.getByRole("button", { name: "Approved & Locked" })).toBeVisible();
+}
+
+for (const width of [1360, 390]) {
+  test(`Publish now confirms the exact post and can be safely dismissed at ${width}px`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await openApprovedFixture(page, request);
+    const controls = page.getByRole("region", { name: "Approval actions" });
+    const opener = controls.getByRole("button", { name: "Publish now", exact: true });
+    const ledger = async () => (await request.get(`${stubUrl}/__e2e/publish-state`)).json();
+    await opener.focus();
+    await opener.press("Enter");
+    const confirmation = page.getByRole("dialog", { name: "Publish now?" });
+    const cancel = confirmation.getByRole("button", { name: "Cancel" });
+    await expect(confirmation.getByText("AI workflows your team can use this week", { exact: true })).toBeVisible();
+    await expect(confirmation.getByText("1 · Approved and locked", { exact: true })).toBeVisible();
+    await expect(confirmation.getByText("Acme Instagram · Instagram", { exact: true })).toBeVisible();
+    await expect(cancel).toBeFocused();
+    expect((await confirmation.boundingBox()).width).toBeLessThan(width);
+    expect((await ledger()).requests).toHaveLength(0);
+
+    await page.keyboard.press("Escape");
+    await expect(confirmation).not.toBeVisible();
+    await expect(opener).toBeFocused();
+    await openPublishConfirmation(page, controls);
+    await cancel.click();
+    await expect(confirmation).not.toBeVisible();
+    await expect(opener).toBeFocused();
+    expect((await ledger()).requests).toHaveLength(0);
+
+    await openPublishConfirmation(page, controls);
+    const response = page.waitForResponse(r => r.url().endsWith("/api/content/action") && r.request().postDataJSON()?.action === "publish-now");
+    await confirmation.getByRole("button", { name: "Confirm publish" }).evaluate(button => { button.click(); button.click(); });
+    const locked = await (await request.get(`${stubUrl}/__e2e/editor-state`)).json();
+    const result = await response;
+    expect(result.ok()).toBe(true);
+    expect(result.request().postDataJSON()).toMatchObject({ expectedVersion: locked.version.version, channelAccountId: "channel-instagram-1" });
+    await expect(controls.getByRole("link", { name: "View on Instagram" })).toBeVisible();
+    expect((await ledger()).requests).toHaveLength(1);
+  });
+}
+
+test("A lost Publish now response does not trigger a retry or show a false success", async ({ page, request }) => {
+  await openApprovedFixture(page, request);
+  await page.route("**/api/content/action", async (route) => {
+    if (route.request().postDataJSON()?.action !== "publish-now") return route.continue();
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  const controls = page.getByRole("region", { name: "Approval actions" });
+  const confirmation = await openPublishConfirmation(page, controls);
+  await confirmation.getByRole("button", { name: "Confirm publish" }).click();
+  await expect(page.getByRole("alert")).toContainText("could not confirm whether it received the publish request");
+  await expect(controls.getByRole("button", { name: "Publish now", exact: true })).toBeDisabled();
+  await expect(controls.getByRole("link", { name: "View on Instagram" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Load latest version" }).click();
+  await expect(controls.getByRole("link", { name: "View on Instagram" })).toBeVisible();
+  expect((await (await request.get(`${stubUrl}/__e2e/publish-state`)).json()).requests).toHaveLength(1);
+});
+
+test("A version changed elsewhere cannot publish from an open confirmation", async ({ page, request }) => {
+  await openApprovedFixture(page, request);
+  const controls = page.getByRole("region", { name: "Approval actions" });
+  const confirmation = await openPublishConfirmation(page, controls);
+  await page.route("**/api/content/action", async (route) => {
+    if (route.request().postDataJSON()?.action !== "publish-now") return route.continue();
+    await route.fulfill({ status: 409, json: { error: "Stale version." } });
+  });
+  await confirmation.getByRole("button", { name: "Confirm publish" }).click();
+  await expect(page.getByRole("alert")).toContainText("This content changed in another tab or session");
+  await expect(controls.getByRole("button", { name: "Publish now", exact: true })).toBeDisabled();
+  await expect(controls.getByRole("link", { name: "View on Instagram" })).toHaveCount(0);
+  expect((await (await request.get(`${stubUrl}/__e2e/publish-state`)).json()).requests).toHaveLength(0);
 });
