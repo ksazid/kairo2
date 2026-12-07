@@ -161,7 +161,6 @@ export type CreatedBrand = {
   id: string;
   name: string;
   workspaceId: string;
-  runtime?: string;
   enrichmentIncomplete?: true;
 };
 
@@ -269,8 +268,9 @@ export async function createBrand(input: { brandName: string; publicSourceUrl: s
       body: JSON.stringify({ publicReferenceUrl: input.publicSourceUrl }),
     });
     if (!bootstrapResponse.ok) return { ...brand, enrichmentIncomplete: true };
-    const runtime = bootstrapResponse.headers.get("x-kairo-runtime") ?? undefined;
-    return { ...brand, ...(runtime ? { runtime } : {}) };
+    const result = await bootstrapResponse.json() as { generatorStatus?: string; sourceIds?: string[] };
+    return result.generatorStatus === "generated" && Array.isArray(result.sourceIds) && result.sourceIds.length > 0
+      ? brand : { ...brand, enrichmentIncomplete: true };
   } catch {
     return { ...brand, enrichmentIncomplete: true };
   }

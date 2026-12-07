@@ -70,7 +70,7 @@ const tabs: Array<{ id: TabId; label: string }> = [
 
 const NO_EXCLUDED_TOPICS = "No excluded topics";
 
-export function BrandBrainClient({ brandId, activation, initialTab = "overview", openSector = false, sectorReview = false }: { brandId?: string; activation?: BrandBrainRuntimeData; initialTab?: "overview" | "dna"; openSector?: boolean; sectorReview?: boolean }) {
+export function BrandBrainClient({ brandId, activation, initialTab = "overview", openSector = false, sectorReview = false, sourceRecovery }: { brandId?: string; activation?: BrandBrainRuntimeData; initialTab?: "overview" | "dna" | "sources"; openSector?: boolean; sectorReview?: boolean; sourceRecovery?: string }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [runtime, setRuntime] = useState<BrandBrainRuntimeData | undefined>(activation);
@@ -336,7 +336,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
     {activeTab === "overview" ? <OverviewPanel runtime={runtime} fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} cancelEdit={() => setEditingField(null)} reviewSuggestions={reviewSuggestions} brandId={brandId} saving={saving}/> : null}
     {activeTab === "dna" ? <DnaPanel fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} confirmNoBoundaries={confirmNoBoundaries} cancelEdit={cancelFieldEdit} saving={saving} sectorError={sectorError} sectorReview={sectorReview} sectorSaved={sectorSaved} discoverHref={sectorSaved && readinessState.canRun && brandId ? `/discover?brand=${encodeURIComponent(brandId)}` : undefined}/> : null}
     {activeTab === "discovery" ? <DiscoveryPanel runtime={runtime} topics={topics} brandId={brandId} onEditTopic={editTopic} saving={saving}/> : null}
-    {activeTab === "sources" ? <SourcesPanel runtime={runtime} sources={sources} onAddSource={addSource} onRefresh={refreshSource} onSetStatus={setSourceStatus} saving={saving} notice={notice} brandId={brandId}/> : null}
+    {activeTab === "sources" ? <SourcesPanel runtime={runtime} sources={sources} onAddSource={addSource} onRefresh={refreshSource} onSetStatus={setSourceStatus} saving={saving} notice={notice} brandId={brandId} recoveryUrl={sourceRecovery}/> : null}
     {activeTab === "learning" ? <LearningPanel learnings={learnings} brandId={brandId}/> : null}
   </section>;
 }
@@ -424,12 +424,13 @@ function DiscoveryPanel({ runtime, topics, brandId, onEditTopic, saving }: { run
   </div>;
 }
 
-function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, saving, notice, brandId }: {
+function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, saving, notice, brandId, recoveryUrl }: {
   runtime?: BrandBrainRuntimeData; sources: BrandSourceUi[]; onAddSource: (url: string) => Promise<string | undefined>;
-  onRefresh: (source: BrandSourceUi) => void; onSetStatus: (source: BrandSourceUi) => void; saving: boolean; notice: string; brandId?: string;
+  onRefresh: (source: BrandSourceUi) => void; onSetStatus: (source: BrandSourceUi) => void; saving: boolean; notice: string; brandId?: string; recoveryUrl?: string;
 }) {
-  const [adding, setAdding] = useState(false);
-  const [url, setUrl] = useState("");
+  const pendingRecovery = recoveryUrl && !sources.some(source => source.sourceUrl === recoveryUrl) ? recoveryUrl : undefined;
+  const [adding, setAdding] = useState(Boolean(pendingRecovery));
+  const [url, setUrl] = useState(pendingRecovery ?? "");
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -437,7 +438,7 @@ function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, s
 
   function closeForm() {
     setAdding(false);
-    setUrl("");
+    setUrl(pendingRecovery ?? "");
     setError("");
     requestAnimationFrame(() => addButton.current?.focus());
   }

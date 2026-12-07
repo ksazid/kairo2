@@ -37,14 +37,14 @@ test("authenticated core journey stays inside Kairo and uses real page routing",
 test("website onboarding creates a Brand and lands in Brand Brain", async ({ page }) => {
   await page.goto("/brands/new");
 
-  await expect(page.getByRole("heading", { name: "Build a Brand Brain in Kairo v2." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Add your brand" })).toBeVisible();
   await page.getByLabel("Brand name", { exact: true }).fill("Dukeman");
   await page.getByLabel("Public website or profile URL").fill("https://www.instagram.com/_dukeman390/");
-  await page.getByRole("button", { name: "Analyse website and build Brand Brain" }).click();
+  await page.getByRole("button", { name: "Add brand" }).click();
 
-  await expect(page).toHaveURL(/\/brand\?brand=brand-\d+&setup=created&runtime=e2e-stub/);
+  await expect(page).toHaveURL(/\/brand\?brand=brand-\d+&setup=created/);
   await expect(page.getByRole("heading", { name: "Brand Brain", exact: true })).toBeVisible();
-  await expect(page.getByText("Brand Brain loaded from live Brand intelligence.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Brand setup result" })).toContainText("Dukeman was added.");
   await expect(page.getByRole("button", { name: /Dukeman/ })).toBeVisible();
 });
 

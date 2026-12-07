@@ -1,4 +1,4 @@
-import type { BrandBrainBuildResponse, KnowledgeSourceDto } from "@kairo/contracts";
+import type { BrandDto, BrandBrainBuildResponse, KnowledgeSourceDto } from "@kairo/contracts";
 import { cookies } from "next/headers";
 import { getHomeData } from "./api";
 import type { BrandBrainRuntimeData } from "./brand-brain-runtime";
@@ -9,6 +9,7 @@ export interface BrandBrainPageData {
   authenticated: boolean;
   brandId?: string;
   brandName: string;
+  publicSourceUrl?: string;
   activation?: BrandBrainRuntimeData;
 }
 
@@ -31,11 +32,25 @@ async function bodyOrError<T>(response: Response, fallback: string): Promise<T> 
   return response.json() as Promise<T>;
 }
 
-export async function getBrandBrainData(requestedBrandId?: string): Promise<BrandBrainPageData> {
+export async function getBrandBrainData(requestedBrandId?: string, includeRecoveryLink = false): Promise<BrandBrainPageData> {
   const identity = await getHomeData(requestedBrandId);
   if (!identity.authenticated || !identity.brandId) return { authenticated: identity.authenticated, brandName: identity.brandName };
-  const activation = await readBrandDiscoveryActivation(identity.authenticated, identity.brandId);
-  return { authenticated: identity.authenticated, brandId: identity.brandId, brandName: identity.brandName, activation };
+  const [activation, publicSourceUrl] = await Promise.all([
+    readBrandDiscoveryActivation(identity.authenticated, identity.brandId),
+    includeRecoveryLink && requestedBrandId === identity.brandId ? readBrandRecoveryLink(identity.brandId) : undefined,
+  ]);
+  return { authenticated: identity.authenticated, brandId: identity.brandId, brandName: identity.brandName, publicSourceUrl, activation };
+}
+
+async function readBrandRecoveryLink(brandId: string): Promise<string | undefined> {
+  const token = await accessToken();
+  if (!token) return undefined;
+  try {
+    const response = await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}`, { signal: AbortSignal.timeout(5_000) });
+    if (!response.ok) return undefined;
+    const brand = await response.json() as BrandDto;
+    return brand.id === brandId && typeof brand.publicSourceUrl === "string" ? brand.publicSourceUrl : undefined;
+  } catch { return undefined; }
 }
 
 export async function readBrandDiscoveryActivation(authenticated: boolean, brandId?: string) {
