@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ExternalIdentity } from "@kairo/contracts";
+import { DiscoveryService } from "@kairo/domain/discovery-service";
+import { MemoryDiscoveryRepository } from "./discovery-store";
 import type {
   CompleteHunterRunInput,
   FailHunterRunInput,
@@ -95,6 +97,7 @@ describe("Hunter run records", () => {
     const response = await app.inject({ method: "POST", url: `/api/v1/brands/${brand.id}/recommendations`, headers: auth });
     expect(response.statusCode).toBe(200);
     expect(runs.records).toHaveLength(1);
+    expect(response.json()).toMatchObject({ hunterRunId: runs.records[0]!.runId });
     expect(runs.records[0]).toMatchObject({ status: "succeeded", trigger: "manual", evidenceCount: 9, candidateCount: 4, opportunityCount: 2, degradedSources: ["youtube"] });
     const [snapshotVersion, planVersion] = captured[0]!.brand.contextVersion.split("|");
     expect(runs.records[0]!.snapshotVersion).toBe(snapshotVersion);
@@ -142,6 +145,48 @@ describe("Hunter run records", () => {
     expect(runs.records[0]).toMatchObject({ status: "failed", failureCode: "provider_failure", failureMessage: "provider orchestration failed" });
     expect(runs.records[0]!.completedAt).toBeTruthy();
     expect(runs.records[0]!.durationMs).toBeGreaterThanOrEqual(0);
+    await app.close();
+  });
+});
+
+describe("weekly Instagram planning preview", () => {
+  it("uses the requested brand's exact run; does not start research, include old ideas, or produce a draft", async () => {
+    const store = new MemoryKairoRepository();
+    const { brand, account } = await readyBrand(store);
+    const runs = new MemoryRuns();
+    const discovery = new DiscoveryService(new MemoryDiscoveryRepository(store));
+    const list = vi.spyOn(discovery, "list").mockResolvedValue([]);
+    const run = await runs.start(account.id, {
+      brandId: brand.id, workspaceId: brand.workspaceId, trigger: "manual",
+      snapshotVersion: "snapshot-1", planVersion: "plan-1", startedAt: "2026-01-01T10:00:00Z",
+    });
+    const runner = { runForAuthorizedBrand: vi.fn() };
+    const app = buildApp({ store, identityVerifier: new Verifier() });
+    registerHunterRecommendationRoutes(app, { store, identityVerifier: new Verifier(), discovery, runner, hunterRunStore: runs });
+    const url = `/api/v1/brands/${brand.id}/hunter-runs/${run.runId}/weekly-instagram-topics`;
+
+    const running = await app.inject({ url, headers: auth });
+    expect(running.statusCode).toBe(200);
+    expect(running.headers["cache-control"]).toBe("private, no-store");
+    expect(running.json()).toMatchObject({ runId: run.runId, state: "research-running", topics: [] });
+    expect(list).not.toHaveBeenCalled();
+
+    await runs.complete(account.id, run.runId, {
+      completedAt: "2026-01-01T10:00:01Z", durationMs: 1000, evidenceCount: 2, candidateCount: 2,
+      opportunityCount: 2, sourcesScanned: ["fixture"], degradedSources: [],
+    });
+    await runs.start(account.id, {
+      brandId: brand.id, workspaceId: brand.workspaceId, trigger: "scheduled",
+      snapshotVersion: "snapshot-2", planVersion: "plan-2", startedAt: "2026-01-01T10:00:02Z",
+    });
+    const exact = await app.inject({ url, headers: auth });
+    expect(exact.statusCode).toBe(200);
+    expect(exact.json()).toMatchObject({ runId: run.runId, state: "no-eligible-topics", topics: [] });
+    expect(list).toHaveBeenCalledExactlyOnceWith(account.id, brand.id);
+    expect((await app.inject({ url: url.replace(run.runId, "missing"), headers: auth })).statusCode).toBe(404);
+    expect((await app.inject({ url, headers: { authorization: "Bearer test:other" } })).statusCode).toBe(404);
+    expect((await app.inject({ url })).statusCode).toBe(401);
+    expect(runner.runForAuthorizedBrand).not.toHaveBeenCalled();
     await app.close();
   });
 });

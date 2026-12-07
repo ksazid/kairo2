@@ -11,6 +11,7 @@ import {
 } from "@kairo/domain/brand-discovery-plan";
 import { projectBrandIntelligenceSnapshot, type BrandIntelligenceSnapshot } from "@kairo/domain/brand-intelligence-snapshot";
 import type { HunterRunRepository } from "@kairo/domain/hunter-run-record";
+import { selectWeeklyInstagramTopics } from "@kairo/domain/weekly-instagram-topics";
 import { projectBrandIntelligenceProfile, type BrandIntelligenceProfile } from "@kairo/domain/source-policy";
 import { selectSectorIntelligencePack } from "@kairo/domain/sector-packs";
 import type { HunterRunInput, HunterRunResult } from "@kairo/worker/hunter";
@@ -30,6 +31,8 @@ import { OPPORTUNITY_FEEDBACK_ACTIONS } from "@kairo/domain/opportunity-intellig
 let runtimePlanPool: Pool | undefined;
 let runtimeRunPool: Pool | undefined;
 
+type RecordedHunterResult = HunterRunResult & { hunterRunId?: string };
+
 export interface HunterRecommendationRunner {
   runForAuthorizedBrand(input: HunterRunInput): Promise<HunterRunResult>;
 }
@@ -46,7 +49,7 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
   onOpportunityDeveloped?: (input: { accountId: string; brandId: string; opportunityId: string; ideaId: string }) => Promise<void>;
 }) {
   const core = new KairoService(options.store);
-  const inFlight = new Map<string, Promise<HunterRunResult>>();
+  const inFlight = new Map<string, Promise<RecordedHunterResult>>();
   const closedLoop = options.closedLoopStore ?? hunterClosedLoopStoreFromEnvironment();
   const planStore = options.discoveryPlanStore ?? discoveryPlanStoreFromEnv();
   const plans = planStore ? new BrandDiscoveryPlanService(planStore) : undefined;
@@ -73,6 +76,28 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
       await core.getBrand(account.id, request.params.brandId);
       if (!runStore) return unavailableRunHistory(reply, request.id);
       return (await runStore.getLatest(account.id, request.params.brandId)) ?? null;
+    },
+  );
+
+  app.get<{ Params: { brandId: string; runId: string } }>(
+    "/api/v1/brands/:brandId/hunter-runs/:runId/weekly-instagram-topics",
+    async (request, reply) => {
+      const account = await authenticate(request, reply, core, options.identityVerifier);
+      if (!account) return;
+      const { brandId, runId } = request.params;
+      const brand = await core.getBrand(account.id, brandId);
+      if (!runStore || !options.discovery) return unavailableRunHistory(reply, request.id);
+      // This authenticated preview is intentionally bounded to the same recent history as Hunter.
+      const run = (await runStore.listRecent(account.id, brandId, 100)).find((candidate) =>
+        candidate.runId === runId && candidate.brandId === brandId && candidate.workspaceId === brand.workspaceId);
+      if (!run) return reply.status(404).send({
+        type: "about:blank", title: "Not Found", status: 404,
+        detail: "Hunter run not found", code: "not-found", correlationId: request.id,
+      });
+      const opportunities = run.status === "succeeded" && run.opportunityCount > 0
+        ? await options.discovery.list(account.id, brandId) : [];
+      return reply.header("Cache-Control", "private, no-store")
+        .send(selectWeeklyInstagramTopics(run, opportunities, new Date()));
     },
   );
 
@@ -225,7 +250,7 @@ async function executeRecordedHunterRun(options: {
   input: HunterRunInput;
   runner: HunterRecommendationRunner;
   runStore?: HunterRunRepository;
-}): Promise<HunterRunResult> {
+}): Promise<RecordedHunterResult> {
   const startedMs = Date.parse(options.startedAt);
   const record = options.runStore ? await options.runStore.start(options.accountId, {
     workspaceId: options.workspaceId,
@@ -254,6 +279,7 @@ async function executeRecordedHunterRun(options: {
         degradedSources: result.degradedSources ?? [],
         ...(result.diagnostics ? { diagnostics: result.diagnostics } : {}),
       });
+      return { ...result, hunterRunId: record.runId };
     }
     return result;
   } catch (error) {
