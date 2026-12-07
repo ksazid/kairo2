@@ -377,6 +377,26 @@ const server = http.createServer(async (req, res) => {
   if (path === "/__e2e/carousel-template" && req.method === "POST") {
     const input = await body(req);
     if (input?.photo === true) uploadComplete = true;
+    if ((input?.reviewState === "approved-slides" || input?.reviewState === "other-version-slides")) {
+      carouselTemplateFixture = {
+        id: "carousel-fixture", contentVersionId: input.reviewState === "other-version-slides" ? "another-version" : latestVersion().id, assetVersion: 1, renderVersionId: "fixture-render-1", status: "approved",
+        templateId: "kairo-brand",
+        slides: [
+          { id: "cover", headline: "One clear idea", body: "A useful hook.", renderedUrl: "/kairo-media-placeholder.svg" },
+          { id: "cta", headline: "Try it", body: "Save this for later.", renderedUrl: "/kairo-media-placeholder.svg" },
+        ],
+        qualitySummary: { errors: 0, warnings: 0, advisories: 0 }
+      };
+      review = { versionId: latestVersion().id, status: "revision-required", truth: { findings: [] }, critic: { findings: [
+        { code: "missing-approved-carousel-slides", severity: "revision", message: "Render and approve the slides for this exact draft, then run readiness review again." }
+      ] } };
+    }
+    if (input?.reviewState === "stale-evidence") {
+      review = { versionId: latestVersion().id, status: "revision-required", truth: { findings: [
+        { code: "stale-evidence", severity: "hard-fail", claimId: "old-claim", message: "Claim evidence is outside freshness policy",
+          evidence: { text: "The service costs ten euros.", freshness: "stale", sources: [{ sourceTitle: "Archived dealer fee list", sourceUrl: "https://example.com/archive", retrievedAt: "2026-04-04T10:00:00Z" }] } }
+      ] } };
+    }
     creationStarted = true;
     return send(res, 200, { ok: true });
   }
