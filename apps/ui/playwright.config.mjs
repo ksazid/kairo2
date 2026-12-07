@@ -32,7 +32,9 @@ export default defineConfig({
       env: {
         ...process.env,
         KAIRO_API_URL: "http://127.0.0.1:4189",
-        KAIRO_E2E: "1"
+        KAIRO_E2E: "1",
+        OIDC_ISSUER: "",
+        OIDC_CLIENT_SECRET: "fixture-not-a-secret"
       }
     }
   ]
