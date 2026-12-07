@@ -122,3 +122,29 @@ test("Calendar rejects both Malta daylight-saving edge times without writing", a
   await expect(slot.getByRole("alert")).toContainText("This time occurs twice");
   expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
 });
+
+test("Calendar hydrates with browser-specific zones and preserves a saved zone", async ({ page }) => {
+  const hydrationErrors = [];
+  const capture = text => {
+    if (/hydrat|server rendered|errors\/418/i.test(text)) hydrationErrors.push(text);
+  };
+  page.on("pageerror", error => capture(error.message));
+  page.on("console", message => { if (message.type() === "error") capture(message.text()); });
+  await page.addInitScript(() => {
+    // Exercise a different client ICU zone catalog without changing clock conversions.
+    const real = Intl.supportedValuesOf.bind(Intl);
+    Intl.supportedValuesOf = key => key === "timeZone" ? ["Europe/Malta", "Pacific/Chatham"] : real(key);
+    const key = "kairo:publishing-time-zone:brand-1";
+    if (!localStorage.getItem(key)) localStorage.setItem(key, "Europe/Malta");
+  });
+  await page.goto("/calendar?brand=brand-1");
+  const zone = page.getByLabel("Publishing time zone");
+  await expect(zone).toBeEnabled();
+  await expect(zone).toHaveValue("Europe/Malta");
+  await expect(zone.locator('option[value="Pacific/Chatham"]')).toHaveCount(1);
+  await zone.selectOption("Pacific/Chatham");
+  await page.reload();
+  await expect(zone).toBeEnabled();
+  await expect(zone).toHaveValue("Pacific/Chatham");
+  expect(hydrationErrors).toEqual([]);
+});
