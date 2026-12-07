@@ -6,6 +6,7 @@ export type DiscoveryReadiness = {
   label: string;
   detail: string;
   canRun: boolean;
+  needsSector?: boolean;
   action?: { href: string; label: string; reload?: boolean };
 };
 
@@ -42,12 +43,15 @@ export function describeDiscoveryReadiness(input: {
     const name = Object.hasOwn(gapNames, gap) ? gapNames[gap] : undefined;
     return name ? [name] : [];
   });
-  const detail = sector && sector.status !== "ready" ? sector.reason
+  const needsSector = Boolean(sector && sector.status !== "ready");
+  const detail = needsSector && sector ? sector.reason
     : gaps.length ? `Add or confirm ${new Intl.ListFormat("en").format(gaps)} before running Discovery.`
     : "Confirm the outstanding Brand DNA fields before running Discovery.";
   return {
     state: needsReview ? "needs-review" : "needs-enrichment",
     label: needsReview ? "Brand context needs review" : "Brand setup incomplete",
-    detail, canRun: false, action: { href: `/brand${query}&section=dna#brand-brain`, label: "Review Brand DNA" },
+    detail, canRun: false, needsSector, action: needsSector
+      ? { href: `/brand${query}&section=dna&review=sector`, label: "Confirm your sector" }
+      : { href: `/brand${query}&section=dna#brand-brain`, label: "Review Brand DNA" },
   };
 }

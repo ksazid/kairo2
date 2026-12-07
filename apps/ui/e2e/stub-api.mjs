@@ -48,6 +48,7 @@ const commands = [];
 const publishingRequests = [];
 let lateMetricFixture = false;
 let sectorReviewRequired = false;
+let sectorReviewAlsoMissingAudience = false;
 let activationUnavailable = false;
 let confirmedSector = null;
 const brandKitVoice = new Map();
@@ -110,6 +111,7 @@ function resetState() {
   publishingRequests.length=0;
   lateMetricFixture=false;
   sectorReviewRequired = false;
+  sectorReviewAlsoMissingAudience = false;
   activationUnavailable = false;
   confirmedSector = null;
   brandKitVoice.clear();
@@ -233,7 +235,8 @@ function liveMetricsFor(brandId) {
 
 function activation(brandId) {
   const sectorMissing = brandId === "brand-1" && sectorReviewRequired && !confirmedSector;
-  const ready = brandId === "brand-1" && !sectorMissing;
+  const needsAudience = brandId === "brand-1" && sectorReviewAlsoMissingAudience;
+  const ready = brandId === "brand-1" && !sectorMissing && !needsAudience;
   const sector = confirmedSector ?? (sectorMissing ? null : "ai-technology");
   return {
     brain: [
@@ -250,7 +253,7 @@ function activation(brandId) {
       brandIntelligenceScore: ready ? 94 : 62,
       evidenceCoverage: ready ? 90 : 58,
       confidence: ready ? 0.95 : 0.62,
-      gaps: sectorMissing ? ["sector"] : ready ? [] : ["audience", "positioning"]
+      gaps: sectorMissing ? (needsAudience ? ["sector", "audience"] : ["sector"]) : ready ? [] : needsAudience ? ["audience"] : ["audience", "positioning"]
     },
     completeness: { score: 100, knownGroups: 7, totalGroups: 7 },
     fields: [],
@@ -420,7 +423,9 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
   if (path === "/__e2e/require-sector-review" && req.method === "POST") {
+    const input = await body(req);
     sectorReviewRequired = true;
+    sectorReviewAlsoMissingAudience = input.alsoMissingAudience === true;
     confirmedSector = null;
     return send(res, 200, { ok: true });
   }

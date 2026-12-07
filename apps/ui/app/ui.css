@@ -1361,6 +1361,12 @@ main { min-width: 0; margin-left: 218px; }
   .brand-discovery-rail { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .brand-field-table { overflow-x: auto; }
   .brand-field-head, .brand-field-row { min-width: 920px; }
+  .is-sector-review .brand-field-head { display: none; }
+  .is-sector-review .brand-field-row { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .is-sector-review .brand-field-value { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .is-sector-review .brand-field-actions { flex-wrap: wrap; }
+  .is-sector-review .brand-field-actions button, .is-sector-review .brand-field-actions a { min-height: 44px; font-size: 12px; }
+  .is-sector-review .brand-field-value select { min-height: 44px; font-size: 16px; }
   .brand-source-list { overflow-x: auto; }
   .brand-source-list article { min-width: 890px; }
   .brand-learning-list { overflow-x: auto; }

@@ -5,13 +5,16 @@ import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { BrandBrainClient } from "./brand-brain-client";
 
-type SearchParams = Promise<{ brand?: string; authError?: string; setup?: string; section?: string }>;
+type SearchParams = Promise<{ brand?: string; authError?: string; setup?: string; section?: string; review?: string }>;
 
 export default async function BrandBrainPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const data = await readAuthenticatedPage(getBrandBrainData(params.brand), "/brand");
   if (!data) return <WorkspaceUnavailable />;
   const readiness = describeDiscoveryReadiness({ ...data, pathname: "/brand" });
+  const sectorReview = data.authenticated && Boolean(data.brandId) && params.brand === data.brandId
+    && params.section === "dna" && params.review === "sector";
+  const openSector = sectorReview && readiness.needsSector === true;
 
   return <KairoShell
     active="Brain"
@@ -26,6 +29,6 @@ export default async function BrandBrainPage({ searchParams }: { searchParams: S
   >
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
     {params.setup === "created-needs-enrichment" && data.brandId ? <p role="status">Your Brand was saved, but Kairo could not finish analysing the source. Review or add sources in Brand Brain before running Discovery.</p> : null}
-    <BrandBrainClient key={`${data.brandId ?? "none"}:${params.section ?? "overview"}`} brandId={data.brandId} activation={data.activation} initialTab={params.section === "dna" ? "dna" : "overview"}/>
+    <BrandBrainClient key={`${data.brandId ?? "none"}:${params.section ?? "overview"}:${sectorReview}`} brandId={data.brandId} activation={data.activation} openSector={openSector} sectorReview={sectorReview} initialTab={params.section === "dna" ? "dna" : "overview"}/>
   </KairoShell>;
 }

@@ -24,6 +24,15 @@ describe("shared Discovery readiness", () => {
     expect(blocked.detail).not.toContain("unknown-future-key");
   });
 
+  it("links sector blockers to the editor without enabling Discovery", () => {
+    const blocked = describeDiscoveryReadiness({ ...base, activation: {
+      ...ready, status: "needs-enrichment", hunterReady: false,
+      sectorClassification: { status: "needs-confirmation", candidatePackIds: ["motorcycles"], sourceIds: [], evidenceFieldKeys: [], reason: "Confirm the suggested sector." },
+    } });
+    expect(blocked).toMatchObject({ canRun: false, needsSector: true, detail: "Confirm the suggested sector.",
+      action: { label: "Confirm your sector", href: "/brand?brand=brand%20%2F1&section=dna&review=sector" } });
+  });
+
   it("distinguishes no Brand from a transient failure and retries the same route", () => {
     expect(describeDiscoveryReadiness({ ...base, brandId: undefined })).toMatchObject({ state: "no-brand", canRun: false });
     expect(describeDiscoveryReadiness(base)).toMatchObject({ state: "unavailable", canRun: false, action: { href: "/settings?brand=brand%20%2F1", reload: true } });
