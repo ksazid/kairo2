@@ -10,6 +10,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/apps/api/dist ./apps/api/dist
+COPY --from=build /app/apps/api/assets/fonts ./apps/api/assets/fonts
 COPY --from=build /app/apps/api/package.json ./apps/api/package.json
 COPY --from=build /app/apps/api/migrations ./apps/api/migrations
 COPY --from=build /app/scripts/migrate.mjs ./scripts/migrate.mjs

@@ -16,7 +16,13 @@ async function proxy(request: Request, method: "GET" | "POST" | "PATCH") {
   }
   let verb: string = method;
   let body: unknown = payload;
-  if (action === "bootstrap") { path += "/bootstrap"; verb = "POST"; body = {}; }
+  if (action === "bootstrap") {
+    const { templateId } = payload;
+    if (templateId !== undefined && templateId !== "kairo-brand" && templateId !== "kairo-editorial-v1") {
+      return NextResponse.json({ error: "Choose a supported carousel template." }, { status: 400 });
+    }
+    path += "/bootstrap"; verb = "POST"; body = templateId === undefined ? {} : { templateId };
+  }
   else if (action === "add-slide") { path += "/slides"; verb = "POST"; body = { expectedAssetVersion: payload.expectedAssetVersion, headline: payload.headline, body: payload.body }; }
   else if (action === "edit") { path += `/slides/${encodeURIComponent(String(slideId ?? ""))}/text`; verb = "PATCH"; body = { expectedAssetVersion: payload.expectedAssetVersion, headline: payload.headline, body: payload.body }; }
   else if (action === "render") { path = `/api/v1/brands/${encodeURIComponent(brandId as string)}/carousel-projects/${encodeURIComponent(String(projectId ?? ""))}/render`; verb = "POST"; body = { expectedAssetVersion: payload.expectedAssetVersion }; }
