@@ -62,6 +62,8 @@ export interface SimpleCreationRequest {
   failureReason?: string;
   retryAfter?: string;
   requestFingerprint?: string;
+  weeklyInstagram?: true;
+  weeklyRetryUsed?: boolean;
   attempt: number;
   createdAt: string;
   updatedAt: string;
@@ -71,6 +73,7 @@ export interface SimpleCreationStore extends BrandPresenterStore {
   homeMedia?: Pick<HomeMediaRepository, "requireAssets">;
   create(value: SimpleCreationRequest): Promise<SimpleCreationRequest>;
   get(accountId: string, brandId: string, id: string): Promise<SimpleCreationRequest | null>;
+  retryWeeklyInstagram?(accountId: string, brandId: string, id: string): Promise<void>;
   claim(workerId: string, leaseSeconds: number): Promise<SimpleCreationRequest | null>;
   advance(id: string, workerId: string, status: SimpleCreationStatus, patch?: Partial<SimpleCreationRequest>): Promise<void>;
 }
@@ -109,7 +112,7 @@ export class SimpleCreationService {
     this.presenters = avatarProvider ? new BrandPresenterService(store, now, avatarProvider) : new BrandPresenterService(store, now);
   }
 
-  async start(accountId: string, workspaceId: string, brandId: string, raw: StartSimpleCreationInput) {
+  async start(accountId: string, workspaceId: string, brandId: string, raw: StartSimpleCreationInput, context?: "weekly-instagram") {
     const key = optional(raw?.requestId, 36);
     if (key && !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(key)) throw new DomainValidationError("Creation request ID is invalid");
     const goal = text(raw?.goal, "goal", 500);
@@ -144,15 +147,24 @@ export class SimpleCreationService {
       if (!bundle || bundle.idea.workspaceId !== workspaceId || bundle.idea.brandId !== brandId) {
         throw new ResourceNotFoundError("Idea not found");
       }
+      if (context && bundle.idea.source.type !== "opportunity") {
+        throw new DomainValidationError("Weekly Instagram requires a Hunter opportunity.");
+      }
+    }
+    if (context && (!key || !ideaId || preference !== "carousel" || editorial || mediaAssetIds.length || presenterId)) {
+      throw new DomainValidationError("Weekly Instagram requires an evidence-linked carousel without external media.");
     }
     const at = this.now().toISOString();
-    const fingerprint = key ? digest([goal, input, source, preference, plannedAssetCount, presenterId, mediaAssetIds, ideaId]) : undefined;
+    const fingerprint = key ? digest([goal, input, source, preference, plannedAssetCount, presenterId, mediaAssetIds, ideaId,
+      ...(context ? [context] : []),
+    ]) : undefined;
     const id = key ? `creation-${digest([accountId, workspaceId, brandId, key.toLowerCase()])}` : randomUUID();
     const stored = await this.store.create({
       id, accountId, workspaceId, brandId, goal, ...(fingerprint ? { requestFingerprint: fingerprint } : {}),
       ...(input ? { input } : {}), ...(source ? { source } : {}),
       contentPreference: preference, ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }), ...(presenterId ? { presenterId } : {}),
       ...(mediaAssetIds.length ? { mediaAssetIds } : {}), ...(ideaId ? { ideaId } : {}),
+      ...(context ? { weeklyInstagram: true as const } : {}),
       status: "queued", attempt: 0, createdAt: at, updatedAt: at,
     });
     if (fingerprint && stored.requestFingerprint !== fingerprint) throw new ConcurrencyConflictError("This creation already has different details.");
@@ -169,6 +181,11 @@ export class SimpleCreationService {
     if (!value) throw new ResourceNotFoundError("Creation request not found");
     const presenter = value.presenterId ? await this.store.getPresenter(value.workspaceId, value.brandId) : null;
     return publicView(value, presenter && presenter.id === value.presenterId ? { id: presenter.id, displayName: presenter.displayName, mode: presenter.mode } : undefined);
+  }
+
+  async retryWeeklyInstagram(accountId: string, brandId: string, creationId: string) {
+    await this.store.retryWeeklyInstagram?.(accountId, brandId, creationId);
+    return this.get(accountId, brandId, creationId);
   }
 
   getPresenter(workspaceId: string, brandId: string) { return this.presenters.get(workspaceId, brandId); }
@@ -214,7 +231,7 @@ export class SimpleCreationService {
         const media = job.mediaAssetIds?.length && this.store.homeMedia ? await this.store.homeMedia.requireAssets(job.accountId, job.brandId, job.mediaAssetIds) : [];
         const seeded = await this.campaigns.prepareGeneratedAsset(job.accountId, job.brandId, campaignId, {
           assetId: assetId ?? `seed-${job.id}`,
-          channel: editorial ? "instagram" : supportedChannel(preferred.recommendedChannel),
+          channel: editorial || job.weeklyInstagram ? "instagram" : supportedChannel(preferred.recommendedChannel),
           format,
           audience: editorial?.brief.audience ?? preferred.audience,
           topic: bundle.idea.title,
@@ -247,7 +264,7 @@ export class SimpleCreationService {
         }
       }
       const recommendation = {
-        title: preferred.title, framing: preferred.framing, format, channel: editorial ? "instagram" : preferred.recommendedChannel,
+        title: preferred.title, framing: preferred.framing, format, channel: editorial || job.weeklyInstagram ? "instagram" : preferred.recommendedChannel,
         reason: preferred.expectedValue, supportingClaimIds: preferred.supportingClaimIds,
         alternatives: bundle.angles.filter((angle) => angle.id !== preferred.id).slice(0, 2).map((angle) => ({ id: angle.id, title: angle.title, framing: angle.framing, format: angle.recommendedFormat, channel: angle.recommendedChannel, reason: angle.expectedValue })),
         ...(critic ? { critic } : {}),
@@ -256,7 +273,7 @@ export class SimpleCreationService {
       return true;
     } catch (error) {
       const transient = transientCreationFailure(error);
-      if (transient && job.attempt < 3) {
+      if (transient && job.attempt < 3 && !job.weeklyRetryUsed) {
         const retryAfter = new Date(this.now().getTime() + (job.attempt <= 1 ? 15_000 : 45_000)).toISOString();
         await this.store.advance(job.id, workerId, "queued", { retryAfter });
       } else {
@@ -301,7 +318,7 @@ function publicView(value: SimpleCreationRequest, presenter?: SimpleCreationPres
     contentPreference: value.contentPreference, mediaAssetIds: value.mediaAssetIds ?? [],
     ...(presenter ? { presenter } : {}), ...(value.recommendation ? { recommendation: value.recommendation } : {}),
     ...(value.campaignId ? { campaignId: value.campaignId } : {}), ...(value.assetId ? { assetId: value.assetId } : {}),
-    ...(value.status === "needs-attention" ? { canRetry: false, failureReason: value.failureReason ?? "Creation could not be completed" } : {}),
+    ...(value.status === "needs-attention" ? { canRetry: Boolean(value.weeklyInstagram && !value.weeklyRetryUsed), failureReason: value.failureReason ?? "Creation could not be completed" } : {}),
     createdAt: value.createdAt, updatedAt: value.updatedAt,
   };
 }

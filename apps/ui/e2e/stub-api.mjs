@@ -92,10 +92,21 @@ let directoryFailuresServed = 0;
 let sandboxBilling = "off";
 let presenterDraftFixture = null;
 let presenterLastWrite = null;
+let weeklyFixture = false;
+let weeklyRetryCount = 0;
+let weeklyBriefFixture = false;
+let weeklyBriefStarted = false;
+let weeklyBriefReads = 0;
 let teamInvitations = [];
 let alertPrefs = { approvalRequired: true, publishingFailed: true, connectionRequired: true };
 
 function resetState() {
+  weeklyFixture = false;
+  brands[0].name = "Acme";
+  weeklyRetryCount = 0;
+  weeklyBriefFixture = false;
+  weeklyBriefStarted = false;
+  weeklyBriefReads = 0;
   brands.splice(1);
   teamMemberOnly = false;
   directoryUnavailable = undefined;
@@ -338,6 +349,56 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://127.0.0.1:${PORT}`);
   const path = url.pathname;
 
+  if (path === "/__e2e/weekly" && req.method === "POST") {
+    weeklyFixture = true;
+    weeklyBriefFixture = url.searchParams.get("brief") === "1";
+    brands[0].name = "DukeMan Studio";
+    return send(res, 200, { ok: true });
+  }
+  if (weeklyFixture && path === "/api/v1/brands/brand-1/channel-accounts" && req.method === "GET") {
+    return send(res, 200, [{ id: "weekly-ig", channel: "instagram", displayName: "DukeMan · Instagram", status: "connected", capabilities: ["publish-carousel"] }]);
+  }
+  const weeklyPrefix = "/api/v1/brands/brand-1/weekly-instagram-briefs";
+  if (weeklyFixture && path.startsWith(weeklyPrefix) && req.headers.authorization === "Bearer e2e-token") {
+    if (path === weeklyPrefix && req.method === "POST") {
+      const input = await body(req);
+      if (input.channelAccountId !== "weekly-ig" || input.timeZone !== "Europe/Malta" || !input.weekOf) return send(res, 400, {});
+      weeklyBriefStarted = true;
+      return send(res, 202, { id: "weekly-once", stage: "queued" });
+    }
+    if (path.startsWith(weeklyPrefix + "/") && req.method === "GET") {
+      return send(res, 200, weeklyBriefStarted ? { id: "weekly-once", stage: ++weeklyBriefReads > 1 ? "review-ready" : "preparing" } : null);
+    }
+  }
+  if (weeklyFixture && /^\/api\/v1\/brands\/brand-1\/weekly-instagram-batches\/[^/]+\/progress$/.test(path) && req.method === "GET") {
+    if (req.headers.authorization !== "Bearer e2e-token") return send(res, 401, {});
+    if (weeklyBriefFixture && (!weeklyBriefStarted || weeklyBriefReads < 1)) return send(res, 404, {});
+    return send(res, 200, {
+      weekOf: "2026-12-14", timeZone: "Europe/Malta", channelAccountId: "weekly-ig", degradedSourceCount: 0,
+      items: [
+        { opportunityId: "ride", title: "Plan one stop before your next ride", state: "media-ready",
+          brandFitReason: "A useful, saveable idea for weekend riders.",
+          campaignId: "camp-1", assetId: "asset-1", caption: "Pick a place to stop before the ride. Save the route for later.",
+          evidence: [{ title: "Fixture rider guide", url: "https://example.com/ride" }],
+          slides: ["Plan one stop", "Pick your stopping point", "Save the route"].map((headline, position) => ({
+            headline, position, imageUrl: `/e2e-weekly/slide-${position + 1}.jpeg`,
+          })),
+        },
+        { opportunityId: "service", title: "A better service log in five fields",
+          state: weeklyRetryCount ? "preparing-caption" : "needs-attention",
+          brandFitReason: "Fits DukeMan’s practical ownership theme.",
+          canRetry: !weeklyRetryCount, ...(weeklyRetryCount ? {} : { reason: "The caption didn’t finish. Retry this item." }),
+        },
+      ],
+    });
+  }
+  if (weeklyFixture && path === "/api/v1/brands/brand-1/weekly-instagram-batches/2026-12-14/items/service/prepare" && req.method === "POST") {
+    if (req.headers.authorization !== "Bearer e2e-token") return send(res, 401, {});
+    const input = await body(req);
+    if (input.retry !== true) return send(res, 400, {});
+    weeklyRetryCount++;
+    return send(res, 200, { state: "preparing-caption" });
+  }
   if (path === "/health") return send(res, 200, { ok: true });
   if (path === "/__e2e/reset" && req.method === "POST") {
     resetState();

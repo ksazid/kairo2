@@ -33,6 +33,7 @@ export default defineConfig({
         ...process.env,
         KAIRO_API_URL: "http://127.0.0.1:4189",
         KAIRO_E2E: "1",
+        KAIRO_WEEKLY_INSTAGRAM_PREVIEW: "1",
         OIDC_ISSUER: "",
         OIDC_CLIENT_SECRET: "fixture-not-a-secret"
       }

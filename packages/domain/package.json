@@ -60,7 +60,8 @@
     "./hunter-rollout": "./src/hunter-rollout.ts",
     "./hunter-shadow-evidence": "./src/hunter-shadow-evidence.ts",
     "./editorial-compliance": "./src/editorial-compliance.ts",
-    "./publishable-copy": "./src/publishable-copy.ts"
+    "./publishable-copy": "./src/publishable-copy.ts",
+    "./weekly-instagram-topics": "./src/weekly-instagram-topics.ts"
   },
   "types": "./src/index.ts",
   "scripts": {
