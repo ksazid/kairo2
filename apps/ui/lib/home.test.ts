@@ -4,7 +4,7 @@ import {
   creationDestination,
   normalizeCreationFormat,
   selectHomeOpportunities,
-  viralConcept,
+  publicHttpUrl,
 } from "./home";
 
 describe("Kairo UI v2 Home behavior", () => {
@@ -22,20 +22,9 @@ describe("Kairo UI v2 Home behavior", () => {
     expect(normalizeCreationFormat("Campaign")).toBe("campaign");
   });
 
-  it("creates a safe concept preview for supported public links", () => {
-    expect(viralConcept("https://www.instagram.com/reel/example")).toMatchObject({
-      format: "reel",
-      sourceLabel: "Instagram",
-    });
-    expect(viralConcept("https://example.com/guide")).toMatchObject({
-      format: "carousel",
-      sourceLabel: "example.com",
-    });
-  });
-
-  it("rejects local and non-http viral links", () => {
+  it("rejects local and non-http source links", () => {
     for (const value of ["file:///tmp/post", "http://localhost:3000/post", "http://127.0.0.1/post", "not-a-url"]) {
-      expect(() => viralConcept(value)).toThrow(/public http/i);
+      expect(() => publicHttpUrl(value)).toThrow(/public http/i);
     }
   });
 

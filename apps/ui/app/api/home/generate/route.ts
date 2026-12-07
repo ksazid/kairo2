@@ -2,7 +2,7 @@ import { formatEditorialBrief, normalizeEditorialBrief } from "../../../../../..
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { getHomeCreation, startHomeCreation } from "../../../../lib/api";
-import { creationDestination, normalizeCreationFormat, publicHttpUrl, viralConcept } from "../../../../lib/home";
+import { creationDestination, normalizeCreationFormat, publicHttpUrl } from "../../../../lib/home";
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   if (!brandId) return NextResponse.json({ error: "Choose a Brand first." }, { status: 400 });
   const source = text(body?.source, 2000);
   try {
-    if (source) viralConcept(source);
+    if (source) publicHttpUrl(source);
     const opportunityId = text(body?.opportunityId, 200);
     const title = text(body?.title, 4000);
     const notes = text(body?.direction, 4000);

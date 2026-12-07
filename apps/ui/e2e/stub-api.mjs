@@ -598,6 +598,18 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
 
+  if (path === "/api/v1/brands/brand-1/home-link-analysis" && req.method === "POST") {
+    const input = await body(req);
+    if (req.headers.authorization !== "Bearer e2e-token") return send(res, 401, { detail: "Sign in." });
+    if (input.url === "https://example.com/guide") return send(res, 200, {
+      status: "read", source: { url: input.url, label: "example.com", retrievedAt: "2026-12-07T08:00:00Z" },
+      evidence: { kind: "page-text", excerpt: "Compare the light before changing the camera settings." },
+      suggestion: { format: "carousel", title: "Turn one takeaway from this page into a Brand checklist", reason: "Build around a specific point from the page text." },
+    });
+    if (input.url === "https://www.instagram.com/p/") return send(res, 200, { status: "unavailable", message: "Paste a direct Instagram post or video link, not a profile or home page." });
+    if (input.url === "https://www.instagram.com/p/locked") return send(res, 200, { status: "unavailable", message: "Kairo couldn’t read this Instagram post." });
+    return send(res, 400, { detail: "Use a public link." });
+  }
   if (/\/simple-creations$/.test(path) && req.method === "POST") {
     const request = await body(req);
     creationPosts++;

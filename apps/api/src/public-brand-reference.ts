@@ -47,6 +47,7 @@ export interface PublicBrandReferenceHttpReaderOptions {
   timeoutMs?: number;
   maxBytes?: number;
   maxRedirects?: number;
+  includePublicPageMetadata?: boolean;
 }
 
 const MAX_EXCERPT = 12_000;
@@ -59,6 +60,7 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
   private readonly timeoutMs: number;
   private readonly maxBytes: number;
   private readonly maxRedirects: number;
+  private readonly includePublicPageMetadata: boolean;
 
   constructor(options: PublicBrandReferenceHttpReaderOptions = {}) {
     this.resolveHost = options.resolveHost ?? resolvePublicHost;
@@ -66,6 +68,7 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
     this.now = options.now ?? (() => new Date());
     this.timeoutMs = boundedInteger(options.timeoutMs ?? 7_000, 500, 20_000, "timeoutMs");
     this.maxBytes = boundedInteger(options.maxBytes ?? 2_000_000, 8_000, 5_000_000, "maxBytes");
+    this.includePublicPageMetadata = options.includePublicPageMetadata === true;
     this.maxRedirects = boundedInteger(options.maxRedirects ?? 2, 0, 5, "maxRedirects");
   }
 
@@ -135,6 +138,8 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
       : contentType && contentType.startsWith("text/") && contentType !== "text/html"
         ? { excerpt: normalizeWhitespace(text).slice(0, MAX_EXCERPT) }
         : extractHtmlContext(text, url);
+    const publicPageMetadata = this.includePublicPageMetadata && (!contentType || contentType === "text/html" || contentType === "application/xhtml+xml")
+      ? readOpenGraphMetadata(text) : undefined;
     const links = "links" in context && Array.isArray(context.links) ? context.links as string[] : undefined;
     if (!context.excerpt) throw new PublicBrandReferenceError("invalid-response", "Public Brand reference contained no usable text");
 
@@ -145,6 +150,7 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
       excerpt: context.excerpt,
       retrievedAt: this.now().toISOString(),
       ...(links?.length ? { links } : {}),
+      ...(publicPageMetadata ? { publicPageMetadata } : {}),
     };
   }
 }
@@ -314,6 +320,13 @@ function isPublicAddress(address: string, family: 4 | 6): boolean {
     return isIP(embedded) === 4 && isPublicAddress(embedded, 4);
   }
   return isIP(normalized) === 6;
+}
+
+function readOpenGraphMetadata(html: string): NonNullable<PublicBrandReference["publicPageMetadata"]> | undefined {
+  const url = metaValue(html, "property", "og:url")?.slice(0, 2048);
+  const title = metaValue(html, "property", "og:title")?.slice(0, 300);
+  const description = metaValue(html, "property", "og:description")?.slice(0, 1000);
+  return url || title || description ? { ...(url ? { url } : {}), ...(title ? { title } : {}), ...(description ? { description } : {}) } : undefined;
 }
 
 function extractHtmlContext(html: string, pageUrl: URL): { title?: string; summary?: string; excerpt: string; links?: string[] } {

@@ -20,6 +20,7 @@ export interface PublicBrandReference {
   contentType?: string;
   sizeBytes?: number;
   links?: string[];
+  publicPageMetadata?: { url?: string; title?: string; description?: string };
 }
 
 export interface PublicBrandReferenceReader {

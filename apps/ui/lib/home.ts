@@ -24,13 +24,6 @@ export type ContinueItem = {
   occurredAt: string;
 };
 
-export type ViralConcept = {
-  format: Exclude<CreationFormat, "campaign">;
-  sourceLabel: string;
-  title: string;
-  reason: string;
-};
-
 export function selectHomeOpportunities<T>(authenticated: boolean, persisted: readonly T[], preview: readonly T[]): T[] {
   return [...(authenticated ? persisted : persisted.length ? persisted : preview)];
 }
@@ -48,29 +41,6 @@ export function creationFormatLabel(format: CreationFormat): "Post" | "Reel" | "
   if (format === "carousel") return "Carousel";
   if (format === "campaign") return "Campaign";
   return "Reel";
-}
-
-export function viralConcept(value: string): ViralConcept {
-  const url = publicHttpUrl(value);
-  const hostname = url.hostname.toLowerCase().replace(/^www\./, "");
-  const isInstagram = hostname === "instagram.com" || hostname.endsWith(".instagram.com");
-  const isTikTok = hostname === "tiktok.com" || hostname.endsWith(".tiktok.com");
-  const isYouTube = hostname === "youtube.com" || hostname.endsWith(".youtube.com") || hostname === "youtu.be";
-  if (isInstagram || isTikTok || isYouTube) {
-    const sourceLabel = isInstagram ? "Instagram" : isTikTok ? "TikTok" : "YouTube";
-    return {
-      format: "reel",
-      sourceLabel,
-      title: `Adapt this ${sourceLabel} idea for your Brand`,
-      reason: "A short vertical video preserves the original viewing pattern while Kairo rewrites the angle for your audience.",
-    };
-  }
-  return {
-    format: "carousel",
-    sourceLabel: hostname,
-    title: "Turn this source into a save-worthy Brand story",
-    reason: "A carousel gives Kairo room to distil the useful points while keeping the final content easy to scan.",
-  };
 }
 
 export function buildContinueItems(brandId: string, campaigns: CampaignSummary[], ideas: IdeaSummary[]): ContinueItem[] {
