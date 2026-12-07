@@ -1,7 +1,7 @@
 import { automaticPublishingBlock, publishingCapabilityFor, publishingTypeForFormat } from "@kairo/contracts";
 import { NextResponse } from "next/server";
 import { appendedContentVersion } from "../../../../lib/content-preview";
-import { approveContentVersion, contentClaimRecoveryOptions, generateContentImage, getContentData, linkExternalInstagramPost, recoverContentClaim, resumeInstagramPublish, reviewContentVersion, saveContentVersion, scheduleContentVersion } from "../../../../lib/api";
+import { approveContentVersion, contentClaimRecoveryOptions, generateContentImage, getContentData, linkExternalInstagramPost, recoverContentClaim, resumeInstagramPublish, reviewContentVersion, saveContentVersion, scheduleContentVersion, selectContentLibraryAssets } from "../../../../lib/api";
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
@@ -38,6 +38,26 @@ export async function POST(request: Request) {
     if (action === "review") {
       const review = await reviewContentVersion(brandId, campaignId, assetId, expectedVersion);
       return NextResponse.json({ message: review?.status === "passed" ? "Readiness review passed." : "Review completed with required changes.", review });
+    }
+
+    if (action === "remove-draft-image") {
+      const data = await getContentData(brandId, { campaignId, assetId });
+      if (!data.authenticated || data.brandId !== brandId) return problem("Sign in and choose this Brand before updating media.", 401);
+      const entry = data.details.find(detail => detail.campaign.id === campaignId)?.assets.find(candidate => candidate.asset.id === assetId);
+      const parent = entry?.versions.find(version => version.version === expectedVersion);
+      if (!entry || !parent || entry.asset.currentVersion !== expectedVersion) return problem("Content Version is stale.", 409);
+      if (!data.publishingActivityAvailable || !data.reviews[assetId]) return problem("Kairo could not verify that this draft is unlocked. Try again.", 503);
+      if (data.reviews[assetId]?.approval?.versionId === parent.id || data.commands.some(command => command.assetId === assetId && command.versionId === parent.id)) {
+        return problem("This version is locked. Its existing media cannot be changed.", 409);
+      }
+      const refs = parent.libraryAssetRefs ?? [];
+      if (entry.asset.format.toLowerCase() !== "image" || !["instagram", "facebook"].includes(entry.asset.channel) ||
+          !refs.some(ref => ref.kind === "image" && ref.libraryAssetId)) return problem("This draft has no removable image.");
+      const remaining = refs.filter(ref => ref.kind !== "image");
+      if (remaining.some(ref => !ref.libraryAssetId)) return problem("Kairo could not verify the other attachments. No media was removed.", 409);
+      const detail = await selectContentLibraryAssets(brandId, campaignId, assetId, expectedVersion, remaining.map(ref => ref.libraryAssetId!));
+      const version = appendedContentVersion(detail, campaignId, assetId, expectedVersion);
+      return NextResponse.json({ message: "Image removed from this draft. It remains in the Brand media library.", version });
     }
 
     if (action === "generate-image") {

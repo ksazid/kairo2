@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
-  approveContentVersion: vi.fn(), generateContentImage: vi.fn(), getContentData: vi.fn(), reviewContentVersion: vi.fn(), saveContentVersion: vi.fn(), scheduleContentVersion: vi.fn(),
+  approveContentVersion: vi.fn(), generateContentImage: vi.fn(), getContentData: vi.fn(), reviewContentVersion: vi.fn(), saveContentVersion: vi.fn(), scheduleContentVersion: vi.fn(), selectContentLibraryAssets: vi.fn(),
 }));
 vi.mock("../../../../lib/api", () => api);
 import { POST } from "./route";
@@ -19,7 +19,7 @@ describe("V2 content actions", () => {
   });
 
   it("persists a new immutable content version", async () => {
-    api.saveContentVersion.mockResolvedValue({ assets: [{ asset: { id: "asset-1" }, versions: [{ version: 3 }] }] });
+    api.saveContentVersion.mockResolvedValue({ assets: [{ asset: { id: "asset-1" }, versions: [{ version: 3, id: "version-3" }] }] });
     expect((await POST(request("save", { content: "Clean caption" }))).status).toBe(200);
     expect(api.saveContentVersion).toHaveBeenCalledWith("brand-1", "campaign-1", "asset-1", { expectedVersion: 2, content: "Clean caption" });
   });
@@ -36,6 +36,28 @@ describe("V2 content actions", () => {
     expect(response.status).toBe(200);
     expect(api.generateContentImage).toHaveBeenCalledWith("brand-1", "campaign-1", "asset-1", 2);
     expect(await response.json()).toMatchObject({ message: expect.stringContaining("generated an image") });
+  });
+
+  it("detaches only image refs from the exact unlocked version; it does not call generation", async () => {
+    const data = await api.getContentData();
+    data.publishingActivityAvailable = true;
+    data.reviews = { [scope.assetId]: { approval: null } };
+    data.commands = [];
+    data.details[0].assets[0].versions = [{ id: "version-2", version: 2, libraryAssetRefs: [
+      { libraryAssetId: "image-to-remove", kind: "image" }, { libraryAssetId: "document-to-keep", kind: "document" },
+    ] }];
+    api.selectContentLibraryAssets.mockResolvedValue({ campaign: { id: scope.campaignId }, assets: [{ asset: { id: scope.assetId }, versions: [{ version: 3, id: "version-3" }] }] });
+    const result = await POST(request("remove-draft-image", { libraryAssetIds: ["untrusted"] }));
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ version: 3, message: expect.stringContaining("remains in the Brand media library") });
+    expect(api.selectContentLibraryAssets).toHaveBeenCalledWith(scope.brandId, scope.campaignId, scope.assetId, 2, ["document-to-keep"]);
+    expect(api.generateContentImage).not.toHaveBeenCalled();
+
+    data.reviews[scope.assetId].approval = { versionId: "version-2" };
+    expect((await POST(request("remove-draft-image"))).status).toBe(409);
+    data.reviews[scope.assetId] = null;
+    expect((await POST(request("remove-draft-image"))).status).toBe(503);
+    expect(api.selectContentLibraryAssets).toHaveBeenCalledTimes(1);
   });
 
   it("binds approval to a server-verified connected destination", async () => {

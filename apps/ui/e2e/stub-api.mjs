@@ -644,9 +644,21 @@ const server = http.createServer(async (req, res) => {
     uploadComplete = true;
     return send(res, 200, { id: TEST_UPLOAD_ID });
   }
+  if (path.endsWith(`/campaigns/${campaign.id}/assets/${asset.id}/generate-image`) && req.method === "POST") {
+    const input = await body(req);
+    if (input.expectedVersion !== latestVersion().version) return send(res, 409, { detail: "Content Version is stale" });
+    if (latestVersion().libraryAssetRefs.some(ref => ref.kind === "image")) return send(res, 400, { detail: "Remove the old image first." });
+    const id = `generated-fixture-${input.expectedVersion + 1}`;
+    appendDraft(latestVersion().content, [{ kind: "image", libraryAssetId: id, previewRef: "/malta-drive.webp" }]);
+    return send(res, 201, { mediaAssetId: id, source: "generated", mimeType: "image/png", contentVersion: latestVersion().version });
+  }
   if (path.endsWith(`/campaigns/${campaign.id}/assets/${asset.id}/library-assets`) && req.method === "POST") {
     const input = await body(req);
     if (input.expectedVersion !== latestVersion().version) return send(res, 409, { detail: "Content Version is stale" });
+    if (Array.isArray(input.libraryAssetIds) && input.libraryAssetIds.length === 0) {
+      appendDraft(latestVersion().content, []);
+      return send(res, 200, campaignDetail());
+    }
     if (!uploadComplete || input.libraryAssetIds?.join() !== TEST_UPLOAD_ID) return send(res, 400, { detail: "Select the uploaded image." });
     appendDraft(latestVersion().content, [{ kind: "image", libraryAssetId: TEST_UPLOAD_ID }]);
     return send(res, 200, campaignDetail());

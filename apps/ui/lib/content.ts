@@ -27,6 +27,7 @@ export type ContentItem = {
   image: string;
   media: string[];
   mediaKind?: "image" | "video";
+  hasLibraryImage?: boolean;
   duration?: string;
   cardCount?: number;
   audience: string;
@@ -103,6 +104,7 @@ export function toContentItems(details: CampaignDetailView[], reviews: Record<st
       updatedAt: command?.createdAt ?? current?.createdAt ?? asset.createdAt,
       image,
       media: libraryMedia.length ? libraryMedia : [image],
+      ...(current?.libraryAssetRefs?.some(item => item.kind === "image" && item.libraryAssetId) ? { hasLibraryImage: true } : {}),
       ...(format === "reel" && libraryMedia.length ? { mediaKind: "video" as const } : {}),
       ...(format === "carousel" ? { cardCount: Math.max(libraryMedia.length, 1) } : {}),
       audience: presentAiText(asset.audience, "audience", "Your priority audience"),

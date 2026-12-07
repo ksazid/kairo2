@@ -97,3 +97,27 @@ test("a stale review cannot approve another tab's version and recovery keeps uns
     expect(state.version.content).toContain(unsaved);
   } finally { await other.close(); }
 });
+
+test("rejects generated artwork without losing the caption or requiring manual upload", async ({ page, request }) => {
+  await page.goto(path);
+  const generate = page.getByRole("button", { name: "Generate image", exact: true });
+  const remove = page.getByRole("button", { name: "Remove image from draft", exact: true });
+  await expect(generate).toBeEnabled();
+  await generate.click();
+  await expect(remove).toBeEnabled();
+  const privateCaption = await caption(page).inputValue();
+  const generated = (await (await request.get(`${stub}/__e2e/editor-state`)).json()).version;
+  expect(generated.libraryAssetRefs[0].libraryAssetId).toBe("generated-fixture-2");
+  await remove.click();
+  await expect(page.getByRole("status").filter({ hasText: "Image removed from this draft" })).toBeVisible();
+  await expect(caption(page)).toHaveValue(privateCaption);
+  await page.reload();
+  await expect(generate).toBeEnabled();
+  await expect(approve(page)).toBeDisabled();
+  await expect(caption(page)).toHaveValue(privateCaption);
+  await generate.click();
+  await expect(remove).toBeEnabled();
+  const latest = await (await request.get(`${stub}/__e2e/editor-state`)).json();
+  expect(latest.version.libraryAssetRefs[0].libraryAssetId).toBe("generated-fixture-4");
+  expect(latest.approval).toBeNull();
+});
