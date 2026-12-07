@@ -3,6 +3,18 @@ import { test, expect } from "@playwright/test";
 const api = "http://127.0.0.1:4189";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aM5cAAAAASUVORK5CYII=", "base64");
 
+test("Home does not accept idea text before the client is ready", async ({ browser, request }) => {
+  await request.post(`${api}/__e2e/reset`);
+  const context = await browser.newContext({ javaScriptEnabled: false, baseURL: "http://127.0.0.1:4173" });
+  try {
+    await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
+    const page = await context.newPage();
+    await page.goto("/?brand=brand-1");
+    await expect(page.getByRole("textbox", { name: "Idea title", exact: true })).toBeDisabled();
+    await expect(page.getByRole("textbox", { name: "Idea direction", exact: true })).toBeDisabled();
+  } finally { await context.close(); }
+});
+
 test("an owner can save caption, intent, and artwork during AI downtime without duplicate drafts", async ({ page, context, request }) => {
   await request.post(`${api}/__e2e/reset`);
   await request.post(`${api}/__e2e/creation-busy`);
