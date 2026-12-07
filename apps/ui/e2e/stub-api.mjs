@@ -70,6 +70,7 @@ const zeroDiagnostics = {
 
 let manualDraftState = null;
 let matrixFixture = null;
+let carouselTemplateFixture = null;
 let creationBusy = false;
 let creationStatusLost = false;
 let creationPosts = 0;
@@ -97,6 +98,7 @@ function resetState() {
   creationStarted = false;
   manualDraftState = null;
   matrixFixture = null;
+  carouselTemplateFixture = null;
   manualDraftRequests = [];
   creationBusy = false;
   creationStatusLost = false;
@@ -359,6 +361,30 @@ const server = http.createServer(async (req, res) => {
   if (path === "/__e2e/hunter-zero-results" && req.method === "POST") {
     hunterZeroResult = true;
     return send(res, 200, { ok: true });
+  }
+  if (path === "/__e2e/carousel-template" && req.method === "POST") {
+    creationStarted = true;
+    return send(res, 200, { ok: true });
+  }
+  if (path === "/__e2e/carousel-template" && req.method === "GET") return send(res, 200, {
+    templateId: carouselTemplateFixture?.templateId, commands: commands.length
+  });
+  const carouselFixturePath = "/api/v1/brands/brand-1/campaigns/campaign-ai/assets/asset-ai/carousel-review";
+  if (path === carouselFixturePath && req.method === "GET") {
+    return carouselTemplateFixture ? send(res, 200, carouselTemplateFixture) : send(res, 404, { detail: "No carousel project" });
+  }
+  if (path === carouselFixturePath + "/bootstrap" && req.method === "POST") {
+    const input = await body(req);
+    carouselTemplateFixture ??= {
+      id: "carousel-fixture", assetVersion: 1, renderVersionId: "", status: "draft",
+      templateId: input.templateId ?? "kairo-brand",
+      slides: [
+        { id: "cover", headline: "One clear idea", body: "A useful hook." },
+        { id: "cta", headline: "Try it", body: "Save this for later." }
+      ],
+      qualitySummary: { errors: 0, warnings: 0, advisories: 0 }
+    };
+    return send(res, 201, carouselTemplateFixture);
   }
   if (path === "/__e2e/publishing-format-matrix" && req.method === "POST") {
     matrixFixture = await body(req);

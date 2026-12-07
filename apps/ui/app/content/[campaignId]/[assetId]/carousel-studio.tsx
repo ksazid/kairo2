@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 
 type Slide = { id: string; headline: string; body: string; renderedUrl?: string; qualityFindings?: Array<{ message: string; severity: string }> };
-type Review = { id: string; assetVersion: number; renderVersionId: string; status: string; slides: Slide[]; qualitySummary: { errors: number; warnings: number; advisories: number } };
+type Review = { id: string; templateId?: string; assetVersion: number; renderVersionId: string; status: string; slides: Slide[]; qualitySummary: { errors: number; warnings: number; advisories: number } };
 type Delivery = { slides: Array<{ publicUrl?: string }> };
 
 export function CarouselStudio({ brandId, campaignId, assetId, onImages }: { brandId: string; campaignId: string; assetId: string; onImages?: (images: string[]) => void }) {
   const [review, setReview] = useState<Review | null>(null);
   const [drafts, setDrafts] = useState<Record<string, { headline: string; body: string }>>({});
   const [newSlide, setNewSlide] = useState({ headline: "", body: "" });
+  const [templateId, setTemplateId] = useState<"kairo-brand" | "kairo-editorial-v1">("kairo-brand");
   const [images, setImages] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -85,8 +86,15 @@ export function CarouselStudio({ brandId, campaignId, assetId, onImages }: { bra
     <p>Build and inspect every production slide before publishing. Slides render at 1080 × 1350.</p>
     {!review ? loadState === "loading" ? <p role="status">Loading Carousel Studio…</p>
       : loadState === "error" ? <><p role="alert">Kairo could not load Carousel Studio. The existing slides have not been changed.</p><button type="button" onClick={() => { setLoadState("loading"); setLoadAttempt(value => value + 1); }}>Reload Carousel Studio</button></>
-      : loadState === "empty" ? <button type="button" disabled={busy} onClick={() => void run("bootstrap")}>Start carousel slides</button> : null
+       : loadState === "empty" ? <fieldset disabled={busy}>
+        <legend>Carousel template</legend>
+        <label style={{ display: "block" }}><input type="radio" name="carousel-template" checked={templateId === "kairo-brand"} onChange={() => setTemplateId("kairo-brand")} /> Classic (default)</label>
+        <label style={{ display: "block" }}><input type="radio" name="carousel-template" checked={templateId === "kairo-editorial-v1"} onChange={() => setTemplateId("kairo-editorial-v1")} /> Editorial Cards</label>
+        <p>Editorial Cards uses larger type and numbered layouts in your Brand colors. It is for text-led slides and applies when there is no prior slide set.</p>
+        <button type="button" onClick={() => void run("bootstrap", templateId === "kairo-brand" ? {} : { templateId })}>Start carousel slides</button>
+      </fieldset> : null
       : <>
+      <p>Template: {review.templateId === "kairo-editorial-v1" ? "Editorial Cards" : "Classic"}</p>
       <p role="status">{review.status} · {review.slides.length} slides · {review.qualitySummary.errors} blocking errors</p>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: 16 }}>
         {review.slides.map((slide, index) => <div key={slide.id} style={{ border: "1px solid #343a52", padding: 16, borderRadius: 12 }}>

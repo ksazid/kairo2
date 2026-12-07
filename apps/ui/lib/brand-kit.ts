@@ -23,7 +23,7 @@ const fieldDefinitions = [
   ["voice", "voice.prohibited-wording", "voice", "Words to avoid"],
   ["visuals", "content.visual-direction", "content-strategy", "Visual direction"],
   ["visuals", "content.color-direction", "content-strategy", "Color palette", "Enter one to three six-digit hex colors: background, text, accent. Confirmed colors also guide generated photos."],
-  ["visuals", "content.typography-direction", "content-strategy", "Typography guidance", "Saved as guidance. Carousel exports currently use Kairo’s built-in font."],
+  ["visuals", "content.typography-direction", "content-strategy", "Typography guidance", "Saved as guidance. Each carousel template uses its bundled typefaces."],
   ["visuals", "content.imagery-direction", "content-strategy", "Imagery guidance"],
   ["visuals", "content.logo-guidance", "content-strategy", "Logo usage guidance"],
   ["rules", "content.pillars", "content-strategy", "Content themes"],

@@ -11,6 +11,7 @@ import {
 } from "@kairo/worker/creative-renderer";
 import { evaluateRenderedCarouselArtifactsQuality } from "@kairo/worker/carousel-quality-adapter";
 import type { PgCarouselStudioStore } from "./carousel-studio-postgres";
+import { EDITORIAL_BODY, EDITORIAL_HEADING, prepareEditorialCarousel } from "./editorial-carousel-renderer";
 
 export class CarouselRenderService {
   constructor(
@@ -27,8 +28,17 @@ export class CarouselRenderService {
     const source = await this.projects.getRenderSource(accountId, brandId, projectId);
     if (source.revision !== expectedRevision) throw new DomainValidationError("Carousel asset version conflict");
 
-    const theme = themeFromStyle(source.style);
-    const renderer = new AdaptiveBitmapCarouselRenderer();
+    const editorial = source.templateId === "kairo-editorial-v1";
+    if (editorial && source.project.slides.some((slide) => slide.imageAssetId)) {
+      throw new DomainValidationError("Editorial Cards cannot render attached photos yet. Keep the existing layout for slides with images.");
+    }
+    const selectedTheme = themeFromStyle(source.style);
+    const theme = editorial
+      ? { ...selectedTheme, headingFontLabel: EDITORIAL_HEADING, bodyFontLabel: EDITORIAL_BODY }
+      : selectedTheme;
+    const plan = compileCarouselProject(source.project);
+    const normalized = normalizedTheme(theme);
+    const renderer = editorial ? await prepareEditorialCarousel(plan, normalized) : new AdaptiveBitmapCarouselRenderer();
     const production = new CreativeAssetProductionService(this.objects, {
       carouselRenderer: renderer,
       encodeCarouselSlideJpeg: async (bytes) =>
@@ -36,9 +46,8 @@ export class CarouselRenderService {
           .jpeg({ quality: 95, chromaSubsampling: "4:4:4" })
           .toBuffer(),
     });
-    const plan = compileCarouselProject(source.project);
     let measured: ReturnType<typeof renderer.render>;
-    try { measured = renderer.render(plan, normalizedTheme(theme)); }
+    try { measured = renderer.render(plan, normalized); }
     catch (error) {
       if (error instanceof CarouselBitmapTextError)
         throw new DomainValidationError(`Slide ${error.slideNumber}, ${error.field}: ${error.message}`);

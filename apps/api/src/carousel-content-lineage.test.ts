@@ -44,6 +44,13 @@ describe("carousel projects follow the exact caption version", () => {
     expect(query.mock.calls.some(([sql]) => /update carousel_projects|insert into carousel_rendered_approvals/.test(sql))).toBe(false);
   });
 
+  it("does not apply an opt-in to a draft that inherits an earlier slide project", async () => {
+    const { query, store } = fixture();
+    await store.bootstrap("owner", "brand", "campaign", "asset", "kairo-editorial-v1");
+    const insert = query.mock.calls.find(([sql]) => sql.includes("insert into carousel_projects"));
+    expect(insert?.[1]?.[11]).toBe("kairo-brand");
+  });
+
   it("keeps an existing current draft on repeated bootstrap", async () => {
     const { query, store } = fixture({ hasCurrentDraft: true });
     expect(await store.bootstrap("owner", "brand", "campaign", "asset")).toMatchObject({ id: "carousel-next" });
