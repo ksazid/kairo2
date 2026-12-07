@@ -11,6 +11,7 @@ import { HomeMediaService, PgHomeMediaRepository } from "./home-media";
 import { PgContentAssetLibraryRepository } from "./content-asset-library-postgres-store";
 import { registerContentImageGenerationRoutes } from "./content-image-generation-routes";
 import { S3PrivateUploadSigner, S3TemporaryObjectSigner } from "./private-object-storage";
+import { PgCarouselStudioStore } from "./carousel-studio-postgres";
 import { PgCampaignRepository } from "./campaign-postgres-store";
 import { createIdea, createResearchDossier, type Angle } from "@kairo/domain/research";
 
@@ -95,6 +96,52 @@ describePg("PostgreSQL VS-05 Campaign repository",()=>{
    expect(await repo.listCampaigns(b.id, other.brand.id)).toHaveLength(0);
    const commands = await pool.query("select id from publish_commands where asset_id=$1", [one.assetId]);
    expect(commands.rowCount).toBe(0);
+ });
+
+ it("attaches just the chosen current campaign claim and can start the owner’s private carousel", async () => {
+   const account = await core.resolveAccount({ provider: "test", subject: "manual-carousel" });
+   const { workspace, brand } = await core.createWorkspaceWithBrand(account.id, { workspaceName: "Editorial QA", brandName: "Editorial" });
+   const other = await core.createWorkspaceWithBrand(account.id, { workspaceName: "Other QA", brandName: "Different Brand" });
+   const at = "2026-12-07T10:00:00Z";
+   const idea = createIdea({ id: "carousel-idea", workspaceId: workspace.id, brandId: brand.id, title: "Reviews", premise: "Explain the review process", source: { type: "user" }, createdAt: at });
+   await research.createIdea(account.id, idea);
+   const dossier = createResearchDossier({
+     id: "carousel-dossier", workspaceId: workspace.id, brandId: brand.id, ideaId: idea.id, summary: "Supported facts",
+     evidence: [{ id: "process-doc", sourceTitle: "Workflow documentation", sourceUrl: "https://example.com/process", retrievedAt: at }],
+     claims: (["fresh", "stale"] as const).map(freshness => ({
+       id: freshness, text: `Workflow documented as ${freshness}`, classification: "fact", confidence: .9, evidenceStrength: "strong",
+       verificationState: "supported", freshness, evidenceIds: ["process-doc"], firstPersonAuthorization: "not-applicable",
+     })),
+     unresolvedUncertainties: [], createdAt: at,
+   });
+   await research.saveResearchDossier(account.id, dossier);
+   const angle: Angle = { id: "carousel-angle", workspaceId: workspace.id, brandId: brand.id, ideaId: idea.id, title: "Review early", framing: "Frame", audience: "Owners", objective: "Educate", hookDirection: "Evidence", expectedValue: "Clarity", effort: "low", recommendedFormat: "carousel", recommendedChannel: "instagram", supportingClaimIds: ["fresh", "stale"], status: "selected", version: 1 };
+   await research.saveCandidateAngles(account.id, [angle]);
+   const campaign = await repo.saveCampaign(account.id, createCampaign({ id: "carousel-campaign", name: "Review workflow", objective: "Educate", lineage: { workspaceId: workspace.id, brandId: brand.id, ideaId: idea.id, researchId: dossier.id, angleId: angle.id, angleStatus: "selected", supportingClaimIds: angle.supportingClaimIds }, createdAt: at }));
+   const service = new ManualDraftService(repo, new PgHomeMediaRepository(pool), () => new Date(at), { campaigns: repo, research });
+   expect(await service.listSources(account.id, brand.id)).toMatchObject({ sources: [{ claimId: "fresh", links: [{ url: "https://example.com/process" }] }] });
+   expect(await service.listSources(account.id, other.brand.id)).toEqual({ sources: [] });
+   const input = {
+     requestId: "55d01524-6582-42de-9faa-934eb3bb0e84", title: "Workflow", caption: "The documented workflow has a review step.",
+     format: "carousel", sourceCampaignId: campaign.id, claimId: "fresh",
+   };
+   const submit = (body: typeof input) => service.save(account.id, workspace.id, brand.id, body);
+   await expect(submit({ ...input, claimId: "stale" })).rejects.toThrow("no longer current");
+   await expect(service.save(account.id, other.workspace.id, other.brand.id, input)).rejects.toThrow("unavailable for this Brand");
+   const original = await submit({ ...input, requestId: "63d138a8-d676-46e6-97b8-894eb3fd1820", sourceCampaignId: "", claimId: "" });
+   const [one, two] = await Promise.all([submit(input), submit(input)]);
+   expect(two).toEqual(one);
+   expect(one.campaignId).not.toBe(original.campaignId);
+   const originalSaved = await repo.getCampaign(account.id, brand.id, original.campaignId);
+   expect(originalSaved?.assets[0]?.versions).toMatchObject([{ content: input.caption, supportingClaimIds: [] }]);
+   const detail = await repo.getCampaign(account.id, brand.id, campaign.id);
+   expect(detail?.assets).toHaveLength(1);
+   expect(detail?.assets[0]?.versions).toMatchObject([{ content: input.caption, supportingClaimIds: ["fresh"], actor: "user" }]);
+   await expect(submit({ ...input, title: "Different title" })).rejects.toThrow("different details");
+   const studio = await new PgCarouselStudioStore(pool).bootstrap(account.id, brand.id, campaign.id, one.assetId);
+   expect(studio.status).toBe("draft");
+   expect(studio.slides.map(slide => slide.supportingClaimIds)).toEqual([["fresh"], ["fresh"], ["fresh"]]);
+   expect((await pool.query("select id from publish_commands where asset_id=$1", [one.assetId])).rowCount).toBe(0);
  });
 
  it.each([["image/jpeg", ".jpg"], ["image/png", ".png"]] as const)(

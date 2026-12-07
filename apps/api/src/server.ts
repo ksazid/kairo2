@@ -218,7 +218,7 @@ const simpleCreationWorkerId = `api-${randomUUID()}`;
 let simpleCreationService:SimpleCreationService|undefined;let simpleCreationRunning=false;
 if(ideaDeveloper){simpleCreationService=new SimpleCreationService(simpleCreationStore,researchStore,campaignStore,ideaDeveloper,undefined,undefined,contentGenerator,(accountId,brandId)=>coreStore.listBrandBrainFields(accountId,brandId),simpleCreationReviewer);}
 registerHomeLinkAnalysisRoutes(app,{coreStore,identityVerifier,analyzer:new HomeLinkAnalyzer(new PublicBrandReferenceHttpReader({timeoutMs:4500,maxBytes:1_000_000,maxRedirects:2,includePublicPageMetadata:true}))});
-registerSimpleCreationRoutes(app,{coreStore,identityVerifier,service:simpleCreationService,manualDraft:new ManualDraftService(campaignStore,simpleCreationStore.homeMedia),...(homeMediaService?{homeMedia:homeMediaService}:{}),trigger:()=>void collectSimpleCreationTick()});
+registerSimpleCreationRoutes(app,{coreStore,identityVerifier,service:simpleCreationService,manualDraft:new ManualDraftService(campaignStore,simpleCreationStore.homeMedia,undefined,{campaigns:campaignStore,research:researchStore}),...(homeMediaService?{homeMedia:homeMediaService}:{}),trigger:()=>void collectSimpleCreationTick()});
 const workspaceControls = new WorkspaceControls(pool);
 const requireBrandOwner = (accountId:string,brandId:string) => workspaceControls.requireBrandOwner(accountId,brandId);
 registerWorkspaceControls(app,{coreStore,identityVerifier,controls:workspaceControls});

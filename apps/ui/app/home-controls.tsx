@@ -41,8 +41,9 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
     setAnalysing(false);
     return () => { linkRequest.current?.abort(); linkRequest.current = null; };
   }, [brandId]);
-  const [linkReady, setLinkReady] = useState(false);
-  useEffect(() => { setLinkReady(true); }, []);
+  // Block input until React can retain the first keystroke (including on WebKit).
+  const [clientReady, setClientReady] = useState(false);
+  useEffect(() => { setClientReady(true); }, []);
   const [analysing, setAnalysing] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
@@ -158,7 +159,7 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
     </div>
     <section className="viral-strip">
       <div className="viral-copy"><Link2 aria-hidden="true"/><span><strong>Start from a link</strong><small>Kairo checks for readable public text. It doesn’t watch videos or inspect slides.</small></span></div>
-      <div className="viral-input"><input aria-label="Viral content URL" type="url" inputMode="url" disabled={!linkReady} value={url} onChange={event => changeLink(event.target.value)} maxLength={2000} placeholder="Paste a public post, video or web page link…"/><button type="button" disabled={!linkReady || !url.trim() || analysing} onClick={() => void analyse()}>{analysing ? "Checking link…" : "Analyse link"}</button></div>
+      <div className="viral-input"><input aria-label="Viral content URL" type="url" inputMode="url" disabled={!clientReady} value={url} onChange={event => changeLink(event.target.value)} maxLength={2000} placeholder="Paste a public post, video or web page link…"/><button type="button" disabled={!clientReady || !url.trim() || analysing} onClick={() => void analyse()}>{analysing ? "Checking link…" : "Analyse link"}</button></div>
       {error ? <p className="viral-error" role="alert">{error}</p> : null}
       {linkResult?.status === "unavailable" ? <p className="viral-error" role="status">{linkResult.message}</p> : null}
       {concept ? <div className="viral-concept" role="status"><span>
@@ -171,7 +172,7 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
     </section>
     <section className="viral-strip editorial-creation" aria-label="Create your own idea">
       <div className="viral-copy"><Sparkles aria-hidden="true"/><span><strong>Your idea</strong><small>Use a specific Brand topic when Hunter has no relevant signal.</small></span></div>
-      <div className="viral-input editorial-main"><input aria-label="Idea title" value={ownTitle} maxLength={240} onChange={event => setOwnTitle(event.target.value)} placeholder="What should this post explain?"/><input aria-label="Idea direction" value={ownDirection} maxLength={1000} onChange={event => setOwnDirection(event.target.value)} placeholder={themeEnabled ? "Optional extra direction" : "Audience and evidence boundary"}/><button type="button" disabled={!ownReady || generating || switchingFormat} onClick={() => void createOwnIdea()}>{generating ? "Creating…" : "Create idea"}</button></div>
+      <div className="viral-input editorial-main"><input aria-label="Idea title" disabled={!clientReady} value={ownTitle} maxLength={240} onChange={event => setOwnTitle(event.target.value)} placeholder="What should this post explain?"/><input aria-label="Idea direction" disabled={!clientReady} value={ownDirection} maxLength={1000} onChange={event => setOwnDirection(event.target.value)} placeholder={themeEnabled ? "Optional extra direction" : "Audience and evidence boundary"}/><button type="button" disabled={!clientReady || !ownReady || generating || switchingFormat} onClick={() => void createOwnIdea()}>{generating ? "Creating…" : "Create idea"}</button></div>
       {selectedFormat === "campaign" ? <div className="viral-input"><label>Planned assets (optional) <input type="number" min={1} max={100} step={1} value={plannedAssets} onChange={event => setPlannedAssets(event.target.value)} /></label>{!validPlan ? <p role="status">Enter a whole number from 1 to 100.</p> : null}</div> : null}
       <button className="editorial-toggle" type="button" aria-expanded={themeEnabled} aria-controls="editorial-brief" onClick={() => setThemeEnabled(value => !value)}>{themeEnabled ? "Hide editorial brief" : "Add an Instagram editorial brief"}</button>
       {themeEnabled ? <fieldset id="editorial-brief" className="editorial-brief">

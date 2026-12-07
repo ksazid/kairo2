@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
-import { DomainValidationError } from "@kairo/domain";
+import { ConcurrencyConflictError, DomainValidationError } from "@kairo/domain";
 import { createContentAsset, createInitialContentVersion, createManualCampaign, type Campaign, type ContentAsset, type ContentVersion } from "@kairo/domain/campaign";
+import type { CampaignRepository } from "@kairo/domain/campaign-service";
+import type { ResearchRepository } from "@kairo/domain/research-service";
 import { normalizeHomeMediaIds, type HomeMediaRepository } from "./home-media";
 
 export interface ManualDraftRepository {
@@ -12,7 +14,38 @@ export class ManualDraftService {
     private readonly repo: ManualDraftRepository,
     private readonly media: Pick<HomeMediaRepository, "requireAssets">,
     private readonly now = () => new Date(),
+    private readonly evidence?: { campaigns: Pick<CampaignRepository, "listCampaigns" | "getCampaign" | "saveAssetWithVersion">; research: Pick<ResearchRepository, "getIdeaBundle"> },
   ) {}
+
+  async listSources(accountId: string, brandId: string) {
+    if (!this.evidence) return { sources: [] };
+    const recent = (await this.evidence.campaigns.listCampaigns(accountId, brandId))
+      .filter(campaign => campaign.ideaId && campaign.supportingClaimIds.length).slice(0, 20);
+    const sources = [];
+    for (const campaign of recent) {
+      sources.push(...await this.currentSources(accountId, brandId, campaign));
+    }
+    return { sources: sources.slice(0, 40) };
+  }
+
+  private async currentSources(accountId: string, brandId: string, campaign: Campaign) {
+    if (!this.evidence || !campaign.ideaId || !campaign.researchId) return [];
+    const research = (await this.evidence.research.getIdeaBundle(accountId, brandId, campaign.ideaId))?.research;
+    if (!research || research.id !== campaign.researchId) return [];
+    return research.claims.flatMap(claim => {
+      if (!campaign.supportingClaimIds.includes(claim.id) || claim.classification !== "fact" ||
+          claim.verificationState !== "supported" || claim.freshness !== "fresh" ||
+          claim.firstPersonAuthorization !== "not-applicable") return [];
+      const links = research.evidence.filter(item => claim.evidenceIds.includes(item.id)).flatMap(item => {
+        try {
+          const url = new URL(item.sourceUrl);
+          if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return [];
+          return [{ title: item.sourceTitle, url: url.href }];
+        } catch { return []; }
+      });
+      return links.length ? [{ campaignId: campaign.id, campaignName: campaign.name, claimId: claim.id, text: claim.text, links }] : [];
+    });
+  }
 
   async save(accountId: string, workspaceId: string, brandId: string, raw: Record<string, unknown>) {
     const key = required(raw.requestId, "Draft request ID", 36);
@@ -24,26 +57,60 @@ export class ManualDraftService {
     const cta = optional(raw.cta, "Call to action", 500);
     const format = raw.format;
     if (format !== "image" && format !== "carousel" && format !== "reel") throw new DomainValidationError("Choose an image, carousel, or Reel draft.");
+    const sourceCampaignId = optional(raw.sourceCampaignId, "Source campaign", 200);
+    const claimId = optional(raw.claimId, "Supporting claim", 200);
+    const sourced = Boolean(sourceCampaignId || claimId);
+    if (sourced && (format !== "carousel" || !sourceCampaignId || !claimId || !this.evidence)) {
+      throw new DomainValidationError("Choose evidence from a campaign for this carousel.");
+    }
+    if (sourced && caption.length > 2200) throw new DomainValidationError("Enter an Instagram caption of up to 2,200 characters.");
     const mediaIds = normalizeHomeMediaIds(raw.mediaAssetIds);
+    const token = digest([accountId, workspaceId, brandId, key.toLowerCase()]);
+    const fingerprint = digest([title, caption, intent, audience, cta, format, mediaIds, ...(sourced ? [sourceCampaignId, claimId] : [])]);
+    const createdAt = this.now().toISOString();
+    const evidence = sourced ? this.evidence : undefined;
+    const assetId = `asset-${token}`;
+    const versionId = sourced ? `version-${digest([assetId, fingerprint])}` : `version-${token}`;
+    const detail = evidence ? await evidence.campaigns.getCampaign(accountId, brandId, sourceCampaignId) : null;
+    const campaign = detail?.campaign ?? createManualCampaign({ id: `manual-${token}`, workspaceId, brandId, name: title, objective: intent || "Owner-written draft", createdAt });
+    function alreadySaved(current: typeof detail) {
+      const match = current?.assets.find(entry => entry.asset.id === assetId);
+      if (!match) return false;
+      if (match.versions[0]?.id !== versionId) throw new ConcurrencyConflictError("This draft was already saved with different details.");
+      return true;
+    }
+    if (evidence) {
+      if (!detail || campaign.workspaceId !== workspaceId || campaign.brandId !== brandId) {
+        throw new DomainValidationError("That source campaign is unavailable for this Brand.");
+      }
+      if (alreadySaved(detail)) return { campaignId: campaign.id, assetId };
+      if (!(await this.currentSources(accountId, brandId, campaign)).some(source => source.claimId === claimId)) {
+        throw new DomainValidationError("That evidence is unavailable or no longer current. Choose another source.");
+      }
+    }
     const uploads = mediaIds.length ? await this.media.requireAssets(accountId, brandId, mediaIds) : [];
     if (uploads.some(upload => upload.kind !== (format === "reel" ? "video" : "image")) || (format !== "carousel" && uploads.length > 1)) {
       throw new DomainValidationError("Choose artwork that matches this format.");
     }
-    const token = digest([accountId, workspaceId, brandId, key.toLowerCase()]);
-    const fingerprint = digest([title, caption, intent, audience, cta, format, mediaIds]);
-    const createdAt = this.now().toISOString();
-    const campaign = createManualCampaign({ id: `manual-${token}`, workspaceId, brandId, name: title, objective: intent || "Owner-written draft", createdAt });
     const asset = createContentAsset({
-      id: `asset-${token}`, campaign, channel: "instagram", format, audience: audience || "Not specified", topic: title,
+      id: assetId, campaign: sourced ? { ...campaign, supportingClaimIds: [claimId] } : campaign, channel: "instagram", format, audience: audience || "Not specified", topic: title,
       hookType: "Owner-written", cta: cta || "Not specified", createdAt,
     });
     const version = createInitialContentVersion({
-      id: `version-${token}`, asset, content: caption, supportingClaimIds: [], actor: "user", action: "manual-edit", createdAt,
+      id: versionId, asset, content: caption, supportingClaimIds: asset.supportingClaimIds, actor: "user", action: "manual-edit", createdAt,
       libraryAssetRefs: uploads.map(media => ({
         libraryId: media.libraryId, libraryAssetId: media.id, libraryName: "Kairo Media", provider: "manual",
         externalId: media.id, name: media.name, kind: media.kind, mimeType: media.mimeType, indexedAt: media.indexedAt,
       })),
     });
+    if (evidence) {
+      try {
+        await evidence.campaigns.saveAssetWithVersion(accountId, { ...asset, currentVersion: 1 }, version);
+      } catch (error) {
+        if (!alreadySaved(await evidence.campaigns.getCampaign(accountId, brandId, sourceCampaignId))) throw error;
+      }
+      return { campaignId: campaign.id, assetId };
+    }
     return this.repo.saveManualDraft(accountId, campaign, { ...asset, currentVersion: 1 }, version, fingerprint);
   }
 }

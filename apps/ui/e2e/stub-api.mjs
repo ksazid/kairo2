@@ -200,7 +200,7 @@ function opportunitiesFor(brandId) {
 }
 
 function campaignDetail() {
-  return { saved: campaignBookmarked, campaign: { ...campaign, ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: matrixFixture?.format ?? (staleClaimDraft ? "text" : mediaDraft ? "image" : asset.format), ...(matrixFixture?.channel ? {channel:matrixFixture.channel} : staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }, ...campaignAddedDrafts.values()] };
+  return { saved: campaignBookmarked, campaign: { ...campaign, ...(manualDraftState?.format === "carousel" && !manualDraftState.claimId ? { ideaId: null } : {}), ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: matrixFixture?.format ?? (staleClaimDraft ? "text" : mediaDraft ? "image" : asset.format), ...(matrixFixture?.channel ? {channel:matrixFixture.channel} : staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }, ...campaignAddedDrafts.values()] };
 }
 
 function liveMetricsFor(brandId) {
@@ -641,9 +641,24 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  if (/\/manual-draft-sources$/.test(path) && req.method === "GET") {
+    const sources = brandId === "brand-1" ? [{
+      campaignId: campaign.id, campaignName: campaign.name, claimId: "current-workflow-claim",
+      text: "The documented workflow has a review step.",
+      links: [{ title: "Workflow documentation", url: "https://example.com/workflow" }],
+    }] : [];
+    return send(res, 200, { sources });
+  }
   if (/\/manual-drafts$/.test(path) && req.method === "POST") {
     const input = await body(req);
     manualDraftRequests.push(input.requestId);
+    if (input.format === "carousel") {
+      if (input.claimId && (input.claimId !== "current-workflow-claim" || input.sourceCampaignId !== campaign.id)) return send(res, 400, { detail: "Choose current evidence." });
+      manualDraftState = input;
+      creationStarted = true;
+      versions = [{ ...version, actor: "user", content: input.caption, libraryAssetRefs: [] }];
+      return send(res, 201, { campaignId: campaign.id, assetId: asset.id });
+    }
     if (!uploadComplete || input.mediaAssetIds?.join() !== TEST_UPLOAD_ID) return send(res, 400, { detail: "Select the uploaded image." });
     if (!manualDraftState) {
       manualDraftState = input;
