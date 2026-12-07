@@ -243,6 +243,7 @@ postgres("weekly Instagram batch persistence", () => {
     await pool.query("update claims set freshness='fresh' where id='weekly-fixture-claim'");
     const asset = reopened.items[1]!;
     const project = await studio.getReview(scope.accountId, scope.brandId, asset.campaignId!, asset.assetId!);
+    expect(project.slides.at(-1)).toMatchObject({ body: "Pick a place to stop before the ride." });
     const attemptService = new PgWeeklyRenderAttempts(pool);
     const nextTarget = { batchId: workPlan.id, itemKey: itemB!.creationRequestId, projectId: project.id, revision: project.assetVersion + 1 };
     const [leaseA, leaseB] = await Promise.all([attemptService.reserve(nextTarget), attemptService.reserve(nextTarget)]);
@@ -342,6 +343,10 @@ postgres("weekly Instagram batch persistence", () => {
       for (const item of actual.items) {
         expect(item).toMatchObject({ state: "media-ready", caption: expect.any(String), evidence: [{ title: "Owner guide" }] });
         expect(item.slides).toHaveLength(3);
+        const review = await studio.getReview(scope.accountId, scope.brandId, item.campaignId, item.assetId);
+        const expectedAction = item.caption.includes("camera lens")
+          ? "Clean the camera lens before taking photos at your stop." : "Pick a place to stop before the ride.";
+        expect(review.slides.at(-1)).toMatchObject({ body: expectedAction });
       }
       expect(associations).toEqual([briefId]);
       expect(await processor.runner.runOnce()).toBe(false);
