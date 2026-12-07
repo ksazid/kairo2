@@ -363,6 +363,8 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
   if (path === "/__e2e/carousel-template" && req.method === "POST") {
+    const input = await body(req);
+    if (input?.photo === true) uploadComplete = true;
     creationStarted = true;
     return send(res, 200, { ok: true });
   }
@@ -385,6 +387,15 @@ const server = http.createServer(async (req, res) => {
       qualitySummary: { errors: 0, warnings: 0, advisories: 0 }
     };
     return send(res, 201, carouselTemplateFixture);
+  }
+  if (path === carouselFixturePath + "/slides/cover/image" && req.method === "PATCH") {
+    const input = await body(req);
+    if (!carouselTemplateFixture || input.expectedAssetVersion !== carouselTemplateFixture.assetVersion) return send(res, 409, { detail: "Draft changed." });
+    if (input.imageAssetId !== null && (!uploadComplete || input.imageAssetId !== TEST_UPLOAD_ID)) return send(res, 404, { detail: "Photo not found for this Brand." });
+    carouselTemplateFixture.assetVersion++;
+    if (input.imageAssetId === null) delete carouselTemplateFixture.slides[0].imageAssetId;
+    else carouselTemplateFixture.slides[0].imageAssetId = input.imageAssetId;
+    return send(res, 200, carouselTemplateFixture);
   }
   if (path === "/__e2e/publishing-format-matrix" && req.method === "POST") {
     matrixFixture = await body(req);

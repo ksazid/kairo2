@@ -23,6 +23,7 @@ export interface CreativeRenderTheme {
   logoAssetId?: string;
   logoAsset?: ApprovedRasterAsset;
   imageryAsset?: ApprovedRasterAsset;
+  carouselPhotoFingerprints?: readonly (string | null)[];
   headingFontAssetId?: "kairo-bitmap-regular";
   bodyFontAssetId?: "kairo-bitmap-regular";
   logoPlacement?: "top-left" | "top-right" | "bottom-left" | "bottom-right" | "none";
@@ -192,7 +193,7 @@ export class CreativeAssetProductionService {
   }
 }
 
-export interface NormalizedCreativeRenderTheme { width: number; height: number; background: Rgb; foreground: Rgb; accent: Rgb; headingFontLabel: string; bodyFontLabel: string; headingFontAssetId:"kairo-bitmap-regular"; bodyFontAssetId:"kairo-bitmap-regular"; logoPlacement: NonNullable<CreativeRenderTheme["logoPlacement"]>; logoAssetId?: string; logoAsset?:ApprovedRasterAsset; imageryAsset?:ApprovedRasterAsset }
+export interface NormalizedCreativeRenderTheme { width: number; height: number; background: Rgb; foreground: Rgb; accent: Rgb; headingFontLabel: string; bodyFontLabel: string; headingFontAssetId:"kairo-bitmap-regular"; bodyFontAssetId:"kairo-bitmap-regular"; logoPlacement: NonNullable<CreativeRenderTheme["logoPlacement"]>; logoAssetId?: string; logoAsset?:ApprovedRasterAsset; imageryAsset?:ApprovedRasterAsset; carouselPhotoFingerprints?: readonly (string | null)[] }
 function normalizeTheme(format: "carousel" | "reel", input: CreativeRenderTheme): NormalizedCreativeRenderTheme {
   const width = dimension(input.width ?? 1080, "width", 64, 2160);
   const height = dimension(input.height ?? (format === "carousel" ? INSTAGRAM_CAROUSEL_PRESET.height : 1920), "height", 64, 3840);
@@ -201,6 +202,8 @@ function normalizeTheme(format: "carousel" | "reel", input: CreativeRenderTheme)
   if(logoAssetId&&!logoAsset)throw new Error("Creative logoAssetId requires an approved resolved logoAsset");
   if(logoAsset&&logoAssetId!==logoAsset.id)throw new Error("Creative logoAssetId does not match the approved logoAsset");
   if(logoAsset&&placement==="none")throw new Error("Creative approved logoAsset requires a visible logoPlacement");
+  const photos = input.carouselPhotoFingerprints;
+  if (photos && (format !== "carousel" || photos.length > 20 || !photos.every(hash => hash === null || /^[a-f0-9]{64}$/.test(hash)))) throw new Error("Invalid carousel photo identity");
   return {
     width,
     height,
@@ -215,6 +218,7 @@ function normalizeTheme(format: "carousel" | "reel", input: CreativeRenderTheme)
     ...(logoAssetId ? { logoAssetId } : {}),
     ...(logoAsset?{logoAsset}:{}),
     ...(imageryAsset?{imageryAsset}:{}),
+    ...(photos?.some(Boolean) ? { carouselPhotoFingerprints: [...photos] } : {}),
   };
 }
 function fontAsset(value:unknown,field:string):"kairo-bitmap-regular"{if(value!=="kairo-bitmap-regular")throw new Error(`Creative ${field} is unsupported`);return value}
@@ -369,7 +373,7 @@ function filterPredictor(filter:number,left:number,up:number,upLeft:number){if(f
 function fingerprint(plan: MarketingCreativePlan, theme: NormalizedCreativeRenderTheme, rendererVersion: string): string {
   return sha256(Buffer.from(JSON.stringify({ rendererVersion, plan, theme:themeIdentity(theme) })));
 }
-function themeIdentity(theme:NormalizedCreativeRenderTheme){const{logoAsset,imageryAsset,...values}=theme;return{...values,...(logoAsset?{logoAsset:{id:logoAsset.id,width:logoAsset.width,height:logoAsset.height,channels:logoAsset.channels,sha256:sha256(logoAsset.pixels)}}:{}),...(imageryAsset?{imageryAsset:{id:imageryAsset.id,width:imageryAsset.width,height:imageryAsset.height,channels:imageryAsset.channels,sha256:sha256(imageryAsset.pixels)}}:{})}}
+function themeIdentity(theme:NormalizedCreativeRenderTheme){const{logoAsset,imageryAsset,carouselPhotoFingerprints,...values}=theme;return{...values,...(logoAsset?{logoAsset:{id:logoAsset.id,width:logoAsset.width,height:logoAsset.height,channels:logoAsset.channels,sha256:sha256(logoAsset.pixels)}}:{}),...(imageryAsset?{imageryAsset:{id:imageryAsset.id,width:imageryAsset.width,height:imageryAsset.height,channels:imageryAsset.channels,sha256:sha256(imageryAsset.pixels)}}:{}),...(carouselPhotoFingerprints?.some(Boolean)?{carouselPhotoFingerprints}:{})}}
 function artifact(role: CreativeArtifactRole, filename: string, contentType: RenderedCreativeArtifact["contentType"], bytes: Uint8Array, supportingClaimIds: string[], index: number, layoutMetrics?: CreativeLayoutMetrics): RenderedCreativeArtifact {
   return { role, filename, contentType, bytes, sha256: sha256(bytes), supportingClaimIds: [...supportingClaimIds], index, ...(layoutMetrics ? { layoutMetrics } : {}) };
 }

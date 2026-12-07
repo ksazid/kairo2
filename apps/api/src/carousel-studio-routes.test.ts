@@ -1,4 +1,5 @@
 import{describe,expect,it,vi}from"vitest";
+import{ResourceNotFoundError}from"@kairo/domain";
 import type{ExternalIdentity}from"@kairo/contracts";
 import{buildApp}from"./app";
 import type{IdentityVerifier}from"./auth";
@@ -38,6 +39,27 @@ describe("VS-77 Carousel Studio routes",()=>{
   expect(addSlide).not.toHaveBeenCalled();
   expect((await app.inject({method:"POST",url,headers,payload})).statusCode).toBe(201);
   expect(addSlide).toHaveBeenCalledWith(expect.any(String),brandId,"c","a",4,payload);
+  await app.close();
+ });
+
+ it("validates the signed-in Brand photo before changing a slide and permits explicit removal",async()=>{
+  const core=new MemoryKairoRepository(),verifier=new Verifier(),app=buildApp({store:core,identityVerifier:verifier});
+  const replaceImage=vi.fn().mockResolvedValue({assetVersion:5});
+  const requirePhoto=vi.fn(async (_account:string,_brand:string,id:string)=>{if(id!=="owned-photo")throw new ResourceNotFoundError("Photo unavailable");});
+  registerCarouselStudioRoutes(app,{coreStore:core,identityVerifier:verifier,store:{replaceImage} as unknown as PgCarouselStudioStore,requirePhoto});
+  const headers={authorization:"Bearer test:alice"};
+  const setup=await app.inject({method:"POST",url:"/api/v1/workspaces",headers,payload:{workspaceName:"Studio",brandName:"Brand"}});
+  const brandId=setup.json().brand.id,url=`/api/v1/brands/${brandId}/campaigns/c/assets/a/carousel-review/slides/cover/image`;
+  const change=(imageAssetId:string|null,expectedAssetVersion=4)=>app.inject({method:"PATCH",url,headers,payload:{imageAssetId,expectedAssetVersion}});
+  expect((await change("unavailable-photo")).statusCode).toBe(404);
+  expect((await change("owned-photo",0)).statusCode).toBe(400);
+  expect(replaceImage).not.toHaveBeenCalled();
+  expect((await change("owned-photo")).statusCode).toBe(200);
+  expect(requirePhoto).toHaveBeenLastCalledWith(expect.any(String),brandId,"owned-photo");
+  expect(replaceImage).toHaveBeenLastCalledWith(expect.any(String),brandId,"c","a","cover",4,"owned-photo");
+  expect((await change(null,5)).statusCode).toBe(200);
+  expect(requirePhoto).toHaveBeenCalledTimes(2);
+  expect(replaceImage).toHaveBeenLastCalledWith(expect.any(String),brandId,"c","a","cover",5,null);
   await app.close();
  });
 

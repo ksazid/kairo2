@@ -11,13 +11,16 @@ import {
 } from "@kairo/worker/creative-renderer";
 import { evaluateRenderedCarouselArtifactsQuality } from "@kairo/worker/carousel-quality-adapter";
 import type { PgCarouselStudioStore } from "./carousel-studio-postgres";
-import { EDITORIAL_BODY, EDITORIAL_HEADING, prepareEditorialCarousel } from "./editorial-carousel-renderer";
+import { EDITORIAL_BODY, EDITORIAL_HEADING, prepareEditorialCarousel, prepareEditorialPhoto } from "./editorial-carousel-renderer";
+
+type PhotoSource = (accountId: string, brandId: string, assetId: string, workspaceId: string) => Promise<{ bytes: Uint8Array; mimeType: string }>;
 
 export class CarouselRenderService {
   constructor(
     private readonly projects: PgCarouselStudioStore,
     private readonly objects: CreativeObjectStorePort,
     private readonly provider: string,
+    private readonly photoSource?: PhotoSource,
   ) {}
 
   async render(accountId: string, brandId: string, projectId: string, expectedRevision: number) {
@@ -29,16 +32,34 @@ export class CarouselRenderService {
     if (source.revision !== expectedRevision) throw new DomainValidationError("Carousel asset version conflict");
 
     const editorial = source.templateId === "kairo-editorial-v1";
-    if (editorial && source.project.slides.some((slide) => slide.imageAssetId)) {
-      throw new DomainValidationError("Editorial Cards cannot render attached photos yet. Keep the existing layout for slides with images.");
-    }
     const selectedTheme = themeFromStyle(source.style);
+    const photos: (Buffer | null)[] = [];
+    if (editorial && source.project.slides.some(slide => slide.imageAssetId)) {
+      if (!this.photoSource) throw new DomainValidationError("Editorial Cards cannot render attached photos while Brand media is unavailable.");
+      const cache = new Map<string, Buffer>();
+      for (const [index, slide] of source.project.slides.entries()) {
+        const id = slide.imageAssetId;
+        if (!id) { photos.push(null); continue; }
+        try {
+          let photo = cache.get(id);
+          if (!photo) {
+            const original = await this.photoSource(accountId, brandId, id, source.workspaceId);
+            photo = await prepareEditorialPhoto(original.bytes, original.mimeType, selectedTheme.background ?? [247, 247, 244]);
+            cache.set(id, photo);
+          }
+          photos.push(photo);
+        } catch (error) {
+          throw new DomainValidationError(`Slide ${index + 1}: ${error instanceof DomainValidationError ? error.message : "The selected Brand photo is unavailable."}`);
+        }
+      }
+    }
     const theme = editorial
-      ? { ...selectedTheme, headingFontLabel: EDITORIAL_HEADING, bodyFontLabel: EDITORIAL_BODY }
+      ? { ...selectedTheme, headingFontLabel: EDITORIAL_HEADING, bodyFontLabel: EDITORIAL_BODY,
+        ...(photos.length ? { carouselPhotoFingerprints: photos.map(photo => photo ? sha256(photo) : null) } : {}) }
       : selectedTheme;
     const plan = compileCarouselProject(source.project);
     const normalized = normalizedTheme(theme);
-    const renderer = editorial ? await prepareEditorialCarousel(plan, normalized) : new AdaptiveBitmapCarouselRenderer();
+    const renderer = editorial ? await prepareEditorialCarousel(plan, normalized, photos) : new AdaptiveBitmapCarouselRenderer();
     const production = new CreativeAssetProductionService(this.objects, {
       carouselRenderer: renderer,
       encodeCarouselSlideJpeg: async (bytes) =>
@@ -181,6 +202,7 @@ function normalizedTheme(theme: CreativeRenderTheme): NormalizedCreativeRenderTh
     ...(theme.logoAssetId ? { logoAssetId: theme.logoAssetId } : {}),
     ...(theme.logoAsset ? { logoAsset: theme.logoAsset } : {}),
     ...(theme.imageryAsset ? { imageryAsset: theme.imageryAsset } : {}),
+    ...(theme.carouselPhotoFingerprints ? { carouselPhotoFingerprints: theme.carouselPhotoFingerprints } : {}),
   };
 }
 
