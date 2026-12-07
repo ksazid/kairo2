@@ -1,6 +1,6 @@
 import { Pool } from "pg";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { KairoService, type KairoRepository } from "@kairo/domain";
+import { DomainValidationError, KairoService, type KairoRepository } from "@kairo/domain";
 import { DiscoveryService } from "@kairo/domain/discovery-service";
 import { createBrandBrainActivationSnapshot } from "@kairo/domain/brand-brain-activation";
 import {
@@ -132,6 +132,22 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
         return reply.header("Cache-Control", "private, no-store").send(await weeklyCreation.prepareItem(
           { accountId: account.id, workspaceId, brandId }, readWeeklyInstagramWeek(weekOf),
           opportunityId, request.body?.retry === true,
+        ));
+      },
+    );
+    app.post<{ Params: { brandId: string; weekOf: string; opportunityId: string }; Body: { expectedContentVersionId?: unknown } }>(
+      "/api/v1/brands/:brandId/weekly-instagram-batches/:weekOf/items/:opportunityId/render",
+      async (request, reply) => {
+        const account = await authenticate(request, reply, core, options.identityVerifier);
+        if (!account) return;
+        const { brandId, weekOf, opportunityId } = request.params;
+        const { workspaceId } = await core.getBrand(account.id, brandId);
+        const version = request.body?.expectedContentVersionId;
+        if (typeof version !== "string" || !version.trim() || version.length > 200) {
+          throw new DomainValidationError("The current caption version is required.");
+        }
+        return reply.header("Cache-Control", "private, no-store").send(await weeklyCreation.renderItem(
+          { accountId: account.id, workspaceId, brandId }, readWeeklyInstagramWeek(weekOf), opportunityId, version,
         ));
       },
     );

@@ -24,6 +24,8 @@ import{registerGuidedBrandBrainRoutes}from"./guided-brand-brain-routes";
 import{registerHunterRecommendationRoutes}from"./hunter-recommendation-routes";
 import { PgWeeklyInstagramBatchRepository } from "./weekly-instagram-batch-postgres";
 import { WeeklyInstagramCreation } from "./weekly-instagram-creation";
+import { WeeklyInstagramRender } from "./weekly-instagram-render";
+import { PgWeeklyRenderAttempts } from "./weekly-instagram-render-attempts";
 import { PgHunterClosedLoopStore } from "./batch7-closed-loop-store";
 import{configuredHunterSourceRegistry,createHunterToolGateway}from"./hunter-tool-gateway";
 import{PgBrandIntelligenceGraphStore}from"./brand-intelligence-graph-store";
@@ -234,14 +236,15 @@ registerCommandSearchRoutes(app,{coreStore,identityVerifier,search:new PgCommand
 registerOperationsRoutes(app,{store:operationsStore,coreStore,identityVerifier,requireOwner:requireBrandOwner});
 registerGuidedBrandBrainRoutes(app,{store:coreStore,identityVerifier,...(brandBrainGenerator?{generator:brandBrainGenerator}:{})});
 registerBrandDnaReadinessRoutes(app,{store:coreStore,identityVerifier});
+const carouselStore=new PgCarouselStudioStore(pool,undefined,undefined,carouselSigner,(accountId,brandId)=>coreStore.listBrandBrainFields(accountId,brandId)),carouselRenderer=privateCarouselStorage?new CarouselRenderService(carouselStore,new S3PrivateCreativeObjectStore(privateCarouselStorage),privateCarouselStorage.provider,homeMediaService ? (accountId,brandId,id,workspaceId)=>homeMediaService.readCarouselPhoto(accountId,brandId,id,workspaceId) : undefined):undefined;
 const weeklyInstagramBatches = process.env.KAIRO_WEEKLY_INSTAGRAM_PREVIEW === "1" ? new PgWeeklyInstagramBatchRepository(pool) : undefined;
 const weeklyInstagramCreation = weeklyInstagramBatches && simpleCreationService && contentGenerator
-  ? new WeeklyInstagramCreation(weeklyInstagramBatches, new PgHunterClosedLoopStore(pool), simpleCreationService, () => void collectSimpleCreationTick()) : undefined;
+  ? new WeeklyInstagramCreation(weeklyInstagramBatches, new PgHunterClosedLoopStore(pool), simpleCreationService, () => void collectSimpleCreationTick(),
+    carouselRenderer ? new WeeklyInstagramRender(campaignStore, researchStore, carouselStore, carouselRenderer, new PgWeeklyRenderAttempts(pool)) : undefined) : undefined;
 registerHunterRecommendationRoutes(app,{store:coreStore,identityVerifier,graphStore:brandIntelligenceGraphStore,discovery:discoveryService,...(weeklyInstagramBatches ? { weeklyInstagramBatches } : {}),...(weeklyInstagramCreation ? { weeklyInstagramCreation } : {}),onOpportunityDeveloped:async({accountId,brandId,opportunityId})=>{await conceptMockupAssets.generate(accountId,brandId,opportunityId);},...(hunter?{runner:hunter}:{})});
 registerChannelAccountGroupRoutes(app,{coreStore,groupStore,channelStore:publishingStore,identityVerifier});
 registerContentAssetLibraryRoutes(app,{coreStore,libraryStore:contentAssetLibraryStore,identityVerifier});
 registerContentAssetSelectionRoutes(app,{coreStore,campaignStore,libraryStore:contentAssetLibraryStore,identityVerifier});
-const carouselStore=new PgCarouselStudioStore(pool,undefined,undefined,carouselSigner,(accountId,brandId)=>coreStore.listBrandBrainFields(accountId,brandId)),carouselRenderer=privateCarouselStorage?new CarouselRenderService(carouselStore,new S3PrivateCreativeObjectStore(privateCarouselStorage),privateCarouselStorage.provider,homeMediaService ? (accountId,brandId,id,workspaceId)=>homeMediaService.readCarouselPhoto(accountId,brandId,id,workspaceId) : undefined):undefined;
 registerCarouselStudioRoutes(app,{coreStore,identityVerifier,store:carouselStore,...(carouselRenderer?{renderer:carouselRenderer}:{}),...(homeMediaService?{requirePhoto:(accountId,brandId,id)=>homeMediaService.requireCarouselPhoto(accountId,brandId,id)}:{})});
 registerConceptMockupAssetRoutes(app,{store:coreStore,identityVerifier,service:conceptMockupAssets});
 registerSimplePublishFlowRoutes(app,{coreStore,identityVerifier,service:new SimplePublishFlowService(new PgSimplePublishFlowRepository(pool,carouselSigner))});

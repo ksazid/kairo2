@@ -1,6 +1,7 @@
 import { ResourceNotFoundError } from "@kairo/domain";
 import type { HunterClosedLoopStore } from "./batch7-closed-loop-store";
 import type { SimpleCreationService } from "./simple-creation";
+import type { WeeklyInstagramRender } from "./weekly-instagram-render";
 import type { WeeklyInstagramBatch, WeeklyInstagramBatchItem } from "./weekly-instagram-batch";
 
 type CreationPort = Pick<SimpleCreationService, "start" | "getByRequestId" | "retryWeeklyInstagram">;
@@ -13,11 +14,35 @@ export class WeeklyInstagramCreation {
     private readonly opportunities: Pick<HunterClosedLoopStore, "developOpportunity">,
     private readonly creation: CreationPort,
     private readonly trigger: () => void = () => {},
+    private readonly media?: WeeklyInstagramRender,
   ) {}
 
   async progress(scope: Scope, weekOf: string) {
     const batch = await this.getBatch(scope, weekOf);
-    return { ...batch, items: await Promise.all(batch.items.map(async item => view(item, await this.lookup(scope, item)))) };
+    return { ...batch, items: await Promise.all(batch.items.map(async item => {
+      const row = view(item, await this.lookup(scope, item));
+      if (!this.media || row.state !== "caption-ready" || !row.campaignId || !row.assetId) return row;
+      try {
+        const media = await this.media.inspect(scope, {
+          campaignId: row.campaignId, assetId: row.assetId, batchId: batch.id, itemKey: item.creationRequestId,
+        });
+        return { ...row, ...media };
+      } catch {
+        return { ...row, state: "slides-need-attention", canRender: false, reason: "Could not check these slides. Reload to try again." };
+      }
+    })) };
+  }
+
+  async renderItem(scope: Scope, weekOf: string, opportunityId: string, expectedContentVersionId: string) {
+    const batch = await this.getBatch(scope, weekOf);
+    const item = batch.items.find(candidate => candidate.opportunityId === opportunityId);
+    if (!item || !this.media) throw new ResourceNotFoundError("Weekly Instagram slides unavailable");
+    const row = view(item, await this.lookup(scope, item));
+    if (row.state !== "caption-ready" || !row.campaignId || !row.assetId) return row;
+    const rendered = await this.media.render(scope, {
+      campaignId: row.campaignId, assetId: row.assetId, batchId: batch.id, itemKey: item.creationRequestId,
+    }, expectedContentVersionId);
+    return { ...row, ...rendered };
   }
 
   async prepareItem(scope: Scope, weekOf: string, opportunityId: string, retry: boolean) {

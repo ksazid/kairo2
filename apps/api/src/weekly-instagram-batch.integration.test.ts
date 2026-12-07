@@ -18,6 +18,13 @@ import { PgSimpleCreationStore } from "./simple-creation-postgres";
 import { SimpleCreationService } from "./simple-creation";
 import { PgHunterClosedLoopStore } from "./batch7-closed-loop-store";
 import { WeeklyInstagramCreation } from "./weekly-instagram-creation";
+import { WeeklyInstagramRender } from "./weekly-instagram-render";
+import { PgWeeklyRenderAttempts } from "./weekly-instagram-render-attempts";
+import { PgCarouselStudioStore } from "./carousel-studio-postgres";
+import { CarouselRenderService } from "./carousel-render-service";
+import { appendContentVersion } from "@kairo/domain/campaign";
+import { createResearchDossier } from "@kairo/domain/research";
+
 
 const url = process.env.KAIRO_TEST_PG_ADMIN_URL;
 const postgres = url ? describe : describe.skip;
@@ -150,6 +157,98 @@ postgres("weekly Instagram batch persistence", () => {
       .toMatchObject({ state: "needs-attention", canRetry: false });
     expect((await pool.query("select count(*)::int as count from simple_creation_requests")).rows[0].count).toBe(2);
     expect((await pool.query("select count(*)::int as count from ideas")).rows[0].count).toBe(2);
+    const bJob = await jobService.getByRequestId(scope.accountId, scope.workspaceId, scope.brandId, itemB!.creationRequestId);
+    await jobs.advance(bJob.id, bJob.id === a?.id ? "first" : "second", "queued");
+    const research = new PgResearchRepository(pool);
+    const campaigns = new PgCampaignRepository(pool);
+    const caption = "Pick a place to stop before the ride. Save the route for later.";
+    const fixtureWorker = new SimpleCreationService(jobs, research, campaigns, {
+      develop: async ({ accountId, idea, workspaceId, brandId }) => {
+        const at = "2026-12-07T10:00:00Z";
+        const data = { workspaceId, brandId, ideaId: idea.id };
+        await research.saveResearchDossier(accountId, createResearchDossier({
+          ...data, id: "weekly-fixture-research", summary: "Practical advice from the fixture guide.", createdAt: at,
+          evidence: [{ id: "weekly-fixture-evidence", sourceTitle: "Owner guide", sourceUrl: "https://example.com/ride", retrievedAt: at }],
+          claims: [{ id: "weekly-fixture-claim", text: "Pick a place to stop before the ride.", classification: "fact",
+            confidence: .9, evidenceStrength: "strong", verificationState: "supported", freshness: "fresh",
+            evidenceIds: ["weekly-fixture-evidence"], firstPersonAuthorization: "not-applicable" }],
+          unresolvedUncertainties: [],
+        }));
+        await research.saveCandidateAngles(accountId, ["one", "two"].map(id => ({
+          ...data, id: `weekly-angle-${id}`, title: "Plan the ride", framing: "One practical planning step",
+          audience: "Duke riders", objective: "Help riders plan a stop", hookDirection: "Plan one stop", expectedValue: "Useful",
+          effort: "low" as const, recommendedChannel: "instagram", recommendedFormat: "carousel",
+          supportingClaimIds: ["weekly-fixture-claim"], status: "candidate" as const, version: 1,
+        })));
+      },
+    }, undefined, undefined, { generate: async input => appendContentVersion({
+      id: randomUUID(), asset: input.asset, parent: input.parent, expectedVersion: input.parent.version,
+      content: caption, supportingClaimIds: ["weekly-fixture-claim"], actor: "ai", action: "initial-draft", createdAt: "2026-12-07T10:01:00Z",
+    }) });
+    expect(await fixtureWorker.runOnce("fixture-caption")).toBe(true);
+    const images = new Map<string, Uint8Array>();
+    const studio = new PgCarouselStudioStore(pool, undefined, undefined, {
+      sign: async ({ objectKey }) => {
+        if (!images.has(objectKey)) throw new Error("Missing test media");
+        return `https://fixture.invalid/${encodeURIComponent(objectKey)}`;
+      },
+    });
+    let renderCount = 0;
+    const realRenderer = new CarouselRenderService(studio, {
+      putPrivateObject: async input => {
+        images.set(input.objectKey, input.bytes);
+        return { objectId: input.objectKey };
+      },
+    }, "fixture-local");
+    const mediaPipeline = () => new WeeklyInstagramCreation(new PgWeeklyInstagramBatchRepository(pool),
+      new PgHunterClosedLoopStore(pool), jobService, undefined,
+      new WeeklyInstagramRender(campaigns, research, studio, {
+        render: async (...args) => { renderCount += 1; return realRenderer.render(...args); },
+      }, new PgWeeklyRenderAttempts(pool)));
+    const unrendered = await mediaPipeline().progress(scope, workPlan.weekOf);
+    expect(unrendered.items[0]?.state).toBe("needs-attention");
+    expect(unrendered.items[1]).toMatchObject({ state: "caption-ready", caption });
+    const candidate = unrendered.items[1];
+    if (!candidate || !("contentVersionId" in candidate) || typeof candidate.contentVersionId !== "string") {
+      throw new Error("Caption version missing from fixture.");
+    }
+    const version = candidate.contentVersionId;
+    await expect(mediaPipeline().renderItem(scope, workPlan.weekOf, itemB!.opportunityId, "old-version")).rejects.toThrow("caption changed");
+    const render = () => mediaPipeline().renderItem(scope, workPlan.weekOf, itemB!.opportunityId, version);
+    await Promise.all([render(), render()]);
+    const reopened = await mediaPipeline().progress(scope, workPlan.weekOf);
+    expect(reopened.items[0]).toEqual(unrendered.items[0]);
+    expect(reopened.items[1]).toMatchObject({
+      state: "media-ready", caption, contentVersionId: version,
+      evidence: [{ title: "Owner guide", url: "https://example.com/ride" }],
+      slides: [0, 1, 2].map(position => ({ position, imageUrl: expect.stringMatching(/^https:\/\/fixture\.invalid\//) })),
+      renderVersionId: expect.any(String),
+    });
+    expect(renderCount).toBe(1);
+    expect((await render()).state).toBe("media-ready");
+    expect(renderCount).toBe(1);
+    expect([...images.values()].filter(bytes => bytes[0] === 255 && bytes[1] === 216)).toHaveLength(3);
+    await pool.query("update claims set freshness='stale' where id='weekly-fixture-claim'");
+    const stale = (await mediaPipeline().progress(scope, workPlan.weekOf)).items[1];
+    expect(stale).toMatchObject({ state: "slides-need-attention", canRender: false });
+    expect(stale).not.toHaveProperty("slides");
+    await pool.query("update claims set freshness='fresh' where id='weekly-fixture-claim'");
+    const asset = reopened.items[1]!;
+    const project = await studio.getReview(scope.accountId, scope.brandId, asset.campaignId!, asset.assetId!);
+    const attemptService = new PgWeeklyRenderAttempts(pool);
+    const nextTarget = { batchId: workPlan.id, itemKey: itemB!.creationRequestId, projectId: project.id, revision: project.assetVersion + 1 };
+    const [leaseA, leaseB] = await Promise.all([attemptService.reserve(nextTarget), attemptService.reserve(nextTarget)]);
+    expect([leaseA, leaseB].filter(Boolean)).toHaveLength(1);
+    expect(await attemptService.read(nextTarget)).toEqual({ attempts: 1, active: true });
+    await pool.query("update weekly_instagram_render_attempts set lease_expires_at=now()-interval '1 second' where lease_id=$1", [leaseA ?? leaseB]);
+    const replacementLease = await attemptService.reserve(nextTarget);
+    expect(replacementLease).toBeTruthy();
+    await attemptService.finish(nextTarget, leaseA ?? leaseB!);
+    expect(await attemptService.read(nextTarget)).toEqual({ attempts: 2, active: true });
+    await attemptService.finish(nextTarget, replacementLease!);
+    expect(await attemptService.reserve(nextTarget)).toBeNull();
+
+    expect((await pool.query("select count(*)::int as count from carousel_rendered_approvals")).rows[0].count).toBe(0);
     expect((await pool.query("select count(*)::int as count from publish_commands")).rows[0].count).toBe(0);
   });
 });
