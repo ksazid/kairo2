@@ -14,8 +14,10 @@ test("native Reel Publish now sends native reel format instead of generic video"
   await page.goto(content);
   const controls = page.getByRole("region", { name: "Approval actions" });
   await expect(controls.getByRole("button", { name: "Publish now" })).toBeEnabled();
-  page.once("dialog", dialog => dialog.accept());
   await controls.getByRole("button", { name: "Publish now" }).click();
+  const confirmation = page.getByRole("dialog", { name: "Publish now?" });
+  await expect(confirmation.getByText("Reel", { exact: true })).toBeVisible();
+  await confirmation.getByRole("button", { name: "Confirm publish" }).click();
   await expect(controls).toContainText(/Queued|Published/);
   expect(await (await request.get(fixture)).json()).toEqual(["reel"]);
 });

@@ -27,7 +27,7 @@ import type { ClaimRecoveryOptionsView, ContentReviewStatusView, ExternalInstagr
 import type { ContentItem } from "../../../../lib/content";
 import { contentReviewFindings, evidenceLink, type ContentPreviewActionContext, type ContentPreviewSnapshot } from "../../../../lib/content-preview";
 import { captionNeedsSave, contentWithCaption, publishingStatusLabel } from "../../../../lib/content";
-import { activePublishNotice, reconcilePublishCommand, type PublishNotice } from "../../../../lib/publishing-state";
+import { activePublishNotice, isImmediateCommand, reconcilePublishCommand, type PublishNotice } from "../../../../lib/publishing-state";
 import { fromWallTime, publishingTimeError, readPublishingZone, zonedWallTime } from "../../../../lib/publishing-time";
 import { ManualDraftComposer } from "../../manual-draft-composer";
 import { CarouselStudio, type CarouselReadiness } from "./carousel-studio";
@@ -47,6 +47,11 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
   useEffect(() => { setEditorReady(true); }, []);
   const [needsLatest, setNeedsLatest] = useState(false);
   const requestInFlight = useRef(false);
+  const publishDialog = useRef<HTMLDialogElement>(null);
+  const publishIntent = useRef<string>(null);
+  const [presentedIntent, setPresentedIntent] = useState<string>();
+  const [submittingPublish, setSubmittingPublish] = useState(false);
+  const [showErrorByPublish, setShowErrorByPublish] = useState(false);
   const serverAdvanced = serverItem.currentVersion > item.currentVersion;
   const pending = !editorReady || busy || transitionPending || needsLatest || serverAdvanced;
   const [slide, setSlide] = useState(0);
@@ -175,7 +180,11 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       ? `${item.channel} has not confirmed the result. Check the account before sending a second copy.`
       : publishStatus === "manual-required"
         ? "Check the connected destination before trying again."
-        : publishStatus === "cancelled" ? "This publishing request was cancelled." : null;
+        : publishStatus === "cancelled" ? "This publishing request was cancelled."
+          : publishStatus === "dispatching" ? `Sending to ${item.channel}. No publish is confirmed yet.`
+            : publishStatus === "scheduled" && publishCommand && isImmediateCommand(publishCommand)
+              ? "Waiting to send. This post is not live yet."
+              : publishStatus === "published" ? `${item.channel} confirmed this post.` : null;
   const safeFailureCode = failureCode && /^[a-z][a-z0-9_-]{1,79}$/u.test(failureCode) ? failureCode : undefined;
   const liveLink = publishStatus === "published" && publishCommand?.publishedUrl && /^https:\/\/(?:www\.)?instagram\.com\//u.test(publishCommand.publishedUrl) ? publishCommand.publishedUrl : undefined;
   const copyChanged = captionNeedsSave(item.rawContent, caption);
@@ -337,6 +346,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     }
     setNotice("Caption updated in the editor. Save version to keep the change.");
     setError("");
+    setShowErrorByPublish(false);
   }
 
   async function perform(action: ContentAction, extra: Record<string, unknown> = {}) {
@@ -347,7 +357,14 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action, brandId: actionContext.brandId, campaignId: item.campaignId, assetId: item.id, expectedVersion: item.currentVersion, ...extra }),
+    }).catch((failure: unknown) => {
+      if (action !== "publish-now") throw failure;
+      return null;
     });
+    if (!response || (action === "publish-now" && response.status >= 500)) {
+      requireLatest("Kairo could not confirm whether it received the publish request. Load the latest version and check the destination before trying again.");
+      return;
+    }
     const result = await response.json().catch(() => null) as { message?: string; error?: string; version?: number; recovery?: ClaimRecoveryOptionsView; command?: PublishCommandView; link?: ExternalInstagramPostLink; review?: ContentReviewStatusView["review"] } | null;
     if (response.status === 409 && action !== "resume-instagram-reel" && action !== "resume-instagram-carousel") {
       requireLatest("This content changed in another tab or session. Load the latest version before continuing.");
@@ -371,8 +388,9 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     }
     if (action === "schedule" || action === "publish-now" || action === "resume-instagram-reel" || action === "resume-instagram-carousel") {
       const command = result?.command;
-      if (!command || command.assetId !== item.id || command.versionId !== item.versionId) {
-        setError("Kairo could not verify the publishing command for this version. Refresh before trying again.");
+      if (!command?.id || command.assetId !== item.id || command.versionId !== item.versionId) {
+        if (action === "publish-now") requireLatest("Kairo could not confirm this publish request. Load the latest version and check the destination before trying again.");
+        else setError("Kairo could not verify the publishing command for this version. Refresh before trying again.");
         router.refresh();
         return;
       }
@@ -390,6 +408,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
 
   async function run(action: ContentAction, extra: Record<string, unknown> = {}) {
     if (!beginRequest()) return;
+    setShowErrorByPublish(action === "publish-now");
     try { await perform(action, extra); }
     catch (failure) { setError(failure instanceof Error ? failure.message : "Kairo could not update this content."); }
     finally { endRequest(); }
@@ -426,15 +445,35 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     ? { commandId: publishCommand.id, scheduledFor: publishCommand.scheduledFor, status: publishCommand.status } : undefined;
   const canPublishNow = authenticated && approved && !linkedPost && (!publishingLocked || Boolean(previousForPublishNow));
 
-  function publishNow() {
-    if (!canPublishNow || !actionContext?.approvedAccountId) return;
-    if (!window.confirm(`Publish this approved version to ${identity} now?`)) return;
-    run("publish-now", { channelAccountId: actionContext.approvedAccountId,
-      ...(previousForPublishNow ? { publishNowFrom: previousForPublishNow } : {}) });
+  const publishDestination = actionContext?.eligibleAccounts.find(({ id }) => id === actionContext.approvedAccountId);
+  const intentKey = canPublishNow && item.versionId && publishDestination
+    ? JSON.stringify([actionContext?.brandId, item.campaignId, item.id, item.versionId, item.currentVersion,
+      item.format, publishDestination.id, publishDestination.accountRef, previousForPublishNow])
+    : undefined;
+
+  function openPublishConfirmation() {
+    if (!intentKey || pending || !publishDialog.current || publishDialog.current.open) return;
+    publishIntent.current = intentKey;
+    setPresentedIntent(intentKey);
+    publishDialog.current.showModal();
+  }
+
+  async function confirmPublish() {
+    if (!publishDialog.current?.open || !intentKey || publishIntent.current !== intentKey || !publishDestination || pending) return;
+    // Consume this confirmation before any asynchronous work. The server independently checks
+    // the approved version, account, and (if present) exact unsent command.
+    publishIntent.current = null;
+    publishDialog.current.close();
+    setSubmittingPublish(true);
+    try {
+      await run("publish-now", { channelAccountId: publishDestination.id,
+        ...(previousForPublishNow ? { publishNowFrom: previousForPublishNow } : {}) });
+    } finally { setSubmittingPublish(false); }
   }
 
   async function openMediaLibrary() {
     if (!actionContext) return;
+    setShowErrorByPublish(false);
     setMediaLoading(true); setError(""); setNotice("");
     try {
       const response = await fetch(`/api/content/media?brandId=${encodeURIComponent(actionContext.brandId)}&kind=${mediaKind}`);
@@ -448,6 +487,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
 
   async function attachMedia() {
     if (!actionContext || !selectedMedia.length || (mediaKind === "video" && selectedMedia.length !== 1) || !beginRequest()) return;
+    setShowErrorByPublish(false);
     setMediaLoading(true); setError(""); setNotice("");
     try {
       const response = await fetch("/api/content/media", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ brandId: actionContext.brandId, campaignId: item.campaignId, assetId: item.id, expectedVersion: item.currentVersion, libraryAssetIds: selectedMedia }) });
@@ -467,6 +507,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
 
   async function uploadMedia(file?: File) {
     if (!file || !actionContext) return;
+    setShowErrorByPublish(false);
     setMediaLoading(true); setError(""); setNotice("");
     try {
       const begun = await fetch("/api/content/media", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "beginUpload", brandId: actionContext.brandId, name: file.name, mimeType: file.type, sizeBytes: file.size }) });
@@ -504,7 +545,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
           {media.length > 1 ? <div className="social-dots" aria-label="Carousel position">{media.map((_, index) => <button type="button" key={index} aria-label={`Show card ${index + 1}`} aria-pressed={slide === index} onClick={() => setSlide(index)}/>)}</div> : null}
         </div>
 
-        <section className="content-ai-assistance"><div><h3>Draft tools</h3><p>Edit this caption or find a new idea.</p></div><div>{authenticated && actionContext && !approved && !publishingLocked ? <><button type="button" disabled={pending} onClick={() => refine("add-cta")}><Sparkles aria-hidden="true"/>Add call to action</button><button type="button" disabled={pending} onClick={() => refine("first-sentence")}><WandSparkles aria-hidden="true"/>Keep first sentence</button></> : null}{authenticated && actionContext ? <Link href={`/discover?brand=${encodeURIComponent(actionContext.brandId)}`} target="_blank" rel="noopener noreferrer" aria-label="Explore more ideas (opens in a new tab)"><Sparkles aria-hidden="true"/>Explore more ideas</Link> : null}{authenticated && copyChanged ? <button className="save-content-version" type="button" disabled={pending} onClick={() => run("save", { content: contentWithCaption(item.rawContent, caption) })}><Check/>Save version</button> : null}{authenticated && actionContext && missingMedia && !item.hasLibraryImage && item.format === "image" && !approved && !publishingLocked ? <button className="save-content-version" type="button" disabled={pending || copyChanged} onClick={() => run("generate-image")}><Sparkles/>Generate image</button> : null}{authenticated && actionContext && item.format === "image" && item.hasLibraryImage && !approved && !publishingLocked && ["instagram", "facebook"].includes(item.rawChannel) ? <button className="save-content-version" type="button" disabled={pending} onClick={() => run("remove-draft-image")}><ImageMinus aria-hidden="true"/>Remove image from draft</button> : null}</div>{authenticated && missingMedia && !item.hasLibraryImage && item.format === "image" ? <p>Generated images are saved to Brand media and need your review before approval.</p> : null}{notice ? <p role="status">{notice}</p> : null}{error ? <p className="content-action-error" role="alert">{error}</p> : null}{needsLatest || serverAdvanced ? <button type="button" disabled={busy || transitionPending} onClick={() => void recoverVersion()}>Load latest version</button> : null}</section>
+        <section className="content-ai-assistance"><div><h3>Draft tools</h3><p>Edit this caption or find a new idea.</p></div><div>{authenticated && actionContext && !approved && !publishingLocked ? <><button type="button" disabled={pending} onClick={() => refine("add-cta")}><Sparkles aria-hidden="true"/>Add call to action</button><button type="button" disabled={pending} onClick={() => refine("first-sentence")}><WandSparkles aria-hidden="true"/>Keep first sentence</button></> : null}{authenticated && actionContext ? <Link href={`/discover?brand=${encodeURIComponent(actionContext.brandId)}`} target="_blank" rel="noopener noreferrer" aria-label="Explore more ideas (opens in a new tab)"><Sparkles aria-hidden="true"/>Explore more ideas</Link> : null}{authenticated && copyChanged ? <button className="save-content-version" type="button" disabled={pending} onClick={() => run("save", { content: contentWithCaption(item.rawContent, caption) })}><Check/>Save version</button> : null}{authenticated && actionContext && missingMedia && !item.hasLibraryImage && item.format === "image" && !approved && !publishingLocked ? <button className="save-content-version" type="button" disabled={pending || copyChanged} onClick={() => run("generate-image")}><Sparkles/>Generate image</button> : null}{authenticated && actionContext && item.format === "image" && item.hasLibraryImage && !approved && !publishingLocked && ["instagram", "facebook"].includes(item.rawChannel) ? <button className="save-content-version" type="button" disabled={pending} onClick={() => run("remove-draft-image")}><ImageMinus aria-hidden="true"/>Remove image from draft</button> : null}</div>{authenticated && missingMedia && !item.hasLibraryImage && item.format === "image" ? <p>Generated images are saved to Brand media and need your review before approval.</p> : null}{notice ? <p role="status">{notice}</p> : null}{error && !showErrorByPublish ? <p className="content-action-error" role="alert">{error}</p> : null}{!showErrorByPublish && (needsLatest || serverAdvanced) ? <button type="button" disabled={busy || transitionPending} onClick={() => void recoverVersion()}>Load latest version</button> : null}</section>
       </section>
 
       <aside className="content-preview-rail" aria-label="Content context">
@@ -555,13 +596,13 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
         </>}
       </>}
     </section> : null}
-    {authenticated && actionContext && item.status === "published" && item.channel === "Instagram" ? <section className="content-review-findings" aria-label="Campaign companion"><h2>Carousel companion</h2><p>Create a new carousel within this campaign and its reviewed Claim lineage.</p><textarea aria-label="Companion caption" value={companionCaption} onChange={event => setCompanionCaption(event.target.value)} placeholder="Write the carousel caption" maxLength={5000}/><button type="button" disabled={pending || !companionCaption.trim()} onClick={() => startTransition(async () => { try { setError(""); const response = await fetch("/api/content/companion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ brandId: actionContext.brandId, campaignId: item.campaignId, caption: companionCaption }) }); const result = await response.json() as { assetId?: string; error?: string }; if (!response.ok || !result.assetId) throw new Error(result.error ?? "Carousel creation failed."); router.push(`/content/${encodeURIComponent(item.campaignId)}/${encodeURIComponent(result.assetId)}?brand=${encodeURIComponent(actionContext.brandId)}`); } catch (failure) { setError(failure instanceof Error ? failure.message : "Carousel creation failed."); } })}>Create carousel companion</button>{error ? <p role="alert">{error}</p> : null}</section> : null}
+    {authenticated && actionContext && item.status === "published" && item.channel === "Instagram" ? <section className="content-review-findings" aria-label="Campaign companion"><h2>Carousel companion</h2><p>Create a new carousel within this campaign and its reviewed Claim lineage.</p><textarea aria-label="Companion caption" value={companionCaption} onChange={event => setCompanionCaption(event.target.value)} placeholder="Write the carousel caption" maxLength={5000}/><button type="button" disabled={pending || !companionCaption.trim()} onClick={() => startTransition(async () => { try { setError(""); const response = await fetch("/api/content/companion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ brandId: actionContext.brandId, campaignId: item.campaignId, caption: companionCaption }) }); const result = await response.json() as { assetId?: string; error?: string }; if (!response.ok || !result.assetId) throw new Error(result.error ?? "Carousel creation failed."); router.push(`/content/${encodeURIComponent(item.campaignId)}/${encodeURIComponent(result.assetId)}?brand=${encodeURIComponent(actionContext.brandId)}`); } catch (failure) { setError(failure instanceof Error ? failure.message : "Carousel creation failed."); } })}>Create carousel companion</button>{error && !showErrorByPublish ? <p role="alert">{error}</p> : null}</section> : null}
     {authenticated && actionContext && item.format === "carousel" && !approved && !publishingLocked ? actionContext.ownerCarouselNeedsEvidence ? <section className="content-review-findings" aria-label="Carousel Studio">
       <h2>Carousel Studio</h2><p>This caption is saved. To start slides, create a sourced copy using a claim from an existing campaign. The original draft stays here. Only the caption and draft details are copied.</p>
       <ManualDraftComposer brandId={actionContext.brandId} openerRef={sourceRecoveryButton} label="Create sourced copy" requireSource initial={{ format: "carousel", title: item.title, audience: item.audience, cta: item.cta, caption: item.caption }}/>
     </section> : <CarouselStudio key={item.currentVersion} brandId={actionContext.brandId} campaignId={item.campaignId} assetId={item.id} contentVersion={item.currentVersion} contentVersionId={item.versionId} headingRef={carouselHeading} onImages={setCarouselImages} onReadiness={setCarouselReadiness}/> : null}
     {authenticated && actionContext && item.format === "reel" && item.channel === "Instagram" && item.status !== "published" && publishStatus !== "published" ? <section className="content-review-findings" aria-label="Existing Instagram post"><h2>Existing Instagram Reel</h2>{linkedPost ? <><a href={linkedPost.published_url} target="_blank" rel="noopener noreferrer">View the linked Reel</a><p>Kairo recorded the supplied Instagram link. Kairo did not verify or publish it, and performance metrics are unavailable.</p></> : <><p>Already posted through Meta? Link the live Reel here to avoid publishing it twice.</p><label>Instagram Reel URL <input type="url" value={externalUrl} onChange={event => setExternalUrl(event.target.value)} placeholder="https://www.instagram.com/reel/…/"/></label><button type="button" disabled={pending || !instagramReelShortcode(externalUrl)} onClick={() => run("link-external-reel", { publishedUrl: externalUrl, channelAccountId: accountId })}>Link existing Reel</button></>}</section> : null}
-    <section className="content-approval-bar" aria-label="Approval actions"><div><span><Lock aria-hidden="true"/></span><p><strong>{linkedPost ? "Linked to live Reel" : publishMessage ?? (approved ? "Approved & locked" : reviewStatus === "passed" ? "Ready to approve" : reviewStatus === "revision-required" ? "Changes needed" : "Needs review")}</strong><small>{linkedPost ? "This Reel was published outside Kairo. Do not schedule it again." : publishDetail ?? (scheduled ? "Kairo has accepted the publishing request. It is not live yet." : approved ? "This exact version is locked for its destination." : reviewStatus === "revision-required" ? "Make the required changes and run the review again." : "Run readiness review before approval.")}{safeFailureCode ? ` (${safeFailureCode})` : ""}</small>{scheduled && publishCommand?.scheduledFor && publishingZone ? <time dateTime={publishCommand.scheduledFor}>{zonedWallTime(publishCommand.scheduledFor, publishingZone).replace("T", " ")} ({publishingZone})</time> : null}{liveLink ? <a href={liveLink} target="_blank" rel="noopener noreferrer">View on {item.channel}</a> : null}</p></div><div className="content-approval-controls">{canResumeOriginalReel ? <button type="button" disabled={pending || serverAdvanced} onClick={() => {
+    <section className="content-approval-bar" aria-label="Approval actions"><div><span><Lock aria-hidden="true"/></span><p><span className="content-publish-status" role="status"><strong>{linkedPost ? "Linked to live Reel" : submittingPublish ? "Submitting publish request" : publishMessage ?? (approved ? "Approved & locked" : reviewStatus === "passed" ? "Ready to approve" : reviewStatus === "revision-required" ? "Changes needed" : "Needs review")}</strong><small>{linkedPost ? "This Reel was published outside Kairo. Do not schedule it again." : submittingPublish ? "Waiting for Kairo to acknowledge the request." : publishDetail ?? (scheduled ? "Kairo has accepted the publishing request. It is not live yet." : approved ? "This exact version is locked for its destination." : reviewStatus === "revision-required" ? "Make the required changes and run the review again." : "Run readiness review before approval.")}{safeFailureCode ? ` (${safeFailureCode})` : ""}</small></span>{scheduled && publishCommand?.scheduledFor && publishingZone ? <time dateTime={publishCommand.scheduledFor}>{zonedWallTime(publishCommand.scheduledFor, publishingZone).replace("T", " ")} ({publishingZone})</time> : null}{liveLink ? <a href={liveLink} target="_blank" rel="noopener noreferrer">View on {item.channel}</a> : null}</p></div><div className="content-approval-controls">{canResumeOriginalReel ? <button type="button" disabled={pending || serverAdvanced} onClick={() => {
       if (publishCommand?.id && window.confirm(`Check the original upload and publish to ${identity} only if Instagram says it is ready?`)) {
         void run("resume-instagram-reel", { commandId: publishCommand.id });
       }
@@ -569,6 +610,26 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       if (publishCommand?.id && window.confirm(`Retry the exact approved carousel once on ${identity}?`)) {
         void run("resume-instagram-carousel", { commandId: publishCommand.id });
       }
-    }}><Send/>Retry approved carousel</button> : null}{authenticated && !approved && reviewStatus !== "passed" ? <button type="button" disabled={pending || serverAdvanced || copyChanged || Boolean(linkedPost)} onClick={() => run("review")}><Sparkles/>{reviewStatus === "revision-required" ? "Check again" : "Check readiness"}</button> : null}{authenticated && !approved && actionContext && actionContext.eligibleAccounts.length > 1 ? <select aria-label="Publishing destination" value={accountId} disabled={pending} onChange={(event) => setAccountId(event.target.value)}>{actionContext.eligibleAccounts.map((account) => <option key={account.id} value={account.id}>{account.displayName}</option>)}</select> : null}<button className="approve" type="button" disabled={pending || serverAdvanced || approved || Boolean(linkedPost) || (authenticated && (reviewStatus !== "passed" || !accountId || copyChanged))} onClick={approve}>{approved ? <Check/> : <Lock/>}{approved ? "Approved & Locked" : "Approve & Lock"}</button>{authenticated && approved && !publishingLocked && !linkedPost ? <label className="content-publishing-time">Publishing time ({publishingZone ?? "loading time zone"})<input aria-label="Publishing time" type="datetime-local" value={scheduledFor} disabled={pending || !publishingZone} onChange={(event) => setScheduledFor(event.target.value)}/></label> : null}{canPublishNow ? <button type="button" disabled={pending || !actionContext?.approvedAccountId} onClick={publishNow}><Send/>Publish now</button> : null}<button type="button" disabled={pending || !approved || publishingLocked || Boolean(linkedPost) || (authenticated && !actionContext?.approvedAccountId)} onClick={schedule}><CalendarDays/>{scheduled ? "Scheduled" : "Schedule"}</button></div></section>
+    }}><Send/>Retry approved carousel</button> : null}{authenticated && !approved && reviewStatus !== "passed" ? <button type="button" disabled={pending || serverAdvanced || copyChanged || Boolean(linkedPost)} onClick={() => run("review")}><Sparkles/>{reviewStatus === "revision-required" ? "Check again" : "Check readiness"}</button> : null}{authenticated && !approved && actionContext && actionContext.eligibleAccounts.length > 1 ? <select aria-label="Publishing destination" value={accountId} disabled={pending} onChange={(event) => setAccountId(event.target.value)}>{actionContext.eligibleAccounts.map((account) => <option key={account.id} value={account.id}>{account.displayName}</option>)}</select> : null}<button className="approve" type="button" disabled={pending || serverAdvanced || approved || Boolean(linkedPost) || (authenticated && (reviewStatus !== "passed" || !accountId || copyChanged))} onClick={approve}>{approved ? <Check/> : <Lock/>}{approved ? "Approved & Locked" : "Approve & Lock"}</button>{authenticated && approved && !publishingLocked && !linkedPost ? <label className="content-publishing-time">Publishing time ({publishingZone ?? "loading time zone"})<input aria-label="Publishing time" type="datetime-local" value={scheduledFor} disabled={pending || !publishingZone} onChange={(event) => setScheduledFor(event.target.value)}/></label> : null}{canPublishNow ? <button type="button" disabled={pending || !intentKey} onClick={openPublishConfirmation}><Send/>Publish now</button> : null}<button type="button" disabled={pending || !approved || publishingLocked || Boolean(linkedPost) || (authenticated && !actionContext?.approvedAccountId)} onClick={schedule}><CalendarDays/>{scheduled ? "Scheduled" : "Schedule"}</button></div></section>
+    {showErrorByPublish && (error || needsLatest || serverAdvanced) ? <div className="content-publish-recovery">
+      {error ? <p className="content-action-error" role="alert">{error}</p> : null}
+      {needsLatest || serverAdvanced ? <button type="button" disabled={busy || transitionPending} onClick={() => void recoverVersion()}>Load latest version</button> : null}
+    </div> : null}
+    <dialog ref={publishDialog} className="content-publish-confirmation" aria-labelledby="publish-now-title" aria-describedby="publish-now-description">
+      <h2 id="publish-now-title">Publish now?</h2>
+      <p id="publish-now-description">Kairo will send this approved version to the account below. This can make the post public.</p>
+      <dl>
+        <div><dt>Post</dt><dd>{item.title}</dd></div>
+        <div><dt>Version</dt><dd>{item.currentVersion} · Approved and locked</dd></div>
+        <div><dt>Format</dt><dd>{item.formatLabel}</dd></div>
+        <div><dt>Destination</dt><dd>{publishDestination?.displayName} · {item.channel}</dd></div>
+      </dl>
+      {previousForPublishNow?.status === "scheduled" ? <p>This sends the scheduled post early instead of keeping its original time.</p> : null}
+      {presentedIntent && intentKey !== presentedIntent ? <p role="status">The approved post or its destination changed. Cancel and review it again.</p> : null}
+      <div className="content-publish-confirmation-actions">
+        <button type="button" onClick={() => publishDialog.current?.close()}>Cancel</button>
+        <button type="button" disabled={!intentKey || pending || Boolean(presentedIntent && intentKey !== presentedIntent)} onClick={() => void confirmPublish()}>Confirm publish</button>
+      </div>
+    </dialog>
   </>;
 }
