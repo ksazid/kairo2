@@ -9,31 +9,35 @@ test.beforeEach(async ({ request, context }) => {
   await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: app }]);
 });
 
-test("Account menu shows the session identity and takes each shortcut to the right screen", async ({ page }) => {
-  await page.goto("/?brand=brand-1");
+test("Account menu shows the session identity and dismisses on Escape", async ({ page }) => {
+  await page.goto("/?brand=brand-1", { waitUntil: "domcontentloaded" });
   const trigger = page.getByRole("button", { name, exact: true });
-  await expect(trigger).toContainText("Kairo E2E");
   const menu = page.getByRole("menu", { name: "User menu" });
+  await expect(trigger).toContainText("Kairo E2E");
   await trigger.press("Enter");
   await expect(menu).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
+});
 
-  const items = [
-    { control: /^Account & Profile/, path: /\/settings\?tab=account&brand=brand-1/, heading: "Personal information" },
-    { control: /^Manage Brands \/ Workspace/, path: /\/settings\?tab=workspace&brand=brand-1/, heading: "Workspace details" },
-    { control: /^Settings/, path: /\/settings\?brand=brand-1/, heading: "Personal information" },
-    { control: /^Add Brand/, path: /\/brands\/new/, heading: "Build a Brand Brain in Kairo v2." },
-  ];
-  for (const { control, path, heading } of items) {
+const shortcuts = [
+  { title: "Account & Profile", control: /^Account & Profile/, path: /\/settings\?tab=account&brand=brand-1/, heading: "Personal information" },
+  { title: "Workspace", control: /^Manage Brands \/ Workspace/, path: /\/settings\?tab=workspace&brand=brand-1/, heading: "Workspace details" },
+  { title: "Settings", control: /^Settings/, path: /\/settings\?brand=brand-1/, heading: "Personal information" },
+  { title: "Add Brand", control: /^Add Brand/, path: /\/brands\/new/, heading: "Build a Brand Brain in Kairo v2." },
+];
+for (const { title, control, path, heading } of shortcuts) {
+  test(`Account menu ${title} opens the intended screen`, async ({ page }) => {
+    await page.goto("/?brand=brand-1", { waitUntil: "domcontentloaded" });
+    const trigger = page.getByRole("button", { name, exact: true });
+    const menu = page.getByRole("menu", { name: "User menu" });
     await trigger.click();
     await menu.getByRole("menuitem", { name: control }).click();
     await expect(page).toHaveURL(path);
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
     await expect(menu).toHaveCount(0);
-    await page.goto("/?brand=brand-1");
-  }
-});
+  });
+}
 
 test("Log out invalidates the signed-in fixture and prompts sign-in on protected routes", async ({ page, context }) => {
   await page.goto("/?brand=brand-1");
