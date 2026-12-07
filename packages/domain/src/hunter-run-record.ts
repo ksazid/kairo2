@@ -28,6 +28,7 @@ export interface HunterRunRecord {
 }
 
 export interface StartHunterRunInput {
+  fixedRunId?: string;
   workspaceId: string;
   brandId: string;
   snapshotVersion: string;
@@ -61,6 +62,7 @@ export interface HunterRunRepository {
   complete(accountId: string, runId: string, input: CompleteHunterRunInput): Promise<HunterRunRecord>;
   fail(accountId: string, runId: string, input: FailHunterRunInput): Promise<HunterRunRecord>;
   listRecent(accountId: string, brandId: string, limit?: number): Promise<HunterRunRecord[]>;
+  getById?(accountId: string, brandId: string, runId: string): Promise<HunterRunRecord | undefined>;
   getLatest(accountId: string, brandId: string): Promise<HunterRunRecord | undefined>;
 }
 

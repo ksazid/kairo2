@@ -11,6 +11,7 @@ type Item = {
   campaignId?: string; assetId?: string; caption?: string; reason?: string; slides?: Slide[];
   evidence?: Array<{ title: string; url: string }>; canRetry?: boolean; canRender?: boolean; contentVersionId?: string;
 };
+type Brief = { id: string; stage: "queued" | "researching" | "preparing" | "review-ready" | "needs-attention"; note?: string };
 type Week = { weekOf: string; timeZone: string; channelAccountId: string; degradedSourceCount: number; items: Item[] };
 const labels: Record<Status,string> = {
   planned: "Planned", "preparing-caption": "Preparing copy", "needs-attention": "Needs attention",
@@ -18,24 +19,39 @@ const labels: Record<Status,string> = {
   "media-ready": "Ready to review",
 };
 
-export function WeeklyReview({ brandId, week, fixture, accountNames }: {
+export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleChannels }: {
   brandId?: string; week?: string; fixture: boolean; accountNames: Record<string, string>;
+  eligibleChannels: Array<{ id: string; name: string }>;
 }) {
   const [data, setData] = useState<Week | null>(null);
+  const [brief, setBrief] = useState<Brief | null>(null);
+  const [hasRead, setHasRead] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [localDefault, setLocalDefault] = useState<{ week: string; zone: string } | null>(null);
+  const [channel, setChannel] = useState(eligibleChannels.length === 1 ? eligibleChannels[0]!.id : "");
+  const [zoneOverride, setZoneOverride] = useState<string | null>(null);
+  useEffect(() => { setLocalDefault(nextLocalWeek()); }, []);
+  const selectedWeek = week || localDefault?.week;
+  const timeZone = zoneOverride ?? localDefault?.zone ?? "";
   const [error, setError] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
-  const request = brandId && week ? new URLSearchParams({ brand: brandId, week }).toString() : "";
+  const request = brandId && selectedWeek ? new URLSearchParams({ brand: brandId, week: selectedWeek }).toString() : "";
   useEffect(() => {
     if (!request) return;
     const controller = new AbortController();
     async function read() {
       try {
-        const response = await fetch(`/api/content/weekly?${request}`, { cache: "no-store", signal: controller.signal });
-        const payload = await response.json();
+        const [response, briefResponse] = await Promise.all([
+          fetch(`/api/content/weekly?${request}`, { cache: "no-store", signal: controller.signal }),
+          fetch(`/api/content/weekly/brief?${request}`, { cache: "no-store", signal: controller.signal }),
+        ]);
         if (controller.signal.aborted) return;
-        if (!response.ok) throw new Error(payload.error ?? "Couldn’t load the weekly review.");
-        setData(payload); setError("");
+        if (response.ok) setData(await response.json());
+        else if (response.status !== 404) throw new Error("Couldn’t load the weekly review.");
+        if (briefResponse.ok) setBrief(await briefResponse.json());
+        else if (!response.ok) throw new Error("Couldn’t open the weekly brief.");
+        if (!controller.signal.aborted) { setHasRead(true); setError(""); }
       } catch (reason) {
         if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Couldn’t load the weekly review.");
       }
@@ -44,7 +60,23 @@ export function WeeklyReview({ brandId, week, fixture, accountNames }: {
     return () => controller.abort();
   }, [request, refresh]);
 
-  const busy = data?.items.some(item => item.state === "preparing-caption" || item.state === "rendering-slides") ?? false;
+  const busy = [brief?.stage].some(stage => stage === "queued" || stage === "researching" || stage === "preparing") ||
+    (data?.items.some(item => item.state === "preparing-caption" || item.state === "rendering-slides") ?? false);
+  async function start() {
+    if (!request || !channel || !timeZone.trim() || starting) return;
+    setStarting(true); setError("");
+    try {
+      const response = await fetch(`/api/content/weekly/brief?${request}`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ channelAccountId: channel, timeZone }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error ?? "Couldn’t save your brief.");
+      setBrief(payload); setRefresh(0);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Couldn’t save your brief.");
+    } finally { setStarting(false); }
+  }
   useEffect(() => {
     if (!busy || refresh >= 30 || error || pending) return;
     const timer = window.setTimeout(() => setRefresh(value => value + 1), 5_000);
@@ -69,7 +101,27 @@ export function WeeklyReview({ brandId, week, fixture, accountNames }: {
     <p className={styles.intro}>Check the captions, slides and sources together. Nothing here is approved or scheduled.</p>
     {fixture ? <p className={styles.fixture}>Test preview · No live posts</p> : null}
     {error ? <div role="alert" className={styles.notice}>{error} <button type="button" onClick={() => setRefresh(value => value + 1)}>Refresh plan</button></div> : null}
-    {!request ? <p className={styles.notice}>Open a saved plan to review a week of content.</p> : !data && !error ? <p role="status">Loading your weekly plan…</p> : null}
+    {!brandId ? <p className={styles.notice}>Choose a Brand to prepare next week’s content.</p> : !hasRead && !error ? <p role="status">Loading your weekly plan…</p> : null}
+    {hasRead && !data && !brief && selectedWeek ? <div className={styles.notice}>
+      <h2>Prepare the week of {dateLabel(selectedWeek)}</h2>
+      <p>Kairo will look for supported topics and prepare up to two private Instagram carousels.</p>
+      {eligibleChannels.length ? <form onSubmit={event => { event.preventDefault(); void start(); }} className={styles.form}>
+        <label>Instagram account<select required value={channel} onChange={event => setChannel(event.target.value)}>
+          {eligibleChannels.length !== 1 ? <option value="">Choose an account</option> : null}
+          {eligibleChannels.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}
+        </select></label>
+        <label>Time zone<input required value={timeZone} onChange={event => setZoneOverride(event.target.value)}/></label>
+        <button type="submit" className={styles.action} disabled={!channel || !timeZone.trim() || starting}>
+          {starting ? "Saving brief…" : "Prepare next week’s Instagram content"}
+        </button>
+      </form> : <Link className={styles.action} href={`/settings?tab=channels&brand=${encodeURIComponent(brandId ?? "")}`}>Connect Instagram</Link>}
+    </div> : null}
+    {brief && brief.stage !== "review-ready" ? <p role="status" className={styles.notice}>
+      {brief.stage === "needs-attention" ? brief.note ?? "This brief needs attention." :
+        brief.stage === "preparing" ? "Preparing captions and slides. You can leave and return to this page." :
+        "Looking for source-backed topics. You can leave and return to this page."}
+      {refresh >= 30 && busy ? <button type="button" onClick={() => setRefresh(0)}>Refresh progress</button> : null}
+    </p> : null}
     {data && brandId ? <>
       <div className={styles.overview}>
         <span><CalendarDays size={18} aria-hidden="true"/><strong>Week of {dateLabel(data.weekOf)}</strong></span>
@@ -128,4 +180,13 @@ function slotLabel(week: string, index: number) {
   const date = new Date(`${week}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + (index === 0 ? 1 : 3));
   return new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(date);
+}
+
+function nextLocalWeek() {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(new Date());
+  const read = (part: "year" | "month" | "day") => Number(parts.find(entry => entry.type === part)?.value);
+  const localDate = new Date(Date.UTC(read("year"), read("month") - 1, read("day")));
+  localDate.setUTCDate(localDate.getUTCDate() + ((8 - localDate.getUTCDay()) % 7 || 7));
+  return { zone, week: localDate.toISOString().slice(0, 10) };
 }

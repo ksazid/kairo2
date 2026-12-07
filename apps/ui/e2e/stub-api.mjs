@@ -94,6 +94,9 @@ let presenterDraftFixture = null;
 let presenterLastWrite = null;
 let weeklyFixture = false;
 let weeklyRetryCount = 0;
+let weeklyBriefFixture = false;
+let weeklyBriefStarted = false;
+let weeklyBriefReads = 0;
 let teamInvitations = [];
 let alertPrefs = { approvalRequired: true, publishingFailed: true, connectionRequired: true };
 
@@ -101,6 +104,9 @@ function resetState() {
   weeklyFixture = false;
   brands[0].name = "Acme";
   weeklyRetryCount = 0;
+  weeklyBriefFixture = false;
+  weeklyBriefStarted = false;
+  weeklyBriefReads = 0;
   brands.splice(1);
   teamMemberOnly = false;
   directoryUnavailable = undefined;
@@ -345,14 +351,28 @@ const server = http.createServer(async (req, res) => {
 
   if (path === "/__e2e/weekly" && req.method === "POST") {
     weeklyFixture = true;
+    weeklyBriefFixture = url.searchParams.get("brief") === "1";
     brands[0].name = "DukeMan Studio";
     return send(res, 200, { ok: true });
   }
   if (weeklyFixture && path === "/api/v1/brands/brand-1/channel-accounts" && req.method === "GET") {
     return send(res, 200, [{ id: "weekly-ig", channel: "instagram", displayName: "DukeMan · Instagram", status: "connected", capabilities: ["publish-carousel"] }]);
   }
-  if (weeklyFixture && path === "/api/v1/brands/brand-1/weekly-instagram-batches/2026-12-14/progress" && req.method === "GET") {
+  const weeklyPrefix = "/api/v1/brands/brand-1/weekly-instagram-briefs";
+  if (weeklyFixture && path.startsWith(weeklyPrefix) && req.headers.authorization === "Bearer e2e-token") {
+    if (path === weeklyPrefix && req.method === "POST") {
+      const input = await body(req);
+      if (input.channelAccountId !== "weekly-ig" || input.timeZone !== "Europe/Malta" || !input.weekOf) return send(res, 400, {});
+      weeklyBriefStarted = true;
+      return send(res, 202, { id: "weekly-once", stage: "queued" });
+    }
+    if (path.startsWith(weeklyPrefix + "/") && req.method === "GET") {
+      return send(res, 200, weeklyBriefStarted ? { id: "weekly-once", stage: ++weeklyBriefReads > 1 ? "review-ready" : "preparing" } : null);
+    }
+  }
+  if (weeklyFixture && /^\/api\/v1\/brands\/brand-1\/weekly-instagram-batches\/[^/]+\/progress$/.test(path) && req.method === "GET") {
     if (req.headers.authorization !== "Bearer e2e-token") return send(res, 401, {});
+    if (weeklyBriefFixture && (!weeklyBriefStarted || weeklyBriefReads < 1)) return send(res, 404, {});
     return send(res, 200, {
       weekOf: "2026-12-14", timeZone: "Europe/Malta", channelAccountId: "weekly-ig", degradedSourceCount: 0,
       items: [

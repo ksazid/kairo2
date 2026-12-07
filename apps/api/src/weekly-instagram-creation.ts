@@ -19,7 +19,7 @@ export class WeeklyInstagramCreation {
 
   async progress(scope: Scope, weekOf: string) {
     const batch = await this.getBatch(scope, weekOf);
-    return { ...batch, items: await Promise.all(batch.items.map(async item => {
+    const items = await Promise.all(batch.items.map(async item => {
       const row = view(item, await this.lookup(scope, item));
       if (!this.media || row.state !== "caption-ready" || !row.campaignId || !row.assetId) return row;
       try {
@@ -30,7 +30,15 @@ export class WeeklyInstagramCreation {
       } catch {
         return { ...row, state: "slides-need-attention", canRender: false, reason: "Could not check these slides. Reload to try again." };
       }
-    })) };
+    }));
+    const captions = new Set<string>();
+    return { ...batch, items: items.map(item => {
+      if (item.state !== "media-ready" || !("caption" in item) || typeof item.caption !== "string") return item;
+      const comparable = item.caption.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      if (captions.has(comparable)) return { ...item, state: "needs-attention", reason: "This caption repeats another item. Open the draft editor to revise it.", canRetry: false };
+      captions.add(comparable);
+      return item;
+    }) };
   }
 
   async renderItem(scope: Scope, weekOf: string, opportunityId: string, expectedContentVersionId: string) {

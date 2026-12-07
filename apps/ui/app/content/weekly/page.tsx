@@ -16,6 +16,8 @@ export default async function WeeklyContentPage({ searchParams }: { searchParams
   return <KairoShell active="Content" authenticated brandId={data.brand?.id} brandName={data.brand?.name ?? "Kairo"}>
     <WeeklyReview key={`${data.brand?.id ?? ""}:${week ?? ""}`} brandId={data.brand?.id} week={week}
       accountNames={Object.fromEntries(data.channels.filter(channel => channel.channel === "instagram").map(channel => [channel.id, channel.displayName]))}
+      eligibleChannels={data.channels.filter(channel => channel.channel === "instagram" && channel.status === "connected" &&
+        channel.capabilities?.includes("publish-carousel")).map(channel => ({ id: channel.id, name: channel.displayName }))}
       fixture={process.env.KAIRO_E2E === "1"}/>
   </KairoShell>;
 }

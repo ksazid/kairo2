@@ -21,7 +21,7 @@ export class PgHunterRunRepository implements HunterRunRepository {
       const result = await client.query<RunRow>(`insert into hunter_run_records
         (run_id,schema_version,workspace_id,brand_id,snapshot_version,plan_version,trigger,status,started_at)
         values ($1,'1',$2,$3,$4,$5,$6,'running',$7)
-        returning *`, [randomUUID(), input.workspaceId, input.brandId, input.snapshotVersion, input.planVersion, input.trigger, input.startedAt]);
+        returning *`, [input.fixedRunId ?? randomUUID(), input.workspaceId, input.brandId, input.snapshotVersion, input.planVersion, input.trigger, input.startedAt]);
       await client.query("commit");
       return fromRow(result.rows[0]!);
     } catch (error) {
@@ -45,6 +45,13 @@ export class PgHunterRunRepository implements HunterRunRepository {
       where m.account_id=$1 and m.active=true and r.brand_id=$2
       order by r.started_at desc, r.run_id desc limit $3`, [accountId, brandId, bounded]);
     return result.rows.map(fromRow);
+  }
+
+  async getById(accountId: string, brandId: string, runId: string): Promise<HunterRunRecord | undefined> {
+    const result = await this.pool.query<RunRow>(`select r.* from hunter_run_records r
+      join workspace_memberships m on m.workspace_id=r.workspace_id
+      where m.account_id=$1 and m.active=true and r.brand_id=$2 and r.run_id=$3`, [accountId, brandId, runId]);
+    return result.rows[0] ? fromRow(result.rows[0]) : undefined;
   }
 
   async getLatest(accountId: string, brandId: string): Promise<HunterRunRecord | undefined> {

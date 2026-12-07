@@ -6,9 +6,9 @@ const week = "/content/weekly?brand=brand-1&week=2026-12-14";
 const fixtureApi = "http://127.0.0.1:4189";
 const proofDir = process.env.KAIRO_WEEKLY_VISUAL_EVIDENCE;
 
-async function fixture(page, context, request) {
+async function fixture(page, context, request, useBrief = false) {
   await request.post(`${fixtureApi}/__e2e/reset`);
-  await request.post(`${fixtureApi}/__e2e/weekly`);
+  await request.post(`${fixtureApi}/__e2e/weekly${useBrief ? "?brief=1" : ""}`);
   await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
   await page.route("**/e2e-weekly/slide-*.jpeg", async route => {
     const name = new URL(route.request().url()).pathname.split("/").pop();
@@ -56,4 +56,38 @@ test("phone-width keyboard retry only changes the failed card", async ({ page, c
   await expect(page.getByText("Preparing copy")).toBeVisible();
   await expect(first.getByText("Ready to review", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Retry this item" })).toHaveCount(0);
+});
+
+
+test("one brief opens the weekly queue without separate research or render clicks", async ({ page, context, request }) => {
+  await fixture(page, context, request, true);
+  await page.setViewportSize({ width: 1365, height: 980 });
+  await page.goto("/content?brand=brand-1");
+  const link = page.getByRole("link", { name: "Weekly Instagram content" });
+  await expect(link).toBeVisible();
+  if (proofDir) {
+    await page.screenshot({ path: join(proofDir, "Kairo-weekly-entry.png"), fullPage: false, animations: "disabled", style: "nextjs-portal { visibility: hidden; }" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: join(proofDir, "Kairo-weekly-entry-phone.png"), fullPage: false, animations: "disabled", style: "nextjs-portal { visibility: hidden; }" });
+    await page.setViewportSize({ width: 1365, height: 980 });
+  }
+  await link.click();
+  const start = page.getByRole("button", { name: "Prepare next week’s Instagram content" });
+  await expect(start).toBeVisible();
+  await expect(page.getByLabel("Instagram account")).toHaveValue("weekly-ig");
+  await page.getByLabel("Time zone").fill("Europe/Malta");
+  if (proofDir) {
+    await page.screenshot({ path: join(proofDir, "Kairo-weekly-brief.png"), fullPage: true, animations: "disabled", style: "nextjs-portal { visibility: hidden; }" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(start).toBeVisible();
+    await page.screenshot({ path: join(proofDir, "Kairo-weekly-brief-phone.png"), fullPage: true, animations: "disabled", style: "nextjs-portal { visibility: hidden; }" });
+  }
+  await start.click();
+  await expect(page.getByText("1 of 2 ready to review")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("link", { name: /Fixture rider guide/ })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Plan one stop" })).toBeVisible();
+  await expect(start).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("1 of 2 ready to review")).toBeVisible();
+  expect((await (await request.get(`${fixtureApi}/__e2e/publish-state`)).json()).commands).toEqual([]);
 });

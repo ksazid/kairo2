@@ -24,6 +24,10 @@ import { PgCarouselStudioStore } from "./carousel-studio-postgres";
 import { CarouselRenderService } from "./carousel-render-service";
 import { appendContentVersion } from "@kairo/domain/campaign";
 import { createResearchDossier } from "@kairo/domain/research";
+import { PgWeeklyBriefStore } from "./weekly-instagram-brief-postgres";
+import { PgHunterOpportunityIntelligenceWriter } from "./hunter-opportunity-intelligence-postgres";
+import { projectOpportunityIntelligenceV2 } from "@kairo/worker/hunter";
+
 
 
 const url = process.env.KAIRO_TEST_PG_ADMIN_URL;
@@ -162,28 +166,32 @@ postgres("weekly Instagram batch persistence", () => {
     const research = new PgResearchRepository(pool);
     const campaigns = new PgCampaignRepository(pool);
     const caption = "Pick a place to stop before the ride. Save the route for later.";
+    let fixtureIdea = 0;
     const fixtureWorker = new SimpleCreationService(jobs, research, campaigns, {
       develop: async ({ accountId, idea, workspaceId, brandId }) => {
         const at = "2026-12-07T10:00:00Z";
         const data = { workspaceId, brandId, ideaId: idea.id };
+        const suffix = ++fixtureIdea === 1 ? "" : `-${fixtureIdea}`;
+        const cl = `weekly-fixture-claim${suffix}`, ev = `weekly-fixture-evidence${suffix}`;
+        const photography = idea.title === "Keep a photo checklist";
         await research.saveResearchDossier(accountId, createResearchDossier({
-          ...data, id: "weekly-fixture-research", summary: "Practical advice from the fixture guide.", createdAt: at,
-          evidence: [{ id: "weekly-fixture-evidence", sourceTitle: "Owner guide", sourceUrl: "https://example.com/ride", retrievedAt: at }],
-          claims: [{ id: "weekly-fixture-claim", text: "Pick a place to stop before the ride.", classification: "fact",
+          ...data, id: `weekly-fixture-research${suffix}`, summary: "Practical advice from the fixture guide.", createdAt: at,
+          evidence: [{ id: ev, sourceTitle: "Owner guide", sourceUrl: photography ? "https://example.com/fixture-1" : "https://example.com/ride", retrievedAt: at }],
+          claims: [{ id: cl, text: photography ? "Clean the camera lens before taking photos at your stop." : "Pick a place to stop before the ride.", classification: "fact",
             confidence: .9, evidenceStrength: "strong", verificationState: "supported", freshness: "fresh",
-            evidenceIds: ["weekly-fixture-evidence"], firstPersonAuthorization: "not-applicable" }],
+            evidenceIds: [ev], firstPersonAuthorization: "not-applicable" }],
           unresolvedUncertainties: [],
         }));
         await research.saveCandidateAngles(accountId, ["one", "two"].map(id => ({
-          ...data, id: `weekly-angle-${id}`, title: "Plan the ride", framing: "One practical planning step",
+          ...data, id: `weekly-angle-${id}${suffix}`, title: "Plan the ride", framing: "One practical planning step",
           audience: "Duke riders", objective: "Help riders plan a stop", hookDirection: "Plan one stop", expectedValue: "Useful",
           effort: "low" as const, recommendedChannel: "instagram", recommendedFormat: "carousel",
-          supportingClaimIds: ["weekly-fixture-claim"], status: "candidate" as const, version: 1,
+          supportingClaimIds: [cl], status: "candidate" as const, version: 1,
         })));
       },
     }, undefined, undefined, { generate: async input => appendContentVersion({
       id: randomUUID(), asset: input.asset, parent: input.parent, expectedVersion: input.parent.version,
-      content: caption, supportingClaimIds: ["weekly-fixture-claim"], actor: "ai", action: "initial-draft", createdAt: "2026-12-07T10:01:00Z",
+      content: input.asset.topic === "Keep a photo checklist" ? "Clean the camera lens before taking photos at your stop." : caption, supportingClaimIds: input.claims.map(claim => claim.id), actor: "ai", action: "initial-draft", createdAt: "2026-12-07T10:01:00Z",
     }) });
     expect(await fixtureWorker.runOnce("fixture-caption")).toBe(true);
     const images = new Map<string, Uint8Array>();
@@ -248,6 +256,98 @@ postgres("weekly Instagram batch persistence", () => {
     await attemptService.finish(nextTarget, replacementLease!);
     expect(await attemptService.reserve(nextTarget)).toBeNull();
 
+    for (const [fieldKey, section, value] of [
+      ["identity.sector-pack-id", "identity", "motorcycles"],
+      ["identity.description", "identity", "Practical motorcycle ownership and weekend ride planning"],
+      ["identity.products-services", "identity", "Useful guides for owners of the Duke 390 motorcycle"],
+      ["audience.primary", "audience", "Duke 390 owners and weekend riders in Malta"],
+      ["positioning.value-proposition", "positioning", "Practical tips riders can save before leaving home"],
+      ["content.pillars", "content-strategy", "Motorcycle ownership and weekend routes"],
+      ["boundaries.excluded-topics", "boundaries", "Unverified safety claims"],
+      ["goal", "goals", "Help riders plan a stop and document their rides"],
+    ] as const) {
+      await core.putConfirmedBrandBrainField(owner.account.id, owner.scope.brandId, fieldKey, { section, value });
+    }
+    const briefInput = { weekOf: "2027-01-04", channelAccountId: owner.input.channelAccountId, timeZone: owner.input.timeZone };
+    const associations: string[] = [];
+    function startApp() {
+      const verifier = { verify: async (authorization?: string) =>
+        authorization === "Bearer local-fixture" ? { provider: "test", subject: "weekly-owner" } : null };
+      const api = buildApp({ store: core, identityVerifier: verifier });
+      const runner = registerHunterRecommendationRoutes(api, {
+        store: core, identityVerifier: verifier, weeklyInstagramBatches: batches,
+        hunterRunStore: hunter, discovery: realDiscovery, weeklyInstagramCreation: mediaPipeline(),
+        weeklyBriefStore: new PgWeeklyBriefStore(pool),
+        runner: { async runForAuthorizedBrand(input) {
+          expect((await hunter.getById(scope.accountId, scope.brandId, input.hunterRunId!))?.status).toBe("running");
+          associations.push(input.hunterRunId!);
+          const scores = { relevance: .9, evidence: .9, novelty: .9, timeliness: .9, brandAuthority: .9, audienceFit: .9 };
+          for (const [index, title] of ["Plan a roadside stop", "Keep a photo checklist"].entries()) {
+            const source = { title, sourceUrl: `https://example.com/fixture-${index}`, platform: "website",
+              provider: "fixture", retrievedAt: new Date().toISOString() };
+            const candidate = { title, sourceUrl: source.sourceUrl, rationale: "Useful to weekend Duke riders.", whyNow: "Practical guides merit saving.",
+              developmentDirection: title, scores };
+            const result = await realDiscovery.recordCandidate(scope.accountId, scope.brandId, {
+              ...candidate, signal: source, brandContextVersion: input.brand.contextVersion,
+            });
+            await new PgHunterOpportunityIntelligenceWriter(pool).save(scope.accountId,
+              projectOpportunityIntelligenceV2({ input, candidate, source, opportunityId: result.opportunity!.id,
+                signalId: result.signal.id, scores }));
+          }
+          return { evidenceCount: 2, candidateCount: 2, opportunityCount: 2, sourcesScanned: ["fixture"] };
+        } },
+      })!;
+      return { api, runner };
+    }
+    const route = `/api/v1/brands/${owner.scope.brandId}/weekly-instagram-briefs`;
+    const intake = startApp();
+    const [submission, duplicate] = await Promise.all([1, 2].map(() => intake.api.inject({
+      method: "POST", url: route, headers, payload: briefInput,
+    })));
+    expect(submission!.statusCode).toBe(202);
+    expect(submission!.json()).toEqual(duplicate!.json());
+    const briefId = submission!.json().id;
+    expect(associations).toEqual([]);
+    await intake.api.close();
+    const processor = startApp();
+    try {
+      expect(await processor.runner.runOnce()).toBe(true);
+      expect(associations).toEqual([briefId]);
+      expect(await fixtureWorker.runOnce("fixture-brief-caption-a")).toBe(true);
+      expect(await fixtureWorker.runOnce("fixture-brief-caption-b")).toBe(true);
+      await pool.query("update weekly_instagram_briefs set next_check_at=now() where id=$1", [briefId]);
+      expect(await processor.runner.runOnce()).toBe(true);
+      await pool.query("update weekly_instagram_briefs set next_check_at=now() where id=$1", [briefId]);
+      expect(await processor.runner.runOnce()).toBe(true);
+      expect((await processor.api.inject({ url: `${route}/${briefInput.weekOf}`, headers })).json())
+        .toMatchObject({ stage: "review-ready", id: briefId });
+      const result = await processor.api.inject({ url: `/api/v1/brands/${owner.scope.brandId}/weekly-instagram-batches/${briefInput.weekOf}/progress`, headers });
+      expect(result.statusCode).toBe(200);
+      const actual = result.json();
+      expect(actual.runId).toBe(briefId);
+      expect(actual.items).toHaveLength(2);
+      expect(new Set(actual.items.map((item: {caption: string}) => item.caption)).size).toBe(2);
+      for (const item of actual.items) {
+        expect(item).toMatchObject({ state: "media-ready", caption: expect.any(String), evidence: [{ title: "Owner guide" }] });
+        expect(item.slides).toHaveLength(3);
+      }
+      expect(associations).toEqual([briefId]);
+      expect(await processor.runner.runOnce()).toBe(false);
+      // An interrupted earlier worker already wrote its run identity.
+      // Even if it never committed a result, do not repeat external research.
+      const interruptedInput = { ...briefInput, weekOf: "2027-01-11" };
+      const interrupted = await processor.api.inject({ method: "POST", url: route, headers, payload: interruptedInput });
+      const interruptedId = interrupted.json().id;
+      await hunter.start(scope.accountId, {
+        ...scope, fixedRunId: interruptedId, snapshotVersion: "fixture-stop", planVersion: "fixture-stop",
+        trigger: "manual", startedAt: "2026-01-01T10:00:00Z",
+      });
+      expect(await processor.runner.runOnce()).toBe(true);
+      expect((await processor.api.inject({ url: `${route}/${interruptedInput.weekOf}`, headers })).json())
+        .toMatchObject({ stage: "needs-attention" });
+      expect(associations).toEqual([briefId]);
+      expect(await batches.get(scope.accountId, scope.brandId, interruptedInput.weekOf)).toBeNull();
+    } finally { await processor.api.close(); }
     expect((await pool.query("select count(*)::int as count from carousel_rendered_approvals")).rows[0].count).toBe(0);
     expect((await pool.query("select count(*)::int as count from publish_commands")).rows[0].count).toBe(0);
   });

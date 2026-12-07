@@ -26,6 +26,7 @@ import { PgWeeklyInstagramBatchRepository } from "./weekly-instagram-batch-postg
 import { WeeklyInstagramCreation } from "./weekly-instagram-creation";
 import { WeeklyInstagramRender } from "./weekly-instagram-render";
 import { PgWeeklyRenderAttempts } from "./weekly-instagram-render-attempts";
+import { PgWeeklyBriefStore } from "./weekly-instagram-brief-postgres";
 import { PgHunterClosedLoopStore } from "./batch7-closed-loop-store";
 import{configuredHunterSourceRegistry,createHunterToolGateway}from"./hunter-tool-gateway";
 import{PgBrandIntelligenceGraphStore}from"./brand-intelligence-graph-store";
@@ -241,7 +242,7 @@ const weeklyInstagramBatches = process.env.KAIRO_WEEKLY_INSTAGRAM_PREVIEW === "1
 const weeklyInstagramCreation = weeklyInstagramBatches && simpleCreationService && contentGenerator
   ? new WeeklyInstagramCreation(weeklyInstagramBatches, new PgHunterClosedLoopStore(pool), simpleCreationService, () => void collectSimpleCreationTick(),
     carouselRenderer ? new WeeklyInstagramRender(campaignStore, researchStore, carouselStore, carouselRenderer, new PgWeeklyRenderAttempts(pool)) : undefined) : undefined;
-registerHunterRecommendationRoutes(app,{store:coreStore,identityVerifier,graphStore:brandIntelligenceGraphStore,discovery:discoveryService,...(weeklyInstagramBatches ? { weeklyInstagramBatches } : {}),...(weeklyInstagramCreation ? { weeklyInstagramCreation } : {}),onOpportunityDeveloped:async({accountId,brandId,opportunityId})=>{await conceptMockupAssets.generate(accountId,brandId,opportunityId);},...(hunter?{runner:hunter}:{})});
+const weeklyBriefs = registerHunterRecommendationRoutes(app,{store:coreStore,identityVerifier,graphStore:brandIntelligenceGraphStore,discovery:discoveryService,...(weeklyInstagramBatches ? { weeklyInstagramBatches } : {}),...(weeklyInstagramCreation ? { weeklyInstagramCreation } : {}),...(weeklyInstagramCreation && carouselRenderer ? {weeklyBriefStore:new PgWeeklyBriefStore(pool)} : {}),onOpportunityDeveloped:async({accountId,brandId,opportunityId})=>{await conceptMockupAssets.generate(accountId,brandId,opportunityId);},...(hunter?{runner:hunter}:{})});
 registerChannelAccountGroupRoutes(app,{coreStore,groupStore,channelStore:publishingStore,identityVerifier});
 registerContentAssetLibraryRoutes(app,{coreStore,libraryStore:contentAssetLibraryStore,identityVerifier});
 registerContentAssetSelectionRoutes(app,{coreStore,campaignStore,libraryStore:contentAssetLibraryStore,identityVerifier});
@@ -310,9 +311,21 @@ let evidenceTimer:NodeJS.Timeout|undefined;
 let evidenceTickRunning=false;
 let evidenceTerminal=false;
 let simpleCreationTimer:NodeJS.Timeout|undefined;
+let weeklyBriefTimer:NodeJS.Timeout|undefined;
+let processingWeeklyBrief=false;
 
 try {
   await app.listen({ port, host });
+  if(weeklyBriefs){
+    weeklyBriefTimer=setInterval(async ()=>{
+      if(processingWeeklyBrief)return;
+      processingWeeklyBrief=true;
+      try { await weeklyBriefs.runOnce(); }
+      catch(error){ app.log.error({err:error}, "Weekly Instagram preparation failed"); }
+      finally { processingWeeklyBrief=false; }
+    },5_000);
+    weeklyBriefTimer.unref();
+  }
   if(simpleCreationService){void collectSimpleCreationTick();simpleCreationTimer=setInterval(()=>void collectSimpleCreationTick(),5_000);simpleCreationTimer.unref();}
   if(instagramMetricRunner){
     void collectMetricTick();
@@ -428,6 +441,7 @@ function stopEvidenceTimer(){if(evidenceTimer){clearInterval(evidenceTimer);evid
 
 async function shutdown(): Promise<void> {
   if(metricTimer)clearInterval(metricTimer);
+  if(weeklyBriefTimer)clearInterval(weeklyBriefTimer);
   if(simpleCreationTimer)clearInterval(simpleCreationTimer);
   stopEvidenceTimer();
   await app.close();
