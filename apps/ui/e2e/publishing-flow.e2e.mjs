@@ -143,14 +143,14 @@ for (const status of ["published", "failed"]) {
   });
 }
 
-test("Immediate request notice clears when its receipt becomes unknown and then published", async ({ page, request }) => {
+test("Immediate publishing progresses from queued to unknown to confirmed without a duplicate", async ({ page, request }) => {
   await approveOpportunity(page);
   const mutate = async status => expect((await request.post(`${stubUrl}/__e2e/publish-state`, { data: { status } })).ok()).toBe(true);
   await mutate("scheduled");
   const controls = page.getByRole("region", { name: "Approval actions" });
   const confirmation = await openPublishConfirmation(page, controls);
   await confirmation.getByRole("button", { name: "Confirm publish" }).click();
-  const queued = page.getByText("Queued for immediate publishing. Kairo will show the result here.", { exact: true });
+  const queued = controls.getByText("Queued for publishing", { exact: true });
   await expect(queued).toBeVisible();
   const proof = async()=> (await request.get(`${stubUrl}/__e2e/publish-state`)).json();
   const locked = await (await request.get(`${stubUrl}/__e2e/editor-state`)).json();
@@ -181,7 +181,7 @@ test("A failed receipt stays visible in Content, Campaigns, Calendar, notices an
   const controls = page.getByRole("region", { name: "Approval actions" });
   const confirmation = await openPublishConfirmation(page, controls);
   await confirmation.getByRole("button", { name: "Confirm publish" }).click();
-  await expect(page.getByText("Queued for immediate publishing. Kairo will show the result here.", { exact: true })).toBeVisible();
+  await expect(controls.getByText("Queued for publishing", { exact: true })).toBeVisible();
   await mutate("failed");
   await expect(controls.getByText("Publishing failed", { exact: true })).toBeVisible({ timeout: 12_000 });
   await expect(controls.getByRole("link", { name: "View on Instagram" })).toHaveCount(0);
@@ -270,7 +270,7 @@ test("A lost Publish now response does not trigger a retry or show a false succe
   const controls = page.getByRole("region", { name: "Approval actions" });
   const confirmation = await openPublishConfirmation(page, controls);
   await confirmation.getByRole("button", { name: "Confirm publish" }).click();
-  await expect(page.getByRole("alert")).toContainText("could not confirm whether it received the publish request");
+  await expect(page.getByRole("alert").filter({ hasText: "could not confirm whether it received the publish request" })).toBeVisible();
   await expect(controls.getByRole("button", { name: "Publish now", exact: true })).toBeDisabled();
   await expect(controls.getByRole("link", { name: "View on Instagram" })).toHaveCount(0);
   await page.getByRole("button", { name: "Load latest version" }).click();
@@ -287,7 +287,7 @@ test("A version changed elsewhere cannot publish from an open confirmation", asy
     await route.fulfill({ status: 409, json: { error: "Stale version." } });
   });
   await confirmation.getByRole("button", { name: "Confirm publish" }).click();
-  await expect(page.getByRole("alert")).toContainText("This content changed in another tab or session");
+  await expect(page.getByRole("alert").filter({ hasText: "This content changed in another tab or session" })).toBeVisible();
   await expect(controls.getByRole("button", { name: "Publish now", exact: true })).toBeDisabled();
   await expect(controls.getByRole("link", { name: "View on Instagram" })).toHaveCount(0);
   expect((await (await request.get(`${stubUrl}/__e2e/publish-state`)).json()).requests).toHaveLength(0);
