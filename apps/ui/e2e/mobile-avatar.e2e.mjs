@@ -78,3 +78,40 @@ test.describe("phone-width main navigation",()=>{
     }
   });
 });
+
+for (const viewport of [{ width: 1360, height: 900 }, { width: 390, height: 844 }]) {
+  test(`Account menu is disabled until it can open at ${viewport.width}px`, async ({ page, context, request }) => {
+    await request.post(`${api}/__e2e/reset`);
+    await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
+    await page.setViewportSize(viewport);
+    let releaseScripts;
+    let held = 0;
+    const scriptBarrier = new Promise(resolve => { releaseScripts = resolve; });
+    await page.route(/\/_next\/static\/chunks\/.*\.js(?:\?|$)/, async route => {
+      held++;
+      await scriptBarrier;
+      await route.continue();
+    });
+
+    const trigger = page.getByRole("button", { name: "Account menu for Kairo E2E", exact: true });
+    const menu = page.getByRole("menu", { name: "User menu" });
+    try {
+      await page.goto("/?brand=brand-1", { waitUntil: "commit" });
+      await expect(trigger).toBeVisible();
+      await expect.poll(() => held).toBeGreaterThan(0);
+      await expect(trigger).toBeDisabled();
+      await expect(menu).toHaveCount(0);
+    } finally { releaseScripts(); }
+    await expect(trigger).toBeEnabled();
+    if (viewport.width === 1360) await trigger.click();
+    else {
+      await trigger.focus();
+      await expect(trigger).toBeFocused();
+      await page.keyboard.press("Enter");
+    }
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole("menuitem")).toHaveCount(5);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+  });
+}

@@ -26,6 +26,7 @@ button, a, input, select, textarea { transition: transform 160ms var(--ease-out)
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
 button:not(:disabled):active, a:active { transform: scale(.98); }
 button:disabled { cursor: not-allowed; }
+.user-menu-trigger:disabled { opacity: .6; }
 svg { flex: 0 0 auto; }
 
 .app-shell { min-height: 100vh; }
