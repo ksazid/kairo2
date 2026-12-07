@@ -25,6 +25,29 @@ export type AccessibleBrandDirectory = {
 
 type FetchLike = typeof fetch;
 
+export class BrandDirectoryUnavailable extends Error {
+  constructor() {
+    super("Kairo could not load your workspace. Try again shortly.");
+    this.name = "BrandDirectoryUnavailable";
+  }
+}
+
+async function readDirectoryResponse(fetcher: FetchLike, url: string, headers: HeadersInit, signal: AbortSignal) {
+  try {
+    return await fetcher(url, { cache: "no-store", headers, signal });
+  } catch {
+    throw new BrandDirectoryUnavailable();
+  }
+}
+
+async function readDirectoryJson<T>(response: Response): Promise<T> {
+  try {
+    return await response.json() as T;
+  } catch {
+    throw new BrandDirectoryUnavailable();
+  }
+}
+
 type SessionWorkspace = {
   id?: string;
   name?: string;
@@ -39,15 +62,18 @@ export async function loadAccessibleBrandDirectory(input: {
   const fetcher = input.fetcher ?? fetch;
   const base = input.apiBase.replace(/\/$/, "");
   const headers = { authorization: `Bearer ${input.token}` };
-  const sessionResponse = await fetcher(`${base}/api/v1/session`, { cache: "no-store", headers });
-  if (!sessionResponse.ok) return { authenticated: false, workspaces: [], brands: [] };
+  // Share the deadline so a slow session does not get a fresh timeout for each workspace.
+  const signal = AbortSignal.timeout(10_000);
+  const sessionResponse = await readDirectoryResponse(fetcher, `${base}/api/v1/session`, headers, signal);
+  if (sessionResponse.status === 401 || sessionResponse.status === 403) {
+    return { authenticated: false, workspaces: [], brands: [] };
+  }
+  if (!sessionResponse.ok) throw new BrandDirectoryUnavailable();
 
-  const session = await sessionResponse.json() as {
-    account?: BrandAccessAccount;
-    workspaces?: SessionWorkspace[];
-  };
-  const workspaces = (session.workspaces ?? [])
-    .filter((workspace): workspace is SessionWorkspace & { id: string } => typeof workspace.id === "string" && workspace.id.length > 0)
+  const session = await readDirectoryJson<{ account?: BrandAccessAccount; workspaces?: SessionWorkspace[] }>(sessionResponse);
+  if (!session || !Array.isArray(session.workspaces)) throw new BrandDirectoryUnavailable();
+  const workspaces = session.workspaces
+    .filter((workspace): workspace is SessionWorkspace & { id: string } => workspace != null && typeof workspace.id === "string" && workspace.id.length > 0)
     .map((workspace): BrandAccessWorkspace => ({
       id: workspace.id,
       name: typeof workspace.name === "string" && workspace.name.trim() ? workspace.name : "Workspace",
@@ -55,11 +81,13 @@ export async function loadAccessibleBrandDirectory(input: {
     }));
 
   const brandsByWorkspace = await Promise.all(workspaces.map(async (workspace) => {
-    const response = await fetcher(`${base}/api/v1/workspaces/${encodeURIComponent(workspace.id)}/brands`, { cache: "no-store", headers });
-    if (!response.ok) return [] as AccessibleBrand[];
-    const brands = await response.json() as Array<{ id?: string; name?: string }>;
+    const response = await readDirectoryResponse(fetcher, `${base}/api/v1/workspaces/${encodeURIComponent(workspace.id)}/brands`, headers, signal);
+    if (response.status === 403 || response.status === 404) return [];
+    if (!response.ok) throw new BrandDirectoryUnavailable();
+    const brands = await readDirectoryJson<Array<{ id?: string; name?: string }>>(response);
+    if (!Array.isArray(brands)) throw new BrandDirectoryUnavailable();
     return brands
-      .filter((brand): brand is { id: string; name: string } => typeof brand.id === "string" && brand.id.length > 0 && typeof brand.name === "string" && brand.name.trim().length > 0)
+      .filter((brand): brand is { id: string; name: string } => brand != null && typeof brand.id === "string" && brand.id.length > 0 && typeof brand.name === "string" && brand.name.trim().length > 0)
       .map((brand) => ({ id: brand.id, workspaceId: workspace.id, name: brand.name }));
   }));
 

@@ -1,5 +1,6 @@
 import { getBrandBrainData } from "../../lib/brand-brain-api";
-import { requirePageAuthentication } from "../../lib/page-auth";
+import { readAuthenticatedPage } from "../../lib/page-auth";
+import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import header from "../settings/settings-page-header.module.css";
 import { BrandKitClient } from "./brand-kit-client";
@@ -9,7 +10,8 @@ type SearchParams = Promise<{ brand?: string }>;
 export default async function BrandKitPage({ searchParams }: { searchParams: SearchParams }) {
   const { brand } = await searchParams;
   const returnTo = brand ? `/brand-kit?brand=${encodeURIComponent(brand)}` : "/brand-kit";
-  const data = requirePageAuthentication(await getBrandBrainData(brand), returnTo);
+  const data = await readAuthenticatedPage(getBrandBrainData(brand), returnTo);
+  if (!data) return <WorkspaceUnavailable />;
   return <KairoShell active="Brand Kit" authenticated={data.authenticated}
     brandId={data.brandId} brandName={data.brandName} workspaceClassName="settings-avatar-workspace"
     proTip="Review details brought over from onboarding before applying them to Brand DNA."

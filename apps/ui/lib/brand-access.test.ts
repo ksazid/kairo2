@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { loadAccessibleBrandDirectory, resolveAccessibleBrand, workspaceForBrand } from "./brand-access";
+import { BrandDirectoryUnavailable, loadAccessibleBrandDirectory, resolveAccessibleBrand, workspaceForBrand } from "./brand-access";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -31,6 +31,42 @@ describe("Kairo UI v2 Brand access", () => {
       { id: "brand-b", workspaceId: "workspace-b", name: "Beta" },
     ]);
     expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  const loadUsing = (fetcher: ReturnType<typeof vi.fn>) =>
+    loadAccessibleBrandDirectory({ token: "token", apiBase: "https://api.example", fetcher: fetcher as typeof fetch });
+
+  it.each([401, 403])("signs out only when the session response is %s", async (status) => {
+    const fetcher = vi.fn().mockResolvedValue(json({}, status));
+    await expect(loadUsing(fetcher)).resolves.toEqual({ authenticated: false, workspaces: [], brands: [] });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([429, 502, 503, 504])("keeps a temporary session failure (%s) distinct from signed out", async (status) => {
+    await expect(loadUsing(vi.fn().mockResolvedValue(json({ detail: "internal fixture" }, status))))
+      .rejects.toBeInstanceOf(BrandDirectoryUnavailable);
+  });
+
+  it("handles a rejected read without leaking the underlying error", async () => {
+    await expect(loadUsing(vi.fn().mockRejectedValue(new Error("internal connection detail"))))
+      .rejects.toThrow("Kairo could not load your workspace. Try again shortly.");
+  });
+
+  it("preserves a genuinely empty authenticated account", async () => {
+    const fetcher = vi.fn().mockResolvedValue(json({ account: { id: "acct" }, workspaces: [] }));
+    await expect(loadUsing(fetcher)).resolves.toMatchObject({ authenticated: true, brands: [], workspaces: [] });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails closed if any workspace list is unavailable rather than selecting another Brand", async () => {
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.endsWith("/session")) return json({ workspaces: [{ id: "a" }, { id: "b" }] });
+      return url.includes("/a/") ? json([{ id: "first", name: "First" }]) : json({}, 503);
+    });
+    await expect(loadUsing(fetcher)).rejects.toBeInstanceOf(BrandDirectoryUnavailable);
+    const signals = fetcher.mock.calls.map((call) => (call as unknown as [string, RequestInit])[1].signal);
+    expect(new Set(signals).size).toBe(1);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
   });
 
   it("resolves a selected Brand in a non-primary workspace", () => {

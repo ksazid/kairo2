@@ -1,6 +1,7 @@
 import { describeDiscoveryReadiness } from "../../lib/discovery-readiness";
 import { getBrandBrainData } from "../../lib/brand-brain-api";
-import { requirePageAuthentication } from "../../lib/page-auth";
+import { readAuthenticatedPage } from "../../lib/page-auth";
+import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { BrandBrainClient } from "./brand-brain-client";
 
@@ -8,7 +9,8 @@ type SearchParams = Promise<{ brand?: string; authError?: string; setup?: string
 
 export default async function BrandBrainPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
-  const data = requirePageAuthentication(await getBrandBrainData(params.brand), "/brand");
+  const data = await readAuthenticatedPage(getBrandBrainData(params.brand), "/brand");
+  if (!data) return <WorkspaceUnavailable />;
   const readiness = describeDiscoveryReadiness({ ...data, pathname: "/brand" });
 
   return <KairoShell
