@@ -1,0 +1,5 @@
+.workspaceRetry { width: min(100% - 32px, 620px); margin: clamp(32px, 16vh, 160px) auto 24px; padding: clamp(18px, 5vw, 36px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.workspaceRetry h1 { font-size: clamp(26px, 4vw, 38px); }
+.workspaceRetry p { margin: 10px 0 20px; }
+.workspaceRetry button { min-height: 44px; padding: 0 18px; border: 1px solid var(--violet-2); border-radius: 9px; background: #5939cb; color: white; font: inherit; font-weight: 650; cursor: pointer; }
+.workspaceRetry button:hover { background: #6545dc; }

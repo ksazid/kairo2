@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { loadAccessibleBrandDirectory } from "./brand-access";
+import { BrandDirectoryUnavailable, loadAccessibleBrandDirectory } from "./brand-access";
 
 export type ShellBrandOption = {
   id: string;
@@ -12,7 +12,12 @@ export async function getShellBrandOptions(): Promise<ShellBrandOption[]> {
   const token = (await cookies()).get("kairo_access_token")?.value;
   if (!token) return [];
 
-  const directory = await loadAccessibleBrandDirectory({ token, apiBase: apiBase() });
-  if (!directory.authenticated) return [];
-  return directory.brands.map(({ id, name }) => ({ id, name }));
+  try {
+    const directory = await loadAccessibleBrandDirectory({ token, apiBase: apiBase() });
+    return directory.authenticated ? directory.brands.map(({ id, name }) => ({ id, name })) : [];
+  } catch (error) {
+    // A second directory read must not replace an already rendered authenticated page.
+    if (error instanceof BrandDirectoryUnavailable) return [];
+    throw error;
+  }
 }

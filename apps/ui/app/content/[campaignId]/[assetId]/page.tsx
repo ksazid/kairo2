@@ -4,7 +4,8 @@ import { ArrowLeft, Facebook, Grid2X2, Instagram, Linkedin, PlaySquare } from "l
 import { getContentData, getExternalInstagramPostLink } from "../../../../lib/api";
 import { publishingStatusLabel } from "../../../../lib/content";
 import { projectContentPreview } from "../../../../lib/content-preview";
-import { requirePageAuthentication } from "../../../../lib/page-auth";
+import { readAuthenticatedPage } from "../../../../lib/page-auth";
+import { WorkspaceUnavailable } from "../../../../components/workspace-unavailable";
 import { KairoShell } from "../../../kairo-shell";
 import { ContentPreviewClient } from "./content-preview-client";
 
@@ -13,7 +14,8 @@ type SearchParams = Promise<{ brand?: string }>;
 
 export default async function ContentPreviewPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const [{ campaignId, assetId }, query] = await Promise.all([params, searchParams]);
-  const data = requirePageAuthentication(await getContentData(query.brand, { campaignId, assetId }), `/content/${encodeURIComponent(campaignId)}/${encodeURIComponent(assetId)}`);
+  const data = await readAuthenticatedPage(getContentData(query.brand, { campaignId, assetId }), `/content/${encodeURIComponent(campaignId)}/${encodeURIComponent(assetId)}`);
+  if (!data) return <WorkspaceUnavailable />;
   const snapshot = projectContentPreview(data, campaignId, assetId);
   if (!snapshot) notFound();
   const { item, actionContext } = snapshot;

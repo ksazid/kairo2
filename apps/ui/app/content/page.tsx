@@ -1,7 +1,8 @@
 import { ManualDraftComposer } from "./manual-draft-composer";
 import { getContentData } from "../../lib/api";
 import { toContentItems } from "../../lib/content";
-import { requirePageAuthentication } from "../../lib/page-auth";
+import { readAuthenticatedPage } from "../../lib/page-auth";
+import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { ContentClient } from "./content-client";
 
@@ -9,7 +10,8 @@ type SearchParams = Promise<{ brand?: string; authError?: string }>;
 
 export default async function ContentPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
-  const data = requirePageAuthentication(await getContentData(params.brand), "/content");
+  const data = await readAuthenticatedPage(getContentData(params.brand), "/content");
+  if (!data) return <WorkspaceUnavailable />;
   const projected = toContentItems(data.details, data.reviews, data.commands, data.mediaPreviews);
   const items = projected;
 

@@ -8,7 +8,8 @@ import { getHomeData } from "../lib/api";
 import type { ConceptMockupView } from "../lib/concept-mockup";
 import { presentAiText, presentOpportunityCopy } from "../lib/ai-presentation";
 import { creationFormatLabel, normalizeCreationFormat } from "../lib/home";
-import { requirePageAuthentication } from "../lib/page-auth";
+import { readAuthenticatedPage } from "../lib/page-auth";
+import { WorkspaceUnavailable } from "../components/workspace-unavailable";
 import { CreateButton, HeroControls } from "./home-controls";
 import { KairoShell } from "./kairo-shell";
 
@@ -26,7 +27,8 @@ const previewOpportunity = {
 
 export default async function Home({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
-  const data = requirePageAuthentication(await getHomeData(params.brand), "/");
+  const data = await readAuthenticatedPage(getHomeData(params.brand), "/");
+  if (!data) return <WorkspaceUnavailable />;
   const activation = await readBrandDiscoveryActivation(data.authenticated, data.brandId);
   const readiness = describeDiscoveryReadiness({ authenticated: data.authenticated, brandId: data.brandId, activation, pathname: "/" });
   const previewMode = data.opportunities.length === 0;
