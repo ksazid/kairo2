@@ -21,9 +21,11 @@ test("sector review blocks Hunter, persists the selected ID, then reaches conten
   await page.getByRole("button", { name: "Refresh discovery" }).click();
   const opportunity = page.getByRole("row").filter({ hasText: "AI workflows your team can use this week" });
   await opportunity.getByRole("link", { name: "Preview", exact: true }).click();
-  await page.getByRole("button", { name: "Create with Kairo" }).click();
+  await expect(page.getByText("Private until you publish.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Create draft" }).click();
   await expect(page).toHaveURL(/\/content\/campaign-ai\/asset-ai\?brand=brand-1/, { timeout: 15_000 });
   await expect(page.getByLabel("Content caption")).toHaveValue("Five practical AI workflows your operations team can use this week.");
+  expect(await (await request.get("http://127.0.0.1:4189/__e2e/publish-state")).json()).toMatchObject({ requests: [], commands: [] });
 });
 
 const api = "http://127.0.0.1:4189";

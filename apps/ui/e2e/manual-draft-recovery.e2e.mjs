@@ -22,11 +22,11 @@ test("an owner can save caption, intent, and artwork during AI downtime without 
   await page.goto("/?brand=brand-1");
   await page.getByRole("textbox", { name: "Idea title", exact: true }).fill("Buying used");
   await page.getByRole("textbox", { name: "Idea direction", exact: true }).fill("Ask for dated service receipts.");
-  await page.getByRole("button", { name: "Create idea", exact: true }).click();
+  await page.getByRole("button", { name: "Draft from idea", exact: true }).click();
   await expect(page.getByText("Kairo’s AI provider is temporarily busy.", { exact: false })).toBeVisible();
 
-  await page.getByRole("button", { name: "Write a draft without AI", exact: true }).click();
-  const draft = page.getByRole("region", { name: "Write a draft without AI", exact: true });
+  await page.getByRole("button", { name: "Write my own", exact: true }).click();
+  const draft = page.getByRole("region", { name: "Write my own", exact: true });
   await expect(draft.getByLabel("Draft title")).toHaveValue("Buying used");
   await expect(draft.getByLabel("Editorial intent (optional)")).toHaveValue("Ask for dated service receipts.");
   await draft.getByLabel("Caption", { exact: true }).fill("Ask for dated receipts before paying a deposit.");
@@ -51,7 +51,7 @@ test("the browser can recover the same AI creation after losing the status and r
   await page.goto("/?brand=brand-1");
   await page.getByRole("textbox", { name: "Idea title", exact: true }).fill("Save my progress");
   await page.getByRole("textbox", { name: "Idea direction", exact: true }).fill("Explain why to keep service receipts.");
-  await page.getByRole("button", { name: "Create idea", exact: true }).click();
+  await page.getByRole("button", { name: "Draft from idea", exact: true }).click();
   await expect(page.getByText("The creation status could not be checked.", { exact: true })).toBeVisible();
 
   await page.reload();
@@ -65,8 +65,8 @@ test("a manual carousel can select campaign evidence and start slides without pu
   await request.post(`${api}/__e2e/reset`);
   await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
   await page.goto("/?brand=brand-1");
-  await page.getByRole("button", { name: "Write a draft without AI" }).click();
-  const draft = page.getByRole("region", { name: "Write a draft without AI" });
+  await page.getByRole("button", { name: "Write my own" }).click();
+  const draft = page.getByRole("region", { name: "Write my own" });
   await draft.getByLabel("Format", { exact: true }).selectOption("carousel");
   await expect(draft.getByText("Without one you can save the caption", { exact: false })).toBeVisible();
   await draft.getByLabel("Draft title").fill("Practical workflows");
@@ -88,8 +88,8 @@ test("a caption-only carousel explains its blocker and offers a sourced copy", a
   await request.post(`${api}/__e2e/reset`);
   await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
   await page.goto("/?brand=brand-1");
-  await page.getByRole("button", { name: "Write a draft without AI" }).click();
-  const draft = page.getByRole("region", { name: "Write a draft without AI" });
+  await page.getByRole("button", { name: "Write my own" }).click();
+  const draft = page.getByRole("region", { name: "Write my own" });
   await draft.getByLabel("Format", { exact: true }).selectOption("carousel");
   await draft.getByLabel("Draft title").fill("Practical workflows");
   await draft.getByLabel("Caption", { exact: true }).fill("Keep this caption.");
