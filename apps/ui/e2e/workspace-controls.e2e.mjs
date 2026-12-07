@@ -45,3 +45,74 @@ test("Account Open Channels opens the real Channels and Publishing panel", async
   await expect(page.getByRole("heading", { name: "Connected channels", exact: true })).toBeVisible();
   expect(new URL(page.url()).searchParams.get("brand")).toBe("brand-1");
 });
+
+test("owner can cancel, change, reload, and remove another fixture member's access", async ({ page }) => {
+  const owner = { accountId: "acct-1", displayName: "Kairo E2E", role: "owner", self: true };
+  const person = { accountId: "acct-qa", displayName: "Private QA member", role: "member", self: false };
+  const writes = [];
+  let active = true;
+  await page.route("**/api/settings/workspace**", async route => {
+    const req = route.request();
+    if (req.method() === "GET" && new URL(req.url()).searchParams.get("action") === "team") {
+      return route.fulfill({ json: { role: "owner", members: active ? [owner, person] : [owner], invitations: [] } });
+    }
+    if (req.method() === "POST") {
+      const data = req.postDataJSON();
+      writes.push(data);
+      if (data.change === "remove") active = false;
+      else person.role = data.change;
+      return route.fulfill({ json: { ok: true } });
+    }
+    return route.continue();
+  });
+  await page.goto("/settings?tab=team&brand=brand-1");
+  const section = page.getByRole("region", { name: "Workspace access" });
+  const row = section.getByRole("article").filter({ hasText: person.displayName });
+  const makeOwner = row.getByRole("button", { name: "Make owner", exact: true });
+  page.once("dialog", dialog => dialog.dismiss());
+  await makeOwner.click();
+  expect(writes).toEqual([]);
+  await expect(makeOwner).toBeEnabled();
+
+  page.once("dialog", dialog => dialog.accept());
+  await makeOwner.click();
+  await expect(row.getByRole("button", { name: "Make member", exact: true })).toBeVisible();
+  expect(writes[0]).toMatchObject({ action: "access", targetId: "acct-qa", change: "owner" });
+  await page.reload();
+  await expect(row.getByRole("button", { name: "Make member", exact: true })).toBeVisible();
+
+  page.once("dialog", dialog => dialog.accept());
+  await row.getByRole("button", { name: "Make member", exact: true }).click();
+  await expect(makeOwner).toBeVisible();
+  expect(writes[1]).toMatchObject({ action: "access", targetId: "acct-qa", change: "member" });
+
+  page.once("dialog", dialog => dialog.accept());
+  await row.getByRole("button", { name: "Remove access", exact: true }).click();
+  await expect(row).toHaveCount(0);
+  expect(writes[2]).toMatchObject({ action: "access", targetId: "acct-qa", change: "remove" });
+  await page.reload();
+  await expect(section.getByText("Kairo E2E (you)")).toBeVisible();
+  await expect(row).toHaveCount(0);
+});
+
+test("each personal alert preference can be independently changed and restored", async ({ page }) => {
+  await page.goto("/settings?tab=account&brand=brand-1");
+  const options = ["Content ready for approval", "Publishing failures", "Connections that need attention"].map(name =>
+    page.getByRole("checkbox", { name, exact: true }));
+  await expect(options[0]).toBeVisible();
+  const original = await Promise.all(options.map(control => control.isChecked()));
+  const save = page.getByRole("button", { name: "Save alert preferences", exact: true });
+  for (const [index, control] of options.entries()) {
+    await control.setChecked(!original[index]);
+    await save.click();
+    await expect(page.getByText("In-app alert preferences saved.", { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(control).toBeChecked({ checked: !original[index] });
+    for (const [otherIndex, other] of options.entries()) {
+      if (otherIndex !== index) await expect(other).toBeChecked({ checked: original[otherIndex] });
+    }
+    await control.setChecked(original[index]);
+    await save.click();
+    await expect(page.getByText("In-app alert preferences saved.", { exact: true })).toBeVisible();
+  }
+});

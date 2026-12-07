@@ -256,8 +256,20 @@ function WeekView({ anchor, today, zone, items, onOpen, onOpenSlot, onDrop }: { 
     <div className="calendar-week-header"><span/><>{days.map((day) => <strong key={dateKey(day)} className={dateKey(day) === dateKey(today) ? "today" : ""}><small>{new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" }).format(day)}</small>{day.getUTCDate()}</strong>)}</></div>
     <div className="calendar-week-body" ref={scroll}>
       <div className="calendar-time-axis">{hourRows.map((hour) => <time key={hour}>{formatHour(hour)}</time>)}</div>
-      {days.map((day) => <div className="calendar-day-column" key={dateKey(day)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => onDrop(day, "10:00", event.dataTransfer.getData("text/calendar-item"))}>
-        {hourRows.map((hour) => <button key={hour} type="button" aria-label={`Schedule at ${formatHour(hour)} on ${dateKey(day)}`} onClick={() => onOpenSlot(day, `${String(hour).padStart(2, "0")}:00`)}/>) }
+      {days.map((day) => <div className="calendar-day-column" key={dateKey(day)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
+        event.preventDefault();
+        // Locate the visible hour under the pointer, even if a scheduled card
+        // overlays it or the scrolling grid has moved since drag start.
+        const slot = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-calendar-hour]")).find(button => {
+          const rect = button.getBoundingClientRect();
+          return event.clientY >= rect.top && event.clientY < rect.bottom;
+        });
+        if (slot?.dataset.calendarHour) onDrop(day, slot.dataset.calendarHour, event.dataTransfer.getData("text/calendar-item"));
+      }}>
+        {hourRows.map((hour) => {
+          const time = `${String(hour).padStart(2, "0")}:00`;
+          return <button key={hour} type="button" data-calendar-hour={time} aria-label={`Schedule at ${formatHour(hour)} on ${dateKey(day)}`} onClick={() => onOpenSlot(day, time)}/>;
+        })}
         {itemsForDay(items, day, zone).map((item) => <CalendarBlock key={item.id} zone={zone} item={item} onOpen={onOpen}/>) }
       </div>)}
     </div>
@@ -291,9 +303,35 @@ function CalendarBlock({ item, zone, onOpen }: { item: CalendarItem; zone: strin
 }
 
 function CalendarDrawer({ item, zone, drawer, brandId, error, pending, onChange, onClose, onSave, onUnschedule, onChooseDraft, drafts }: { item?: CalendarItem; zone: string; drawer: DrawerState; brandId?: string; error: string; pending: boolean; onChange: (value: DrawerState) => void; onClose: () => void; onSave: () => void; onUnschedule: () => void; onChooseDraft: (id: string) => void; drafts: CalendarItem[] }) {
+  const dialog = useRef<HTMLElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const opener = document.activeElement;
+    closeButton.current?.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+
   return <div className="calendar-drawer-layer" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}>
-    <aside className="calendar-drawer" role="dialog" aria-modal="true" aria-labelledby="calendar-drawer-title">
-      <header><div><small>{item ? "CONTENT QUICK PREVIEW" : "SCHEDULE CONTENT"}</small><h2 id="calendar-drawer-title">{item?.title ?? "Choose content to schedule"}</h2></div><button type="button" onClick={onClose} aria-label="Close" disabled={pending}><X aria-hidden="true"/></button></header>
+    <aside ref={dialog} className="calendar-drawer" role="dialog" aria-modal="true" aria-labelledby="calendar-drawer-title" tabIndex={-1} onKeyDown={event => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+      if (event.key !== "Tab" || !dialog.current) return;
+      const focusable = Array.from(dialog.current.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), a[href]"))
+        .filter(element => element.tabIndex >= 0 && element.getClientRects().length);
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      const active = document.activeElement;
+      if (!first || !last || active === dialog.current || (event.shiftKey ? active === first : active === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    }}>
+      <header><div><small>{item ? "CONTENT QUICK PREVIEW" : "SCHEDULE CONTENT"}</small><h2 id="calendar-drawer-title">{item?.title ?? "Choose content to schedule"}</h2></div><button ref={closeButton} type="button" onClick={onClose} aria-label="Close" disabled={pending}><X aria-hidden="true"/></button></header>
       {item ? <>
         <div className="calendar-drawer-media"><img src={item.image} alt={item.title}/><span><FormatIcon item={item}/>{item.formatLabel}</span></div>
         <div className="calendar-drawer-meta"><span><ChannelIcon item={item}/><strong>{item.channel}</strong></span><span><Sparkles aria-hidden="true"/><strong>{item.campaignName}</strong></span></div>

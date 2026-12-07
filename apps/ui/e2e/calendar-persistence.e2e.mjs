@@ -148,3 +148,45 @@ test("Calendar hydrates with browser-specific zones and preserves a saved zone",
   await expect(zone).toHaveValue("Pacific/Chatham");
   expect(hydrationErrors).toEqual([]);
 });
+
+test("Calendar Week slot and drag-and-drop use the chosen hour without writing until Save", async ({ page, request }) => {
+  await page.clock.setFixedTime(new Date("2026-12-07T08:00:00Z"));
+  await approveFixture(request);
+  await page.goto("/calendar?brand=brand-1");
+  await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
+  await page.getByRole("button", { name: "Week", exact: true }).click();
+  const slot = page.getByRole("button", { name: /^Schedule at 3.*PM on 2026-12-08$/i });
+  await slot.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Date", { exact: true })).toHaveValue("2026-12-08");
+  await expect(dialog.getByLabel("Time", { exact: true })).toHaveValue("15:00");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+
+  await page.getByRole("button", { name: new RegExp(topic) }).dragTo(slot);
+  await expect(dialog.getByRole("heading", { name: topic, exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("Date", { exact: true })).toHaveValue("2026-12-08");
+  await expect(dialog.getByLabel("Time", { exact: true })).toHaveValue("15:00");
+  const read = async () => (await request.get(stub + "/calendar")).json();
+  expect(await read()).toEqual([]);
+  await dialog.getByRole("button", { name: "Save schedule", exact: true }).click();
+  await expect(page.getByText("Schedule saved.", { exact: true })).toBeVisible();
+  expect(await read()).toMatchObject([{ assetId: "asset-ai", scheduledFor: "2026-12-08T15:00:00.000Z" }]);
+});
+
+test("Calendar drawer traps keyboard focus, closes with Escape and returns to its opener", async ({ page, request }) => {
+  await page.goto("/calendar?brand=brand-1");
+  const open = page.getByRole("button", { name: "Schedule content", exact: true });
+  await expect(open).toBeEnabled();
+  await open.press("Enter");
+  const dialog = page.getByRole("dialog");
+  const close = dialog.getByRole("button", { name: "Close", exact: true });
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.getByLabel("Time", { exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(open).toBeFocused();
+  expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
+});
