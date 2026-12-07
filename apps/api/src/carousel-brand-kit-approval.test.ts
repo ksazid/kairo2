@@ -6,7 +6,7 @@ describe("new Carousel Brand Kit style", () => {
   it.each(["inferred", "confirmed"])("treats a %s palette according to its approval state", async (paletteState) => {
     const query = vi.fn(async (sql: string) => {
       if (sql.includes("select b.workspace_id")) return { rows: [{ workspace_id: "workspace" }] };
-      if (sql.includes("v.content,c.supporting_claim_ids")) {
+      if (sql.includes("c.supporting_claim_ids campaign_claim_ids")) {
         return { rows: [{
           format: "carousel", topic: "Everyday routines", audience: "New riders", hook_type: "Checklist",
           cta: "Save this guide", content: "Check the owner’s manual first.",

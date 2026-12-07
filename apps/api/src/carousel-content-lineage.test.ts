@@ -16,7 +16,7 @@ const nextProject = { ...priorProject, id: "carousel-next", revision: 1, caption
 function fixture(options: { currentId?: string; hasCurrentDraft?: boolean } = {}) {
   const query = vi.fn(async (sql: string, values?: unknown[]) => {
     if (sql.includes("select b.workspace_id")) return { rows: [{ workspace_id: "workspace" }] };
-    if (sql.includes("v.content,c.supporting_claim_ids")) {
+    if (sql.includes("c.supporting_claim_ids campaign_claim_ids")) {
       return { rows: [{ content_version_id: "v2", content: "Current caption", format: "carousel", supporting_claim_ids: ["claim"] }] };
     }
     if (sql.includes("select id,template_id")) return { rows: [priorProject] };
