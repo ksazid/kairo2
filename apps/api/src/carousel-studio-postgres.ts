@@ -25,7 +25,28 @@ export class PgCarouselStudioStore{
       input={contentVersionId:String(row.content_version_id),templateId:String(previous.template_id),style:inherited.style,project:{...inherited.project,caption:content}};
     }else{
     const sentences=content.split(/(?<=[.!?])\s+/).filter(Boolean),insight=(sentences.slice(0,2).join(" ")||content).slice(0,2000),style=await this.brandStyle(accountId,brandId);input={contentVersionId:String(row.content_version_id),templateId:"kairo-brand",style,project:{schemaVersion:1,format:"carousel",structure:"listicle",coverHook:required(row.topic,"topic",300),slides:[{id:"hook",role:"hook",headline:required(row.topic,"topic",240),body:`For ${required(row.audience,"audience",400)}.`,supportingClaimIds:claimIds},{id:"insight",role:"list-item",headline:required(row.hook_type,"hookType",240),body:insight,supportingClaimIds:claimIds},{id:"cta",role:"cta",headline:"Your next step",body:required(row.cta,"cta",500),supportingClaimIds:claimIds}],caption:content,cta:required(row.cta,"cta",500),supportingClaimIds:claimIds}}}}finally{client.release()}return this.upsert(accountId,brandId,campaignId,assetId,input,true)}
- private async brandStyle(accountId:string,brandId:string):Promise<Record<string,unknown>>{const fields=this.brandBrain?await this.brandBrain(accountId,brandId):[];const active=fields.filter(field=>field.state!=="stale");const value=(key:string)=>active.find(field=>field.fieldKey===key)?.value?.trim();const font=value("content.typography-direction");const color=value("content.color-direction");const hexes=[...(color?.match(/#[0-9a-f]{6}/gi)??[])].slice(0,3).map(hex=>[parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)]);return{styleId:"brand-brain",...(font?{headingFontLabel:font.slice(0,200),bodyFontLabel:font.slice(0,200)}:{}),...(hexes[0]?{background:hexes[0]}:{}),...(hexes[1]?{foreground:hexes[1]}:{}),...(hexes[2]?{accent:hexes[2]}:{}),...(value("content.visual-direction")?{visualDirection:value("content.visual-direction")}:{}),...(value("content.imagery-direction")?{imageryDirection:value("content.imagery-direction")}:{}),...(value("identity.description")?{brandDescription:value("identity.description")}:{} )}}
+ private async brandStyle(accountId:string,brandId:string):Promise<Record<string,unknown>>{
+    const fields = this.brandBrain ? await this.brandBrain(accountId, brandId) : [];
+    // Suggestions are for review; do not make a sampled palette a Brand rule.
+    const visualValue = (key: string) => fields.find(field => field.fieldKey === key && field.state === "confirmed")?.value.trim();
+    const font = visualValue("content.typography-direction");
+    const color = visualValue("content.color-direction");
+    const visualDirection = visualValue("content.visual-direction");
+    const imageryDirection = visualValue("content.imagery-direction");
+    const brandDescription = fields.find(field => field.fieldKey === "identity.description" && field.state !== "stale")?.value.trim();
+    const hexes = [...(color?.match(/#[0-9a-f]{6}/gi) ?? [])].slice(0, 3)
+      .map(hex => [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16)));
+    return {
+      styleId: "brand-brain",
+      ...(font ? { headingFontLabel: font.slice(0, 200), bodyFontLabel: font.slice(0, 200) } : {}),
+      ...(hexes[0] ? { background: hexes[0] } : {}),
+      ...(hexes[1] ? { foreground: hexes[1] } : {}),
+      ...(hexes[2] ? { accent: hexes[2] } : {}),
+      ...(visualDirection ? { visualDirection } : {}),
+      ...(imageryDirection ? { imageryDirection } : {}),
+      ...(brandDescription ? { brandDescription } : {}),
+    };
+ }
  async getRenderSource(accountId:string,brandId:string,projectId:string){return this.readRenderSource(accountId,brandId,projectId)}
  private async readRenderSource(accountId:string,brandId:string,projectId:string,scopedClient?:PoolClient,scopedWorkspaceId?:string){const client=scopedClient??await this.pool.connect();try{const workspaceId=scopedWorkspaceId??await scope(client,accountId,brandId),project=(await client.query(`select * from carousel_projects where workspace_id=$1 and brand_id=$2 and id=$3`,[workspaceId,brandId,projectId])).rows[0];if(!project)throw new ResourceNotFoundError("Carousel project not found");const slides=(await client.query(`select * from carousel_project_slides where project_id=$1 order by position`,[projectId])).rows,next=(await client.query(`select coalesce(max(version),0)+1 as version from carousel_rendered_asset_versions where project_id=$1`,[projectId])).rows[0];return{workspaceId,brandId,projectId,revision:Number(project.revision),version:Number(next.version),style:object(project.style??{},"style"),project:validateCarouselProject({schemaVersion:1,format:"carousel",structure:project.structure,coverHook:project.cover_hook,slides:slides.map((row):CarouselProjectSlide=>({id:String(row.id),role:row.role,headline:String(row.headline),body:String(row.body),supportingClaimIds:row.supporting_claim_ids,...(row.image_asset_id?{imageAssetId:String(row.image_asset_id)}:{})})),caption:project.caption,cta:project.cta,supportingClaimIds:project.supporting_claim_ids})}}finally{if(!scopedClient)client.release()}}
  async upsert(accountId:string,brandId:string,campaignId:string,assetId:string,input:CarouselProjectInput,reuseExisting=false){const project=validateCarouselProject(input.project),now=this.now().toISOString(),projectId=`carousel-${this.id()}`,templateId=required(input.templateId,"templateId",300),style=object(input.style??{},"style");const client=await this.pool.connect();try{const workspaceId=await scope(client,accountId,brandId);await client.query("begin");try{// Serialize bootstrap for a Content Asset and reject a version edited while loading the previous draft.
