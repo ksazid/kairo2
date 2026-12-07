@@ -594,6 +594,14 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ideaId: "idea-ai" });
   }
 
+  const opportunityFeedbackAction = path.match(/\/opportunities\/([^/]+)\/(save|ignore)$/);
+  if (opportunityFeedbackAction && req.method === "POST") {
+    const [, id, action] = opportunityFeedbackAction;
+    if (!opportunitiesFor(brandId).some(item => item.id === id)) return send(res, 404, { detail: "Opportunity not found." });
+    opportunityStatus.set(id, action === "save" ? "saved" : "ignored");
+    return send(res, 200, opportunitiesFor(brandId).find(item => item.id === id));
+  }
+
   if (/\/opportunities\/[^/]+\/feedback\/[^/]+$/.test(path) && req.method === "POST") {
     return send(res, 200, { ok: true });
   }

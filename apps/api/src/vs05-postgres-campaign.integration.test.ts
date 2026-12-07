@@ -140,6 +140,9 @@ describePg("PostgreSQL VS-05 Campaign repository",()=>{
    await expect(submit({ ...input, title: "Different title" })).rejects.toThrow("different details");
    const studio = await new PgCarouselStudioStore(pool).bootstrap(account.id, brand.id, campaign.id, one.assetId);
    expect(studio.status).toBe("draft");
+   expect(studio.slides.map(slide => slide.body)).toEqual([
+     "A source-backed takeaway.", input.caption, "Save this for later.",
+   ]);
    expect(studio.slides.map(slide => slide.supportingClaimIds)).toEqual([["fresh"], ["fresh"], ["fresh"]]);
    expect((await pool.query("select id from publish_commands where asset_id=$1", [one.assetId])).rowCount).toBe(0);
  });
