@@ -504,10 +504,11 @@ main { min-width: 0; margin-left: 218px; }
 .content-ai-assistance h3 { margin: 1px 0 0; font-size: 13px; }
 .content-ai-assistance > div:first-child p { margin: 2px 0 0; color: #8e99a8; font-size: 10px; }
 .content-ai-assistance > div:nth-child(2) { display: flex; flex-wrap: wrap; gap: 7px; }
-.content-ai-assistance button { height: 34px; border: 1px solid #344153; border-radius: 7px; background: #101925; color: #c9d0d9; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 10px; }
-.content-ai-assistance button:hover { border-color: #675199; color: #fff; }
-.content-ai-assistance button svg { width: 14px; color: #b799ff; }
+.content-ai-assistance button, .content-ai-assistance a { height: 34px; border: 1px solid #344153; border-radius: 7px; background: #101925; color: #c9d0d9; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 10px; }
+.content-ai-assistance button:hover, .content-ai-assistance a:hover { border-color: #675199; color: #fff; }
+.content-ai-assistance button svg, .content-ai-assistance a svg { width: 14px; color: #b799ff; }
 .content-ai-assistance button.save-content-version { border-color: #6244d6; background: #5f31e9; color: #fff; }
+.content-ai-assistance a { text-decoration: none; }
 .content-ai-assistance > p { grid-column: 2; margin: -4px 0 0; color: #a995e9; font-size: 10px; }
 .content-ai-assistance > p.content-action-error { color: #ff8e9a; }
 .content-preview-rail { display: grid; gap: 12px; }

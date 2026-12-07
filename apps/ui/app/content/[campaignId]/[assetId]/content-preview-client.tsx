@@ -20,6 +20,7 @@ import {
   WandSparkles,
 } from "lucide-react";
 import { instagramReelShortcode } from "@kairo/contracts";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { ClaimRecoveryOptionsView, ContentReviewStatusView, ExternalInstagramPostLink, PublishCommandView } from "../../../../lib/api";
@@ -305,11 +306,20 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     };
   }, [publishingBrand, item.campaignId, item.currentVersion, item.id, item.versionId, receiptCommandId, receiptDue, receiptPending, router]);
 
-  function refine(action: "improve" | "shorten" | "tone" | "ideas") {
-    if (action === "shorten") setCaption(item.caption.split(/[.!?]/)[0]?.trim().concat(".") || item.caption);
-    if (action === "improve") setCaption(`${item.caption} ${item.cta}`.trim());
-    if (action === "tone") setCaption(`Local tip: ${item.caption.charAt(0).toLowerCase()}${item.caption.slice(1)}`);
-    setNotice(action === "ideas" ? "Three alternative directions are ready in this preview." : "Preview copy updated in Kairo v2.");
+  function refine(action: "add-cta" | "first-sentence") {
+    if (!authenticated || !actionContext || approved || publishingLocked || pending) return;
+    if (action === "add-cta") {
+      const current = caption.trim();
+      const cta = item.cta?.trim();
+      if (!cta || current.toLowerCase().endsWith(cta.toLowerCase())) return;
+      setCaption(`${current}\n\n${cta}`.trim());
+    } else {
+      const current = caption.trim();
+      const firstSentence = current.match(/^.+?[.!?](?=\s|$)/u)?.[0] ?? current;
+      if (firstSentence === current) return;
+      setCaption(firstSentence);
+    }
+    setNotice("Caption updated in the editor. Save version to keep the change.");
     setError("");
   }
 
@@ -478,7 +488,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
           {media.length > 1 ? <div className="social-dots" aria-label="Carousel position">{media.map((_, index) => <button type="button" key={index} aria-label={`Show card ${index + 1}`} aria-pressed={slide === index} onClick={() => setSlide(index)}/>)}</div> : null}
         </div>
 
-        <section className="content-ai-assistance"><div><h3>AI assistance</h3><p>Improve your content with Kairo.</p></div><div><button type="button" disabled={pending} onClick={() => refine("improve")}><Sparkles/>Improve copy</button><button type="button" disabled={pending} onClick={() => refine("shorten")}><WandSparkles/>Shorten</button><button type="button" disabled={pending} onClick={() => refine("tone")}><WandSparkles/>Change tone</button><button type="button" disabled={pending} onClick={() => refine("ideas")}><Sparkles/>More ideas</button>{authenticated && copyChanged ? <button className="save-content-version" type="button" disabled={pending} onClick={() => run("save", { content: contentWithCaption(item.rawContent, caption) })}><Check/>Save version</button> : null}{authenticated && actionContext && missingMedia && !item.hasLibraryImage && item.format === "image" && !approved && !publishingLocked ? <button className="save-content-version" type="button" disabled={pending || copyChanged} onClick={() => run("generate-image")}><Sparkles/>Generate image</button> : null}{authenticated && actionContext && item.format === "image" && item.hasLibraryImage && !approved && !publishingLocked && ["instagram", "facebook"].includes(item.rawChannel) ? <button className="save-content-version" type="button" disabled={pending} onClick={() => run("remove-draft-image")}><ImageMinus aria-hidden="true"/>Remove image from draft</button> : null}</div>{authenticated && missingMedia && !item.hasLibraryImage && item.format === "image" ? <p>Generated images are saved to Brand media and need your review before approval.</p> : null}{notice ? <p role="status">{notice}</p> : null}{error ? <p className="content-action-error" role="alert">{error}</p> : null}{needsLatest || serverAdvanced ? <button type="button" disabled={busy || transitionPending} onClick={() => void recoverVersion()}>Load latest version</button> : null}</section>
+        <section className="content-ai-assistance"><div><h3>Draft tools</h3><p>Edit this caption or find a new idea.</p></div><div>{authenticated && actionContext && !approved && !publishingLocked ? <><button type="button" disabled={pending} onClick={() => refine("add-cta")}><Sparkles aria-hidden="true"/>Add call to action</button><button type="button" disabled={pending} onClick={() => refine("first-sentence")}><WandSparkles aria-hidden="true"/>Keep first sentence</button></> : null}{authenticated && actionContext ? <Link href={`/discover?brand=${encodeURIComponent(actionContext.brandId)}`} target="_blank" rel="noopener noreferrer" aria-label="Explore more ideas (opens in a new tab)"><Sparkles aria-hidden="true"/>Explore more ideas</Link> : null}{authenticated && copyChanged ? <button className="save-content-version" type="button" disabled={pending} onClick={() => run("save", { content: contentWithCaption(item.rawContent, caption) })}><Check/>Save version</button> : null}{authenticated && actionContext && missingMedia && !item.hasLibraryImage && item.format === "image" && !approved && !publishingLocked ? <button className="save-content-version" type="button" disabled={pending || copyChanged} onClick={() => run("generate-image")}><Sparkles/>Generate image</button> : null}{authenticated && actionContext && item.format === "image" && item.hasLibraryImage && !approved && !publishingLocked && ["instagram", "facebook"].includes(item.rawChannel) ? <button className="save-content-version" type="button" disabled={pending} onClick={() => run("remove-draft-image")}><ImageMinus aria-hidden="true"/>Remove image from draft</button> : null}</div>{authenticated && missingMedia && !item.hasLibraryImage && item.format === "image" ? <p>Generated images are saved to Brand media and need your review before approval.</p> : null}{notice ? <p role="status">{notice}</p> : null}{error ? <p className="content-action-error" role="alert">{error}</p> : null}{needsLatest || serverAdvanced ? <button type="button" disabled={busy || transitionPending} onClick={() => void recoverVersion()}>Load latest version</button> : null}</section>
       </section>
 
       <aside className="content-preview-rail" aria-label="Content context">
