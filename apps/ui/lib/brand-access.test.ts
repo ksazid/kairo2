@@ -42,9 +42,10 @@ describe("Kairo UI v2 Brand access", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
-  it.each([429, 502, 503, 504])("keeps a temporary session failure (%s) distinct from signed out", async (status) => {
-    await expect(loadUsing(vi.fn().mockResolvedValue(json({ detail: "internal fixture" }, status))))
-      .rejects.toBeInstanceOf(BrandDirectoryUnavailable);
+  it.each([429, 502, 503, 504])("keeps a persistent session failure (%s) distinct from signed out", async (status) => {
+    const fetcher = vi.fn(async () => json({ detail: "internal fixture" }, status));
+    await expect(loadUsing(fetcher)).rejects.toBeInstanceOf(BrandDirectoryUnavailable);
+    expect(fetcher).toHaveBeenCalledTimes(status === 429 ? 1 : 2);
   });
 
   it("handles a rejected read without leaking the underlying error", async () => {
@@ -64,9 +65,89 @@ describe("Kairo UI v2 Brand access", () => {
       return url.includes("/a/") ? json([{ id: "first", name: "First" }]) : json({}, 503);
     });
     await expect(loadUsing(fetcher)).rejects.toBeInstanceOf(BrandDirectoryUnavailable);
-    const signals = fetcher.mock.calls.map((call) => (call as unknown as [string, RequestInit])[1].signal);
-    expect(new Set(signals).size).toBe(1);
-    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+      "https://api.example/api/v1/session", "https://api.example/api/v1/workspaces/a/brands",
+      "https://api.example/api/v1/workspaces/b/brands", "https://api.example/api/v1/workspaces/b/brands",
+    ]);
+  });
+
+  it("retries a transient session failure once without retrying a successful directory read", async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(json({ detail: "private response" }, 503))
+      .mockResolvedValueOnce(json({ workspaces: [{ id: "workspace-a" }] }))
+      .mockResolvedValueOnce(json([{ id: "brand-a", name: "Alpha" }]));
+    const recovered = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      await expect(loadUsing(fetcher)).resolves.toMatchObject({ authenticated: true, brands: [{ id: "brand-a" }] });
+      expect(fetcher.mock.calls.map(([path, init]) => [path, init.method])).toEqual([
+        ["https://api.example/api/v1/session", "GET"],
+        ["https://api.example/api/v1/session", "GET"],
+        ["https://api.example/api/v1/workspaces/workspace-a/brands", "GET"],
+      ]);
+      expect(recovered.mock.calls).toEqual([[{
+        event: "workspace_directory_recovered", stage: "session", kind: "http", status: 503,
+        attempts: 2, elapsedMs: expect.any(Number),
+      }]]);
+    } finally { recovered.mockRestore(); }
+  });
+
+  it("retries only the Brand list after a transient socket failure", async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(json({ workspaces: [{ id: "workspace-a" }] }))
+      .mockRejectedValueOnce(new TypeError("private connection detail"))
+      .mockResolvedValueOnce(json([{ id: "brand-a", name: "Alpha" }]));
+    await expect(loadUsing(fetcher)).resolves.toMatchObject({ brands: [{ id: "brand-a" }] });
+    expect(fetcher.mock.calls[1]?.[0]).toBe(fetcher.mock.calls[2]?.[0]);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([400, 429, 500])("does not retry HTTP %s", async status => {
+    const fetcher = vi.fn().mockResolvedValue(json({}, status));
+    await expect(loadUsing(fetcher)).rejects.toBeInstanceOf(BrandDirectoryUnavailable);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("can recover from an individual read timeout while the shared deadline remains live", async () => {
+    const overall = new AbortController();
+    const firstRead = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout")
+      .mockReturnValueOnce(overall.signal)
+      .mockReturnValueOnce(firstRead.signal);
+    try {
+      const fetcher = vi.fn().mockImplementationOnce(async () => {
+        firstRead.abort();
+        throw new DOMException("aborted", "TimeoutError");
+      }).mockResolvedValueOnce(json({ workspaces: [] }));
+      await expect(loadUsing(fetcher)).resolves.toMatchObject({ authenticated: true });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect(overall.signal.aborted).toBe(false);
+    } finally { timeout.mockRestore(); }
+  });
+
+  it("does not retry when the shared deadline aborts during the first read", async () => {
+    const overall = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(overall.signal);
+    try {
+      const fetcher = vi.fn().mockImplementationOnce(async () => {
+        overall.abort();
+        throw new DOMException("aborted", "AbortError");
+      });
+      await expect(loadUsing(fetcher)).rejects.toBeInstanceOf(BrandDirectoryUnavailable);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    } finally { timeout.mockRestore(); }
+  });
+
+  it("never retries malformed data or exposes the response in diagnostics", async () => {
+    const fetcher = vi.fn().mockResolvedValue(json({ internals: "do not log" }));
+    const failed = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await expect(loadUsing(fetcher)).rejects.toBeInstanceOf(BrandDirectoryUnavailable);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(failed.mock.calls).toEqual([[{
+        event: "workspace_directory_unavailable", stage: "session", kind: "invalid-response", status: 200,
+        attempts: 1, elapsedMs: expect.any(Number),
+      }]]);
+    } finally { failed.mockRestore(); }
   });
 
   it("resolves a selected Brand in a non-primary workspace", () => {
