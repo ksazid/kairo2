@@ -70,7 +70,7 @@ const tabs: Array<{ id: TabId; label: string }> = [
 
 const NO_EXCLUDED_TOPICS = "No excluded topics";
 
-export function BrandBrainClient({ brandId, activation, initialTab = "overview", openSector = false, sectorReview = false }: { brandId?: string; activation?: BrandBrainRuntimeData; initialTab?: "overview" | "dna"; openSector?: boolean; sectorReview?: boolean }) {
+export function BrandBrainClient({ brandId, activation, initialTab = "overview", openSector = false, sectorReview = false, sourceRecovery, onboardingSources = false, recoveringSource = false }: { brandId?: string; activation?: BrandBrainRuntimeData; initialTab?: "overview" | "dna" | "sources"; openSector?: boolean; sectorReview?: boolean; sourceRecovery?: string; onboardingSources?: boolean; recoveringSource?: boolean }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [runtime, setRuntime] = useState<BrandBrainRuntimeData | undefined>(activation);
@@ -88,8 +88,8 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
 
   const readinessState = describeDiscoveryReadiness({ authenticated: true, brandId, activation: runtime, pathname: "/brand" });
 
-  function applyRuntime(next: BrandBrainRuntimeData) {
-    if (describeDiscoveryReadiness({ authenticated: true, brandId, activation: next, pathname: "/brand" }).label !== readinessState.label) router.refresh();
+  function applyRuntime(next: BrandBrainRuntimeData, refreshShell = true) {
+    if (refreshShell && describeDiscoveryReadiness({ authenticated: true, brandId, activation: next, pathname: "/brand" }).label !== readinessState.label) router.refresh();
     setRuntime(next);
     setFields(projectRuntimeFields(next));
     setTopics(projectRuntimeTopics(next));
@@ -177,6 +177,15 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
     }
   }
 
+  function updateSourceAnalysis(body: SourceAnalysisResult) {
+    const recovered = recoveringSource && brandId && body.analysis === "analyzed";
+    if (body.runtime) applyRuntime(body.runtime, !recovered);
+    if (recovered) {
+      // The query describes the latest completed setup step, not the initial attempt.
+      router.replace(`/brand?brand=${encodeURIComponent(brandId)}&section=sources&setup=created`, { scroll: false });
+    }
+  }
+
   async function addSource(url: string): Promise<string | undefined> {
     if (!brandId) return "Choose a Brand before adding a source.";
     setSaving(true);
@@ -188,7 +197,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
       });
       const body = await response.json() as SourceAnalysisResult & { error?: string };
       if (!response.ok || !body.source) return body.error ?? "Kairo could not confirm the source was saved. Check the list before trying again.";
-      if (body.runtime) applyRuntime(body.runtime);
+      updateSourceAnalysis(body);
       if (!body.runtime?.sources.some(source => source.id === body.source?.id)) {
         const saved = projectBrandSource(body.source);
         setSources(current => current.some(source => source.id === saved.id) ? current : [...current, saved]);
@@ -215,7 +224,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
       });
       const body = await response.json() as SourceAnalysisResult & { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Kairo could not refresh this source.");
-      if (body.runtime) applyRuntime(body.runtime);
+      updateSourceAnalysis(body);
       setNotice(body.analysis === "analyzed" ? `${source.title} analyzed. Confirmed Brand DNA was kept.`
         : `Kairo could not analyze ${source.title}. The saved source was not changed.`);
     } catch (error) {
@@ -336,7 +345,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
     {activeTab === "overview" ? <OverviewPanel runtime={runtime} fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} cancelEdit={() => setEditingField(null)} reviewSuggestions={reviewSuggestions} brandId={brandId} saving={saving}/> : null}
     {activeTab === "dna" ? <DnaPanel fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} confirmNoBoundaries={confirmNoBoundaries} cancelEdit={cancelFieldEdit} saving={saving} sectorError={sectorError} sectorReview={sectorReview} sectorSaved={sectorSaved} discoverHref={sectorSaved && readinessState.canRun && brandId ? `/discover?brand=${encodeURIComponent(brandId)}` : undefined}/> : null}
     {activeTab === "discovery" ? <DiscoveryPanel runtime={runtime} topics={topics} brandId={brandId} onEditTopic={editTopic} saving={saving}/> : null}
-    {activeTab === "sources" ? <SourcesPanel runtime={runtime} sources={sources} onAddSource={addSource} onRefresh={refreshSource} onSetStatus={setSourceStatus} saving={saving} notice={notice} brandId={brandId}/> : null}
+    {activeTab === "sources" ? <SourcesPanel runtime={runtime} sources={sources} onAddSource={addSource} onRefresh={refreshSource} onSetStatus={setSourceStatus} saving={saving} notice={notice} brandId={brandId} recoveryUrl={sourceRecovery} onboardingSources={onboardingSources}/> : null}
     {activeTab === "learning" ? <LearningPanel learnings={learnings} brandId={brandId}/> : null}
   </section>;
 }
@@ -424,12 +433,13 @@ function DiscoveryPanel({ runtime, topics, brandId, onEditTopic, saving }: { run
   </div>;
 }
 
-function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, saving, notice, brandId }: {
+function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, saving, notice, brandId, recoveryUrl, onboardingSources }: {
   runtime?: BrandBrainRuntimeData; sources: BrandSourceUi[]; onAddSource: (url: string) => Promise<string | undefined>;
-  onRefresh: (source: BrandSourceUi) => void; onSetStatus: (source: BrandSourceUi) => void; saving: boolean; notice: string; brandId?: string;
+  onRefresh: (source: BrandSourceUi) => void; onSetStatus: (source: BrandSourceUi) => void; saving: boolean; notice: string; brandId?: string; recoveryUrl?: string; onboardingSources: boolean;
 }) {
-  const [adding, setAdding] = useState(false);
-  const [url, setUrl] = useState("");
+  const pendingRecovery = recoveryUrl && !sources.some(source => source.sourceUrl === recoveryUrl) ? recoveryUrl : undefined;
+  const [adding, setAdding] = useState(Boolean(pendingRecovery));
+  const [url, setUrl] = useState(pendingRecovery ?? "");
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -437,12 +447,12 @@ function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, s
 
   function closeForm() {
     setAdding(false);
-    setUrl("");
+    setUrl(pendingRecovery ?? "");
     setError("");
     requestAnimationFrame(() => addButton.current?.focus());
   }
 
-  return <div id="brand-panel-sources" role="tabpanel" aria-labelledby="brand-tab-sources" className="brand-section-panel">
+  return <div id="brand-panel-sources" role="tabpanel" aria-labelledby="brand-tab-sources" className={`brand-section-panel${onboardingSources ? " is-onboarding-sources" : ""}`}>
     <header className="brand-section-header"><div><span><Globe2 aria-hidden="true"/>Evidence coverage</span><h2>Sources</h2><p>Manage where Kairo learns this Brand. Publishing destinations remain separate.</p></div><button ref={addButton} className="brand-primary-button" type="button" aria-expanded={adding} aria-controls="brand-add-source" onClick={() => adding ? closeForm() : setAdding(true)} disabled={saving || !brandId}><Plus aria-hidden="true"/>Add source</button></header>
     {adding ? <form id="brand-add-source" className="brand-inline-editor" onSubmit={async event => {
       event.preventDefault();

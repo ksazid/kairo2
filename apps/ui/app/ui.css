@@ -1733,3 +1733,18 @@ button.campaign-add-asset { width: calc(100% - 40px); background: transparent; }
 .campaign-draft-form select option { color: #141622; background: #fff; }
 .campaign-draft-form fieldset div { display: flex; flex-wrap: wrap; gap: 8px; }
 .campaign-draft-form button { border: 1px solid #627088; border-radius: 6px; padding: 8px 12px; }
+
+/* During onboarding recovery, keep the saved link and its actions visible together on phones. */
+@media (max-width: 720px) {
+  .is-onboarding-sources .brand-source-list article {
+    min-width: 0;
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 8px 10px;
+    padding: 12px;
+  }
+  .is-onboarding-sources .brand-source-list .brand-source-sync,
+  .is-onboarding-sources .brand-source-list .brand-source-health,
+  .is-onboarding-sources .brand-source-list .brand-source-actions { grid-column: 2; }
+  .is-onboarding-sources .brand-source-list .brand-source-actions { justify-content: flex-start; flex-wrap: wrap; }
+  .is-onboarding-sources .brand-source-list .brand-source-actions button { min-height: 44px; font-size: 12px; }
+}

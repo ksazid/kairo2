@@ -24,7 +24,7 @@ const shortcuts = [
   { title: "Account & Profile", control: /^Account & Profile/, path: /\/settings\?tab=account&brand=brand-1/, heading: "Personal information" },
   { title: "Workspace", control: /^Manage Brands \/ Workspace/, path: /\/settings\?tab=workspace&brand=brand-1/, heading: "Workspace details" },
   { title: "Settings", control: /^Settings/, path: /\/settings\?brand=brand-1/, heading: "Personal information" },
-  { title: "Add Brand", control: /^Add Brand/, path: /\/brands\/new/, heading: "Build a Brand Brain in Kairo v2." },
+  { title: "Add Brand", control: /^Add Brand/, path: /\/brands\/new/, heading: "Add your brand" },
 ];
 for (const { title, control, path, heading } of shortcuts) {
   test(`Account menu ${title} opens the intended screen`, async ({ page }) => {

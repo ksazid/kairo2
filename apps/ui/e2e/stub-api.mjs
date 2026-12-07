@@ -47,6 +47,10 @@ let approval = null;
 const commands = [];
 const publishingRequests = [];
 let lateMetricFixture = false;
+let onboardingMode = "";
+let onboardingDelay = false;
+let onboardingCreates = 0;
+const onboardingSources = new Map();
 let sectorReviewRequired = false;
 let sectorReviewAlsoMissingAudience = false;
 let activationUnavailable = false;
@@ -110,6 +114,10 @@ function resetState() {
   commands.splice(0, commands.length);
   publishingRequests.length=0;
   lateMetricFixture=false;
+  onboardingMode = "";
+  onboardingDelay = false;
+  onboardingCreates = 0;
+  onboardingSources.clear();
   sectorReviewRequired = false;
   sectorReviewAlsoMissingAudience = false;
   activationUnavailable = false;
@@ -234,16 +242,17 @@ function liveMetricsFor(brandId) {
 }
 
 function activation(brandId) {
-  const sectorMissing = brandId === "brand-1" && sectorReviewRequired && !confirmedSector;
+  const setupMode = onboardingSources.get(brandId)?.mode;
+  const sectorMissing = setupMode === "sector" || (brandId === "brand-1" && sectorReviewRequired && !confirmedSector);
   const needsAudience = brandId === "brand-1" && sectorReviewAlsoMissingAudience;
-  const ready = brandId === "brand-1" && !sectorMissing && !needsAudience;
+  const ready = setupMode === "ready" || (brandId === "brand-1" && !sectorMissing && !needsAudience);
   const sector = confirmedSector ?? (sectorMissing ? null : "ai-technology");
   return {
     brain: [
       ...(sector ? [{ fieldKey: "identity.sector-pack-id", section: "identity", value: sector, state: "confirmed", sourceIds: [], version: 1, updatedAt: "2026-11-24T00:00:00Z" }] : []),
       ...(brandKitVoice.has(brandId) ? [brandKitVoice.get(brandId)] : []),
     ],
-    sources: brandSources,
+    sources: setupMode ? (onboardingSources.get(brandId).sources ?? []) : brandSources,
     status: ready ? "ready-for-hunter" : "needs-enrichment",
     hunterReady: ready,
     sectorClassification: { status: sectorMissing ? "needs-confirmation" : "ready", ...(sector ? { sectorPackId: sector } : {}), candidatePackIds: ["ai-technology"], evidenceFieldKeys: ["content.pillars"], sourceIds: ["src-1"], reason: sectorMissing ? "Confirm the suggested Brand sector before running Hunter." : "Owner-confirmed Brand sector." },
@@ -422,6 +431,13 @@ const server = http.createServer(async (req, res) => {
     activationUnavailable = true;
     return send(res, 200, { ok: true });
   }
+  if (path === "/__e2e/onboarding" && req.method === "POST") {
+    const input = await body(req);
+    onboardingMode = input.mode;
+    onboardingDelay = input.delay === true;
+    return send(res, 200, { ok: true });
+  }
+  if (path === "/__e2e/onboarding" && req.method === "GET") return send(res, 200, { creates: onboardingCreates });
   if (path === "/__e2e/require-sector-review" && req.method === "POST") {
     const input = await body(req);
     sectorReviewRequired = true;
@@ -489,13 +505,22 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST") {
       const input = await body(req);
       const id = `brand-${brands.length + 1}`;
-      const created = { id, name: input.brandName || "New Brand", workspaceId: workspace.id };
-      brands.push({ id, name: created.name });
+      const created = { id, name: input.brandName || "New Brand", workspaceId: workspace.id, publicSourceUrl: input.publicSourceUrl };
+      brands.push(created);
+      if (onboardingMode) {
+        onboardingCreates++;
+        onboardingSources.set(id, { mode: onboardingMode, sources: [] });
+        if (onboardingDelay) await new Promise(resolve => setTimeout(resolve, 750));
+      }
       return send(res, 201, created);
     }
   }
 
   const brandId = brandIdFrom(path);
+  if (path === `/api/v1/brands/${brandId}` && req.method === "GET") {
+    const found = brands.find(brand => brand.id === brandId);
+    return found ? send(res, 200, { workspaceId: workspace.id, ...found }) : send(res, 404, {});
+  }
 
   if (path.endsWith("/brain/voice.tone") && req.method === "PUT") {
     const input = await body(req);
@@ -517,13 +542,14 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (/\/sources$/.test(path) && req.method === "POST") {
+    const scopedSources = onboardingSources.get(brandId)?.sources ?? brandSources;
     const input = await body(req);
     const url = new URL(input.url);
     url.hash = "";
-    if (brandSources.some(source => source.sourceUrl === url.href)) return send(res, 409, { detail: "This website is already saved for this Brand. Use its existing source row." });
-    const source = { id: `source-${brandSources.length+1}`, type: "website", status: "active", title: url.hostname, sourceUrl: url.href,
+    if (scopedSources.some(source => source.sourceUrl === url.href)) return send(res, 409, { detail: "This website is already saved for this Brand. Use its existing source row." });
+    const source = { id: `source-${scopedSources.length+1}`, type: "website", status: "active", title: url.hostname, sourceUrl: url.href,
       updatedAt: "2026-12-04T20:00:00Z" };
-    brandSources.push(source);
+    scopedSources.push(source);
     return send(res, 201, source);
   }
   const statusSource = path.match(/\/sources\/([^/]+)\/(enable|disable)$/);
@@ -535,9 +561,18 @@ const server = http.createServer(async (req, res) => {
   }
   if (/\/brain\/bootstrap$/.test(path) && req.method === "POST") {
     const input = await body(req);
-    if (!input.publicReferenceSourceId) return send(res, 200, activation(brandId), { "x-kairo-runtime": "e2e-stub" });
-    const source = brandSources.find(row => row.id === input.publicReferenceSourceId && row.status === "active");
-    const available = !!source && !source.sourceUrl.includes("unavailable");
+    if (!input.publicReferenceSourceId) {
+      const fixture = onboardingSources.get(brandId);
+      if (fixture && !(fixture.mode === "partial" || fixture.mode === "partial-becomes-ready")) {
+        fixture.sources = [{ id: "onboarded-source", type: "website", status: "active", title: new URL(input.publicReferenceUrl).hostname, sourceUrl: input.publicReferenceUrl }];
+      }
+      const unavailable = fixture?.mode.startsWith("partial");
+      return send(res, 200, { generatorStatus: unavailable ? "unavailable" : "generated", sourceIds: fixture?.sources.map(source => source.id) ?? ["src-1"] });
+    }
+    const source = (onboardingSources.get(brandId)?.sources ?? brandSources).find(row => row.id === input.publicReferenceSourceId && row.status === "active");
+    const fixture = onboardingSources.get(brandId);
+    const available = !!source && !source.sourceUrl.includes("unavailable") && fixture?.mode !== "partial-retry-fails";
+    if (available && (fixture?.mode === "partial-becomes-ready" || fixture?.mode === "partial-stored-becomes-ready")) fixture.mode = "ready";
     return send(res, 200, { sourceIds: available ? [source.id] : [], generatorStatus: available ? "generated" : "unavailable" });
   }
   if (/\/brain\/activation$/.test(path) && req.method === "GET") return activationUnavailable ? send(res, 503, { detail: "Fixture activation unavailable" }) : send(res, 200, activation(brandId));

@@ -46,7 +46,7 @@ describe("createBrand first-workspace onboarding", () => {
         expect(JSON.parse(String(init.body))).toEqual({
           publicReferenceUrl: "https://www.callebistromalta.com",
         });
-        return json({ brain: [], generatorStatus: "generated", proposedCount: 0, skippedConfirmedCount: 0, sourceIds: [] });
+        return json({ brain: [], generatorStatus: "generated", proposedCount: 0, skippedConfirmedCount: 0, sourceIds: ["source-1"] });
       }
       return json({ detail: "unexpected request" }, 404);
     });
@@ -63,7 +63,7 @@ describe("createBrand first-workspace onboarding", () => {
 
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
-  it.each(["http", "network"])("retains the saved Brand after a bootstrap %s failure", async (failure) => {
+  it.each(["http", "network", "unavailable", "no evidence"])("retains the saved Brand after a bootstrap %s failure", async (failure) => {
     const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/api/v1/session")) return json({ account: { id: "account-1" }, workspaces: [] });
@@ -77,6 +77,8 @@ describe("createBrand first-workspace onboarding", () => {
       }
       if (url.endsWith("/api/v1/brands/brand-1/brain/bootstrap")) {
         if (failure === "network") throw new TypeError("fetch failed");
+        if (failure === "unavailable") return json({ generatorStatus: "unavailable", sourceIds: ["saved-source"] });
+        if (failure === "no evidence") return json({ generatorStatus: "generated", sourceIds: [] });
         return json({ detail: "Source analysis failed" }, 503);
       }
       return json({ detail: "unexpected request" }, 404);

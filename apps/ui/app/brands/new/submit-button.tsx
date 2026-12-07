@@ -7,7 +7,7 @@ export function SubmitButton() {
 
   return (
     <button type="submit" disabled={pending} aria-busy={pending}>
-      {pending ? "Analysing website and building Brand Brain…" : "Analyse website and build Brand Brain"}
+      {pending ? "Adding your brand…" : "Add brand"}
     </button>
   );
 }

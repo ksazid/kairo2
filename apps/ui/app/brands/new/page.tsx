@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { createBrand } from "../../../lib/api";
 import { SubmitButton } from "./submit-button";
 
-type SearchParams = Promise<{ error?: string; runtime?: string }>;
+type SearchParams = Promise<{ error?: string }>;
 
 export default async function NewBrandPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
@@ -21,31 +21,28 @@ export default async function NewBrandPage({ searchParams }: { searchParams: Sea
       redirect("/brands/new?error=Enter+a+valid+public+website+or+profile+URL.");
     }
     let brandId: string;
-    let runtime: string | undefined;
     let enrichmentIncomplete = false;
     try {
       const brand = await createBrand({ brandName, publicSourceUrl });
       brandId = brand.id;
-      runtime = brand.runtime;
       enrichmentIncomplete = brand.enrichmentIncomplete === true;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Kairo could not create this Brand.";
       redirect(`/brands/new?error=${encodeURIComponent(message.slice(0, 180))}`);
     }
-    redirect(`/brand?brand=${encodeURIComponent(brandId)}&setup=${enrichmentIncomplete ? "created-needs-enrichment" : "created"}${runtime ? `&runtime=${encodeURIComponent(runtime)}` : ""}`);
+    redirect(`/brand?brand=${encodeURIComponent(brandId)}&setup=${enrichmentIncomplete ? "created-needs-enrichment" : "created"}`);
   }
 
   return <main className="onboarding-page">
     <section className="onboarding-card" aria-labelledby="new-brand-title">
       <p className="onboarding-eyebrow">New Brand</p>
-      <h1 id="new-brand-title">Build a Brand Brain in Kairo v2.</h1>
-      <p>Name your Brand and give Kairo a public website or social profile to analyse.</p>
+      <h1 id="new-brand-title">Add your brand</h1>
+      <p>Kairo will try to learn what your brand does and who it serves from a public link. You can review what it finds before you start looking for ideas.</p>
       {params.error ? <p className="auth-error" role="alert">{params.error}</p> : null}
-      {params.runtime ? <p role="status">Brand Brain runtime: {params.runtime}</p> : null}
       <form action={submit} className="onboarding-form">
         <label>Brand name<input name="brandName" required maxLength={120} placeholder="e.g. Dukeman" autoComplete="organization"/></label>
         <label>Public website or profile URL<input name="publicSourceUrl" required type="url" placeholder="https://example.com" autoComplete="url"/></label>
-        <p className="onboarding-help">Use a profile or website that represents this Brand.</p>
+        <p className="onboarding-help">Use a link anyone can open without signing in.</p>
         <SubmitButton />
       </form>
       <Link href="/">Cancel</Link>
