@@ -1,6 +1,6 @@
 import { getContentData } from "../../lib/api";
 import { toCampaignItems } from "../../lib/campaigns";
-import { readAuthenticatedPage } from "../../lib/page-auth";
+import { BrandDirectoryUnavailable, readAuthenticatedPage } from "../../lib/page-auth";
 import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { CampaignsClient } from "./campaigns-client";
@@ -10,7 +10,7 @@ type SearchParams = Promise<{ brand?: string; authError?: string }>;
 export default async function CampaignsPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const data = await readAuthenticatedPage(getContentData(params.brand), "/campaigns");
-  if (!data) return <WorkspaceUnavailable />;
+  if (data instanceof BrandDirectoryUnavailable) return <WorkspaceUnavailable retryOnSessionTimeout={data.sessionTimeout} />;
   const projected = toCampaignItems(data.details, data.reviews, data.commands, data.mediaPreviews);
   const campaigns = projected;
 

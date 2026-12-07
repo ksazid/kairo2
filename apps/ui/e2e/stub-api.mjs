@@ -88,6 +88,7 @@ const teamFixtureCode = "Q".repeat(43);
 let teamMemberOnly = false;
 let directoryUnavailable;
 let directoryFailuresRemaining;
+let directoryFailureMode;
 let directoryFailuresServed = 0;
 let sandboxBilling = "off";
 let presenterDraftFixture = null;
@@ -100,6 +101,7 @@ function resetState() {
   teamMemberOnly = false;
   directoryUnavailable = undefined;
   directoryFailuresRemaining = undefined;
+  directoryFailureMode = undefined;
   directoryFailuresServed = 0;
   sandboxBilling = "off";
   presenterDraftFixture = null;
@@ -344,9 +346,10 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
   if (path === "/__e2e/directory-unavailable" && req.method === "POST") {
-    const { target, once } = await body(req);
+    const { target, once, sessionTimeouts } = await body(req);
     directoryUnavailable = target === "session" || target === "brands" ? target : undefined;
-    directoryFailuresRemaining = once === true ? 1 : undefined;
+    directoryFailureMode = target === "session" && [2, 4].includes(sessionTimeouts) ? "timeout" : undefined;
+    directoryFailuresRemaining = directoryFailureMode ? sessionTimeouts : once === true ? 1 : undefined;
     directoryFailuresServed = 0;
     return send(res, 200, { ok: true });
   }
@@ -535,7 +538,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (path === "/api/v1/session" && req.method === "GET") {
-    if (shouldFailDirectory("session")) return send(res, 503, { detail: "Fixture: session unavailable" });
+    if (shouldFailDirectory("session")) {
+      if (directoryFailureMode === "timeout") return; // Hold the read until the application aborts.
+      return send(res, 503, { detail: "Fixture: session unavailable" });
+    }
     return send(res, 200, {
       account: { id: "acct-1", email: "e2e@kairo.local", displayName: "Kairo E2E" },
       workspaces: [workspace]

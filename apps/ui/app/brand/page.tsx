@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { describeDiscoveryReadiness } from "../../lib/discovery-readiness";
 import { getBrandBrainData } from "../../lib/brand-brain-api";
-import { readAuthenticatedPage } from "../../lib/page-auth";
+import { BrandDirectoryUnavailable, readAuthenticatedPage } from "../../lib/page-auth";
 import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { BrandBrainClient } from "./brand-brain-client";
@@ -11,7 +11,7 @@ type SearchParams = Promise<{ brand?: string; authError?: string; setup?: string
 export default async function BrandBrainPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const data = await readAuthenticatedPage(getBrandBrainData(params.brand, params.setup === "created-needs-enrichment" && params.section === "sources"), "/brand");
-  if (!data) return <WorkspaceUnavailable />;
+  if (data instanceof BrandDirectoryUnavailable) return <WorkspaceUnavailable retryOnSessionTimeout={data.sessionTimeout} />;
   const readiness = describeDiscoveryReadiness({ ...data, pathname: "/brand" });
   const sectorReview = data.authenticated && Boolean(data.brandId) && params.brand === data.brandId
     && params.section === "dna" && params.review === "sector";

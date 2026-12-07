@@ -28,7 +28,7 @@ export type AccessibleBrandDirectory = {
 type FetchLike = typeof fetch;
 
 export class BrandDirectoryUnavailable extends Error {
-  constructor() {
+  constructor(readonly sessionTimeout = false) {
     super("Kairo could not load your workspace. Try again shortly.");
     this.name = "BrandDirectoryUnavailable";
   }
@@ -98,7 +98,7 @@ async function readDirectory<T>(
     await delay(RETRY_DELAY_MS, undefined, { signal: deadline }).catch(() => undefined);
   }
   reportDirectoryRead("workspace_directory_unavailable", stage, failure, startedAt, attempt);
-  throw new BrandDirectoryUnavailable();
+  throw new BrandDirectoryUnavailable(stage === "session" && failure.kind === "timeout" && attempt > 0);
 }
 
 type SessionWorkspace = {

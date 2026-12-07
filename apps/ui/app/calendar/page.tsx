@@ -1,7 +1,7 @@
 import { getContentData } from "../../lib/api";
 import { calendarPublishType, calendarPublishingDestination, toCalendarItems } from "../../lib/calendar";
 import { toContentItems } from "../../lib/content";
-import { readAuthenticatedPage } from "../../lib/page-auth";
+import { BrandDirectoryUnavailable, readAuthenticatedPage } from "../../lib/page-auth";
 import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { CalendarClient } from "./calendar-client";
@@ -11,7 +11,7 @@ type SearchParams = Promise<{ brand?: string; authError?: string }>;
 export default async function CalendarPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const data = await readAuthenticatedPage(getContentData(params.brand), "/calendar");
-  if (!data) return <WorkspaceUnavailable />;
+  if (data instanceof BrandDirectoryUnavailable) return <WorkspaceUnavailable retryOnSessionTimeout={data.sessionTimeout} />;
   const projected = toContentItems(data.details, data.reviews, data.commands, data.mediaPreviews);
   const byAsset = new Map(data.details.flatMap(detail => detail.assets).map(entry => [entry.asset.id, entry]));
   const items = toCalendarItems(projected).map(item => {
