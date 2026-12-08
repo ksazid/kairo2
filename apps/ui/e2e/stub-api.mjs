@@ -543,6 +543,18 @@ const server = http.createServer(async (req, res) => {
     };
     return send(res, 201, carouselTemplateFixture);
   }
+  const textSlide = path.startsWith(carouselFixturePath + "/slides/") && path.endsWith("/text")
+    ? path.slice((carouselFixturePath + "/slides/").length, -"/text".length) : null;
+  if (textSlide && req.method === "PATCH") {
+    const input = await body(req);
+    if (!carouselTemplateFixture || input.expectedAssetVersion !== carouselTemplateFixture.assetVersion) return send(res, 409, { detail: "Draft changed." });
+    const slide = carouselTemplateFixture.slides.find(slide => slide.id === textSlide);
+    if (!slide) return send(res, 404, { detail: "Slide not found." });
+    slide.headline = input.headline;
+    slide.body = input.body;
+    carouselTemplateFixture.assetVersion++;
+    return send(res, 200, carouselTemplateFixture);
+  }
   if (path === carouselFixturePath + "/slides/cover/image" && req.method === "PATCH") {
     const input = await body(req);
     if (!carouselTemplateFixture || input.expectedAssetVersion !== carouselTemplateFixture.assetVersion) return send(res, 409, { detail: "Draft changed." });

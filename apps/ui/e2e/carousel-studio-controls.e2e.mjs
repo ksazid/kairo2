@@ -89,3 +89,28 @@ test("An unavailable Brand photo list can be cancelled and reopened", async ({ p
   await expect(studio.getByRole("button", { name: "Use photo for slide 1" })).toBeDisabled();
   expect((await (await request.get(`${fixtures}/carousel-template`)).json()).commands).toBe(0);
 });
+
+test("Saving one carousel slide preserves the other unsaved edit and reloads both saved edits", async ({ page, request }) => {
+  expect((await request.post(`${fixtures}/carousel-template`)).ok()).toBe(true);
+  await page.goto(pagePath);
+  const studio = page.getByRole("region", { name: "Carousel Studio" });
+  await studio.getByRole("button", { name: "Start carousel slides", exact: true }).click();
+  const headline = studio.getByLabel("Slide 1 headline");
+  const body = studio.getByLabel("Slide 2 body");
+  const saveFirst = studio.getByRole("button", { name: "Save slide 1", exact: true });
+  const saveSecond = studio.getByRole("button", { name: "Save slide 2", exact: true });
+  await expect(saveFirst).toBeDisabled();
+  await expect(saveSecond).toBeDisabled();
+  await headline.fill("Use one side light");
+  await body.fill("Compare one brighter and one shaded frame.");
+  await saveFirst.press("Enter");
+  await expect(saveFirst).toBeDisabled();
+  await expect(body).toHaveValue("Compare one brighter and one shaded frame.");
+  await expect(saveSecond).toBeEnabled();
+  await saveSecond.press("Enter");
+  await expect(saveSecond).toBeDisabled();
+  await page.reload();
+  await expect(headline).toHaveValue("Use one side light");
+  await expect(body).toHaveValue("Compare one brighter and one shaded frame.");
+  expect((await (await request.get(`${fixtures}/carousel-template`)).json()).commands).toBe(0);
+});
