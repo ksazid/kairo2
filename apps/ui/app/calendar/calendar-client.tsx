@@ -206,10 +206,12 @@ export function CalendarClient({ initialItems, brandId, initialNow }: { initialI
 
     <section className="calendar-toolbar" aria-label="Calendar controls">
       <div className="calendar-date-controls">
-        <button type="button" aria-label="Previous period" onClick={() => setAnchor((current) => shiftAnchor(current, view, -1))}><ChevronLeft aria-hidden="true"/></button>
-        <button type="button" aria-label="Next period" onClick={() => setAnchor((current) => shiftAnchor(current, view, 1))}><ChevronRight aria-hidden="true"/></button>
-        <button className="calendar-today" type="button" onClick={goToday}>Today</button>
-        <strong>{rangeLabel(anchor, view)}</strong>
+        {view === "list" ? <strong>All scheduled dates</strong> : <>
+          <button type="button" aria-label="Previous period" onClick={() => setAnchor((current) => shiftAnchor(current, view, -1))}><ChevronLeft aria-hidden="true"/></button>
+          <button type="button" aria-label="Next period" onClick={() => setAnchor((current) => shiftAnchor(current, view, 1))}><ChevronRight aria-hidden="true"/></button>
+          <button className="calendar-today" type="button" onClick={goToday}>Today</button>
+          <strong>{rangeLabel(anchor, view)}</strong>
+        </>}
       </div>
       <div className="calendar-view-tabs" role="group" aria-label="Calendar view">{viewOptions.map(({ value, label, Icon }) => <button key={value} type="button" aria-pressed={view === value} onClick={() => chooseView(value)}><Icon aria-hidden="true"/>{label}</button>)}</div>
       <div className="calendar-filters">
