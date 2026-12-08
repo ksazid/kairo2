@@ -13,6 +13,7 @@ import {
 import { projectBrandIntelligenceSnapshot, type BrandIntelligenceSnapshot } from "@kairo/domain/brand-intelligence-snapshot";
 import type { HunterRunRepository } from "@kairo/domain/hunter-run-record";
 import { briefView, WeeklyInstagramBriefs, type BriefInput, type WeeklyBriefStore } from "./weekly-instagram-brief";
+import { readWeeklyResearchStatus } from "./weekly-research-status";
 import type { WeeklyInstagramCreation } from "./weekly-instagram-creation";
 import { selectWeeklyInstagramTopics } from "@kairo/domain/weekly-instagram-topics";
 import { readWeeklyInstagramBatchInput, readWeeklyInstagramWeek, requireMatchingBatch, type WeeklyInstagramBatchInput, type WeeklyInstagramBatchRepository } from "./weekly-instagram-batch";
@@ -305,7 +306,13 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
         const { workspaceId } = await core.getBrand(account.id, brandId);
         if (outsidePilot(workspaceId, brandId, weekOf)) return weeklyUnavailable(reply);
         const brief = await briefStore.read({ accountId: account.id, workspaceId, brandId }, readWeeklyInstagramWeek(weekOf));
-        return reply.header("Cache-Control", "private, no-store").send(brief ? briefView(brief) : null);
+        if (!brief) return reply.header("Cache-Control", "private, no-store").send(null);
+        // Diagnostics are additive; a temporary history read error must not hide an existing draft.
+        const recorded = brief.stage === "queued" ? undefined :
+          await getExactRecentRun(account.id, brandId, workspaceId, brief.id).catch(() => undefined);
+        return reply.header("Cache-Control", "private, no-store").send({
+          ...briefView(brief), ...(recorded ? { research: readWeeklyResearchStatus(recorded) } : {}),
+        });
       },
     );
   }
