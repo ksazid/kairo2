@@ -53,3 +53,39 @@ test("Cancelling the Brand photo picker does not change the slide", async ({ pag
   await expect(studio.getByText("Photo attached", { exact: true })).toHaveCount(0);
   expect((await (await request.get(`${fixtures}/carousel-template`)).json()).commands).toBe(0);
 });
+
+test("Rendered slide previews load and remain visible after reopening Studio", async ({ page, request }) => {
+  expect((await request.post(`${fixtures}/carousel-template`, { data: { reviewState: "approved-slides" } })).ok()).toBe(true);
+  await page.goto(pagePath);
+  const studio = page.getByRole("region", { name: "Carousel Studio" });
+  for (const reopen of [false, true]) {
+    if (reopen) await page.reload();
+    for (const position of [1, 2]) {
+      const slide = studio.getByRole("img", { name: `Rendered slide ${position}` });
+      await expect(slide).toBeVisible();
+      await expect.poll(() => slide.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+    }
+  }
+  expect((await (await request.get(`${fixtures}/carousel-template`)).json()).commands).toBe(0);
+});
+
+test("An unavailable Brand photo list can be cancelled and reopened", async ({ page, request }) => {
+  expect((await request.post(`${fixtures}/carousel-template`, { data: { photo: true } })).ok()).toBe(true);
+  await page.goto(pagePath);
+  const studio = page.getByRole("region", { name: "Carousel Studio" });
+  await studio.getByRole("radio", { name: "Editorial Cards" }).check();
+  await studio.getByRole("button", { name: "Start carousel slides", exact: true }).click();
+  let blockMedia = true;
+  await page.route(/\/api\/content\/media\?/, route =>
+    blockMedia ? route.fulfill({ status: 503, json: { error: "Fixture outage" } }) : route.continue());
+  const choose = studio.getByRole("button", { name: "Choose photo for slide 1" });
+  await choose.press("Enter");
+  await expect(studio.getByLabel("Choose from Brand media")).toHaveCount(0);
+  await expect(studio.getByText("Could not load Brand photos.", { exact: false })).toBeVisible();
+  await studio.getByRole("button", { name: "Cancel photo selection" }).press("Enter");
+  blockMedia = false;
+  await choose.press("Enter");
+  await expect(studio.getByLabel("Choose from Brand media").getByRole("option", { name: "workflows.png" })).toHaveCount(1);
+  await expect(studio.getByRole("button", { name: "Use photo for slide 1" })).toBeDisabled();
+  expect((await (await request.get(`${fixtures}/carousel-template`)).json()).commands).toBe(0);
+});
