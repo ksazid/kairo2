@@ -7,6 +7,8 @@ export interface CarouselProjectInput{contentVersionId:string;project:CarouselPr
 export interface RenderedSlideInput{slideId:string;position:number;objectKey:string;sha256:string;mimeType:"image/png"|"image/jpeg"|"image/webp";width:number;height:number;sizeBytes:number}
 export interface RenderedThumbnailInput{objectKey:string;sha256:string;mimeType:"image/png";width:number;height:number;sizeBytes:number}
 export interface RenderedVersionInput{id?:string;version:number;projectRevision:number;storageProvider:string;manifestObjectKey:string;manifestSha256:string;thumbnail?:RenderedThumbnailInput;qualityReport:{findings:unknown[];blockingErrorCount:number};status:"rendering"|"ready"|"failed";failureReason?:string;slides:RenderedSlideInput[]}
+type ImportBinding={contentVersionId:string;channelAccountId:string;captionSha256:string;destinationRef:string;reviewedProjectSha256?:string};
+export const carouselImportProjectSha256=(project:CarouselProject)=>createHash("sha256").update(JSON.stringify(validateCarouselProject(project))).digest("hex");
 export interface TemporaryObjectSigner{sign(input:{storageProvider:string;objectKey:string;expiresInSeconds:number}):Promise<string>}
 
 export class PgCarouselStudioStore{
@@ -81,7 +83,7 @@ export class PgCarouselStudioStore{
  }
  async getRenderSource(accountId:string,brandId:string,projectId:string){return this.readRenderSource(accountId,brandId,projectId)}
  private async readRenderSource(accountId:string,brandId:string,projectId:string,scopedClient?:PoolClient,scopedWorkspaceId?:string){const client=scopedClient??await this.pool.connect();try{const workspaceId=scopedWorkspaceId??await scope(client,accountId,brandId),project=(await client.query(`select * from carousel_projects where workspace_id=$1 and brand_id=$2 and id=$3`,[workspaceId,brandId,projectId])).rows[0];if(!project)throw new ResourceNotFoundError("Carousel project not found");const slides=(await client.query(`select * from carousel_project_slides where project_id=$1 order by position`,[projectId])).rows,next=(await client.query(`select coalesce(max(version),0)+1 as version from carousel_rendered_asset_versions where project_id=$1`,[projectId])).rows[0];return{workspaceId,brandId,projectId,revision:Number(project.revision),version:Number(next.version),templateId:String(project.template_id),style:object(project.style??{},"style"),project:validateCarouselProject({schemaVersion:1,format:"carousel",structure:project.structure,coverHook:project.cover_hook,slides:slides.map((row):CarouselProjectSlide=>({id:String(row.id),role:row.role,headline:String(row.headline),body:String(row.body),supportingClaimIds:row.supporting_claim_ids,...(row.image_asset_id?{imageAssetId:String(row.image_asset_id)}:{})})),caption:project.caption,cta:project.cta,supportingClaimIds:project.supporting_claim_ids})}}finally{if(!scopedClient)client.release()}}
- async upsert(accountId:string,brandId:string,campaignId:string,assetId:string,input:CarouselProjectInput,reuseExisting=false){const project=validateCarouselProject(input.project),now=this.now().toISOString(),projectId=`carousel-${this.id()}`,templateId=required(input.templateId,"templateId",300),style=object(input.style??{},"style");const client=await this.pool.connect();try{const workspaceId=await scope(client,accountId,brandId);await client.query("begin");try{// Serialize bootstrap for a Content Asset and reject a version edited while loading the previous draft.
+ async upsert(accountId:string,brandId:string,campaignId:string,assetId:string,input:CarouselProjectInput,reuseExisting=false){const project=validateCarouselProject(input.project),now=this.now().toISOString(),projectId=/^source-version-[a-f0-9]{64}$/.test(input.contentVersionId)?`carousel-${input.contentVersionId.slice("source-version-".length)}`:`carousel-${this.id()}`,templateId=required(input.templateId,"templateId",300),style=object(input.style??{},"style");const client=await this.pool.connect();try{const workspaceId=await scope(client,accountId,brandId);await client.query("begin");try{// Serialize bootstrap for a Content Asset and reject a version edited while loading the previous draft.
     const current=(await client.query(`select v.id from content_assets a
       join content_versions v on v.workspace_id=a.workspace_id and v.brand_id=a.brand_id and v.campaign_id=a.campaign_id and v.asset_id=a.id and v.version=a.current_version
       where a.workspace_id=$1 and a.brand_id=$2 and a.campaign_id=$3 and a.id=$4 for update of a`,[workspaceId,brandId,campaignId,assetId])).rows[0];
@@ -138,7 +140,140 @@ export class PgCarouselStudioStore{
  async reorder(accountId:string,brandId:string,campaignId:string,assetId:string,expected:number,slideIds:string[]){return this.mutate(accountId,brandId,campaignId,assetId,expected,async(client,project)=>{const rows=await client.query(`select id from carousel_project_slides where project_id=$1 order by position`,[project.id]),existing=rows.rows.map(row=>String(row.id));if(slideIds.length!==existing.length||new Set(slideIds).size!==existing.length||existing.some(id=>!slideIds.includes(id)))throw new DomainValidationError("slideIds must contain every project slide exactly once");await client.query(`update carousel_project_slides set position=position+100 where project_id=$1`,[project.id]);for(const[position,id]of slideIds.entries())await client.query(`update carousel_project_slides set position=$3,revision=revision+1,updated_at=$4 where project_id=$1 and id=$2`,[project.id,id,position,this.now().toISOString()])})}
  async changeStyle(accountId:string,brandId:string,campaignId:string,assetId:string,expected:number,input:{templateId:string;style:Record<string,unknown>}){return this.mutate(accountId,brandId,campaignId,assetId,expected,async(client,project)=>{await client.query(`update carousel_projects set template_id=$2,style=$3::jsonb where id=$1`,[project.id,required(input.templateId,"templateId",300),JSON.stringify(object(input.style,"style"))])})}
  async requestRegeneration(accountId:string,brandId:string,campaignId:string,assetId:string,slideId:string,expected:number,instruction?:string){let requestId="";const review=await this.mutate(accountId,brandId,campaignId,assetId,expected,async(client,project)=>{const slide=await client.query(`select 1 from carousel_project_slides where project_id=$1 and id=$2`,[project.id,slideId]);if(!slide.rowCount)throw new ResourceNotFoundError("Carousel slide not found");requestId=`carousel-regeneration-${this.id()}`;await client.query(`insert into carousel_slide_regeneration_requests(id,workspace_id,brand_id,project_id,slide_id,requested_by_account_id,instruction,status,requested_at) values($1,$2,$3,$4,$5,$6,$7,'queued',$8)`,[requestId,project.workspace_id,brandId,project.id,slideId,accountId,instruction?required(instruction,"instruction",2000):null,this.now().toISOString()])});return{requestId,status:"queued" as const,review}}
- async saveRenderedVersion(accountId:string,brandId:string,projectId:string,input:RenderedVersionInput){const client=await this.pool.connect();try{const workspaceId=await scope(client,accountId,brandId),project=(await client.query(`select * from carousel_projects where workspace_id=$1 and brand_id=$2 and id=$3`,[workspaceId,brandId,projectId])).rows[0];if(!project)throw new ResourceNotFoundError("Carousel project not found");if(input.projectRevision!==Number(project.revision))throw new DomainValidationError("Rendered asset project revision is stale");const expected=(await client.query(`select id,position from carousel_project_slides where project_id=$1 order by position`,[projectId])).rows;if(input.slides.length!==expected.length||expected.some(row=>!input.slides.some(slide=>slide.slideId===row.id&&slide.position===Number(row.position))))throw new DomainValidationError("Rendered version must contain every project slide exactly once");if(input.status==="ready"&&input.slides.some(slide=>slide.width!==1080||slide.height!==1350))throw new DomainValidationError("Ready Carousel slides must be 1080x1350");if(input.status==="ready"&&!input.thumbnail)throw new DomainValidationError("Ready Carousel version requires a deterministic thumbnail");const thumbnail=input.thumbnail?validatedThumbnail(input.thumbnail):undefined,quality=qualityReport(input.qualityReport),mediaFingerprint=fingerprint(input.slides,thumbnail),id=input.id??`carousel-render-${this.id()}`,now=this.now().toISOString();await client.query("begin");try{await client.query(`insert into carousel_rendered_asset_versions(id,workspace_id,brand_id,project_id,version,project_revision,storage_provider,manifest_object_key,manifest_sha256,thumbnail_object_key,thumbnail_sha256,thumbnail_mime_type,thumbnail_width,thumbnail_height,thumbnail_size_bytes,media_fingerprint,quality_report,status,failure_reason,created_at,ready_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21)`,[id,workspaceId,brandId,projectId,input.version,input.projectRevision,required(input.storageProvider,"storageProvider",100),required(input.manifestObjectKey,"manifestObjectKey",1000),sha(input.manifestSha256),thumbnail?.objectKey??null,thumbnail?.sha256??null,thumbnail?.mimeType??null,thumbnail?.width??null,thumbnail?.height??null,thumbnail?.sizeBytes??null,mediaFingerprint,JSON.stringify(quality),input.status,input.failureReason??null,now,input.status==="ready"?now:null]);for(const slide of input.slides)await client.query(`insert into carousel_rendered_slide_assets(rendered_version_id,slide_id,position,object_key,sha256,mime_type,width,height,size_bytes) values($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[id,slide.slideId,slide.position,required(slide.objectKey,"objectKey",1000),sha(slide.sha256),slide.mimeType,slide.width,slide.height,slide.sizeBytes]);await client.query("commit");return{id,version:input.version,status:input.status,qualityReport:quality,mediaFingerprint,...(thumbnail?{thumbnail}: {})}}catch(error){await rollback(client);throw error}}finally{client.release()}}
+ async saveRenderedVersion(accountId:string,brandId:string,projectId:string,input:RenderedVersionInput){
+  // The externally callable renderer cannot claim identities reserved for the trusted importer.
+  if(input.id?.startsWith("carousel-import-")) throw new DomainValidationError("Private import versions use a separate save path");
+  return this.persistRenderedVersion(accountId,brandId,projectId,input);
+ }
+ async getPrivateImportBinding(accountId:string,brandId:string,projectId:string,channelAccountId:string){
+  const client=await this.pool.connect();
+  try{
+   const workspaceId=await scope(client,accountId,brandId);
+   const result=await client.query(`select p.revision,p.content_version_id,v.content as caption,d.account_ref,
+    array(select s.id from carousel_project_slides s where s.project_id=p.id order by s.position) as slide_ids
+    from carousel_projects p
+    join content_assets a on a.workspace_id=p.workspace_id and a.brand_id=p.brand_id and a.id=p.content_asset_id
+    join content_versions v on v.workspace_id=a.workspace_id and v.brand_id=a.brand_id and v.asset_id=a.id
+     and v.version=a.current_version and v.id=p.content_version_id
+    join channel_accounts d on d.workspace_id=p.workspace_id and d.brand_id=p.brand_id and d.id=$4
+     and d.channel='instagram' and d.status='connected' and d.capabilities ? 'publish-carousel'
+    where p.workspace_id=$1 and p.brand_id=$2 and p.id=$3 and a.channel='instagram' and a.format='carousel'`,[workspaceId,brandId,projectId,channelAccountId]);
+   const row=result.rows[0];
+   return row ? {workspaceId,brandId,projectId,channelAccountId,projectRevision:Number(row.revision),
+    contentVersionId:String(row.content_version_id),caption:String(row.caption),
+    destinationRef:String(row.account_ref),slideIds:row.slide_ids as string[]} : null;
+  }finally{client.release()}
+ }
+ async getPendingImportedSlide(accountId:string,brandId:string,projectId:string,versionId:string,position:number){
+  const client=await this.pool.connect();
+  try{
+   const workspaceId=await scope(client,accountId,brandId);
+   if(!/^carousel-import-[a-f0-9]{64}$/.test(versionId) || !Number.isInteger(position) || position<0 || position>9) {
+    throw new ResourceNotFoundError("Private carousel slide not found");
+   }
+   const result=await client.query<{workspaceId:string;provider:string;objectKey:string;sha256:string;sizeBytes:number}>(`
+     select p.workspace_id as "workspaceId",r.storage_provider as provider,s.object_key as "objectKey",s.sha256,s.size_bytes::int as "sizeBytes"
+     from carousel_projects p
+     join content_assets a on a.workspace_id=p.workspace_id and a.brand_id=p.brand_id and a.id=p.content_asset_id
+     join content_versions v on v.workspace_id=a.workspace_id and v.brand_id=a.brand_id and v.asset_id=a.id
+      and v.version=a.current_version and v.id=p.content_version_id
+     join carousel_rendered_asset_versions r on r.workspace_id=p.workspace_id and r.brand_id=p.brand_id and r.project_id=p.id
+      and r.project_revision=p.revision and r.status='rendering'
+     join carousel_rendered_slide_assets s on s.rendered_version_id=r.id and s.mime_type='image/jpeg'
+     where p.workspace_id=$1 and p.brand_id=$2 and p.id=$3 and r.id=$4 and s.position=$5`,
+     [workspaceId,brandId,projectId,versionId,position]);
+   const slide=result.rows[0];
+   if(!slide)throw new ResourceNotFoundError("Private carousel slide not found");
+   return slide;
+  }finally{client.release()}
+ }
+ async savePendingImportedVersion(accountId:string,brandId:string,projectId:string,input:RenderedVersionInput,expected:{contentVersionId:string;channelAccountId:string;captionSha256:string;destinationRef:string}){
+  if(!input.id || !/^carousel-import-[a-f0-9]{64}$/.test(input.id) || input.status!=="rendering" || input.qualityReport.blockingErrorCount<1) {
+   throw new DomainValidationError("Imported versions must stay pending private review");
+  }
+  return this.persistRenderedVersion(accountId,brandId,projectId,input,expected);
+ }
+ async saveReviewedImportedVersion(accountId:string,brandId:string,projectId:string,input:RenderedVersionInput,
+   binding:ImportBinding & {reviewedProjectSha256:string}){
+  if(!input.id || !/^carousel-import-[a-f0-9]{64}$/.test(input.id) || input.status!=="rendering" ||
+    !/^[a-f0-9]{64}$/.test(binding.reviewedProjectSha256) || input.slides.some(slide=>slide.mimeType!=="image/jpeg")) {
+   throw new DomainValidationError("Invalid reviewed carousel import");
+  }
+  // Ready for Kairo review only: neither an app approval nor a publish command.
+  return this.persistRenderedVersion(accountId,brandId,projectId,{...input,status:"ready",
+   qualityReport:{findings:[{severity:"advisory",message:"Exact artwork visually reviewed. Imported JPEG integrity and dimensions verified; renderer measurements do not apply."}],blockingErrorCount:0}},binding);
+ }
+ private async persistRenderedVersion(accountId:string,brandId:string,projectId:string,input:RenderedVersionInput,importBinding?:ImportBinding){
+  const client=await this.pool.connect();
+  try{
+   const workspaceId=await scope(client,accountId,brandId);
+   await client.query("begin");
+   try{
+    // Match the content-save lock order: asset before project.
+    if(importBinding){
+     const current=await client.query(`select v.id,v.content as caption
+       from carousel_projects p join content_assets a on a.workspace_id=p.workspace_id and a.brand_id=p.brand_id and a.id=p.content_asset_id
+       join content_versions v on v.workspace_id=a.workspace_id and v.brand_id=a.brand_id and v.asset_id=a.id and v.version=a.current_version
+       where p.workspace_id=$1 and p.brand_id=$2 and p.id=$3 for update of a`,[workspaceId,brandId,projectId]);
+     const row=current.rows[0];
+     if(row?.id!==importBinding.contentVersionId || createHash("sha256").update(String(row.caption),"utf8").digest("hex")!==importBinding.captionSha256) {
+      throw new DomainValidationError("Carousel content version changed");
+     }
+    }
+    const project=(await client.query(`select * from carousel_projects where workspace_id=$1 and brand_id=$2 and id=$3 for update`,[workspaceId,brandId,projectId])).rows[0];
+    if(!project)throw new ResourceNotFoundError("Carousel project not found");
+    if(input.projectRevision!==Number(project.revision))throw new DomainValidationError("Rendered asset project revision is stale");
+    if(importBinding){
+     if(project.content_version_id!==importBinding.contentVersionId)throw new DomainValidationError("Carousel content version changed");
+     const destination=await client.query(`select 1 from channel_accounts where workspace_id=$1 and brand_id=$2 and id=$3
+       and channel='instagram' and status='connected' and capabilities ? 'publish-carousel' and account_ref=$4 for share`,[workspaceId,brandId,importBinding.channelAccountId,importBinding.destinationRef]);
+     if(destination.rowCount!==1)throw new DomainValidationError("Instagram carousel destination is no longer connected");
+     if(input.status==="ready"){
+      const source=await this.readRenderSource(accountId,brandId,projectId,client,workspaceId);
+      if(!importBinding.reviewedProjectSha256 ||
+         createHash("sha256").update(source.project.caption,"utf8").digest("hex")!==importBinding.captionSha256 ||
+         carouselImportProjectSha256(source.project)!==importBinding.reviewedProjectSha256) {
+       throw new DomainValidationError("Reviewed carousel copy does not match the current project");
+      }
+     }
+    }
+    const expected=(await client.query(`select id,position from carousel_project_slides where project_id=$1 order by position`,[projectId])).rows;if(input.slides.length!==expected.length||expected.some(row=>!input.slides.some(slide=>slide.slideId===row.id&&slide.position===Number(row.position))))throw new DomainValidationError("Rendered version must contain every project slide exactly once");if(input.status==="ready"&&input.slides.some(slide=>slide.width!==1080||slide.height!==1350))throw new DomainValidationError("Ready Carousel slides must be 1080x1350");if(input.status==="ready"&&!input.thumbnail)throw new DomainValidationError("Ready Carousel version requires a deterministic thumbnail");const thumbnail=input.thumbnail?validatedThumbnail(input.thumbnail):undefined,quality=qualityReport(input.qualityReport),mediaFingerprint=fingerprint(input.slides,thumbnail),id=input.id??`carousel-render-${this.id()}`,now=this.now().toISOString();
+    const persistedQuality=importBinding?.reviewedProjectSha256 && input.status==="ready"
+      ? {...quality,exactImport:{destinationRef:importBinding.destinationRef,channelAccountId:importBinding.channelAccountId,
+                                 projectSha256:importBinding.reviewedProjectSha256}}
+      : quality;
+    let version=input.version;
+    if(importBinding){
+     const existing=(await client.query(`select * from carousel_rendered_asset_versions where workspace_id=$1 and brand_id=$2 and project_id=$3 and id=$4`,[workspaceId,brandId,projectId,id])).rows[0];
+     if(existing){
+      if(!["rendering",input.status].includes(existing.status) || Number(existing.project_revision)!==input.projectRevision ||
+         existing.media_fingerprint!==mediaFingerprint || existing.manifest_sha256!==input.manifestSha256 ||
+         existing.manifest_object_key!==input.manifestObjectKey || existing.storage_provider!==input.storageProvider) {
+       throw new DomainValidationError("Existing import does not match the same pending version");
+      }
+      if(input.status==="ready"){
+       if(existing.status==="rendering"){
+        await client.query(`update carousel_rendered_asset_versions set status='ready',quality_report=$2::jsonb,
+          ready_at=$3,failure_reason=null where id=$1 and status='rendering'`,[id,JSON.stringify(persistedQuality),now]);
+       }else{
+        const saved=existing.quality_report?.exactImport;
+        if(!saved || saved.destinationRef!==importBinding.destinationRef ||
+           saved.channelAccountId!==importBinding.channelAccountId || saved.projectSha256!==importBinding.reviewedProjectSha256)
+         throw new DomainValidationError("Existing import review does not match");
+       }
+      }
+      await client.query("commit");
+      return {id,version:Number(existing.version),status:input.status,qualityReport:quality,mediaFingerprint,...(thumbnail?{thumbnail}:{})};
+     }
+     const next=await client.query(`select coalesce(max(version),0)+1 as next from carousel_rendered_asset_versions where project_id=$1`,[projectId]);
+     version=Number(next.rows[0].next);
+    }
+    await client.query(`insert into carousel_rendered_asset_versions(id,workspace_id,brand_id,project_id,version,project_revision,storage_provider,manifest_object_key,manifest_sha256,thumbnail_object_key,thumbnail_sha256,thumbnail_mime_type,thumbnail_width,thumbnail_height,thumbnail_size_bytes,media_fingerprint,quality_report,status,failure_reason,created_at,ready_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21)`,[id,workspaceId,brandId,projectId,version,input.projectRevision,required(input.storageProvider,"storageProvider",100),required(input.manifestObjectKey,"manifestObjectKey",1000),sha(input.manifestSha256),thumbnail?.objectKey??null,thumbnail?.sha256??null,thumbnail?.mimeType??null,thumbnail?.width??null,thumbnail?.height??null,thumbnail?.sizeBytes??null,mediaFingerprint,JSON.stringify(persistedQuality),input.status,input.failureReason??null,now,input.status==="ready"?now:null]);for(const slide of input.slides)await client.query(`insert into carousel_rendered_slide_assets(rendered_version_id,slide_id,position,object_key,sha256,mime_type,width,height,size_bytes) values($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[id,slide.slideId,slide.position,required(slide.objectKey,"objectKey",1000),sha(slide.sha256),slide.mimeType,slide.width,slide.height,slide.sizeBytes]);
+    await client.query("commit");
+    return{id,version,status:input.status,qualityReport:quality,mediaFingerprint,...(thumbnail?{thumbnail}: {})}
+   }catch(error){await rollback(client);throw error}
+  }finally{client.release()}
+ }
  async temporaryDelivery(accountId:string,brandId:string,projectId:string,versionId:string,expiresInSeconds:number){const client=await this.pool.connect();try{const workspaceId=await scope(client,accountId,brandId),version=(await client.query(`select * from carousel_rendered_asset_versions where workspace_id=$1 and brand_id=$2 and project_id=$3 and id=$4 and status='ready'`,[workspaceId,brandId,projectId,versionId])).rows[0];if(!version)throw new ResourceNotFoundError("Ready rendered asset version not found");const seconds=Math.max(60,Math.min(3600,Math.floor(expiresInSeconds))),slides=await client.query(`select slide_id,position,object_key,sha256,mime_type,width,height,size_bytes from carousel_rendered_slide_assets where rendered_version_id=$1 order by position`,[versionId]),manifest={objectKey:version.manifest_object_key,sha256:version.manifest_sha256,...(this.signer?{publicUrl:await this.signer.sign({storageProvider:version.storage_provider,objectKey:version.manifest_object_key,expiresInSeconds:seconds})}:{})},thumbnail=version.thumbnail_object_key?{objectKey:version.thumbnail_object_key,sha256:version.thumbnail_sha256,mimeType:version.thumbnail_mime_type,width:Number(version.thumbnail_width),height:Number(version.thumbnail_height),sizeBytes:Number(version.thumbnail_size_bytes),...(this.signer?{publicUrl:await this.signer.sign({storageProvider:version.storage_provider,objectKey:version.thumbnail_object_key,expiresInSeconds:seconds})}:{})}:undefined,slideViews=await Promise.all(slides.rows.map(async row=>({...renderedSlide(row),...(this.signer?{publicUrl:await this.signer.sign({storageProvider:version.storage_provider,objectKey:row.object_key,expiresInSeconds:seconds})}:{})})));return{access:"temporary-public" as const,storageProvider:version.storage_provider,expiresInSeconds:seconds,expiresAt:new Date(this.now().getTime()+seconds*1000).toISOString(),manifest,...(thumbnail?{thumbnail}:{}),slides:slideViews}}finally{client.release()}}
  async approve(accountId:string,brandId:string,campaignId:string,assetId:string,expected:number,renderVersionId:string){const client=await this.pool.connect();try{const workspaceId=await scope(client,accountId,brandId);await client.query("begin");try{const project=(await this.lockProject(client,workspaceId,brandId,campaignId,assetId,expected)),render=(await client.query(`select * from carousel_rendered_asset_versions where workspace_id=$1 and brand_id=$2 and project_id=$3 and id=$4 and status='ready'`,[workspaceId,brandId,project.id,renderVersionId])).rows[0];if(!render||Number(render.project_revision)!==expected)throw new DomainValidationError("Approval requires a ready render of the expected asset version");if(!render.thumbnail_object_key||!render.thumbnail_sha256)throw new DomainValidationError("Approval requires the rendered version thumbnail lineage");const quality=qualityReport(render.quality_report),projectSlides=await client.query(`select count(*)::int as count from carousel_project_slides where project_id=$1`,[project.id]),renderedSlides=await client.query(`select count(*)::int as count from carousel_rendered_slide_assets where rendered_version_id=$1 and width=1080 and height=1350 and sha256 ~ '^[a-f0-9]{64}$'`,[renderVersionId]);if(quality.blockingErrorCount>0||Number(projectSlides.rows[0]?.count)!==Number(renderedSlides.rows[0]?.count))throw new DomainValidationError("Carousel render has blocking quality or completeness errors");const id=`carousel-render-approval-${this.id()}`;await client.query(`insert into carousel_rendered_approvals(id,workspace_id,brand_id,project_id,rendered_version_id,content_approval_id,approved_by_account_id,approved_at) values($1,$2,$3,$4,$5,null,$6,$7)`,[id,workspaceId,brandId,project.id,renderVersionId,accountId,this.now().toISOString()]);await client.query("commit");return{id,renderVersionId,assetVersion:expected,locked:true}}catch(error){await rollback(client);throw error}}finally{client.release()}}
  async getRenderedApproval(accountId:string,brandId:string,assetId:string){const client=await this.pool.connect();try{const workspaceId=await scope(client,accountId,brandId),row=(await client.query(`select a.id,p.content_asset_id,p.content_version_id,v.id rendered_version_id,v.media_fingerprint from carousel_rendered_approvals a join carousel_projects p on p.id=a.project_id join carousel_rendered_asset_versions v on v.id=a.rendered_version_id where a.workspace_id=$1 and a.brand_id=$2 and p.content_asset_id=$3

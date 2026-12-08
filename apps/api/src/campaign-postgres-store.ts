@@ -19,7 +19,11 @@ export class PgCampaignRepository implements CampaignRepository {
       );
       if (!result.rowCount) {
         const existing = await client.query<{ manual_request_fingerprint: string }>(
-          "select manual_request_fingerprint from campaigns where id=$1 and workspace_id=$2 and brand_id=$3", [c.id, ws, c.brandId],
+          `select coalesce(c.manual_request_fingerprint,
+            case when r.runtime_provenance->>'runtime'='verified-carousel-source-v1'
+              then r.runtime_provenance->>'originalManualRequestFingerprint' end) as manual_request_fingerprint
+            from campaigns c left join research_dossiers r on r.id=c.research_id and r.workspace_id=c.workspace_id and r.brand_id=c.brand_id
+            where c.id=$1 and c.workspace_id=$2 and c.brand_id=$3`, [c.id, ws, c.brandId],
         );
         if (existing.rows[0]?.manual_request_fingerprint !== fingerprint) throw new ConcurrencyConflictError("This draft was already saved with different details.");
       } else {

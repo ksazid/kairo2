@@ -1,3 +1,6 @@
+import { verifiedCarouselCritic } from "./verified-carousel-critic";
+import { PgVerifiedCarouselSource } from "./verified-carousel-source-postgres";
+import { privateVerifiedCarouselSource } from "./verified-carousel-source-registration";
 import { readWeeklyPilot } from "@kairo/contracts/weekly-pilot";
 import { SandboxBillingStore } from "./sandbox-billing-store";
 import { registerSandboxBilling } from "./sandbox-billing-routes";
@@ -41,6 +44,7 @@ import{registerContentAssetLibraryRoutes}from"./content-asset-library-routes";
 import{registerContentAssetSelectionRoutes}from"./content-asset-selection-routes";
 import{PgCarouselStudioStore}from"./carousel-studio-postgres";
 import{registerCarouselStudioRoutes}from"./carousel-studio-routes";
+import{privateCarouselRegistration}from"./carousel-import-registration";
 import{HmacObjectStorageTemporarySigner}from"./object-storage-temporary-signer";
 import{S3PrivateCreativeObjectStore,S3TemporaryObjectSigner,s3PrivateObjectStorageConfigFromEnv}from"./private-object-storage";
 import{CarouselRenderService}from"./carousel-render-service";
@@ -150,7 +154,7 @@ const directModelDiagnosticRuntime=gateway&&directModelDiagnosticRequested?new D
 const hermesRuntime=hermesBridgeRuntimeFromEnv(agentOutputValidators);
 const baseRuntime=hermesRuntime&&directRuntime?new AgentRuntimeRouter(hermesRuntime,directRuntime):(hermesRuntime??directRuntime??undefined);
 const runtime=baseRuntime?new ObservedAgentRuntime(baseRuntime,telemetrySink):undefined;
-const contentGenerator=runtime?new DrafterGenerationAdapter(runtime):undefined;const criticEvaluator=runtime?new CriticEvaluationAdapter(runtime):undefined;const brandBrainGenerator=runtime?new BrandBrainBuilder(runtime):undefined;
+const contentGenerator=runtime?new DrafterGenerationAdapter(runtime):undefined;const criticEvaluator=runtime||process.env.KAIRO_VERIFIED_CAROUSEL_CRITIC?verifiedCarouselCritic({registration:process.env.KAIRO_VERIFIED_CAROUSEL_CRITIC,pin:process.env.KAIRO_VERIFIED_CAROUSEL_CRITIC_SHA256,fallback:runtime?new CriticEvaluationAdapter(runtime):undefined}):undefined;const brandBrainGenerator=runtime?new BrandBrainBuilder(runtime):undefined;
 const hunter=runtime?new HunterOrchestrator(createHunterToolGateway(),runtime,discoveryService,configuredHunterSourceRegistry(),(diagnostic):void=>{app.log.warn({event:"hunter_dependency_failure",...diagnostic},"Hunter dependency degraded");},hunterOpportunityIntelligenceWriter):undefined;
 const publicReferenceReader=new PublicBrandReferenceHttpReader({timeoutMs:10_000,maxBytes:2_000_000,maxRedirects:2});
 const sharedSourceRouter=createSourceIntelligenceRouter({reader:publicReferenceReader});
@@ -248,7 +252,20 @@ const weeklyBriefs = registerHunterRecommendationRoutes(app,{store:coreStore,ide
 registerChannelAccountGroupRoutes(app,{coreStore,groupStore,channelStore:publishingStore,identityVerifier});
 registerContentAssetLibraryRoutes(app,{coreStore,libraryStore:contentAssetLibraryStore,identityVerifier});
 registerContentAssetSelectionRoutes(app,{coreStore,campaignStore,libraryStore:contentAssetLibraryStore,identityVerifier});
-registerCarouselStudioRoutes(app,{coreStore,identityVerifier,store:carouselStore,...(carouselRenderer?{renderer:carouselRenderer}:{}),...(homeMediaService?{requirePhoto:(accountId,brandId,id)=>homeMediaService.requireCarouselPhoto(accountId,brandId,id)}:{})});
+const privateCarouselImportRoutes=(()=>{
+  try { return privateCarouselRegistration({registration:process.env.KAIRO_PRIVATE_CAROUSEL_IMPORT,
+    manifestPin:process.env.KAIRO_PRIVATE_CAROUSEL_MANIFEST_SHA256,storage:privateCarouselStorage,studio:carouselStore}); }
+  catch { app.log.warn({event:"private_carousel_import_configuration_invalid"},"Private carousel import disabled"); return {}; }
+})();
+const verifiedCarouselSource=(()=>{
+  try { return privateVerifiedCarouselSource({registration:process.env.KAIRO_VERIFIED_CAROUSEL_SOURCE,
+    pin:process.env.KAIRO_VERIFIED_CAROUSEL_SOURCE_SHA256,store:new PgVerifiedCarouselSource(pool),
+    prepare:(scope,contentVersionId,project)=>carouselStore.bootstrap(scope.accountId,scope.brandId,scope.campaignId,
+      scope.assetId,"kairo-brand",{contentVersionId,project})}); }
+  catch { app.log.warn({event:"verified_carousel_source_configuration_invalid"},"Verified carousel source disabled"); return undefined; }
+})();
+registerCarouselStudioRoutes(app,{coreStore,identityVerifier,store:carouselStore,verifiedSource:verifiedCarouselSource,
+  ...privateCarouselImportRoutes,...(carouselRenderer?{renderer:carouselRenderer}:{}),...(homeMediaService?{requirePhoto:(accountId,brandId,id)=>homeMediaService.requireCarouselPhoto(accountId,brandId,id)}:{})});
 registerConceptMockupAssetRoutes(app,{store:coreStore,identityVerifier,service:conceptMockupAssets});
 registerSimplePublishFlowRoutes(app,{coreStore,identityVerifier,service:new SimplePublishFlowService(new PgSimplePublishFlowRepository(pool,carouselSigner))});
 registerExternalInstagramPostRoutes(app,{pool,coreStore,identityVerifier});
