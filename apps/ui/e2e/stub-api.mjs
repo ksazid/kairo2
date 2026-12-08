@@ -460,9 +460,10 @@ const server = http.createServer(async (req, res) => {
   if (path === "/__e2e/carousel-template" && req.method === "POST") {
     const input = await body(req);
     if (input?.photo === true) uploadComplete = true;
-    if(input?.reviewState === "private-import"){
+    if(input?.reviewState === "private-import" || input?.reviewState === "operator-import"){
       carouselTemplateFixture={id:"carousel-fixture",contentVersionId:latestVersion().id,assetVersion:1,
-        renderVersionId:"carousel-import-"+"a".repeat(64),status:"rendering",templateId:"kairo-brand",privateImport:true,
+        renderVersionId:"carousel-import-"+"a".repeat(64),status:input.reviewState==="private-import"?"rendering":"draft",templateId:"kairo-brand",
+        ...(input.reviewState==="private-import"?{privateImport:true}:{importAvailable:true}),
         slides:[{id:"cover",headline:"Check your tyres",body:"Fixture cover."},{id:"body",headline:"Check them cold",body:"Fixture tip."},
           {id:"cta",headline:"Save for your next ride",body:"Fixture last slide."}],
         qualitySummary:{errors:1,warnings:0,advisories:0}};
@@ -503,6 +504,16 @@ const server = http.createServer(async (req, res) => {
       await (await import("sharp")).default({create:{width:1080,height:1350,channels:3,background:["#331144","#224466","#664422"][Number(importedPreview[2])]}}).jpeg().toBuffer();
     res.writeHead(200,{"content-type":"image/jpeg","content-length":bytes.length,"cache-control":"private, no-store"});
     return res.end(bytes);
+  }
+  if(path==="/api/v1/brands/brand-1/carousel-projects/carousel-fixture/import-preview" && req.method==="POST"){
+    if(!carouselTemplateFixture?.importAvailable || req.headers.authorization!=="Bearer e2e-token")return send(res,404,{error:"Not found"});
+    const input=await body(req);
+    const files=await Promise.all([0,1,2].map(async position=>
+      (await (await import("sharp")).default({create:{width:1080,height:1350,channels:3,background:["#331144","#224466","#664422"][position]}}).jpeg().toBuffer()).toString("base64")));
+    if(JSON.stringify(input?.slides)!==JSON.stringify(carouselTemplateFixture.slides.map(({id:slideId},i)=>({slideId,jpegBase64:files[i]}))))
+      return send(res,400,{error:"Wrong files"});
+    carouselTemplateFixture={...carouselTemplateFixture,status:"rendering",privateImport:true,importAvailable:false};
+    return send(res,201,{id:carouselTemplateFixture.renderVersionId});
   }
   if (path === carouselFixturePath && req.method === "GET") {
     return carouselTemplateFixture ? send(res, 200, carouselTemplateFixture) : send(res, 404, { detail: "No carousel project" });

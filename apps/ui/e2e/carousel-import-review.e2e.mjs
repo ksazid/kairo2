@@ -54,3 +54,45 @@ for(const width of [1366,390]) {
     expect((await (await request.get(`${api}/__e2e/publish-state`)).json()).commands).toEqual([]);
   });
 }
+
+for(const width of [1366,390]){
+  test(`registered operator imports original slides privately at ${width}px`,async({page,context,request})=>{
+    const route=`${app}/api/content/carousel/import-preview?brandId=brand-1&projectId=carousel-fixture`;
+    await request.post(`${api}/__e2e/reset`);
+    await context.addCookies([{name:"kairo_access_token",value:"e2e-token",url:app}]);
+    await page.setViewportSize({width,height:900});
+    await page.goto("/content/campaign-ai/asset-ai?brand=brand-1");
+    const studio=page.getByRole("region",{name:"Carousel Studio",exact:true});
+    await expect(studio.getByRole("group",{name:"Import registered originals"})).toHaveCount(0);
+    await request.post(`${api}/__e2e/carousel-template`,{data:{reviewState:"operator-import"}});
+    await page.reload();
+    const group=studio.getByRole("group",{name:"Import registered originals"});
+    const submit=group.getByRole("button",{name:"Save originals for review"});
+    await expect(submit).toBeDisabled();
+    if(width===390) expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    if(process.env.KAIRO_IMPORT_OPERATOR_SCREENSHOTS){
+      const fallbackFontPath=process.env.KAIRO_IMPORT_REVIEW_FALLBACK_FONT;
+      if(fallbackFontPath){
+        await page.route("**/e2e-private-font.ttf", r=>r.fulfill({path:fallbackFontPath,contentType:"font/ttf"}));
+        await page.addStyleTag({content:`@font-face{font-family:KairoFixtureFallback;src:url("/e2e-private-font.ttf") format("truetype");font-display:block} * {font-family:KairoFixtureFallback,sans-serif!important}`});
+        await page.evaluate(()=>document.fonts.load("15px KairoFixtureFallback"));
+      }
+      await group.screenshot({path:`${process.env.KAIRO_IMPORT_OPERATOR_SCREENSHOTS}/Kairo-import-originals-${width}.png`,animations:"disabled",style:"nextjs-portal { visibility:hidden; }"});
+    }
+    const files=await Promise.all(["#331144","#224466","#664422"].map(async(background,i)=>({
+      name:`fixture-${i}.jpg`,mimeType:"image/jpeg",
+      buffer:await (await import("sharp")).default({create:{width:1080,height:1350,channels:3,background}}).jpeg().toBuffer(),
+    })));
+    expect((await request.post(route,{headers:{origin:app},data:{slides:[]}})).status()).toBe(401);
+    expect((await context.request.post(route,{headers:{origin:"https://another-site.invalid"},data:{slides:[]}})).status()).toBe(403);
+    const set=(pos,file)=>group.getByLabel(`Original JPEG for slide ${pos+1}`).setInputFiles(file);
+    await set(0,files[1]);await set(1,files[0]);await set(2,files[2]);
+    await submit.click();
+    await expect(studio.getByRole("alert")).toContainText("do not match");
+    await set(0,files[0]);await set(1,files[1]);
+    await submit.click();
+    await expect(studio.getByText("Private import · 3 slides · Not ready to publish",{exact:true})).toBeVisible();
+    await expect(page.getByRole("button",{name:"Approve & Lock",exact:true})).toBeDisabled();
+    expect((await (await request.get(`${api}/__e2e/publish-state`)).json()).commands).toEqual([]);
+  });
+}

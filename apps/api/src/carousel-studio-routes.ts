@@ -15,9 +15,13 @@ type PrivateImport={
 export function registerCarouselStudioRoutes(app:FastifyInstance,deps:{coreStore:KairoRepository;identityVerifier:IdentityVerifier;store:PgCarouselStudioStore;renderer?:CarouselRenderService; privateImport?:PrivateImport; readPendingSlide?:(query:Parameters<typeof readPrivateImportedSlide>[2])=>ReturnType<typeof readPrivateImportedSlide>; requirePhoto?:(accountId:string,brandId:string,id:string)=>Promise<void>}){const core=new KairoService(deps.coreStore);
  app.get<{Params:Scope;Querystring:{approvedRenderVersionId?:string}}>("/api/v1/brands/:brandId/campaigns/:campaignId/assets/:assetId/carousel-review",async(request,reply)=>{const account=await auth(request,reply,core,deps.identityVerifier);if(!account)return;
   const review=await deps.store.getReview(account.id,request.params.brandId,request.params.campaignId,request.params.assetId,request.query.approvedRenderVersionId);
-  if(deps.readPendingSlide && review.status==="rendering" && /^carousel-import-[a-f0-9]{64}$/.test(review.renderVersionId)) {
-   return reply.header("Cache-Control","private, no-store").send({...review,privateImport:true});
-  }
+  const target=deps.privateImport?.scope;
+  const importAvailable=target?.accountId===account.id && target.brandId===request.params.brandId &&
+    target.projectId===review.id && !["ready","approved"].includes(review.status);
+  const privateImport=Boolean(deps.readPendingSlide && review.status==="rendering" && /^carousel-import-[a-f0-9]{64}$/.test(review.renderVersionId));
+  if(importAvailable || privateImport) return reply.header("Cache-Control","private, no-store").send({
+    ...review,...(importAvailable?{importAvailable:true}:{}),...(privateImport?{privateImport:true}:{}),
+  });
   return review;
  });
  if(deps.readPendingSlide) app.get<{Params:{brandId:string;projectId:string;versionId:string;position:string}}>(
