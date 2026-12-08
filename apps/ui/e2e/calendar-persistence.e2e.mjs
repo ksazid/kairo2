@@ -150,8 +150,7 @@ test("Calendar hydrates with browser-specific zones and preserves a saved zone",
 });
 
 test("Calendar Week slot and drag-and-drop use the chosen hour without writing until Save", async ({ page, request }) => {
-  // Playwright fixes only the page clock; the schedule endpoint still uses the server clock.
-  // Choose next week so the drag target stays in the future whenever the suite runs.
+  // Match a future week on both the mocked page clock and the real server clock.
   const monday = new Date();
   monday.setUTCHours(8, 0, 0, 0);
   monday.setUTCDate(monday.getUTCDate() + 7 - ((monday.getUTCDay() + 6) % 7));
@@ -163,21 +162,7 @@ test("Calendar Week slot and drag-and-drop use the chosen hour without writing u
   await page.goto("/calendar?brand=brand-1");
   await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
   await page.getByRole("button", { name: "Week", exact: true }).click();
-  const slot = page.getByRole("button", { name: new RegExp(`^Schedule at 3.*PM on ${targetDate}test("Calendar Week slot and drag-and-drop use the chosen hour without writing until Save", async ({ page, request }) => {
-  // Playwright fixes only the page clock; the schedule endpoint still uses the server clock.
-  // Choose next week so the drag target stays in the future whenever the suite runs.
-  const monday = new Date();
-  monday.setUTCHours(8, 0, 0, 0);
-  monday.setUTCDate(monday.getUTCDate() + 7 - ((monday.getUTCDay() + 6) % 7));
-  const targetDay = new Date(monday);
-  targetDay.setUTCDate(targetDay.getUTCDate() + 1);
-  const targetDate = targetDay.toISOString().slice(0, 10);
-  await page.clock.setFixedTime(monday);
-  await approveFixture(request);
-  await page.goto("/calendar?brand=brand-1");
-  await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
-  await page.getByRole("button", { name: "Week", exact: true }).click();
-  const slot = page.getByRole("button", { name: , "i") });
+  const slot = page.getByRole("button", { name: new RegExp(`^Schedule at 3.*PM on ${targetDate}$`, "i") });
   await slot.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("Date", { exact: true })).toHaveValue(targetDate);
