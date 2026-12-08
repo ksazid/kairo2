@@ -10,6 +10,7 @@ import type { PutBrandPresenterRequest, SimpleCreationPresenterDto } from "@kair
 import type { IdeaDevelopmentPort } from "./app";
 import type { AvatarProvider } from "./avatar-provider";
 import { BrandPresenterService, type BrandPresenterStore } from "./brand-presenter";
+import { weeklyCarouselAction } from "./weekly-carousel-action";
 import { normalizeHomeMediaIds, type HomeMediaRepository } from "./home-media";
 
 export type SimpleCreationStatus =
@@ -236,7 +237,9 @@ export class SimpleCreationService {
           audience: editorial?.brief.audience ?? preferred.audience,
           topic: bundle.idea.title,
           hookType: preferred.hookDirection.slice(0, 120) || "opening",
-          cta: editorial?.brief.callToAction ?? "Learn more",
+          cta: editorial?.brief.callToAction ?? (job.weeklyInstagram && format === "carousel"
+            ? weeklyCarouselAction(bundle.idea.title, bundle.research.claims, preferred.supportingClaimIds)
+            : "Learn more"),
           seedContent: editorial ? "Draft generation pending." : creationSeed(bundle.idea.premise),
           libraryAssetRefs: media.map((item): ContentLibraryAssetReference => ({
             libraryId: item.libraryId,
