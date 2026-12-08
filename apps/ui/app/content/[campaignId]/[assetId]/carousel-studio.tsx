@@ -5,7 +5,7 @@ import { useEffect, useState, type Ref } from "react";
 export type CarouselReadiness = { version: number; status: "checking" | "needs-slides" | "needs-slide-approval" | "ready" | "unavailable" };
 
 type Slide = { id: string; headline: string; body: string; imageAssetId?: string; renderedUrl?: string; qualityFindings?: Array<{ message: string; severity: string }> };
-type Review = { id: string; contentVersionId?: string; templateId?: string; assetVersion: number; renderVersionId: string; status: string; slides: Slide[]; qualitySummary: { errors: number; warnings: number; advisories: number } };
+type Review = { id: string; contentVersionId?: string; templateId?: string; assetVersion: number; renderVersionId: string; status: string; privateImport?: boolean; slides: Slide[]; qualitySummary: { errors: number; warnings: number; advisories: number } };
 type Photo = { id: string; name: string; kind: string; privateMedia?: boolean };
 type Delivery = { slides: Array<{ publicUrl?: string }> };
 
@@ -45,10 +45,12 @@ export function CarouselStudio({ brandId, campaignId, assetId, contentVersion, c
         const next = await response.json() as Review;
         if (controller.signal.aborted) return;
         accept(next);
-        const urls = next.slides.map(slide => slide.renderedUrl ?? "");
+        const urls = next.slides.map((slide, position) => next.privateImport
+          ? `/api/content/carousel/import-preview?${new URLSearchParams({brandId,projectId:next.id,versionId:next.renderVersionId,position:String(position)})}`
+          : slide.renderedUrl ?? "");
         const complete = urls.length && urls.every(Boolean) ? urls : [];
         setImages(complete);
-        onImages?.(complete);
+        onImages?.(next.privateImport ? [] : complete);
         setLoadState("ready");
       } catch {
         if (!controller.signal.aborted) setLoadState("error");
@@ -123,14 +125,14 @@ export function CarouselStudio({ brandId, campaignId, assetId, contentVersion, c
       </fieldset> : null
       : <>
       <p>Template: {review.templateId === "kairo-editorial-v1" ? "Editorial Cards" : "Classic"}</p>
-      <p role="status">{review.status} · {review.slides.length} slides · {review.qualitySummary.errors} blocking errors</p>
+      {review.privateImport ? <p role="status">Private import · {review.slides.length} slides · Not ready to publish</p> : <p role="status">{review.status} · {review.slides.length} slides · {review.qualitySummary.errors} blocking errors</p>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 250px), 1fr))", gap: 16 }}>
         {review.slides.map((slide, index) => <div key={slide.id} style={{ border: "1px solid #343a52", padding: 16, borderRadius: 12 }}>
           <h3>Slide {index + 1}</h3>
           {images[index] ? <img src={images[index]} alt={`Rendered slide ${index + 1}`} style={{ width: "100%", aspectRatio: "4 / 5", objectFit: "contain" }}/> : null}
-          {review.status !== "approved" ? <><label>Headline<input disabled={busy} aria-label={`Slide ${index + 1} headline`} value={drafts[slide.id]?.headline ?? slide.headline} onChange={event => setDrafts(current => ({ ...current, [slide.id]: { ...current[slide.id], headline: event.target.value, body: current[slide.id]?.body ?? slide.body } }))}/></label><label>Body<textarea disabled={busy} aria-label={`Slide ${index + 1} body`} value={drafts[slide.id]?.body ?? slide.body} onChange={event => setDrafts(current => ({ ...current, [slide.id]: { headline: current[slide.id]?.headline ?? slide.headline, body: event.target.value } }))}/></label><button type="button" disabled={busy || (drafts[slide.id]?.headline === slide.headline && drafts[slide.id]?.body === slide.body)} onClick={() => void run("edit", { slideId: slide.id, expectedAssetVersion: review.assetVersion, ...drafts[slide.id] })}>Save slide {index + 1}</button></> : null}
+          {!review.privateImport && review.status !== "approved" ? <><label>Headline<input disabled={busy} aria-label={`Slide ${index + 1} headline`} value={drafts[slide.id]?.headline ?? slide.headline} onChange={event => setDrafts(current => ({ ...current, [slide.id]: { ...current[slide.id], headline: event.target.value, body: current[slide.id]?.body ?? slide.body } }))}/></label><label>Body<textarea disabled={busy} aria-label={`Slide ${index + 1} body`} value={drafts[slide.id]?.body ?? slide.body} onChange={event => setDrafts(current => ({ ...current, [slide.id]: { headline: current[slide.id]?.headline ?? slide.headline, body: event.target.value } }))}/></label><button type="button" disabled={busy || (drafts[slide.id]?.headline === slide.headline && drafts[slide.id]?.body === slide.body)} onClick={() => void run("edit", { slideId: slide.id, expectedAssetVersion: review.assetVersion, ...drafts[slide.id] })}>Save slide {index + 1}</button></> : null}
           {review.templateId === "kairo-editorial-v1" && slide.imageAssetId ? <p>Photo attached</p> : null}
-          {review.templateId === "kairo-editorial-v1" && review.status !== "approved" ? <>
+          {review.templateId === "kairo-editorial-v1" && !review.privateImport && review.status !== "approved" ? <>
             <button type="button" disabled={busy || hasPendingEdits || photoLoad === "loading"} onClick={() => void openPhotos(slide)}>{slide.imageAssetId ? "Change" : "Choose"} photo for slide {index + 1}</button>
             {slide.imageAssetId ? <button type="button" disabled={busy || hasPendingEdits} onClick={() => void run("photo", { slideId: slide.id, imageAssetId: null, expectedAssetVersion: review.assetVersion })}>Remove photo from slide {index + 1}</button> : null}
             {photoSlide === slide.id ? <fieldset disabled={busy}>
@@ -144,15 +146,15 @@ export function CarouselStudio({ brandId, campaignId, assetId, contentVersion, c
           {slide.qualityFindings?.map((finding, i) => <p key={i}>{finding.severity}: {finding.message}</p>)}
         </div>)}
       </div>
-      {review.status !== "approved" && review.slides.length < 10 ? <fieldset disabled={busy}>
+      {!review.privateImport && review.status !== "approved" && review.slides.length < 10 ? <fieldset disabled={busy}>
         <legend>Add a slide before the final call to action</legend>
         <label>New slide headline<input value={newSlide.headline} maxLength={240} onChange={event => setNewSlide(current => ({ ...current, headline: event.target.value }))}/></label>
         <label>New slide body<textarea value={newSlide.body} maxLength={2000} onChange={event => setNewSlide(current => ({ ...current, body: event.target.value }))}/></label>
         <button type="button" disabled={hasPendingEdits || !newSlide.headline.trim() || !newSlide.body.trim()} onClick={() => void run("add-slide", { expectedAssetVersion: review.assetVersion, ...newSlide })}>Add slide</button>
         {hasPendingEdits ? <p>Save the edits above before adding a slide.</p> : null}
       </fieldset> : null}
-      {review.status !== "approved" ? <div style={{ display: "flex", gap: 12, marginTop: 16 }}><button type="button" disabled={busy || hasPendingEdits || hasNewSlide} onClick={() => void run("render", { projectId: review.id, expectedAssetVersion: review.assetVersion })}>Render slides</button><button type="button" disabled={busy || hasPendingEdits || hasNewSlide || !review.renderVersionId || review.qualitySummary.errors > 0 || images.length !== review.slides.length} onClick={() => void run("approve", { expectedAssetVersion: review.assetVersion, renderVersionId: review.renderVersionId })}>Approve rendered slides</button></div> : null}
-      {review.renderVersionId && images.length === 0 ? <button type="button" disabled={busy} onClick={() => void run("delivery", { projectId: review.id, versionId: review.renderVersionId })}>View rendered slides</button> : null}
+      {!review.privateImport && review.status !== "approved" ? <div style={{ display: "flex", gap: 12, marginTop: 16 }}><button type="button" disabled={busy || hasPendingEdits || hasNewSlide} onClick={() => void run("render", { projectId: review.id, expectedAssetVersion: review.assetVersion })}>Render slides</button><button type="button" disabled={busy || hasPendingEdits || hasNewSlide || !review.renderVersionId || review.qualitySummary.errors > 0 || images.length !== review.slides.length} onClick={() => void run("approve", { expectedAssetVersion: review.assetVersion, renderVersionId: review.renderVersionId })}>Approve rendered slides</button></div> : null}
+      {!review.privateImport && review.renderVersionId && images.length === 0 ? <button type="button" disabled={busy} onClick={() => void run("delivery", { projectId: review.id, versionId: review.renderVersionId })}>View rendered slides</button> : null}
     </>}
     {notice ? <p role="status">{notice}</p> : null}{error ? <p role="alert">{error}</p> : null}
   </section>;

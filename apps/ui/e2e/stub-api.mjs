@@ -460,6 +460,14 @@ const server = http.createServer(async (req, res) => {
   if (path === "/__e2e/carousel-template" && req.method === "POST") {
     const input = await body(req);
     if (input?.photo === true) uploadComplete = true;
+    if(input?.reviewState === "private-import"){
+      carouselTemplateFixture={id:"carousel-fixture",contentVersionId:latestVersion().id,assetVersion:1,
+        renderVersionId:"carousel-import-"+"a".repeat(64),status:"rendering",templateId:"kairo-brand",privateImport:true,
+        slides:[{id:"cover",headline:"Check your tyres",body:"Fixture cover."},{id:"body",headline:"Check them cold",body:"Fixture tip."},
+          {id:"cta",headline:"Save for your next ride",body:"Fixture last slide."}],
+        qualitySummary:{errors:1,warnings:0,advisories:0}};
+      review={versionId:latestVersion().id,status:"revision-required",truth:{findings:[]},critic:{findings:[]}};
+    }
     if ((input?.reviewState === "approved-slides" || input?.reviewState === "other-version-slides")) {
       carouselTemplateFixture = {
         id: "carousel-fixture", contentVersionId: input.reviewState === "other-version-slides" ? "another-version" : latestVersion().id, assetVersion: 1, renderVersionId: "fixture-render-1", status: "approved",
@@ -487,6 +495,15 @@ const server = http.createServer(async (req, res) => {
     templateId: carouselTemplateFixture?.templateId, commands: commands.length
   });
   const carouselFixturePath = "/api/v1/brands/brand-1/campaigns/campaign-ai/assets/asset-ai/carousel-review";
+  const importedPreview = path.match(/^\/api\/v1\/brands\/brand-1\/carousel-projects\/carousel-fixture\/import-preview\/(carousel-import-[a-f0-9]{64})\/([0-2])$/);
+  if(importedPreview && req.method==="GET" && carouselTemplateFixture?.privateImport && carouselTemplateFixture.renderVersionId===importedPreview[1]){
+    if(req.headers.authorization!=="Bearer e2e-token")return send(res,401,{error:"Sign in"});
+    const dir=process.env.KAIRO_IMPORT_REVIEW_FIXTURES;
+    const bytes=dir ? await (await import("node:fs/promises")).readFile(`${dir}/slide-00${Number(importedPreview[2])}.jpg`) :
+      await (await import("sharp")).default({create:{width:1080,height:1350,channels:3,background:["#331144","#224466","#664422"][Number(importedPreview[2])]}}).jpeg().toBuffer();
+    res.writeHead(200,{"content-type":"image/jpeg","content-length":bytes.length,"cache-control":"private, no-store"});
+    return res.end(bytes);
+  }
   if (path === carouselFixturePath && req.method === "GET") {
     return carouselTemplateFixture ? send(res, 200, carouselTemplateFixture) : send(res, 404, { detail: "No carousel project" });
   }
