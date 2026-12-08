@@ -374,6 +374,18 @@ postgres("weekly Instagram batch persistence", () => {
       expect(renderCount).toBe(count);
       expect(associations).toEqual([briefId]);
       expect(await processor.runner.runOnce()).toBe(false);
+      const photo = actual.items.find((item: {caption: string}) => item.caption.includes("camera lens"))!;
+      const photoReview = await studio.getReview(scope.accountId, scope.brandId, photo.campaignId, photo.assetId);
+      const newAction = "Clean the camera lens before taking a photo.";
+      const edited = await studio.editText(scope.accountId, scope.brandId, photo.campaignId, photo.assetId,
+        "cta", photoReview.assetVersion, { headline: "Your next step", body: newAction });
+      const editedInput = await studio.getRenderSource(scope.accountId, scope.brandId, photoReview.id);
+      expect(editedInput.project.cta).toBe(newAction);
+      expect(editedInput.project.slides.at(-1)?.body).toBe(newAction);
+      await realRenderer.render(scope.accountId, scope.brandId, edited.id, edited.assetVersion);
+      const rerendered = await studio.getReview(scope.accountId, scope.brandId, photo.campaignId, photo.assetId);
+      expect(rerendered.renderVersionId).not.toBe(photoReview.renderVersionId);
+      expect(rerendered.slides.at(-1)).toMatchObject({ body: newAction });
       // An interrupted earlier worker already wrote its run identity.
       // Even if it never committed a result, do not repeat external research.
       const interruptedInput = wrongWeek;
@@ -393,5 +405,5 @@ postgres("weekly Instagram batch persistence", () => {
     } finally { await processor.api.close(); }
     expect((await pool.query("select count(*)::int as count from carousel_rendered_approvals")).rows[0].count).toBe(0);
     expect((await pool.query("select count(*)::int as count from publish_commands")).rows[0].count).toBe(0);
-  });
+  }, 15_000); // Includes multiple actual renders and fresh server instances.
 });

@@ -1,7 +1,7 @@
 import{createHash,randomUUID}from"node:crypto";
 import type{Pool,PoolClient}from"pg";
 import{DomainValidationError,ResourceNotFoundError}from"@kairo/domain";
-import{validateCarouselProject,type CarouselProject,type CarouselProjectSlide}from"@kairo/domain/carousel-project";
+import{sameCarouselCopy,validateCarouselProject,type CarouselProject,type CarouselProjectSlide}from"@kairo/domain/carousel-project";
 
 export interface CarouselProjectInput{contentVersionId:string;project:CarouselProject;templateId:string;style?:Record<string,unknown>}
 export interface RenderedSlideInput{slideId:string;position:number;objectKey:string;sha256:string;mimeType:"image/png"|"image/jpeg"|"image/webp";width:number;height:number;sizeBytes:number}
@@ -93,14 +93,29 @@ export class PgCarouselStudioStore{
   return this.mutate(accountId,brandId,campaignId,assetId,expected,async(client,project)=>{
    const headline=required(input.headline,"headline",240);
    const body=required(input.body,"body",2000);
-   const result=await client.query(
-    `update carousel_project_slides set headline=$3,body=$4,revision=revision+1,updated_at=$5 where project_id=$1 and id=$2 returning position`,
+   const result=await client.query<{ position: number; role: string; previousHeadline: string; previousBody: string }>(
+    `with previous as materialized (
+       select position,role,headline,body from carousel_project_slides where project_id=$1 and id=$2
+     )
+     update carousel_project_slides as slide set headline=$3,body=$4,revision=slide.revision+1,updated_at=$5
+       from previous where slide.project_id=$1 and slide.id=$2
+       returning slide.position,previous.role,previous.headline as "previousHeadline",previous.body as "previousBody"`,
     [project.id,slideId,headline,body,this.now().toISOString()]
    );
-   if(!result.rowCount)throw new ResourceNotFoundError("Carousel slide not found");
+   const previous=result.rows[0];
+   if(!previous)throw new ResourceNotFoundError("Carousel slide not found");
+   // A mirrored project CTA must change with its editable slide, or both versions render.
+   // Preserve deliberately distinct project CTAs on existing authored carousels.
+   if(previous.role==="cta" && typeof project.cta==="string"){
+    const replacement = sameCarouselCopy(project.cta,previous.previousBody) ? body
+      : sameCarouselCopy(project.cta,previous.previousHeadline) ? headline : undefined;
+    if(replacement!==undefined)await client.query(
+     `update carousel_projects set cta=$2 where id=$1`,[project.id,required(replacement,"cta",500)]
+    );
+   }
    // The renderer draws project-level cover copy on slide one. If it stays stale, the
    // edited headline appears alongside the old hook and can fail the copy-density gate.
-   if(Number(result.rows[0]?.position)===0)await client.query(
+   if(Number(previous.position)===0)await client.query(
     `update carousel_projects set cover_hook=$2 where id=$1`,[project.id,headline]
    );
   });
