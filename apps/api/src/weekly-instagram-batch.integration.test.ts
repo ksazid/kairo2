@@ -348,6 +348,24 @@ postgres("weekly Instagram batch persistence", () => {
           ? "Clean the camera lens before taking photos at your stop." : "Pick a place to stop before the ride.";
         expect(review.slides.at(-1)).toMatchObject({ body: expectedAction });
       }
+      const savedPlan = await batches.get(owner.account.id, owner.scope.brandId, briefInput.weekOf);
+      const projectIds = actual.items.map((item: {assetId: string; renderVersionId: string}) => [item.assetId, item.renderVersionId]);
+      const count = renderCount;
+      for (let reload = 0; reload < 3; reload += 1) {
+        const reopened = startApp();
+        try {
+          const duplicateRequest = await reopened.api.inject({ method: "POST", url: route, headers, payload: briefInput });
+          expect(duplicateRequest.statusCode).toBe(202);
+          expect(duplicateRequest.json().id).toBe(briefId);
+          const reread = await new PgWeeklyInstagramBatchRepository(pool).get(owner.account.id, owner.scope.brandId, briefInput.weekOf);
+          expect(reread).toEqual(savedPlan);
+          const progress = await reopened.api.inject({ url: `/api/v1/brands/${owner.scope.brandId}/weekly-instagram-batches/${briefInput.weekOf}/progress`, headers });
+          expect(progress.statusCode).toBe(200);
+          expect(progress.json().items.map((item: {assetId: string; renderVersionId: string}) => [item.assetId, item.renderVersionId])).toEqual(projectIds);
+          expect(await reopened.runner.runOnce()).toBe(false);
+        } finally { await reopened.api.close(); }
+      }
+      expect(renderCount).toBe(count);
       expect(associations).toEqual([briefId]);
       expect(await processor.runner.runOnce()).toBe(false);
       // An interrupted earlier worker already wrote its run identity.
