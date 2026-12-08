@@ -62,6 +62,7 @@ const brandKitVoice = new Map();
 let campaignBookmarked = false;
 const campaignAddedDrafts = new Map();
 let hunterZeroResult = false;
+let limitHomeOpportunities;
 let editorialEvidenceRequested = false;
 let mediaDraft = false;
 let staleClaimDraft = false;
@@ -146,6 +147,7 @@ function resetState() {
   campaignBookmarked = false;
   campaignAddedDrafts.clear();
   hunterZeroResult = false;
+  limitHomeOpportunities = undefined;
   editorialEvidenceRequested = false;
   mediaDraft = false;
   staleClaimDraft = false;
@@ -568,6 +570,10 @@ const server = http.createServer(async (req, res) => {
   if (path === "/__e2e/publishing-format-matrix" && req.method === "GET") return send(res, 200, commands.map(x => x.contentType));
   if (path === "/__e2e/creation-resume" && req.method === "POST") { creationStatusLost = true; return send(res, 200, { ok: true }); }
   if (path === "/__e2e/creation-resume" && req.method === "GET") return send(res, 200, { posts: creationPosts });
+  if (path === "/__e2e/home-one-opportunity" && req.method === "POST") {
+    limitHomeOpportunities = 1;
+    return send(res, 200, { ok: true });
+  }
   if (path === "/__e2e/creation-busy" && req.method === "POST") { creationBusy = true; return send(res, 200, { ok: true }); }
   if (path === "/__e2e/manual-draft-state" && req.method === "GET") return send(res, 200, { draft: manualDraftState, attempts: manualDraftRequests, commands: commands.length });
   if (path === "/__e2e/activation-unavailable" && req.method === "POST") {
@@ -757,7 +763,7 @@ const server = http.createServer(async (req, res) => {
       : { evidenceCount: 8, candidateCount: 5, opportunityCount: opportunitiesFor(brandId).length, degradedSources: [] });
   }
 
-  if (/\/opportunities$/.test(path) && req.method === "GET") return send(res, 200, hunterZeroResult ? [] : opportunitiesFor(brandId));
+  if (/\/opportunities$/.test(path) && req.method === "GET") return send(res, 200, hunterZeroResult ? [] : opportunitiesFor(brandId).slice(0, limitHomeOpportunities));
   if (path === "/api/v1/brands/brand-1/performance/instagram-insights/metric-job-1/retry" && req.method === "POST") {
     if (metricRetryState !== "failed") return send(res, 409, {});
     metricRetryState = "queued";
