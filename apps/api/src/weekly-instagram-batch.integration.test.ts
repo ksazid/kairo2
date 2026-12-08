@@ -243,7 +243,13 @@ postgres("weekly Instagram batch persistence", () => {
     await pool.query("update claims set freshness='fresh' where id='weekly-fixture-claim'");
     const asset = reopened.items[1]!;
     const project = await studio.getReview(scope.accountId, scope.brandId, asset.campaignId!, asset.assetId!);
+    expect(project.slides[1]).toMatchObject({ headline: "Where this comes from", body: "Owner guide" });
     expect(project.slides.at(-1)).toMatchObject({ body: "Pick a place to stop before the ride." });
+    const savedSlides = await pool.query("select id, supporting_claim_ids from carousel_project_slides where project_id=$1 order by position",
+      [project.id]);
+    expect(savedSlides.rows).toEqual(["hook", "insight", "cta"].map(id => ({
+      id, supporting_claim_ids: ["weekly-fixture-claim"],
+    })));
     const attemptService = new PgWeeklyRenderAttempts(pool);
     const nextTarget = { batchId: workPlan.id, itemKey: itemB!.creationRequestId, projectId: project.id, revision: project.assetVersion + 1 };
     const [leaseA, leaseB] = await Promise.all([attemptService.reserve(nextTarget), attemptService.reserve(nextTarget)]);

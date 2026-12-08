@@ -3,6 +3,7 @@ import type { ResearchRepository } from "@kairo/domain/research-service";
 import type { CampaignRepository } from "@kairo/domain/campaign-service";
 import type { CarouselRenderService } from "./carousel-render-service";
 import type { PgCarouselStudioStore } from "./carousel-studio-postgres";
+import { planWeeklyCarousel, type WeeklySlideClaim } from "./weekly-carousel-plan";
 import type { RenderTarget, WeeklyRenderAttempts } from "./weekly-instagram-render-attempts";
 
 type Scope = { accountId: string; brandId: string };
@@ -43,8 +44,18 @@ export class WeeklyInstagramRender {
       throw new DomainValidationError("The caption changed. Reload before preparing its slides.");
     }
     if (!observed.canRender) return observed;
-    const review = await this.getReview(scope, draft) ??
-      await this.studio.bootstrap(scope.accountId, scope.brandId, draft.campaignId, draft.assetId, "kairo-editorial-v1");
+    let review = await this.getReview(scope, draft);
+    if (!review) {
+      // Re-read qualified content before preparing a project. No provider or approval
+      // state is changed; the store rechecks the exact caption on the write path.
+      const content = await this.currentCaption(scope, draft);
+      if (!content?.qualifies || content.id !== expectedContentVersionId) {
+        throw new DomainValidationError("The caption changed. Reload before preparing its slides.");
+      }
+      review = await this.studio.bootstrap(scope.accountId, scope.brandId, draft.campaignId, draft.assetId, "kairo-editorial-v1", {
+        contentVersionId: content.id, project: planWeeklyCarousel(content),
+      });
+    }
     if (review.contentVersionId !== expectedContentVersionId) throw new DomainValidationError("The caption changed. Reload before preparing its slides.");
     const key = target(draft, review);
     const lease = await this.attempts.reserve(key);
@@ -81,14 +92,18 @@ export class WeeklyInstagramRender {
       .map(claim => [claim.id, claim]));
     const references = new Map((dossier?.evidence ?? []).map(reference => [reference.id, reference]));
     const evidence = new Map<string, { title: string; url: string }>();
+    const claims: WeeklySlideClaim[] = [];
     const qualifies = dossier?.id === detail?.campaign.researchId && version.supportingClaimIds.length > 0 &&
-      version.supportingClaimIds.every(id => {
+      [...new Set(version.supportingClaimIds)].every(id => {
         const claim = supported.get(id);
         const sources = (claim?.evidenceIds ?? []).map(ref => references.get(ref)).filter(ref => ref !== undefined);
+        if (!claim || !sources[0]) return false;
         for (const source of sources) evidence.set(source.sourceUrl, { title: source.sourceTitle, url: source.sourceUrl });
-        return Boolean(claim) && sources.length > 0;
+        claims.push({ id, text: claim.text, sourceTitle: sources[0].sourceTitle });
+        return true;
       });
-    return { id: version.id, caption: version.content, qualifies, evidence: [...evidence.values()] };
+    return { id: version.id, caption: version.content, topic: item.asset.topic, action: item.asset.cta,
+      claims, qualifies, evidence: [...evidence.values()] };
   }
 
   private async getReview(scope: Scope, draft: Draft): Promise<Review | null> {
