@@ -150,27 +150,34 @@ test("Calendar hydrates with browser-specific zones and preserves a saved zone",
 });
 
 test("Calendar Week slot and drag-and-drop use the chosen hour without writing until Save", async ({ page, request }) => {
-  await page.clock.setFixedTime(new Date("2026-12-07T08:00:00Z"));
+  // Match a future week on both the mocked page clock and the real server clock.
+  const monday = new Date();
+  monday.setUTCHours(8, 0, 0, 0);
+  monday.setUTCDate(monday.getUTCDate() + 7 - ((monday.getUTCDay() + 6) % 7));
+  const targetDay = new Date(monday);
+  targetDay.setUTCDate(targetDay.getUTCDate() + 1);
+  const targetDate = targetDay.toISOString().slice(0, 10);
+  await page.clock.setFixedTime(monday);
   await approveFixture(request);
   await page.goto("/calendar?brand=brand-1");
   await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
   await page.getByRole("button", { name: "Week", exact: true }).click();
-  const slot = page.getByRole("button", { name: /^Schedule at 3.*PM on 2026-12-08$/i });
+  const slot = page.getByRole("button", { name: new RegExp(`^Schedule at 3.*PM on ${targetDate}$`, "i") });
   await slot.click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByLabel("Date", { exact: true })).toHaveValue("2026-12-08");
+  await expect(dialog.getByLabel("Date", { exact: true })).toHaveValue(targetDate);
   await expect(dialog.getByLabel("Time", { exact: true })).toHaveValue("15:00");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
 
   await page.getByRole("button", { name: new RegExp(topic) }).dragTo(slot);
   await expect(dialog.getByRole("heading", { name: topic, exact: true })).toBeVisible();
-  await expect(dialog.getByLabel("Date", { exact: true })).toHaveValue("2026-12-08");
+  await expect(dialog.getByLabel("Date", { exact: true })).toHaveValue(targetDate);
   await expect(dialog.getByLabel("Time", { exact: true })).toHaveValue("15:00");
   const read = async () => (await request.get(stub + "/calendar")).json();
   expect(await read()).toEqual([]);
   await dialog.getByRole("button", { name: "Save schedule", exact: true }).click();
   await expect(page.getByText("Schedule saved.", { exact: true })).toBeVisible();
-  expect(await read()).toMatchObject([{ assetId: "asset-ai", scheduledFor: "2026-12-08T15:00:00.000Z" }]);
+  expect(await read()).toMatchObject([{ assetId: "asset-ai", scheduledFor: `${targetDate}T15:00:00.000Z` }]);
 });
 
 test("Calendar drawer traps keyboard focus, closes with Escape and returns to its opener", async ({ page, request }) => {
