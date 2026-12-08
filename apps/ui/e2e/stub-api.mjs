@@ -496,6 +496,18 @@ const server = http.createServer(async (req, res) => {
     templateId: carouselTemplateFixture?.templateId, commands: commands.length
   });
   const carouselFixturePath = "/api/v1/brands/brand-1/campaigns/campaign-ai/assets/asset-ai/carousel-review";
+  if(path===carouselFixturePath+"/verified-source" && manualDraftState?.fixtureVerifiedSource && !manualDraftState.claimId){
+    if(req.headers.authorization!=="Bearer e2e-token")return send(res,401,{error:"Sign in"});
+    if(req.method==="GET")return send(res,200,{available:true});
+    if(req.method==="POST"){
+      const input=await body(req);
+      if(!input || Object.keys(input).length)return send(res,400,{error:"Source input not allowed"});
+      manualDraftState.claimId="current-workflow-claim";
+      const next=appendDraft(latestVersion().content,[]);
+      return send(res,200,{version:next.version,versionId:next.id});
+    }
+  }
+  if(path===carouselFixturePath+"/verified-source")return send(res,404,{error:"No verified source"});
   const importedPreview = path.match(/^\/api\/v1\/brands\/brand-1\/carousel-projects\/carousel-fixture\/import-preview\/(carousel-import-[a-f0-9]{64})\/([0-2])$/);
   if(importedPreview && req.method==="GET" && carouselTemplateFixture?.privateImport && carouselTemplateFixture.renderVersionId===importedPreview[1]){
     if(req.headers.authorization!=="Bearer e2e-token")return send(res,401,{error:"Sign in"});

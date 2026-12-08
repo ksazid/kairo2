@@ -127,3 +127,23 @@ it("accepts bytes only for one server-registered private importer, without appro
  expect((await disabled.inject({method:"POST",url:importUrl,headers:{authorization:"Bearer test:alice"},payload:{slides}})).statusCode).toBe(404);
  await disabled.close();
 });
+
+it("attaches a source only for the registered signed-in owner and accepts no client evidence",async()=>{
+ const core=new MemoryKairoRepository(),verifier=new Verifier();
+ const owner=await core.resolveAccount({provider:"test",subject:"alice"});
+ const brand=await core.createWorkspaceWithBrand(owner.id,{workspaceName:"Private scope",brandName:"Fixture"});
+ const scope={accountId:owner.id,brandId:brand.brand.id,campaignId:"campaign",assetId:"asset"};
+ const attach=vi.fn().mockResolvedValue({version:2});
+ const app=buildApp({store:core,identityVerifier:verifier});
+ registerCarouselStudioRoutes(app,{coreStore:core,identityVerifier:verifier,store:{} as PgCarouselStudioStore,verifiedSource:{scope,attach,prepareStudio:false}});
+ const url=`/api/v1/brands/${scope.brandId}/campaigns/campaign/assets/asset/carousel-review/verified-source`;
+ const auth={authorization:"Bearer test:alice"};
+ expect((await app.inject({url})).statusCode).toBe(401);
+ expect((await app.inject({url,headers:{authorization:"Bearer test:other"}})).statusCode).toBe(404);
+ expect((await app.inject({url,headers:auth})).json()).toEqual({available:true});
+ expect((await app.inject({url,method:"POST",headers:auth,payload:{sourceUrl:"https://example.invalid"}})).statusCode).toBe(400);
+ expect(attach).not.toHaveBeenCalled();
+ expect((await app.inject({url,method:"POST",headers:auth,payload:{}})).json()).toEqual({version:2});
+ expect(attach).toHaveBeenCalledOnce();
+ await app.close();
+});

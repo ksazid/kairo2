@@ -6,13 +6,14 @@ import{PgCarouselStudioStore,type RenderedVersionInput}from"./carousel-studio-po
 import type{CarouselRenderService}from"./carousel-render-service";
 import type{PrivateCarouselImportService}from"./carousel-import-service";
 import type{readPrivateImportedSlide}from"./carousel-import-review";
+import type{privateVerifiedCarouselSource}from"./verified-carousel-source-registration";
 
 type Scope={brandId:string;campaignId:string;assetId:string};
 type PrivateImport={
  scope:Parameters<PrivateCarouselImportService["stage"]>[0];
  stage:PrivateCarouselImportService["stage"];
 };
-export function registerCarouselStudioRoutes(app:FastifyInstance,deps:{coreStore:KairoRepository;identityVerifier:IdentityVerifier;store:PgCarouselStudioStore;renderer?:CarouselRenderService; privateImport?:PrivateImport; readPendingSlide?:(query:Parameters<typeof readPrivateImportedSlide>[2])=>ReturnType<typeof readPrivateImportedSlide>; requirePhoto?:(accountId:string,brandId:string,id:string)=>Promise<void>}){const core=new KairoService(deps.coreStore);
+export function registerCarouselStudioRoutes(app:FastifyInstance,deps:{coreStore:KairoRepository;identityVerifier:IdentityVerifier;store:PgCarouselStudioStore;renderer?:CarouselRenderService; privateImport?:PrivateImport; verifiedSource?:ReturnType<typeof privateVerifiedCarouselSource>; readPendingSlide?:(query:Parameters<typeof readPrivateImportedSlide>[2])=>ReturnType<typeof readPrivateImportedSlide>; requirePhoto?:(accountId:string,brandId:string,id:string)=>Promise<void>}){const core=new KairoService(deps.coreStore);
  app.get<{Params:Scope;Querystring:{approvedRenderVersionId?:string}}>("/api/v1/brands/:brandId/campaigns/:campaignId/assets/:assetId/carousel-review",async(request,reply)=>{const account=await auth(request,reply,core,deps.identityVerifier);if(!account)return;
   const review=await deps.store.getReview(account.id,request.params.brandId,request.params.campaignId,request.params.assetId,request.query.approvedRenderVersionId);
   const target=deps.privateImport?.scope;
@@ -32,6 +33,25 @@ export function registerCarouselStudioRoutes(app:FastifyInstance,deps:{coreStore
    const image=await deps.readPendingSlide!({...scope,accountId:account.id,position:Number(position)});
    return reply.header("Cache-Control",image.cacheControl).header("X-Content-Type-Options","nosniff").type(image.mimeType).send(image.bytes);
  });
+ if(deps.verifiedSource){
+  const source=deps.verifiedSource;
+  const path="/api/v1/brands/:brandId/campaigns/:campaignId/assets/:assetId/carousel-review/verified-source";
+  const authorized=(accountId:string,target:Scope)=>source.scope.accountId===accountId &&
+    source.scope.brandId===target.brandId && source.scope.campaignId===target.campaignId && source.scope.assetId===target.assetId;
+  app.get<{Params:Scope}>(path,async(request,reply)=>{
+   const account=await auth(request,reply,core,deps.identityVerifier);if(!account)return;
+   if(!authorized(account.id,request.params))throw new ResourceNotFoundError("Verified source not found");
+   return reply.header("Cache-Control","private, no-store").send({available:true});
+  });
+  app.post<{Params:Scope;Body:unknown}>(path,{bodyLimit:1024},async(request,reply)=>{
+   const account=await auth(request,reply,core,deps.identityVerifier);if(!account)return;
+   if(!authorized(account.id,request.params))throw new ResourceNotFoundError("Verified source not found");
+   const body=request.body;
+   if(!body || typeof body!=="object" || Array.isArray(body) || Object.keys(body).length)
+    throw new DomainValidationError("This operation accepts no draft or source data.");
+   return reply.header("Cache-Control","private, no-store").send(await source.attach());
+  });
+ }
  const providedImport=deps.privateImport;
  if(providedImport){
   const importScope={...providedImport.scope};
@@ -53,6 +73,12 @@ export function registerCarouselStudioRoutes(app:FastifyInstance,deps:{coreStore
   const account=await auth(request,reply,core,deps.identityVerifier);if(!account)return;
   const {brandId,campaignId,assetId}=request.params;
   const templateId=request.body?.templateId;
+  const registered=deps.verifiedSource;
+  if(templateId===undefined&&registered?.prepareStudio&&registered.scope.accountId===account.id&&
+    registered.scope.brandId===brandId&&registered.scope.campaignId===campaignId&&registered.scope.assetId===assetId){
+    await registered.attach();
+    return reply.status(201).send(await deps.store.getReview(account.id,brandId,campaignId,assetId));
+  }
   if(templateId===undefined)return reply.status(201).send(await deps.store.bootstrap(account.id,brandId,campaignId,assetId));
   if(templateId!=="kairo-brand"&&templateId!=="kairo-editorial-v1")throw new DomainValidationError("Choose a supported carousel template.");
   return reply.status(201).send(await deps.store.bootstrap(account.id,brandId,campaignId,assetId,templateId));

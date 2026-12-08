@@ -8,9 +8,9 @@ export class PgReviewRepository implements ReviewRepository {
 
   async getApprovedCarouselReviewCopy(accountId: string, brandId: string, campaignId: string, assetId: string, versionId: string): Promise<ApprovedCarouselReviewCopy | null> {
     const workspaceId = await this.scope(accountId, brandId);
-    const result = await this.pool.query<{ cover_hook: string; cta: string; headline: string; body: string; position: number; slide_count: number }>(
+    const result = await this.pool.query<{ cover_hook: string; cta: string; headline: string; body: string; position: number; slide_count: number; render_id:string; media_fingerprint:string }>(
       `with locked as (
-        select p.id,p.cover_hook,p.cta,r.id as render_id
+        select p.id,p.cover_hook,p.cta,r.id as render_id,r.media_fingerprint
         from carousel_projects p
         join content_assets a on a.workspace_id=p.workspace_id and a.brand_id=p.brand_id and a.campaign_id=p.campaign_id and a.id=p.content_asset_id
         join content_versions v on v.workspace_id=a.workspace_id and v.brand_id=a.brand_id and v.campaign_id=a.campaign_id
@@ -24,7 +24,7 @@ export class PgReviewRepository implements ReviewRepository {
           and a.channel='instagram' and lower(a.format)='carousel'
         order by approval.approved_at desc,approval.id limit 1
       )
-      select l.cover_hook,l.cta,s.headline,s.body,s.position,
+      select l.cover_hook,l.cta,s.headline,s.body,s.position,l.render_id,l.media_fingerprint,
         (select count(*)::int from carousel_project_slides where project_id=l.id) as slide_count
       from locked l join carousel_project_slides s on s.project_id=l.id
       join carousel_rendered_slide_assets material on material.rendered_version_id=l.render_id
@@ -35,7 +35,10 @@ export class PgReviewRepository implements ReviewRepository {
     const first = result.rows[0];
     if (!first || result.rows.length < 2 || result.rows.length > 10 || result.rows.length !== first.slide_count ||
         result.rows.some((row, i) => row.position !== i)) return null;
-    return { coverHook: first.cover_hook, cta: first.cta, slides: result.rows.map(({ headline, body }) => ({ headline, body })) };
+    return { coverHook: first.cover_hook, cta: first.cta, slides: result.rows.map(({ headline, body }) => ({ headline, body })),
+      ...(/^carousel-import-[a-f0-9]{64}$/.test(first.render_id) && /^[a-f0-9]{64}$/.test(first.media_fingerprint)
+        ? {exactImport:{renderVersionId:first.render_id,mediaFingerprint:first.media_fingerprint}} : {}),
+    };
   }
 
   async saveReview(accountId: string, review: ContentReview) {
