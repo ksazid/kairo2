@@ -312,5 +312,8 @@ test("Calendar drawer Edit opens the exact draft at its caption editor", async (
   const editor = page.getByRole("textbox", { name: "Content caption" });
   await expect(editor).toHaveAttribute("id", "caption-editor");
   await expect(editor).toBeInViewport();
+  await expect.poll(() => editor.evaluate(node =>
+    node.getBoundingClientRect().top >= document.querySelector(".topbar").getBoundingClientRect().bottom
+  )).toBe(true);
   expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
 });

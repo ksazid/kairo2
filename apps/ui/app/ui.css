@@ -500,7 +500,7 @@ main { min-width: 0; margin-left: 218px; }
 .social-caption p b { color: #fff; }
 .social-caption label { margin-top: 5px; display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 5px; color: #d1d6dd; font-size: 10px; line-height: 1.45; }
 .social-caption label b { padding-top: 4px; color: #fff; }
-.social-caption textarea { width: 100%; min-height: 66px; resize: vertical; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #d1d6dd; padding: 3px 5px; font: inherit; line-height: 1.45; }
+.social-caption textarea { width: 100%; min-height: 66px; resize: vertical; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #d1d6dd; padding: 3px 5px; font: inherit; line-height: 1.45; scroll-margin-top: 85px; }
 .social-caption textarea:focus { outline: none; border-color: #6244d6; background: #101925; }
 .social-caption textarea:disabled { opacity: 1; }
 .social-dots { height: 26px; display: flex; align-items: center; justify-content: center; gap: 5px; }
