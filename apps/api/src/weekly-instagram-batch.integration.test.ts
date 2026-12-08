@@ -303,7 +303,7 @@ postgres("weekly Instagram batch persistence", () => {
               projectOpportunityIntelligenceV2({ input, candidate, source, opportunityId: result.opportunity!.id,
                 signalId: result.signal.id, scores }));
           }
-          return { evidenceCount: 2, candidateCount: 2, opportunityCount: 2, sourcesScanned: ["fixture"] };
+          return { evidenceCount: 2, candidateCount: 2, opportunityCount: 2, sourcesScanned: ["rss", "website"], degradedSources: ["rss", "fixture-private-source-label"] };
         } },
       })!;
       return { api, runner };
@@ -339,7 +339,14 @@ postgres("weekly Instagram batch persistence", () => {
       await pool.query("update weekly_instagram_briefs set next_check_at=now() where id=$1", [briefId]);
       expect(await processor.runner.runOnce()).toBe(true);
       expect((await processor.api.inject({ url: `${route}/${briefInput.weekOf}`, headers })).json())
-        .toMatchObject({ stage: "review-ready", id: briefId });
+        .toMatchObject({ stage: "review-ready", id: briefId, research: {
+          status: "succeeded", sourcesChecked: { sources: ["rss", "website"], otherCount: 0, total: 2 },
+          sourcesUnavailable: { sources: ["rss"], otherCount: 1, total: 2 },
+          cost: { status: "unverified" },
+        } });
+      const status = await processor.api.inject({ url: `${route}/${briefInput.weekOf}`, headers });
+      expect(status.headers["cache-control"]).toBe("private, no-store");
+      expect(status.body).not.toContain("fixture-private-source-label");
       const result = await processor.api.inject({ url: `/api/v1/brands/${owner.scope.brandId}/weekly-instagram-batches/${briefInput.weekOf}/progress`, headers });
       expect(result.statusCode).toBe(200);
       const actual = result.json();
