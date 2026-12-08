@@ -1,3 +1,4 @@
+import { sameCarouselCopy as sameCopy } from "@kairo/domain/carousel-project";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import sharp, { type OverlayOptions } from "sharp";
@@ -23,7 +24,7 @@ const panel = { x: 78, y: 792, width: 924, height: 454 };
 const colors = (rgb: readonly [number, number, number]) => `#${rgb.map(v => v.toString(16).padStart(2, "0")).join("")}`;
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const markup = (input: string) => input.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const sameCopy = (a: string, b: string) => a.trim().toLowerCase().replace(/\s+/gu, " ") === b.trim().toLowerCase().replace(/\s+/gu, " ");
+
 
 // Explicitly supported by both vendored faces. Fail closed rather than publish missing glyph boxes.
 const supported = /^[\n\x20-\x7e\u00a0-\u0113\u0116-\u012b\u012d-\u0131\u0133-\u0137\u0139-\u013e\u0140-\u0148\u014a-\u014d\u014f-\u017e\u2010\u2013\u2014\u2018-\u201a\u201c-\u201e\u2020-\u2022\u2026\u2032\u2033\u20ac\u2122]+$/u;

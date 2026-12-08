@@ -1,6 +1,7 @@
+import type { WeeklyPilot } from "@kairo/contracts/weekly-pilot";
 import { Pool } from "pg";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { KairoService, type KairoRepository } from "@kairo/domain";
+import { DomainValidationError, KairoService, type KairoRepository } from "@kairo/domain";
 import { DiscoveryService } from "@kairo/domain/discovery-service";
 import { createBrandBrainActivationSnapshot } from "@kairo/domain/brand-brain-activation";
 import {
@@ -11,6 +12,11 @@ import {
 } from "@kairo/domain/brand-discovery-plan";
 import { projectBrandIntelligenceSnapshot, type BrandIntelligenceSnapshot } from "@kairo/domain/brand-intelligence-snapshot";
 import type { HunterRunRepository } from "@kairo/domain/hunter-run-record";
+import { briefView, WeeklyInstagramBriefs, type BriefInput, type WeeklyBriefStore } from "./weekly-instagram-brief";
+import { readWeeklyResearchStatus } from "./weekly-research-status";
+import type { WeeklyInstagramCreation } from "./weekly-instagram-creation";
+import { selectWeeklyInstagramTopics } from "@kairo/domain/weekly-instagram-topics";
+import { readWeeklyInstagramBatchInput, readWeeklyInstagramWeek, requireMatchingBatch, type WeeklyInstagramBatchInput, type WeeklyInstagramBatchRepository } from "./weekly-instagram-batch";
 import { projectBrandIntelligenceProfile, type BrandIntelligenceProfile } from "@kairo/domain/source-policy";
 import { selectSectorIntelligencePack } from "@kairo/domain/sector-packs";
 import type { HunterRunInput, HunterRunResult } from "@kairo/worker/hunter";
@@ -30,6 +36,8 @@ import { OPPORTUNITY_FEEDBACK_ACTIONS } from "@kairo/domain/opportunity-intellig
 let runtimePlanPool: Pool | undefined;
 let runtimeRunPool: Pool | undefined;
 
+type RecordedHunterResult = HunterRunResult & { hunterRunId?: string };
+
 export interface HunterRecommendationRunner {
   runForAuthorizedBrand(input: HunterRunInput): Promise<HunterRunResult>;
 }
@@ -43,14 +51,71 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
   discovery?: DiscoveryService;
   discoveryPlanStore?: BrandDiscoveryPlanRepository;
   hunterRunStore?: HunterRunRepository;
+  weeklyInstagramBatches?: WeeklyInstagramBatchRepository;
+  weeklyInstagramCreation?: WeeklyInstagramCreation;
+  weeklyBriefStore?: WeeklyBriefStore;
+  weeklyPilot?: WeeklyPilot;
   onOpportunityDeveloped?: (input: { accountId: string; brandId: string; opportunityId: string; ideaId: string }) => Promise<void>;
 }) {
   const core = new KairoService(options.store);
-  const inFlight = new Map<string, Promise<HunterRunResult>>();
+  const inFlight = new Map<string, Promise<RecordedHunterResult>>();
   const closedLoop = options.closedLoopStore ?? hunterClosedLoopStoreFromEnvironment();
   const planStore = options.discoveryPlanStore ?? discoveryPlanStoreFromEnv();
   const plans = planStore ? new BrandDiscoveryPlanService(planStore) : undefined;
   const runStore = options.hunterRunStore ?? hunterRunStoreFromEnv();
+  const getExactRecentRun = async (accountId: string, brandId: string, workspaceId: string, runId: string) =>
+    ((runStore?.getById ? [await runStore.getById(accountId, brandId, runId)] : await runStore?.listRecent(accountId, brandId, 100)) ?? []).find((candidate) =>
+      candidate?.runId === runId && candidate.brandId === brandId && candidate.workspaceId === workspaceId);
+  const prepareHunter = async (accountId: string, brand: Awaited<ReturnType<KairoService["getBrand"]>>) => {
+    const [brain, sources] = await Promise.all([
+      core.listBrandBrain(accountId, brand.id),
+      core.listKnowledgeSources(accountId, brand.id),
+    ]);
+    const activation = createBrandBrainActivationSnapshot(brain, sources);
+    const snapshot = projectBrandIntelligenceSnapshot({ brand, fields: brain, sources, activation });
+    if (!snapshot.hunterReady) {
+      return { blocked: {
+        type: "about:blank",
+        title: "Brand Brain is not ready for Hunter",
+        status: 409,
+        detail: activation.sectorClassification.status !== "ready" ? activation.sectorClassification.reason : "Complete or confirm the required Brand Brain context before running discovery.",
+        code: "hunter_not_ready",
+        readiness: snapshot.status,
+        gaps: snapshot.readinessGaps,
+        weakFields: snapshot.weakFields,
+        snapshotVersion: snapshot.snapshotVersion,
+        sectorClassification: activation.sectorClassification,
+      } };
+    }
+
+    const discoveryPlan = plans
+      ? await plans.ensure(accountId, snapshot)
+      : projectInitialBrandDiscoveryPlan(snapshot);
+    const baseProfile = { ...projectBrandIntelligenceProfile(brain), sectorPackId: activation.sectorClassification.sectorPackId };
+    const intelligenceProfile = applyDiscoveryPlan(baseProfile, discoveryPlan);
+    const pack = selectSectorIntelligencePack(intelligenceProfile);
+    const graphRecord = options.graphStore
+      ? await options.graphStore.ensureCurrent(accountId, brand.workspaceId, brand.id, brain, topicGraphPack(pack.id))
+      : undefined;
+    const existingOpportunities = options.discovery ? await options.discovery.list(accountId, brand.id) : [];
+    const projectedBrand = projectBrandContext(snapshot, discoveryPlan);
+    const learnedContext = closedLoop ? await closedLoop.learningContext(accountId, brand.id) : undefined;
+    const startedAt = new Date().toISOString();
+    const input: HunterRunInput = {
+      accountId,
+      brand: learnedContext
+        ? { ...projectedBrand, goals: mergeClosedLoopContext(projectedBrand.goals, learnedContext) }
+        : projectedBrand,
+      intelligenceProfile,
+      ...(graphRecord ? { intelligenceGraph: graphRecord.graph, intelligenceVersion: graphRecord.version } : {}),
+      maxEvidence: 20,
+      refreshSeed: startedAt,
+      ...(existingOpportunities.length ? { existingOpportunityTitles: existingOpportunities.map((item) => item.title).slice(0, 100) } : {}),
+  };
+  return { snapshotVersion: snapshot.snapshotVersion, planVersion: discoveryPlan.planVersion, input, startedAt };
+  };
+
+
 
   app.get<{ Params: { brandId: string }; Querystring: { limit?: string } }>(
     "/api/v1/brands/:brandId/hunter-runs",
@@ -76,6 +141,182 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
     },
   );
 
+  app.get<{ Params: { brandId: string; runId: string } }>(
+    "/api/v1/brands/:brandId/hunter-runs/:runId/weekly-instagram-topics",
+    async (request, reply) => {
+      const account = await authenticate(request, reply, core, options.identityVerifier);
+      if (!account) return;
+      const { brandId, runId } = request.params;
+      const brand = await core.getBrand(account.id, brandId);
+      if (!runStore || !options.discovery) return unavailableRunHistory(reply, request.id);
+      // This authenticated preview is intentionally bounded to the same recent history as Hunter.
+      const run = await getExactRecentRun(account.id, brandId, brand.workspaceId, runId);
+      if (!run) return reply.status(404).send({
+        type: "about:blank", title: "Not Found", status: 404,
+        detail: "Hunter run not found", code: "not-found", correlationId: request.id,
+      });
+      const opportunities = run.status === "succeeded" && run.opportunityCount > 0
+        ? await options.discovery.list(account.id, brandId) : [];
+      return reply.header("Cache-Control", "private, no-store")
+        .send(selectWeeklyInstagramTopics(run, opportunities, new Date()));
+    },
+  );
+
+  const briefStore = options.weeklyBriefStore;
+  const pilot = options.weeklyPilot;
+  const outsidePilot = (workspaceId: string, brandId: string, weekOf: string) =>
+    pilot && (workspaceId !== pilot.workspaceId || brandId !== pilot.brandId || weekOf !== pilot.weekOf);
+  const weeklyUnavailable = (reply: FastifyReply) => reply.status(404).header("Cache-Control", "private, no-store")
+    .send({ title: "Weekly preview unavailable", status: 404 });
+  const weeklyCreation = options.weeklyInstagramCreation;
+  if (weeklyCreation) {
+    app.get<{ Params: { brandId: string; weekOf: string } }>(
+      "/api/v1/brands/:brandId/weekly-instagram-batches/:weekOf/progress",
+      async (request, reply) => {
+        const account = await authenticate(request, reply, core, options.identityVerifier);
+        if (!account) return;
+        const { brandId, weekOf } = request.params;
+        const { workspaceId } = await core.getBrand(account.id, brandId);
+        if (outsidePilot(workspaceId, brandId, weekOf)) return weeklyUnavailable(reply);
+        if (pilot) {
+          const brief = await briefStore?.read({ accountId: account.id, workspaceId, brandId }, weekOf);
+          if (!brief || brief.channelAccountId !== pilot.channelAccountId || brief.timeZone !== pilot.timeZone) return weeklyUnavailable(reply);
+        }
+        return reply.header("Cache-Control", "private, no-store").send(await weeklyCreation.progress(
+          { accountId: account.id, workspaceId, brandId }, readWeeklyInstagramWeek(weekOf),
+        ));
+      },
+    );
+    app.post<{ Params: { brandId: string; weekOf: string; opportunityId: string }; Body: { retry?: unknown } }>(
+      "/api/v1/brands/:brandId/weekly-instagram-batches/:weekOf/items/:opportunityId/prepare",
+      async (request, reply) => {
+        const account = await authenticate(request, reply, core, options.identityVerifier);
+        if (!account) return;
+        const { brandId, weekOf, opportunityId } = request.params;
+        const { workspaceId } = await core.getBrand(account.id, brandId);
+        if (outsidePilot(workspaceId, brandId, weekOf)) return weeklyUnavailable(reply);
+        const scope = { accountId: account.id, workspaceId, brandId };
+        const week = readWeeklyInstagramWeek(weekOf);
+        if (pilot) {
+          const brief = await briefStore?.read(scope, week);
+          if (!brief || brief.channelAccountId !== pilot.channelAccountId || brief.timeZone !== pilot.timeZone) return weeklyUnavailable(reply);
+        }
+        const row = await weeklyCreation.prepareItem(scope, week, opportunityId, request.body?.retry === true);
+        if (request.body?.retry === true && row.state === "preparing-caption") await briefStore?.resume(scope, week);
+        return reply.header("Cache-Control", "private, no-store").send(row);
+      },
+    );
+    app.post<{ Params: { brandId: string; weekOf: string; opportunityId: string }; Body: { expectedContentVersionId?: unknown } }>(
+      "/api/v1/brands/:brandId/weekly-instagram-batches/:weekOf/items/:opportunityId/render",
+      async (request, reply) => {
+        const account = await authenticate(request, reply, core, options.identityVerifier);
+        if (!account) return;
+        const { brandId, weekOf, opportunityId } = request.params;
+        const { workspaceId } = await core.getBrand(account.id, brandId);
+        if (outsidePilot(workspaceId, brandId, weekOf)) return weeklyUnavailable(reply);
+        const version = request.body?.expectedContentVersionId;
+        if (typeof version !== "string" || !version.trim() || version.length > 200) {
+          throw new DomainValidationError("The current caption version is required.");
+        }
+        const scope = { accountId: account.id, workspaceId, brandId };
+        const week = readWeeklyInstagramWeek(weekOf);
+        if (pilot) {
+          const brief = await briefStore?.read(scope, week);
+          if (!brief || brief.channelAccountId !== pilot.channelAccountId || brief.timeZone !== pilot.timeZone) return weeklyUnavailable(reply);
+        }
+        const row = await weeklyCreation.renderItem(scope, week, opportunityId, version);
+        if (row.state === "media-ready") await briefStore?.resume(scope, week);
+        return reply.header("Cache-Control", "private, no-store").send(row);
+      },
+    );
+  }
+  const weeklyBatches = options.weeklyInstagramBatches;
+  if (weeklyBatches && !pilot) {
+    app.get<{ Params: { brandId: string; weekOf: string } }>(
+      "/api/v1/brands/:brandId/weekly-instagram-batches/:weekOf",
+      async (request, reply) => {
+        const account = await authenticate(request, reply, core, options.identityVerifier);
+        if (!account) return;
+        const { brandId, weekOf } = request.params;
+        await core.getBrand(account.id, brandId);
+        return reply.header("Cache-Control", "private, no-store")
+          .send(await weeklyBatches.get(account.id, brandId, readWeeklyInstagramWeek(weekOf)));
+      },
+    );
+    app.post<{ Params: { brandId: string }; Body: WeeklyInstagramBatchInput }>(
+      "/api/v1/brands/:brandId/weekly-instagram-batches",
+      async (request, reply) => {
+        const account = await authenticate(request, reply, core, options.identityVerifier);
+        if (!account) return;
+        const { brandId } = request.params;
+        const brand = await core.getBrand(account.id, brandId);
+        const plan = readWeeklyInstagramBatchInput(request.body);
+        const saved = await weeklyBatches.get(account.id, brandId, plan.weekOf);
+        if (saved) return reply.header("Cache-Control", "private, no-store").send(requireMatchingBatch(saved, plan));
+        if (!runStore || !options.discovery) return unavailableRunHistory(reply, request.id);
+        const exactRun = await getExactRecentRun(account.id, brandId, brand.workspaceId, plan.runId);
+        if (!exactRun) return reply.status(404).send({
+          type: "about:blank", title: "Not Found", status: 404,
+          detail: "Hunter run not found", code: "not-found", correlationId: request.id,
+        });
+        const opportunities = exactRun.status === "succeeded" && exactRun.opportunityCount > 0
+          ? await options.discovery.list(account.id, brandId) : [];
+        const selection = selectWeeklyInstagramTopics(exactRun, opportunities, new Date());
+        const batch = await weeklyBatches.put(account.id, { workspaceId: brand.workspaceId, brandId }, plan, selection);
+        return reply.header("Cache-Control", "private, no-store").send(batch);
+      },
+    );
+  }
+
+  const weeklyDiscovery = options.discovery;
+  const weeklyRunner = options.runner;
+  const weeklyBriefs = briefStore && weeklyBatches && weeklyCreation && weeklyDiscovery && weeklyRunner && runStore
+    ? new WeeklyInstagramBriefs(briefStore, weeklyBatches, weeklyCreation, {
+      read: (scope, runId) => getExactRecentRun(scope.accountId, scope.brandId, scope.workspaceId, runId),
+      run: async (scope, runId) => {
+        const brand = await core.getBrand(scope.accountId, scope.brandId);
+        const prepared = await prepareHunter(scope.accountId, brand);
+        if (prepared.blocked) throw new DomainValidationError(prepared.blocked.detail);
+        await executeRecordedHunterRun({ ...scope, ...prepared, fixedRunId: runId, runStore, runner: weeklyRunner });
+      },
+      select: async (scope, run) => selectWeeklyInstagramTopics(run,
+        run.opportunityCount ? await weeklyDiscovery.list(scope.accountId, scope.brandId) : [], new Date()),
+    }) : undefined;
+  if (weeklyBriefs && briefStore) {
+    app.post<{ Params: { brandId: string }; Body: BriefInput }>(
+      "/api/v1/brands/:brandId/weekly-instagram-briefs",
+      async (request, reply) => {
+        const account = await authenticate(request, reply, core, options.identityVerifier);
+        if (!account) return;
+        const { brandId } = request.params;
+        const { workspaceId } = await core.getBrand(account.id, brandId);
+        const { weekOf, channelAccountId, timeZone } = readWeeklyInstagramBatchInput({ ...request.body, runId: "weekly" });
+        if (outsidePilot(workspaceId, brandId, weekOf) ||
+          pilot && (channelAccountId !== pilot.channelAccountId || timeZone !== pilot.timeZone)) return weeklyUnavailable(reply);
+        const brief = await briefStore.start({ accountId: account.id, workspaceId, brandId }, { weekOf, channelAccountId, timeZone });
+        return reply.status(202).header("Cache-Control", "private, no-store").send(briefView(brief));
+      },
+    );
+    app.get<{ Params: { brandId: string; weekOf: string } }>(
+      "/api/v1/brands/:brandId/weekly-instagram-briefs/:weekOf",
+      async (request, reply) => {
+        const account = await authenticate(request, reply, core, options.identityVerifier);
+        if (!account) return;
+        const { brandId, weekOf } = request.params;
+        const { workspaceId } = await core.getBrand(account.id, brandId);
+        if (outsidePilot(workspaceId, brandId, weekOf)) return weeklyUnavailable(reply);
+        const brief = await briefStore.read({ accountId: account.id, workspaceId, brandId }, readWeeklyInstagramWeek(weekOf));
+        if (!brief) return reply.header("Cache-Control", "private, no-store").send(null);
+        // Diagnostics are additive; a temporary history read error must not hide an existing draft.
+        const recorded = brief.stage === "queued" ? undefined :
+          await getExactRecentRun(account.id, brandId, workspaceId, brief.id).catch(() => undefined);
+        return reply.header("Cache-Control", "private, no-store").send({
+          ...briefView(brief), ...(recorded ? { research: readWeeklyResearchStatus(recorded) } : {}),
+        });
+      },
+    );
+  }
+
   app.post<{ Params: { brandId: string } }>(
     "/api/v1/brands/:brandId/recommendations",
     async (request, reply) => {
@@ -94,52 +335,9 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
         });
       }
 
-      const [brain, sources] = await Promise.all([
-        core.listBrandBrain(account.id, brand.id),
-        core.listKnowledgeSources(account.id, brand.id),
-      ]);
-      const activation = createBrandBrainActivationSnapshot(brain, sources);
-      const snapshot = projectBrandIntelligenceSnapshot({ brand, fields: brain, sources, activation });
-      if (!snapshot.hunterReady) {
-        return reply.status(409).send({
-          type: "about:blank",
-          title: "Brand Brain is not ready for Hunter",
-          status: 409,
-          detail: activation.sectorClassification.status !== "ready" ? activation.sectorClassification.reason : "Complete or confirm the required Brand Brain context before running discovery.",
-          code: "hunter_not_ready",
-          correlationId: request.id,
-          readiness: snapshot.status,
-          gaps: snapshot.readinessGaps,
-          weakFields: snapshot.weakFields,
-          snapshotVersion: snapshot.snapshotVersion,
-          sectorClassification: activation.sectorClassification,
-        });
-      }
+      const prepared = await prepareHunter(account.id, brand);
+      if (prepared.blocked) return reply.status(409).send({ ...prepared.blocked, correlationId: request.id });
 
-      const discoveryPlan = plans
-        ? await plans.ensure(account.id, snapshot)
-        : projectInitialBrandDiscoveryPlan(snapshot);
-      const baseProfile = { ...projectBrandIntelligenceProfile(brain), sectorPackId: activation.sectorClassification.sectorPackId };
-      const intelligenceProfile = applyDiscoveryPlan(baseProfile, discoveryPlan);
-      const pack = selectSectorIntelligencePack(intelligenceProfile);
-      const graphRecord = options.graphStore
-        ? await options.graphStore.ensureCurrent(account.id, brand.workspaceId, brand.id, brain, topicGraphPack(pack.id))
-        : undefined;
-      const existingOpportunities = options.discovery ? await options.discovery.list(account.id, brand.id) : [];
-      const projectedBrand = projectBrandContext(snapshot, discoveryPlan);
-      const learnedContext = closedLoop ? await closedLoop.learningContext(account.id, brand.id) : undefined;
-      const startedAt = new Date().toISOString();
-      const input: HunterRunInput = {
-        accountId: account.id,
-        brand: learnedContext
-          ? { ...projectedBrand, goals: mergeClosedLoopContext(projectedBrand.goals, learnedContext) }
-          : projectedBrand,
-        intelligenceProfile,
-        ...(graphRecord ? { intelligenceGraph: graphRecord.graph, intelligenceVersion: graphRecord.version } : {}),
-        maxEvidence: 20,
-        refreshSeed: startedAt,
-        ...(existingOpportunities.length ? { existingOpportunityTitles: existingOpportunities.map((item) => item.title).slice(0, 100) } : {}),
-      };
       const key = `${account.id}:${brand.id}`;
       let run = inFlight.get(key);
       if (!run) {
@@ -147,10 +345,10 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
           accountId: account.id,
           workspaceId: brand.workspaceId,
           brandId: brand.id,
-          snapshotVersion: snapshot.snapshotVersion,
-          planVersion: discoveryPlan.planVersion,
-          startedAt,
-          input,
+          snapshotVersion: prepared.snapshotVersion,
+          planVersion: prepared.planVersion,
+          startedAt: prepared.startedAt,
+          input: prepared.input,
           runner: options.runner,
           runStore,
         }).finally(() => inFlight.delete(key));
@@ -213,6 +411,7 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
       return result;
     },
   );
+  return weeklyBriefs;
 }
 
 async function executeRecordedHunterRun(options: {
@@ -225,7 +424,8 @@ async function executeRecordedHunterRun(options: {
   input: HunterRunInput;
   runner: HunterRecommendationRunner;
   runStore?: HunterRunRepository;
-}): Promise<HunterRunResult> {
+  fixedRunId?: string;
+}): Promise<RecordedHunterResult> {
   const startedMs = Date.parse(options.startedAt);
   const record = options.runStore ? await options.runStore.start(options.accountId, {
     workspaceId: options.workspaceId,
@@ -233,6 +433,7 @@ async function executeRecordedHunterRun(options: {
     snapshotVersion: options.snapshotVersion,
     planVersion: options.planVersion,
     trigger: "manual",
+    ...(options.fixedRunId ? { fixedRunId: options.fixedRunId } : {}),
     startedAt: options.startedAt,
   }) : undefined;
   try {
@@ -254,6 +455,7 @@ async function executeRecordedHunterRun(options: {
         degradedSources: result.degradedSources ?? [],
         ...(result.diagnostics ? { diagnostics: result.diagnostics } : {}),
       });
+      return { ...result, hunterRunId: record.runId };
     }
     return result;
   } catch (error) {

@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { PgApprovedMediaDelivery } from "./approved-media-delivery-postgres";
 import { CarouselRenderService } from "./carousel-render-service";
-import { PgCarouselStudioStore } from "./carousel-studio-postgres";
+import { PrivateCarouselImportService } from "./carousel-import-service";
+import { readPinnedCarouselManifest } from "./carousel-import-manifest";
+import { carouselImportProjectSha256, PgCarouselStudioStore } from "./carousel-studio-postgres";
 import { ApprovedMediaPublishingWorker } from "@kairo/worker/publishing";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectChannelAccount, createVerifiedPublishCommand } from "@kairo/domain/publishing";
@@ -40,7 +42,7 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
 
   afterAll(cleanup);
 
-  it("publishes an approved carousel through encrypted credentials, Meta adapter, settlement and published_posts exactly once", async () => {
+  it.each(["native rendering", "reviewed original JPEG import"])("publishes once through Meta and records a receipt after %s", async (mode) => {
     const calls: Array<{ url: string; authorization: string | null; body: Record<string, unknown> }> = [];
     let child = 0;
     const fetchImpl: FetchLike = async (input, init) => {
@@ -55,7 +57,7 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
       throw new Error(`Unexpected Meta request: ${requestUrl}`);
     };
 
-    const seeded = await seedCarousel(fetchImpl);
+    const seeded = await seedCarousel(fetchImpl,false,undefined,mode==="reviewed original JPEG import");
     expect(await seeded.runner.runOnce()).toBe(true);
     expect(await seeded.runner.runOnce()).toBe(false);
 
@@ -77,13 +79,13 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
     expect(credential.rows[0]?.ciphertext).toBeTruthy();
     expect(credential.rows[0]?.ciphertext).not.toContain("test-page-token");
 
-    const command = await pool.query("select status,lifecycle_status,provider_publish_id,meta_container_id,published_url,attempt_count,lease_owner,lease_expires_at from publish_commands where id='cmd'");
+    const command = await pool.query("select status,lifecycle_status,provider_publish_id,meta_container_id,published_url,attempt_count,lease_owner,lease_expires_at from publish_commands where id=$1",[seeded.commandId]);
     expect(command.rows[0]).toMatchObject({ status: "published", lifecycle_status: "published", provider_publish_id: "ig-post-1", meta_container_id: "parent-1", published_url: "https://www.instagram.com/p/kairo-e2e/", attempt_count: 1, lease_owner: null, lease_expires_at: null });
 
-    const attempt = await pool.query("select status,external_post_id,provider_correlation_id,failure_code from publish_attempts where command_id='cmd'");
+    const attempt = await pool.query("select status,external_post_id,provider_correlation_id,failure_code from publish_attempts where command_id=$1",[seeded.commandId]);
     expect(attempt.rows[0]).toMatchObject({ status: "published", external_post_id: "ig-post-1", provider_correlation_id: "parent-1", failure_code: null });
 
-    const published = await pool.query("select channel,account_ref,external_post_id,published_url from published_posts where publish_command_id='cmd'");
+    const published = await pool.query("select channel,account_ref,external_post_id,published_url from published_posts where publish_command_id=$1",[seeded.commandId]);
     expect(published.rows).toEqual([{ channel: "instagram", account_ref: "123456", external_post_id: "ig-post-1", published_url: "https://www.instagram.com/p/kairo-e2e/" }]);
   });
 
@@ -322,7 +324,7 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
     } finally { vi.unstubAllEnvs(); }
   });
 
-  async function seedCarousel(fetchImpl: FetchLike, legacyPng = false, clock = () => new Date(scheduledAt)) {
+  async function seedCarousel(fetchImpl: FetchLike, legacyPng = false, clock = () => new Date(scheduledAt), exactImport = false) {
     const user = await core.resolveAccount({ provider: "test", subject: "vs63-e2e-user" });
     const made = await core.createWorkspaceWithBrand(user.id, { workspaceName: "Studio", brandName: "Kairo" });
     const workspaceId = made.workspace.id;
@@ -375,7 +377,29 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
              ('pr','second',1,'cta','Your next step','Save this comparison for later.','["fixture-claim"]',now())`);
     const studio = new PgCarouselStudioStore(pool);
     const objects = new Map<string, { bytes: Uint8Array; type: string }>();
-    const render = await new CarouselRenderService(studio, { async putPrivateObject(item) {
+    const digest=(data:Buffer|string)=>createHash("sha256").update(data).digest("hex");
+    const render = exactImport ? await (async()=>{
+      const project=await studio.getRenderSource(user.id,brandId,"pr");
+      const scope={accountId:user.id,workspaceId,brandId,projectId:"pr"};
+      const input=await Promise.all(project.project.slides.map(async(slide,index)=>({
+        slideId:slide.id,bytes:await sharp({create:{width:1080,height:1350,channels:3,background:index?"#fff0e1":"#17293b"}}).jpeg().toBuffer(),
+      })));
+      const manifest=Buffer.from(JSON.stringify({schemaVersion:1,
+        draft:{workspaceId,brandId,projectId:"pr",projectRevision:project.revision,contentVersionId:"v",channelAccountId:channel.id},
+        captionSha256:digest("Carousel caption"),destinationRef:channel.accountRef,
+        slides:input.map(item=>({slideId:item.slideId,sha256:digest(item.bytes)})),
+        visualReview:{method:"human-exact-artwork",projectSha256:carouselImportProjectSha256(project.project)},
+      }));
+      const service=new PrivateCarouselImportService(studio,async()=>readPinnedCarouselManifest(manifest,digest(manifest)),
+        {provider:"s3-private",async ensurePrivateBatch(_scope,batch){
+          for(const item of batch) objects.set(item.objectKey,{bytes:item.bytes,type:item.mimeType});
+        }});
+      const {id}=await service.stage(scope,input);
+      expect((await studio.getReview(user.id,brandId,"c","a")).status).toBe("ready");
+      const rows=await pool.query("select media_fingerprint from carousel_rendered_asset_versions where id=$1",[id]);
+      expect((await pool.query("select id from publish_commands")).rows).toEqual([]);
+      return {id,mediaFingerprint:String(rows.rows[0]?.media_fingerprint)};
+    })() : await new CarouselRenderService(studio, { async putPrivateObject(item) {
       objects.set(item.objectKey, { bytes: item.bytes, type: item.contentType });
       return { objectId: item.objectKey };
     } }, "s3-private").render(user.id, brandId, "pr", 1);
@@ -398,7 +422,18 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
       scheduledFor: scheduledAt,
       createdAt: "2026-08-17T03:00:00.000Z",
     });
-    await repo.saveCommand(user.id, command);
+    let commandId=command.id;
+    if(exactImport){
+      await pool.query("update content_approvals set destination_channel='instagram', destination_account_ref='123456' where id='p'");
+      const service=new PublishingService(core,new PgCampaignRepository(pool),new PgReviewRepository(pool),repo,clock,true);
+      const request={channelAccountId:channel.id,contentType:"carousel" as const,expectedVersion:1};
+      const recorded=await service.schedule(user.id,brandId,"c","a",request);
+      commandId=recorded.id;
+      expect(recorded).toMatchObject({approvedAssetVersionId:render.id,scheduledFor:clock().toISOString(),attemptCount:0});
+      expect((await service.schedule(user.id,brandId,"c","a",request)).id).toBe(commandId);
+    }else{
+      await repo.saveCommand(user.id, command);
+    }
 
     const store = new PgPublishingExecutionStore(pool, { channels: ["instagram"] });
     const worker = new DeterministicPublishingWorker([
@@ -410,7 +445,7 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
     } };
     const delivery = new PgApprovedMediaDelivery(pool, signer, 900, () => new Date(scheduledAt));
     const runner = new PublishingJobRunner(store, new ApprovedMediaPublishingWorker(worker, delivery, () => new Date(scheduledAt)), "worker-vs63-e2e", 60, clock);
-    return { runner, credentialRef, objects, slides, userId: user.id, brandId };
+    return { runner, credentialRef, objects, slides, userId: user.id, brandId,commandId };
   }
 });
 

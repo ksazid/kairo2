@@ -64,3 +64,86 @@ describe("VS-77 Carousel Studio routes",()=>{
  });
 
 });
+
+it("serves pending import previews privately only when the reviewed reader is configured",async()=>{
+  const core=new MemoryKairoRepository(),verifier=new Verifier();
+  const versionId="carousel-import-"+"a".repeat(64), raw=Buffer.from([255,216,255,217]);
+  const readPendingSlide=vi.fn().mockResolvedValue({bytes:raw,mimeType:"image/jpeg",cacheControl:"private, no-store"});
+  const store={getReview:vi.fn().mockResolvedValue({id:"project",status:"rendering",renderVersionId:versionId})} as unknown as PgCarouselStudioStore;
+  const app=buildApp({store:core,identityVerifier:verifier});
+  registerCarouselStudioRoutes(app,{coreStore:core,identityVerifier:verifier,store,readPendingSlide});
+  const headers={authorization:"Bearer test:alice"};
+  const setup=await app.inject({method:"POST",url:"/api/v1/workspaces",headers,payload:{workspaceName:"Studio",brandName:"Brand"}});
+  const brandId=setup.json().brand.id;
+  const base=`/api/v1/brands/${brandId}`,url=`${base}/carousel-projects/project/import-preview/${versionId}/0`;
+  expect((await app.inject({url})).statusCode).toBe(401);
+  expect(readPendingSlide).not.toHaveBeenCalled();
+  expect((await app.inject({url:`${base}/campaigns/c/assets/a/carousel-review`,headers})).json().privateImport).toBe(true);
+  for(let i=0;i<2;i++){
+    const result=await app.inject({url,headers});
+    expect(result.statusCode).toBe(200);
+    expect(result.rawPayload).toEqual(raw);
+    expect(result.headers["content-type"]).toBe("image/jpeg");
+    expect(result.headers["cache-control"]).toBe("private, no-store");
+  }
+  expect((await app.inject({url:`${url}1`,headers})).statusCode).toBe(400);
+  const inactive=buildApp({store:core,identityVerifier:verifier});
+  registerCarouselStudioRoutes(inactive,{coreStore:core,identityVerifier:verifier,store});
+  expect((await inactive.inject({url,headers})).statusCode).toBe(404);
+  expect((await inactive.inject({url:`${base}/campaigns/c/assets/a/carousel-review`,headers})).json().privateImport).toBeUndefined();
+  await Promise.all([app.close(),inactive.close()]);
+});
+
+it("accepts bytes only for one server-registered private importer, without approval or delivery",async()=>{
+ const core=new MemoryKairoRepository(),verifier=new Verifier();
+ const owner=await core.resolveAccount({provider:"test",subject:"alice"});
+ const brand=await core.createWorkspaceWithBrand(owner.id,{workspaceName:"Private scope",brandName:"Fixture"});
+ const scope={accountId:owner.id,workspaceId:brand.workspace.id,brandId:brand.brand.id,projectId:"carousel"};
+ const importUrl=`/api/v1/brands/${scope.brandId}/carousel-projects/carousel/import-preview`;
+ const stage=vi.fn().mockResolvedValue({id:"carousel-import-"+"a".repeat(64),version:1,status:"rendering"});
+ const store={approve:vi.fn(),temporaryDelivery:vi.fn()} as unknown as PgCarouselStudioStore;
+ const app=buildApp({store:core,identityVerifier:verifier});
+ registerCarouselStudioRoutes(app,{coreStore:core,identityVerifier:verifier,store,privateImport:{scope,stage}});
+ const slides=[{slideId:"first",jpegBase64:"AQI="},{slideId:"second",jpegBase64:"AwQ="}];
+ const submit=(payload:object,subject?:string,url=importUrl)=>app.inject({method:"POST",url,
+   ...(subject?{headers:{authorization:`Bearer test:${subject}`}}:{}),payload});
+ expect((await submit({slides})).statusCode).toBe(401);
+ expect((await submit({slides},"bob")).statusCode).toBe(404);
+ expect((await submit({slides},"alice",importUrl.replace("/carousel/","/other/"))).statusCode).toBe(404);
+ expect((await submit({slides,approved:true},"alice")).statusCode).toBe(400);
+ expect((await submit({slides:[slides[0],{...slides[1],jpegBase64:"AA--"}]},"alice")).statusCode).toBe(400);
+ expect(stage).not.toHaveBeenCalled();
+ const saved=await submit({slides},"alice");
+ expect(saved.statusCode).toBe(201);
+ expect(saved.headers["cache-control"]).toBe("private, no-store");
+ expect(saved.json().status).toBe("rendering");
+ expect(stage).toHaveBeenCalledExactlyOnceWith(scope,[
+   {slideId:"first",bytes:Buffer.from([1,2])},{slideId:"second",bytes:Buffer.from([3,4])}]);
+ expect(store.approve).not.toHaveBeenCalled();
+ expect(store.temporaryDelivery).not.toHaveBeenCalled();
+ await app.close();
+ const disabled=buildApp({store:core,identityVerifier:verifier});
+ registerCarouselStudioRoutes(disabled,{coreStore:core,identityVerifier:verifier,store});
+ expect((await disabled.inject({method:"POST",url:importUrl,headers:{authorization:"Bearer test:alice"},payload:{slides}})).statusCode).toBe(404);
+ await disabled.close();
+});
+
+it("attaches a source only for the registered signed-in owner and accepts no client evidence",async()=>{
+ const core=new MemoryKairoRepository(),verifier=new Verifier();
+ const owner=await core.resolveAccount({provider:"test",subject:"alice"});
+ const brand=await core.createWorkspaceWithBrand(owner.id,{workspaceName:"Private scope",brandName:"Fixture"});
+ const scope={accountId:owner.id,brandId:brand.brand.id,campaignId:"campaign",assetId:"asset"};
+ const attach=vi.fn().mockResolvedValue({version:2});
+ const app=buildApp({store:core,identityVerifier:verifier});
+ registerCarouselStudioRoutes(app,{coreStore:core,identityVerifier:verifier,store:{} as PgCarouselStudioStore,verifiedSource:{scope,attach,prepareStudio:false}});
+ const url=`/api/v1/brands/${scope.brandId}/campaigns/campaign/assets/asset/carousel-review/verified-source`;
+ const auth={authorization:"Bearer test:alice"};
+ expect((await app.inject({url})).statusCode).toBe(401);
+ expect((await app.inject({url,headers:{authorization:"Bearer test:other"}})).statusCode).toBe(404);
+ expect((await app.inject({url,headers:auth})).json()).toEqual({available:true});
+ expect((await app.inject({url,method:"POST",headers:auth,payload:{sourceUrl:"https://example.invalid"}})).statusCode).toBe(400);
+ expect(attach).not.toHaveBeenCalled();
+ expect((await app.inject({url,method:"POST",headers:auth,payload:{}})).json()).toEqual({version:2});
+ expect(attach).toHaveBeenCalledOnce();
+ await app.close();
+});

@@ -93,10 +93,21 @@ let directoryFailuresServed = 0;
 let sandboxBilling = "off";
 let presenterDraftFixture = null;
 let presenterLastWrite = null;
+let weeklyFixture = false;
+let weeklyRetryCount = 0;
+let weeklyBriefFixture = false;
+let weeklyBriefStarted = false;
+let weeklyBriefReads = 0;
 let teamInvitations = [];
 let alertPrefs = { approvalRequired: true, publishingFailed: true, connectionRequired: true };
 
 function resetState() {
+  weeklyFixture = false;
+  brands[0].name = "Acme";
+  weeklyRetryCount = 0;
+  weeklyBriefFixture = false;
+  weeklyBriefStarted = false;
+  weeklyBriefReads = 0;
   brands.splice(1);
   teamMemberOnly = false;
   directoryUnavailable = undefined;
@@ -340,6 +351,56 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://127.0.0.1:${PORT}`);
   const path = url.pathname;
 
+  if (path === "/__e2e/weekly" && req.method === "POST") {
+    weeklyFixture = true;
+    weeklyBriefFixture = url.searchParams.get("brief") === "1";
+    brands[0].name = "DukeMan Studio";
+    return send(res, 200, { ok: true });
+  }
+  if (weeklyFixture && path === "/api/v1/brands/brand-1/channel-accounts" && req.method === "GET") {
+    return send(res, 200, [{ id: "weekly-ig", channel: "instagram", displayName: "DukeMan · Instagram", status: "connected", capabilities: ["publish-carousel"] }]);
+  }
+  const weeklyPrefix = "/api/v1/brands/brand-1/weekly-instagram-briefs";
+  if (weeklyFixture && path.startsWith(weeklyPrefix) && req.headers.authorization === "Bearer e2e-token") {
+    if (path === weeklyPrefix && req.method === "POST") {
+      const input = await body(req);
+      if (input.channelAccountId !== "weekly-ig" || input.timeZone !== "Europe/Malta" || !input.weekOf) return send(res, 400, {});
+      weeklyBriefStarted = true;
+      return send(res, 202, { id: "weekly-once", stage: "queued" });
+    }
+    if (path.startsWith(weeklyPrefix + "/") && req.method === "GET") {
+      return send(res, 200, weeklyBriefStarted ? { id: "weekly-once", stage: ++weeklyBriefReads > 1 ? "review-ready" : "preparing" } : null);
+    }
+  }
+  if (weeklyFixture && /^\/api\/v1\/brands\/brand-1\/weekly-instagram-batches\/[^/]+\/progress$/.test(path) && req.method === "GET") {
+    if (req.headers.authorization !== "Bearer e2e-token") return send(res, 401, {});
+    if (weeklyBriefFixture && (!weeklyBriefStarted || weeklyBriefReads < 1)) return send(res, 404, {});
+    return send(res, 200, {
+      weekOf: "2026-12-14", timeZone: "Europe/Malta", channelAccountId: "weekly-ig", degradedSourceCount: 0,
+      items: [
+        { opportunityId: "ride", title: "Plan one stop before your next ride", state: "media-ready",
+          brandFitReason: "A useful, saveable idea for weekend riders.",
+          campaignId: "camp-1", assetId: "asset-1", caption: "Pick a place to stop before the ride. Save the route for later.",
+          evidence: [{ title: "Fixture rider guide", url: "https://example.com/ride" }],
+          slides: ["Plan one stop", "Pick your stopping point", "Save the route"].map((headline, position) => ({
+            headline, position, imageUrl: `/e2e-weekly/slide-${position + 1}.jpeg`,
+          })),
+        },
+        { opportunityId: "service", title: "A better service log in five fields",
+          state: weeklyRetryCount ? "preparing-caption" : "needs-attention",
+          brandFitReason: "Fits DukeMan’s practical ownership theme.",
+          canRetry: !weeklyRetryCount, ...(weeklyRetryCount ? {} : { reason: "The caption didn’t finish. Retry this item." }),
+        },
+      ],
+    });
+  }
+  if (weeklyFixture && path === "/api/v1/brands/brand-1/weekly-instagram-batches/2026-12-14/items/service/prepare" && req.method === "POST") {
+    if (req.headers.authorization !== "Bearer e2e-token") return send(res, 401, {});
+    const input = await body(req);
+    if (input.retry !== true) return send(res, 400, {});
+    weeklyRetryCount++;
+    return send(res, 200, { state: "preparing-caption" });
+  }
   if (path === "/health") return send(res, 200, { ok: true });
   if (path === "/__e2e/reset" && req.method === "POST") {
     resetState();
@@ -402,6 +463,15 @@ const server = http.createServer(async (req, res) => {
   if (path === "/__e2e/carousel-template" && req.method === "POST") {
     const input = await body(req);
     if (input?.photo === true) uploadComplete = true;
+    if(input?.reviewState === "private-import" || input?.reviewState === "operator-import"){
+      carouselTemplateFixture={id:"carousel-fixture",contentVersionId:latestVersion().id,assetVersion:1,
+        renderVersionId:"carousel-import-"+"a".repeat(64),status:input.reviewState==="private-import"?"rendering":"draft",templateId:"kairo-brand",
+        ...(input.reviewState==="private-import"?{privateImport:true}:{importAvailable:true}),
+        slides:[{id:"cover",headline:"Check your tyres",body:"Fixture cover."},{id:"body",headline:"Check them cold",body:"Fixture tip."},
+          {id:"cta",headline:"Save for your next ride",body:"Fixture last slide."}],
+        qualitySummary:{errors:1,warnings:0,advisories:0}};
+      review={versionId:latestVersion().id,status:"revision-required",truth:{findings:[]},critic:{findings:[]}};
+    }
     if ((input?.reviewState === "approved-slides" || input?.reviewState === "other-version-slides")) {
       carouselTemplateFixture = {
         id: "carousel-fixture", contentVersionId: input.reviewState === "other-version-slides" ? "another-version" : latestVersion().id, assetVersion: 1, renderVersionId: "fixture-render-1", status: "approved",
@@ -429,6 +499,37 @@ const server = http.createServer(async (req, res) => {
     templateId: carouselTemplateFixture?.templateId, commands: commands.length
   });
   const carouselFixturePath = "/api/v1/brands/brand-1/campaigns/campaign-ai/assets/asset-ai/carousel-review";
+  if(path===carouselFixturePath+"/verified-source" && manualDraftState?.fixtureVerifiedSource && !manualDraftState.claimId){
+    if(req.headers.authorization!=="Bearer e2e-token")return send(res,401,{error:"Sign in"});
+    if(req.method==="GET")return send(res,200,{available:true});
+    if(req.method==="POST"){
+      const input=await body(req);
+      if(!input || Object.keys(input).length)return send(res,400,{error:"Source input not allowed"});
+      manualDraftState.claimId="current-workflow-claim";
+      const next=appendDraft(latestVersion().content,[]);
+      return send(res,200,{version:next.version,versionId:next.id});
+    }
+  }
+  if(path===carouselFixturePath+"/verified-source")return send(res,404,{error:"No verified source"});
+  const importedPreview = path.match(/^\/api\/v1\/brands\/brand-1\/carousel-projects\/carousel-fixture\/import-preview\/(carousel-import-[a-f0-9]{64})\/([0-2])$/);
+  if(importedPreview && req.method==="GET" && carouselTemplateFixture?.privateImport && carouselTemplateFixture.renderVersionId===importedPreview[1]){
+    if(req.headers.authorization!=="Bearer e2e-token")return send(res,401,{error:"Sign in"});
+    const dir=process.env.KAIRO_IMPORT_REVIEW_FIXTURES;
+    const bytes=dir ? await (await import("node:fs/promises")).readFile(`${dir}/slide-00${Number(importedPreview[2])}.jpg`) :
+      await (await import("sharp")).default({create:{width:1080,height:1350,channels:3,background:["#331144","#224466","#664422"][Number(importedPreview[2])]}}).jpeg().toBuffer();
+    res.writeHead(200,{"content-type":"image/jpeg","content-length":bytes.length,"cache-control":"private, no-store"});
+    return res.end(bytes);
+  }
+  if(path==="/api/v1/brands/brand-1/carousel-projects/carousel-fixture/import-preview" && req.method==="POST"){
+    if(!carouselTemplateFixture?.importAvailable || req.headers.authorization!=="Bearer e2e-token")return send(res,404,{error:"Not found"});
+    const input=await body(req);
+    const files=await Promise.all([0,1,2].map(async position=>
+      (await (await import("sharp")).default({create:{width:1080,height:1350,channels:3,background:["#331144","#224466","#664422"][position]}}).jpeg().toBuffer()).toString("base64")));
+    if(JSON.stringify(input?.slides)!==JSON.stringify(carouselTemplateFixture.slides.map(({id:slideId},i)=>({slideId,jpegBase64:files[i]}))))
+      return send(res,400,{error:"Wrong files"});
+    carouselTemplateFixture={...carouselTemplateFixture,status:"rendering",privateImport:true,importAvailable:false};
+    return send(res,201,{id:carouselTemplateFixture.renderVersionId});
+  }
   if (path === carouselFixturePath && req.method === "GET") {
     return carouselTemplateFixture ? send(res, 200, carouselTemplateFixture) : send(res, 404, { detail: "No carousel project" });
   }

@@ -16,7 +16,17 @@ async function proxy(request: Request, method: "GET" | "POST" | "PATCH") {
   }
   let verb: string = method;
   let body: unknown = payload;
-  if (action === "bootstrap") {
+  if (action === "verified-source") {
+    if (method === "POST") {
+      const current = new URL(request.url);
+      const host = request.headers.get("host");
+      const site = request.headers.get("sec-fetch-site");
+      if (request.headers.get("origin") !== (host ? `${current.protocol}//${host}` : current.origin) ||
+          (site && site !== "same-origin")) return NextResponse.json({error:"Invalid request origin."},{status:403});
+    }
+    path += "/verified-source"; body = {};
+  }
+  else if (action === "bootstrap") {
     const { templateId } = payload;
     if (templateId !== undefined && templateId !== "kairo-brand" && templateId !== "kairo-editorial-v1") {
       return NextResponse.json({ error: "Choose a supported carousel template." }, { status: 400 });

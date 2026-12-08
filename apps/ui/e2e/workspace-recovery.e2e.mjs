@@ -61,6 +61,9 @@ for (const { width, height, sessionTimeouts } of [
     await page.goto(route, { waitUntil: "commit" });
     const automatic = page.getByRole("status").filter({ hasText: "Kairo is checking for your workspace again" });
     await expect(automatic).toBeVisible({ timeout: 20_000 });
+    if (process.env.KAIRO_AUDIT_PREVIEWS) {
+      await page.screenshot({ path: `${process.env.KAIRO_AUDIT_PREVIEWS}/workspace-checking-${width}.png`, fullPage: true });
+    }
     await expect.poll(() => loads.length).toBe(2);
 
     if (sessionTimeouts === 2) {
@@ -71,7 +74,13 @@ for (const { width, height, sessionTimeouts } of [
       // The retry delay elapses but the guard prevents a third automatic navigation.
       await page.waitForTimeout(3000);
       expect(loads).toEqual([absolute, absolute]);
-      await page.getByRole("button", { name: "Try again", exact: true }).click();
+      const retry = page.getByRole("button", { name: "Try again", exact: true });
+      await page.keyboard.press("Tab");
+      await expect(retry).toBeFocused();
+      if (process.env.KAIRO_AUDIT_PREVIEWS) {
+        await page.screenshot({ path: `${process.env.KAIRO_AUDIT_PREVIEWS}/workspace-manual-${width}.png`, fullPage: true });
+      }
+      await page.keyboard.press("Enter");
       await expect(page.getByRole("heading", { name: "Workspace details", exact: true })).toBeVisible();
       expect(loads).toEqual([absolute, absolute, absolute]);
     }

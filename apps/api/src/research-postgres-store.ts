@@ -63,6 +63,12 @@ export class PgResearchRepository implements ResearchRepository {
       const dossierRow = dossierResult.rows[0];
       let research: ResearchDossier | null = null;
       if (dossierRow) {
+        const provenance = dossierRow.runtime_provenance as
+          (ResearchDossier["runtimeProvenance"] & {verifiedSource?:{validUntil?:string};originalManualRequestFingerprint?:string}) | null;
+        const reviewedSource = provenance?.runtime==="verified-carousel-source-v1";
+        const sourceExpired = reviewedSource && !(Date.parse(provenance.verifiedSource?.validUntil??"") > Date.now());
+        // Keep private audit metadata internal; evaluate freshness at read time.
+        const visibleProvenance = reviewedSource ? {runtime:provenance.runtime,costUsd:0,latencyMs:0} : provenance;
         const [evidenceResult, claimResult] = await Promise.all([
           client.query<EvidenceRow>(`select id,source_url,source_title,published_at,retrieved_at from evidence_references where research_id=$1 order by id`, [dossierRow.id]),
           client.query<ClaimRow>(
@@ -75,9 +81,9 @@ export class PgResearchRepository implements ResearchRepository {
         research = {
           id: dossierRow.id, workspaceId, brandId, ideaId, summary: dossierRow.summary,
           unresolvedUncertainties: dossierRow.unresolved_uncertainties, status: "ready", createdAt: iso(dossierRow.created_at),
-          ...(dossierRow.runtime_provenance ? { runtimeProvenance: dossierRow.runtime_provenance } : {}),
+          ...(visibleProvenance ? { runtimeProvenance: visibleProvenance } : {}),
           evidence: evidenceResult.rows.map((item) => ({ id: item.id, sourceUrl: item.source_url, sourceTitle: item.source_title, ...(item.published_at ? { publishedAt: iso(item.published_at) } : {}), retrievedAt: iso(item.retrieved_at) })),
-          claims: claimResult.rows.map((item) => ({ id: item.id, text: item.text, classification: item.classification, confidence: Number(item.confidence), evidenceStrength: item.evidence_strength, verificationState: item.verification_state, freshness: item.freshness, evidenceIds: item.evidence_ids, firstPersonAuthorization: item.first_person_authorization })),
+          claims: claimResult.rows.map((item) => ({ id: item.id, text: item.text, classification: item.classification, confidence: Number(item.confidence), evidenceStrength: item.evidence_strength, verificationState: item.verification_state, freshness: sourceExpired ? "stale" : item.freshness, evidenceIds: item.evidence_ids, firstPersonAuthorization: item.first_person_authorization })),
         };
       }
       const angles = await client.query<AngleRow>(angleSelect, [workspaceId, brandId, ideaId]);

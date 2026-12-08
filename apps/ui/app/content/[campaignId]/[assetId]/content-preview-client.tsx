@@ -105,6 +105,30 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
   const publishingLocked = Boolean(publishCommand) || scheduled || item.status === "published";
   const editableCarousel = authenticated && Boolean(actionContext) && item.format === "carousel" && !approved && !publishingLocked;
   const needsCarouselSource = editableCarousel && Boolean(actionContext?.ownerCarouselNeedsEvidence);
+  const sourceKey=needsCarouselSource&&actionContext?.brandId
+    ?new URLSearchParams({brandId:actionContext.brandId,campaignId:item.campaignId,assetId:item.id,action:"verified-source"}).toString():null;
+  const [registeredSource,setRegisteredSource]=useState<string>();
+  const sourceRequestInFlight=useRef(false);
+  useEffect(()=>{
+    if(!sourceKey)return;
+    const controller=new AbortController();
+    fetch(`/api/content/carousel?${sourceKey}`,{cache:"no-store",signal:controller.signal}).then(response=>{
+      if(!controller.signal.aborted&&response.ok)setRegisteredSource(sourceKey);
+    }).catch(()=>undefined);
+    return ()=>controller.abort();
+  },[sourceKey]);
+  async function attachRegisteredSource(){
+    if(!sourceKey||registeredSource!==sourceKey||!actionContext||sourceRequestInFlight.current)return;
+    sourceRequestInFlight.current=true;setBusy(true);setError("");
+    try {
+      const response=await fetch("/api/content/carousel",{method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({brandId:actionContext.brandId,campaignId:item.campaignId,assetId:item.id,action:"verified-source"})});
+      if(!response.ok)throw new Error("Kairo could not attach the verified source. Reload before trying again.");
+      const saved=await response.json() as {version?:number};
+      if(await bindAppendedVersion(saved.version,false))setNotice("Verified source saved. Nothing was approved or published.");
+    } catch (failure) {setError(failure instanceof Error?failure.message:"Kairo could not attach the source.");}
+    finally {sourceRequestInFlight.current=false;setBusy(false)}
+  }
   const carouselStatus = carouselReadiness?.version === item.currentVersion ? carouselReadiness.status : "checking";
   const carouselSlidesReady = editableCarousel && !needsCarouselSource && carouselStatus === "ready";
   const savedSlidesFinding = reviewFindings.some(finding => finding.code === "missing-approved-carousel-slides");
@@ -558,7 +582,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     {lockedCarouselKey && !publishingLocked && actionContext?.publishingBlock ? <section aria-label="Publishing requirements" className="content-review-findings"><p>{actionContext.publishingBlock}</p></section> : null}
     {authenticated && !lockedCarouselKey && (reviewFindings.length > 0 || showCarouselReview || (missingMedia && !editableCarousel) || !accountId || Boolean(actionContext?.publishingBlock) || copyChanged || (item.format === "reel" && !approved)) ? <section aria-label="Required changes" className="content-review-findings"><h2>Before approval</h2><ul>
       {needsCarouselSource ? <li className="carousel-review-next-step">
-        <p><strong>A supporting source is needed to start the slides.</strong> Choose an existing claim for a sourced copy. The original caption stays unchanged.</p>
+        <p><strong>A supporting source is needed to start the slides.</strong> {sourceKey&&registeredSource===sourceKey?"A verified source is ready to attach.":"Choose an existing claim for a sourced copy."} The original caption stays unchanged.</p>
         <button type="button" className="editorial-toggle" onClick={() => focusReviewTarget(sourceRecoveryButton.current)}>Choose a source</button>
       </li> : editableCarousel && carouselStatus !== "ready" ? <li className="carousel-review-next-step">
         <p>{carouselStatus === "checking" ? "Checking whether this version’s slides are ready…" :
@@ -598,8 +622,11 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     </section> : null}
     {authenticated && actionContext && item.status === "published" && item.channel === "Instagram" ? <section className="content-review-findings" aria-label="Campaign companion"><h2>Carousel companion</h2><p>Create a new carousel within this campaign and its reviewed Claim lineage.</p><textarea aria-label="Companion caption" value={companionCaption} onChange={event => setCompanionCaption(event.target.value)} placeholder="Write the carousel caption" maxLength={5000}/><button type="button" disabled={pending || !companionCaption.trim()} onClick={() => startTransition(async () => { try { setError(""); const response = await fetch("/api/content/companion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ brandId: actionContext.brandId, campaignId: item.campaignId, caption: companionCaption }) }); const result = await response.json() as { assetId?: string; error?: string }; if (!response.ok || !result.assetId) throw new Error(result.error ?? "Carousel creation failed."); router.push(`/content/${encodeURIComponent(item.campaignId)}/${encodeURIComponent(result.assetId)}?brand=${encodeURIComponent(actionContext.brandId)}`); } catch (failure) { setError(failure instanceof Error ? failure.message : "Carousel creation failed."); } })}>Create carousel companion</button>{error && !showErrorByPublish ? <p role="alert">{error}</p> : null}</section> : null}
     {authenticated && actionContext && item.format === "carousel" && !approved && !publishingLocked ? actionContext.ownerCarouselNeedsEvidence ? <section className="content-review-findings" aria-label="Carousel Studio">
-      <h2>Carousel Studio</h2><p>This caption is saved. To start slides, create a sourced copy using a claim from an existing campaign. The original draft stays here. Only the caption and draft details are copied.</p>
-      <ManualDraftComposer brandId={actionContext.brandId} openerRef={sourceRecoveryButton} label="Create sourced copy" requireSource initial={{ format: "carousel", title: item.title, audience: item.audience, cta: item.cta, caption: item.caption }}/>
+      <h2>Carousel Studio</h2>{sourceKey&&registeredSource===sourceKey?<><p>Attach the verified source to this draft. The caption stays unchanged and nothing is published.</p>
+        <button ref={sourceRecoveryButton} type="button" disabled={pending||copyChanged} onClick={()=>void attachRegisteredSource()}>
+          Attach verified source to this draft
+        </button></>:<><p>This caption is saved. To start slides, create a sourced copy using a claim from an existing campaign. The original draft stays here. Only the caption and draft details are copied.</p>
+        <ManualDraftComposer brandId={actionContext.brandId} openerRef={sourceRecoveryButton} label="Create sourced copy" requireSource initial={{ format: "carousel", title: item.title, audience: item.audience, cta: item.cta, caption: item.caption }}/></>}
     </section> : <CarouselStudio key={item.currentVersion} brandId={actionContext.brandId} campaignId={item.campaignId} assetId={item.id} contentVersion={item.currentVersion} contentVersionId={item.versionId} headingRef={carouselHeading} onImages={setCarouselImages} onReadiness={setCarouselReadiness}/> : null}
     {authenticated && actionContext && item.format === "reel" && item.channel === "Instagram" && item.status !== "published" && publishStatus !== "published" ? <section className="content-review-findings" aria-label="Existing Instagram post"><h2>Existing Instagram Reel</h2>{linkedPost ? <><a href={linkedPost.published_url} target="_blank" rel="noopener noreferrer">View the linked Reel</a><p>Kairo recorded the supplied Instagram link. Kairo did not verify or publish it, and performance metrics are unavailable.</p></> : <><p>Already posted through Meta? Link the live Reel here to avoid publishing it twice.</p><label>Instagram Reel URL <input type="url" value={externalUrl} onChange={event => setExternalUrl(event.target.value)} placeholder="https://www.instagram.com/reel/…/"/></label><button type="button" disabled={pending || !instagramReelShortcode(externalUrl)} onClick={() => run("link-external-reel", { publishedUrl: externalUrl, channelAccountId: accountId })}>Link existing Reel</button></>}</section> : null}
     <section className="content-approval-bar" aria-label="Approval actions"><div><span><Lock aria-hidden="true"/></span><p><span className="content-publish-status" role="status"><strong>{linkedPost ? "Linked to live Reel" : submittingPublish ? "Submitting publish request" : publishMessage ?? (approved ? "Approved & locked" : reviewStatus === "passed" ? "Ready to approve" : reviewStatus === "revision-required" ? "Changes needed" : "Needs review")}</strong><small>{linkedPost ? "This Reel was published outside Kairo. Do not schedule it again." : submittingPublish ? "Waiting for Kairo to acknowledge the request." : publishDetail ?? (scheduled ? "Kairo has accepted the publishing request. It is not live yet." : approved ? "This exact version is locked for its destination." : reviewStatus === "revision-required" ? "Make the required changes and run the review again." : "Run readiness review before approval.")}{safeFailureCode ? ` (${safeFailureCode})` : ""}</small></span>{scheduled && publishCommand?.scheduledFor && publishingZone ? <time dateTime={publishCommand.scheduledFor}>{zonedWallTime(publishCommand.scheduledFor, publishingZone).replace("T", " ")} ({publishingZone})</time> : null}{liveLink ? <a href={liveLink} target="_blank" rel="noopener noreferrer">View on {item.channel}</a> : null}</p></div><div className="content-approval-controls">{canResumeOriginalReel ? <button type="button" disabled={pending || serverAdvanced} onClick={() => {

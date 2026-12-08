@@ -133,6 +133,17 @@ export class PgPublishingRepository implements PublishingRepository {
       if (reel) await client.query("begin");
       const workspaceId = await scope(client, accountId, commandValue.brandId);
       if (reel) await guardExternalReel(client, workspaceId, commandValue);
+      if (commandValue.approvedAssetVersionId?.startsWith("carousel-import-")) {
+        const target = await client.query(
+          `select 1 from carousel_rendered_asset_versions
+           where id=$1 and workspace_id=$2 and brand_id=$3 and status='ready'
+             and quality_report#>>'{exactImport,destinationRef}'=$4
+             and quality_report#>>'{exactImport,channelAccountId}'=$5`,
+          [commandValue.approvedAssetVersionId, workspaceId, commandValue.brandId, commandValue.accountRef, commandValue.channelAccountId],
+        );
+        if (commandValue.channel !== "instagram" || !target.rowCount)
+          throw new DomainValidationError("Imported carousel must use its reviewed Instagram destination.");
+      }
       const query = await client.query(
         `insert into publish_commands(id,workspace_id,brand_id,campaign_id,asset_id,version_id,version,approval_id,channel_account_id,channel,account_ref,content_type,media_items,publish_options,scheduled_for,status,attempt_count,created_at,last_attempt_at,approved_asset_version_id,approved_media_fingerprint,lifecycle_status,meta_container_id,provider_publish_id,failure_reason,published_url)
          values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)

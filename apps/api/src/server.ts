@@ -1,3 +1,7 @@
+import { verifiedCarouselCritic } from "./verified-carousel-critic";
+import { PgVerifiedCarouselSource } from "./verified-carousel-source-postgres";
+import { privateVerifiedCarouselSource } from "./verified-carousel-source-registration";
+import { readWeeklyPilot } from "@kairo/contracts/weekly-pilot";
 import { SandboxBillingStore } from "./sandbox-billing-store";
 import { registerSandboxBilling } from "./sandbox-billing-routes";
 import { sandboxBillingConfig, StripeSandboxBillingProvider } from "./sandbox-billing-provider";
@@ -22,6 +26,12 @@ import{registerOperationsRoutes}from"./operations-routes";
 import{registerReadinessRoutes}from"./readiness-routes";
 import{registerGuidedBrandBrainRoutes}from"./guided-brand-brain-routes";
 import{registerHunterRecommendationRoutes}from"./hunter-recommendation-routes";
+import { PgWeeklyInstagramBatchRepository } from "./weekly-instagram-batch-postgres";
+import { WeeklyInstagramCreation } from "./weekly-instagram-creation";
+import { WeeklyInstagramRender } from "./weekly-instagram-render";
+import { PgWeeklyRenderAttempts } from "./weekly-instagram-render-attempts";
+import { PgWeeklyBriefStore } from "./weekly-instagram-brief-postgres";
+import { PgHunterClosedLoopStore } from "./batch7-closed-loop-store";
 import{configuredHunterSourceRegistry,createHunterToolGateway}from"./hunter-tool-gateway";
 import{PgBrandIntelligenceGraphStore}from"./brand-intelligence-graph-store";
 import{HomeLinkAnalyzer}from"./home-link-analysis";
@@ -34,6 +44,7 @@ import{registerContentAssetLibraryRoutes}from"./content-asset-library-routes";
 import{registerContentAssetSelectionRoutes}from"./content-asset-selection-routes";
 import{PgCarouselStudioStore}from"./carousel-studio-postgres";
 import{registerCarouselStudioRoutes}from"./carousel-studio-routes";
+import{privateCarouselRegistration}from"./carousel-import-registration";
 import{HmacObjectStorageTemporarySigner}from"./object-storage-temporary-signer";
 import{S3PrivateCreativeObjectStore,S3TemporaryObjectSigner,s3PrivateObjectStorageConfigFromEnv}from"./private-object-storage";
 import{CarouselRenderService}from"./carousel-render-service";
@@ -143,7 +154,7 @@ const directModelDiagnosticRuntime=gateway&&directModelDiagnosticRequested?new D
 const hermesRuntime=hermesBridgeRuntimeFromEnv(agentOutputValidators);
 const baseRuntime=hermesRuntime&&directRuntime?new AgentRuntimeRouter(hermesRuntime,directRuntime):(hermesRuntime??directRuntime??undefined);
 const runtime=baseRuntime?new ObservedAgentRuntime(baseRuntime,telemetrySink):undefined;
-const contentGenerator=runtime?new DrafterGenerationAdapter(runtime):undefined;const criticEvaluator=runtime?new CriticEvaluationAdapter(runtime):undefined;const brandBrainGenerator=runtime?new BrandBrainBuilder(runtime):undefined;
+const contentGenerator=runtime?new DrafterGenerationAdapter(runtime):undefined;const criticEvaluator=runtime||process.env.KAIRO_VERIFIED_CAROUSEL_CRITIC?verifiedCarouselCritic({registration:process.env.KAIRO_VERIFIED_CAROUSEL_CRITIC,pin:process.env.KAIRO_VERIFIED_CAROUSEL_CRITIC_SHA256,fallback:runtime?new CriticEvaluationAdapter(runtime):undefined}):undefined;const brandBrainGenerator=runtime?new BrandBrainBuilder(runtime):undefined;
 const hunter=runtime?new HunterOrchestrator(createHunterToolGateway(),runtime,discoveryService,configuredHunterSourceRegistry(),(diagnostic):void=>{app.log.warn({event:"hunter_dependency_failure",...diagnostic},"Hunter dependency degraded");},hunterOpportunityIntelligenceWriter):undefined;
 const publicReferenceReader=new PublicBrandReferenceHttpReader({timeoutMs:10_000,maxBytes:2_000_000,maxRedirects:2});
 const sharedSourceRouter=createSourceIntelligenceRouter({reader:publicReferenceReader});
@@ -231,12 +242,30 @@ registerCommandSearchRoutes(app,{coreStore,identityVerifier,search:new PgCommand
 registerOperationsRoutes(app,{store:operationsStore,coreStore,identityVerifier,requireOwner:requireBrandOwner});
 registerGuidedBrandBrainRoutes(app,{store:coreStore,identityVerifier,...(brandBrainGenerator?{generator:brandBrainGenerator}:{})});
 registerBrandDnaReadinessRoutes(app,{store:coreStore,identityVerifier});
-registerHunterRecommendationRoutes(app,{store:coreStore,identityVerifier,graphStore:brandIntelligenceGraphStore,discovery:discoveryService,onOpportunityDeveloped:async({accountId,brandId,opportunityId})=>{await conceptMockupAssets.generate(accountId,brandId,opportunityId);},...(hunter?{runner:hunter}:{})});
+const carouselStore=new PgCarouselStudioStore(pool,undefined,undefined,carouselSigner,(accountId,brandId)=>coreStore.listBrandBrainFields(accountId,brandId)),carouselRenderer=privateCarouselStorage?new CarouselRenderService(carouselStore,new S3PrivateCreativeObjectStore(privateCarouselStorage),privateCarouselStorage.provider,homeMediaService ? (accountId,brandId,id,workspaceId)=>homeMediaService.readCarouselPhoto(accountId,brandId,id,workspaceId) : undefined):undefined;
+const weeklyPilot = readWeeklyPilot(process.env);
+const weeklyInstagramBatches = weeklyPilot ? new PgWeeklyInstagramBatchRepository(pool) : undefined;
+const weeklyInstagramCreation = weeklyInstagramBatches && simpleCreationService && contentGenerator
+  ? new WeeklyInstagramCreation(weeklyInstagramBatches, new PgHunterClosedLoopStore(pool), simpleCreationService, () => void collectSimpleCreationTick(),
+    carouselRenderer ? new WeeklyInstagramRender(campaignStore, researchStore, carouselStore, carouselRenderer, new PgWeeklyRenderAttempts(pool)) : undefined) : undefined;
+const weeklyBriefs = registerHunterRecommendationRoutes(app,{store:coreStore,identityVerifier,graphStore:brandIntelligenceGraphStore,discovery:discoveryService,...(weeklyInstagramBatches ? { weeklyInstagramBatches } : {}),...(weeklyInstagramCreation ? { weeklyInstagramCreation } : {}),...(weeklyPilot ? {weeklyPilot} : {}),...(weeklyInstagramCreation && carouselRenderer && weeklyPilot ? {weeklyBriefStore:new PgWeeklyBriefStore(pool, weeklyPilot)} : {}),onOpportunityDeveloped:async({accountId,brandId,opportunityId})=>{await conceptMockupAssets.generate(accountId,brandId,opportunityId);},...(hunter?{runner:hunter}:{})});
 registerChannelAccountGroupRoutes(app,{coreStore,groupStore,channelStore:publishingStore,identityVerifier});
 registerContentAssetLibraryRoutes(app,{coreStore,libraryStore:contentAssetLibraryStore,identityVerifier});
 registerContentAssetSelectionRoutes(app,{coreStore,campaignStore,libraryStore:contentAssetLibraryStore,identityVerifier});
-const carouselStore=new PgCarouselStudioStore(pool,undefined,undefined,carouselSigner,(accountId,brandId)=>coreStore.listBrandBrainFields(accountId,brandId)),carouselRenderer=privateCarouselStorage?new CarouselRenderService(carouselStore,new S3PrivateCreativeObjectStore(privateCarouselStorage),privateCarouselStorage.provider,homeMediaService ? (accountId,brandId,id,workspaceId)=>homeMediaService.readCarouselPhoto(accountId,brandId,id,workspaceId) : undefined):undefined;
-registerCarouselStudioRoutes(app,{coreStore,identityVerifier,store:carouselStore,...(carouselRenderer?{renderer:carouselRenderer}:{}),...(homeMediaService?{requirePhoto:(accountId,brandId,id)=>homeMediaService.requireCarouselPhoto(accountId,brandId,id)}:{})});
+const privateCarouselImportRoutes=(()=>{
+  try { return privateCarouselRegistration({registration:process.env.KAIRO_PRIVATE_CAROUSEL_IMPORT,
+    manifestPin:process.env.KAIRO_PRIVATE_CAROUSEL_MANIFEST_SHA256,storage:privateCarouselStorage,studio:carouselStore}); }
+  catch { app.log.warn({event:"private_carousel_import_configuration_invalid"},"Private carousel import disabled"); return {}; }
+})();
+const verifiedCarouselSource=(()=>{
+  try { return privateVerifiedCarouselSource({registration:process.env.KAIRO_VERIFIED_CAROUSEL_SOURCE,
+    pin:process.env.KAIRO_VERIFIED_CAROUSEL_SOURCE_SHA256,store:new PgVerifiedCarouselSource(pool),
+    prepare:(scope,contentVersionId,project)=>carouselStore.bootstrap(scope.accountId,scope.brandId,scope.campaignId,
+      scope.assetId,"kairo-brand",{contentVersionId,project})}); }
+  catch { app.log.warn({event:"verified_carousel_source_configuration_invalid"},"Verified carousel source disabled"); return undefined; }
+})();
+registerCarouselStudioRoutes(app,{coreStore,identityVerifier,store:carouselStore,verifiedSource:verifiedCarouselSource,
+  ...privateCarouselImportRoutes,...(carouselRenderer?{renderer:carouselRenderer}:{}),...(homeMediaService?{requirePhoto:(accountId,brandId,id)=>homeMediaService.requireCarouselPhoto(accountId,brandId,id)}:{})});
 registerConceptMockupAssetRoutes(app,{store:coreStore,identityVerifier,service:conceptMockupAssets});
 registerSimplePublishFlowRoutes(app,{coreStore,identityVerifier,service:new SimplePublishFlowService(new PgSimplePublishFlowRepository(pool,carouselSigner))});
 registerExternalInstagramPostRoutes(app,{pool,coreStore,identityVerifier});
@@ -301,9 +330,21 @@ let evidenceTimer:NodeJS.Timeout|undefined;
 let evidenceTickRunning=false;
 let evidenceTerminal=false;
 let simpleCreationTimer:NodeJS.Timeout|undefined;
+let weeklyBriefTimer:NodeJS.Timeout|undefined;
+let processingWeeklyBrief=false;
 
 try {
   await app.listen({ port, host });
+  if(weeklyBriefs){
+    weeklyBriefTimer=setInterval(async ()=>{
+      if(processingWeeklyBrief)return;
+      processingWeeklyBrief=true;
+      try { await weeklyBriefs.runOnce(); }
+      catch(error){ app.log.error({err:error}, "Weekly Instagram preparation failed"); }
+      finally { processingWeeklyBrief=false; }
+    },5_000);
+    weeklyBriefTimer.unref();
+  }
   if(simpleCreationService){void collectSimpleCreationTick();simpleCreationTimer=setInterval(()=>void collectSimpleCreationTick(),5_000);simpleCreationTimer.unref();}
   if(instagramMetricRunner){
     void collectMetricTick();
@@ -419,6 +460,7 @@ function stopEvidenceTimer(){if(evidenceTimer){clearInterval(evidenceTimer);evid
 
 async function shutdown(): Promise<void> {
   if(metricTimer)clearInterval(metricTimer);
+  if(weeklyBriefTimer)clearInterval(weeklyBriefTimer);
   if(simpleCreationTimer)clearInterval(simpleCreationTimer);
   stopEvidenceTimer();
   await app.close();

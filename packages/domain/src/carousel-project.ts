@@ -68,6 +68,12 @@ export function validateCarouselProject(input: CarouselProject): CarouselProject
   };
 }
 
+/** Match copy exactly after the same case and whitespace normalization used for rendering. */
+export function sameCarouselCopy(a: string, b: string): boolean {
+  const clean = (copy: string) => copy.trim().toLowerCase().replace(/\s+/gu, " ");
+  return clean(a) === clean(b);
+}
+
 export function compileCarouselProject(input: CarouselProject): CarouselPlan {
   const project = validateCarouselProject(input);
   return validateCarouselPlan({

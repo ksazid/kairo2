@@ -14,6 +14,7 @@ test("Account menu shows the session identity and dismisses on Escape", async ({
   const trigger = page.getByRole("button", { name, exact: true });
   const menu = page.getByRole("menu", { name: "User menu" });
   await expect(trigger).toContainText("Kairo E2E");
+  await expect(trigger).toBeEnabled();
   await trigger.press("Enter");
   await expect(menu).toBeVisible();
   await page.keyboard.press("Escape");

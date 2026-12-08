@@ -26,6 +26,7 @@ export type ApprovedCarouselReviewCopy = {
   coverHook: string;
   cta: string;
   slides: Array<{ headline: string; body: string }>;
+  exactImport?: {renderVersionId:string;mediaFingerprint:string};
 };
 
 export interface ReviewRepository {
@@ -103,7 +104,7 @@ export class ReviewService {
     const research = bundle?.research;
     if (research) truth.findings = explainClaimFindings(truth.findings, research);
     const editorial = bundle ? readEditorialBriefFromPremise(bundle.idea.premise) : undefined;
-    if (editorial && research) truth.editorialClaims = reviewClaimProvenance(version.supportingClaimIds, research);
+    if (research && (editorial || research.runtimeProvenance?.runtime === "verified-carousel-source-v1")) truth.editorialClaims = reviewClaimProvenance(version.supportingClaimIds, research);
     const requestedAt = this.now().toISOString();
     if (!truth.passed) {
       return this.reviews.saveReview(accountId, {

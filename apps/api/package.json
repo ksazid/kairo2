@@ -9,7 +9,7 @@
     "build": "node ../../node_modules/rolldown/bin/cli.mjs src/server.ts --file dist/server.js --platform node --format esm --sourcemap --external fastify,jose,pg,sharp && node ../../node_modules/rolldown/bin/cli.mjs src/publishing-worker-server.ts --file dist/publishing-worker-server.js --platform node --format esm --sourcemap --external pg && node ../../node_modules/rolldown/bin/cli.mjs src/marketing-shadow-quality-evaluation-worker.ts --file dist/marketing-shadow-quality-evaluation-worker.js --platform node --format esm --sourcemap --external pg",
     "start": "node dist/server.js",
     "start:publisher": "node dist/publishing-worker-server.js",
-    "test:postgres-migrated": "vitest run --no-file-parallelism src/vs03-postgres-discovery.integration.test.ts src/vs05-postgres-campaign.integration.test.ts src/vs07-postgres-publishing.integration.test.ts src/vs15-postgres-instagram-publishing.integration.test.ts src/publishing-worker-instagram-e2e.integration.test.ts"
+    "test:postgres-migrated": "vitest run --no-file-parallelism src/vs03-postgres-discovery.integration.test.ts src/vs05-postgres-campaign.integration.test.ts src/vs07-postgres-publishing.integration.test.ts src/vs15-postgres-instagram-publishing.integration.test.ts src/publishing-worker-instagram-e2e.integration.test.ts src/weekly-instagram-batch.integration.test.ts src/simple-creation-legacy-schema.integration.test.ts src/verified-carousel-source.integration.test.ts src/carousel-import-studio.integration.test.ts"
   },
   "dependencies": {
     "@kairo/contracts": "0.1.0",

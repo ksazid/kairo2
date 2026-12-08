@@ -28,6 +28,7 @@ describe("PgSimplePublishFlowRepository", () => {
             rows: [
               {
                 id: "render-v3",
+                status: "ready",
                 storage_provider: "objects",
                 quality_report: { findings: [], blockingErrorCount: 0 },
               },
