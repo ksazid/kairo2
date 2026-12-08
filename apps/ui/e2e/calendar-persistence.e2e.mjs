@@ -233,3 +233,45 @@ test("cancelled activity reopens the existing command on the first click after r
     { id: "command-ai", status: "cancelled", scheduledFor: firstDate + "T12:30:00.000Z" },
   ]);
 });
+
+test("List view shows all scheduled content without inactive period controls", async ({ page, request }) => {
+  await approveFixture(request);
+  await page.clock.setFixedTime(new Date("2026-12-15T10:00:00Z"));
+  await page.goto("/calendar?brand=brand-1");
+  await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
+  await page.getByRole("button", { name: new RegExp(topic) }).click();
+  const drawer = page.getByRole("dialog");
+  await drawer.getByLabel("Date", { exact: true }).fill("2099-12-10");
+  await drawer.getByRole("button", { name: "Save schedule" }).click();
+  await expect(page.getByText("Schedule saved.", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const view = page.getByRole("group", { name: "Calendar view" });
+  const controls = page.getByRole("region", { name: "Calendar controls" });
+  await view.getByRole("button", { name: "List", exact: true }).press("Enter");
+  const list = page.getByTestId("calendar-list-view");
+  await expect(list.getByText(topic, { exact: true })).toBeVisible();
+  for (const name of ["Previous period", "Next period", "Today"]) {
+    await expect(controls.getByRole("button", { name, exact: true })).toHaveCount(0);
+  }
+  await expect(controls.getByText("All scheduled dates", { exact: true })).toBeVisible();
+  if (process.env.KAIRO_AUDIT_PREVIEWS) {
+    await controls.screenshot({ path: process.env.KAIRO_AUDIT_PREVIEWS + "/calendar-list-phone.png" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await controls.screenshot({ path: process.env.KAIRO_AUDIT_PREVIEWS + "/calendar-list-desktop.png" });
+  }
+  await page.reload();
+  await expect(view.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(list.getByText(topic, { exact: true })).toBeVisible();
+  await view.getByRole("button", { name: "Month", exact: true }).click();
+  await expect(page.getByText("December 2026", { exact: true })).toBeVisible();
+  await controls.getByRole("button", { name: "Next period" }).press("Enter");
+  await expect(page.getByText("January 2027", { exact: true })).toBeVisible();
+  await controls.getByRole("button", { name: "Previous period" }).press("Enter");
+  await expect(page.getByText("December 2026", { exact: true })).toBeVisible();
+  await controls.getByRole("button", { name: "Previous period" }).press("Enter");
+  await controls.getByRole("button", { name: "Today", exact: true }).press("Enter");
+  await expect(page.getByText("December 2026", { exact: true })).toBeVisible();
+  expect(await (await request.get(stub + "/calendar")).json()).toMatchObject([
+    { id: "command-ai", status: "scheduled", scheduledFor: "2099-12-10T10:00:00.000Z" }
+  ]);
+});
