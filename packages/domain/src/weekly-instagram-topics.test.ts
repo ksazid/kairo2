@@ -53,6 +53,35 @@ describe("weekly Instagram topic selection", () => {
     },
   );
 
+  it("replays the same saved public signals despite duplicates, a failed source and reordered records", () => {
+    const tyres = opportunity("tyre-checks", "Check your tyres before a ride", .9);
+    tyres.evidenceSources![0]!.sourceUrl =
+      "https://tires.bridgestone.com/en-us/learn/motorcycle/tire-maintenance/motorcycle-tire-safety-and-maintenance-manual";
+    const light = opportunity("photo-light", "Use side light at a photo stop", .9);
+    light.evidenceSources![0]!.sourceUrl =
+      "https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/using-shadows-and-light-in-your-photographs";
+    const duplicate = opportunity("duplicate-light", "  Use side light at a photo stop! ", .85);
+    duplicate.evidenceSources![0]!.sourceUrl = light.evidenceSources![0]!.sourceUrl;
+    const missing = opportunity("missing", "Old ride event without evidence", 1);
+    missing.evidenceSources = [];
+    const old = opportunity("older-run", "Historical recommendation", 1, "old-run");
+    const saved = [missing, tyres, duplicate, old, light];
+    const orders = [saved, [...saved].reverse(), [...saved.slice(2), ...saved.slice(0, 2)]];
+    const results = orders.map(rows => selectWeeklyInstagramTopics(RUN, JSON.parse(JSON.stringify(rows)), NOW));
+    expect(results[0]).toMatchObject({
+      state: "topics-selected", degradedSourceCount: 1,
+      topics: [
+        { opportunityId: "photo-light", sources: [{ id: "signal-photo-light", sourceUrl: light.evidenceSources![0]!.sourceUrl }] },
+        { opportunityId: "tyre-checks", sources: [{ id: "signal-tyre-checks", sourceUrl: tyres.evidenceSources![0]!.sourceUrl }] },
+      ],
+    });
+    expect(results[1]).toEqual(results[0]);
+    expect(results[2]).toEqual(results[0]);
+    expect(selectWeeklyInstagramTopics(RUN, [light, duplicate, missing, old], NOW)).toMatchObject({
+      state: "partial-selection", topics: [{ opportunityId: "photo-light" }],
+    });
+  });
+
   it("does not present a successful but empty run as freshly researched topics", () => {
     expect(selectWeeklyInstagramTopics({ ...RUN, opportunityCount: 0 }, [photo()], NOW))
       .toMatchObject({ state: "no-eligible-topics", topics: [] });
