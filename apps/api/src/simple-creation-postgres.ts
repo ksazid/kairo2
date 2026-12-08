@@ -8,7 +8,15 @@ export class PgSimpleCreationStore implements SimpleCreationStore{
  readonly homeMedia:PgHomeMediaRepository;
  constructor(private pool:Pool){this.homeMedia=new PgHomeMediaRepository(pool);}
  async create(v:SimpleCreationRequest){
-  const inserted = await this.pool.query(`insert into simple_creation_requests(id,account_id,workspace_id,brand_id,goal,input_text,source,content_preference,presenter_id,media_asset_ids,status,idea_id,created_at,updated_at,planned_asset_count,request_fingerprint,weekly_instagram) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$13,$14,$15,$16) on conflict(id) do nothing`,[v.id,v.accountId,v.workspaceId,v.brandId,v.goal,v.input??null,v.source??null,v.contentPreference,v.presenterId??null,JSON.stringify(v.mediaAssetIds??[]),v.status,v.ideaId??null,v.createdAt,v.plannedAssetCount??null,v.requestFingerprint??null,v.weeklyInstagram??false]);
+  // An ordinary draft must not depend on the optional weekly-pilot rollout.
+  // Weekly requests still explicitly require the migrated column and never fall back.
+  const weekly = v.weeklyInstagram === true;
+  const inserted = await this.pool.query(
+    `insert into simple_creation_requests(id,account_id,workspace_id,brand_id,goal,input_text,source,content_preference,presenter_id,media_asset_ids,status,idea_id,created_at,updated_at,planned_asset_count,request_fingerprint${weekly ? ",weekly_instagram" : ""})
+      values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$13,$14,$15${weekly ? ",true" : ""}) on conflict(id) do nothing`,
+    [v.id,v.accountId,v.workspaceId,v.brandId,v.goal,v.input??null,v.source??null,v.contentPreference,v.presenterId??null,
+      JSON.stringify(v.mediaAssetIds??[]),v.status,v.ideaId??null,v.createdAt,v.plannedAssetCount??null,v.requestFingerprint??null],
+  );
   if(inserted.rowCount)return v;
   const existing=await this.get(v.accountId,v.brandId,v.id);
   if(!existing)throw new ConcurrencyConflictError("Creation could not be matched to this Brand");
