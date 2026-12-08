@@ -17,7 +17,7 @@ async function fixture(){
  const descriptor={accountId:"account",bucket:storage.bucket,verifiedAt:new Date(now).toISOString(),
    manifestBase64:manifest.toString("base64")};
  const studio={getPrivateImportBinding:vi.fn().mockResolvedValue({...draft,caption,destinationRef:"instagram",slideIds:["first","second"]}),
-  getPendingImportedSlide:vi.fn(),savePendingImportedVersion:vi.fn().mockResolvedValue({id:"saved"})};
+  getPendingImportedSlide:vi.fn(),saveReviewedImportedVersion:vi.fn(),savePendingImportedVersion:vi.fn().mockResolvedValue({id:"saved"})};
  const fetcher=vi.fn<typeof fetch>();
  return {descriptor,slides,studio,fetcher,manifestPin:hash(manifest)};
 }

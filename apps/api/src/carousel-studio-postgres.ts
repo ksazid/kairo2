@@ -7,6 +7,8 @@ export interface CarouselProjectInput{contentVersionId:string;project:CarouselPr
 export interface RenderedSlideInput{slideId:string;position:number;objectKey:string;sha256:string;mimeType:"image/png"|"image/jpeg"|"image/webp";width:number;height:number;sizeBytes:number}
 export interface RenderedThumbnailInput{objectKey:string;sha256:string;mimeType:"image/png";width:number;height:number;sizeBytes:number}
 export interface RenderedVersionInput{id?:string;version:number;projectRevision:number;storageProvider:string;manifestObjectKey:string;manifestSha256:string;thumbnail?:RenderedThumbnailInput;qualityReport:{findings:unknown[];blockingErrorCount:number};status:"rendering"|"ready"|"failed";failureReason?:string;slides:RenderedSlideInput[]}
+type ImportBinding={contentVersionId:string;channelAccountId:string;captionSha256:string;destinationRef:string;reviewedProjectSha256?:string};
+export const carouselImportProjectSha256=(project:CarouselProject)=>createHash("sha256").update(JSON.stringify(validateCarouselProject(project))).digest("hex");
 export interface TemporaryObjectSigner{sign(input:{storageProvider:string;objectKey:string;expiresInSeconds:number}):Promise<string>}
 
 export class PgCarouselStudioStore{
@@ -191,7 +193,17 @@ export class PgCarouselStudioStore{
   }
   return this.persistRenderedVersion(accountId,brandId,projectId,input,expected);
  }
- private async persistRenderedVersion(accountId:string,brandId:string,projectId:string,input:RenderedVersionInput,importBinding?:{contentVersionId:string;channelAccountId:string;captionSha256:string;destinationRef:string}){
+ async saveReviewedImportedVersion(accountId:string,brandId:string,projectId:string,input:RenderedVersionInput,
+   binding:ImportBinding & {reviewedProjectSha256:string}){
+  if(!input.id || !/^carousel-import-[a-f0-9]{64}$/.test(input.id) || input.status!=="rendering" ||
+    !/^[a-f0-9]{64}$/.test(binding.reviewedProjectSha256) || input.slides.some(slide=>slide.mimeType!=="image/jpeg")) {
+   throw new DomainValidationError("Invalid reviewed carousel import");
+  }
+  // Ready for Kairo review only: neither an app approval nor a publish command.
+  return this.persistRenderedVersion(accountId,brandId,projectId,{...input,status:"ready",
+   qualityReport:{findings:[{severity:"advisory",message:"Exact artwork visually reviewed. Imported JPEG integrity and dimensions verified; renderer measurements do not apply."}],blockingErrorCount:0}},binding);
+ }
+ private async persistRenderedVersion(accountId:string,brandId:string,projectId:string,input:RenderedVersionInput,importBinding?:ImportBinding){
   const client=await this.pool.connect();
   try{
    const workspaceId=await scope(client,accountId,brandId);
@@ -216,16 +228,39 @@ export class PgCarouselStudioStore{
      const destination=await client.query(`select 1 from channel_accounts where workspace_id=$1 and brand_id=$2 and id=$3
        and channel='instagram' and status='connected' and capabilities ? 'publish-carousel' and account_ref=$4 for share`,[workspaceId,brandId,importBinding.channelAccountId,importBinding.destinationRef]);
      if(destination.rowCount!==1)throw new DomainValidationError("Instagram carousel destination is no longer connected");
+     if(input.status==="ready"){
+      const source=await this.readRenderSource(accountId,brandId,projectId,client,workspaceId);
+      if(!importBinding.reviewedProjectSha256 ||
+         createHash("sha256").update(source.project.caption,"utf8").digest("hex")!==importBinding.captionSha256 ||
+         carouselImportProjectSha256(source.project)!==importBinding.reviewedProjectSha256) {
+       throw new DomainValidationError("Reviewed carousel copy does not match the current project");
+      }
+     }
     }
     const expected=(await client.query(`select id,position from carousel_project_slides where project_id=$1 order by position`,[projectId])).rows;if(input.slides.length!==expected.length||expected.some(row=>!input.slides.some(slide=>slide.slideId===row.id&&slide.position===Number(row.position))))throw new DomainValidationError("Rendered version must contain every project slide exactly once");if(input.status==="ready"&&input.slides.some(slide=>slide.width!==1080||slide.height!==1350))throw new DomainValidationError("Ready Carousel slides must be 1080x1350");if(input.status==="ready"&&!input.thumbnail)throw new DomainValidationError("Ready Carousel version requires a deterministic thumbnail");const thumbnail=input.thumbnail?validatedThumbnail(input.thumbnail):undefined,quality=qualityReport(input.qualityReport),mediaFingerprint=fingerprint(input.slides,thumbnail),id=input.id??`carousel-render-${this.id()}`,now=this.now().toISOString();
+    const persistedQuality=importBinding?.reviewedProjectSha256 && input.status==="ready"
+      ? {...quality,exactImport:{destinationRef:importBinding.destinationRef,channelAccountId:importBinding.channelAccountId,
+                                 projectSha256:importBinding.reviewedProjectSha256}}
+      : quality;
     let version=input.version;
     if(importBinding){
      const existing=(await client.query(`select * from carousel_rendered_asset_versions where workspace_id=$1 and brand_id=$2 and project_id=$3 and id=$4`,[workspaceId,brandId,projectId,id])).rows[0];
      if(existing){
-      if(existing.status!=="rendering" || Number(existing.project_revision)!==input.projectRevision ||
+      if(!["rendering",input.status].includes(existing.status) || Number(existing.project_revision)!==input.projectRevision ||
          existing.media_fingerprint!==mediaFingerprint || existing.manifest_sha256!==input.manifestSha256 ||
          existing.manifest_object_key!==input.manifestObjectKey || existing.storage_provider!==input.storageProvider) {
        throw new DomainValidationError("Existing import does not match the same pending version");
+      }
+      if(input.status==="ready"){
+       if(existing.status==="rendering"){
+        await client.query(`update carousel_rendered_asset_versions set status='ready',quality_report=$2::jsonb,
+          ready_at=$3,failure_reason=null where id=$1 and status='rendering'`,[id,JSON.stringify(persistedQuality),now]);
+       }else{
+        const saved=existing.quality_report?.exactImport;
+        if(!saved || saved.destinationRef!==importBinding.destinationRef ||
+           saved.channelAccountId!==importBinding.channelAccountId || saved.projectSha256!==importBinding.reviewedProjectSha256)
+         throw new DomainValidationError("Existing import review does not match");
+       }
       }
       await client.query("commit");
       return {id,version:Number(existing.version),status:input.status,qualityReport:quality,mediaFingerprint,...(thumbnail?{thumbnail}:{})};
@@ -233,7 +268,7 @@ export class PgCarouselStudioStore{
      const next=await client.query(`select coalesce(max(version),0)+1 as next from carousel_rendered_asset_versions where project_id=$1`,[projectId]);
      version=Number(next.rows[0].next);
     }
-    await client.query(`insert into carousel_rendered_asset_versions(id,workspace_id,brand_id,project_id,version,project_revision,storage_provider,manifest_object_key,manifest_sha256,thumbnail_object_key,thumbnail_sha256,thumbnail_mime_type,thumbnail_width,thumbnail_height,thumbnail_size_bytes,media_fingerprint,quality_report,status,failure_reason,created_at,ready_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21)`,[id,workspaceId,brandId,projectId,version,input.projectRevision,required(input.storageProvider,"storageProvider",100),required(input.manifestObjectKey,"manifestObjectKey",1000),sha(input.manifestSha256),thumbnail?.objectKey??null,thumbnail?.sha256??null,thumbnail?.mimeType??null,thumbnail?.width??null,thumbnail?.height??null,thumbnail?.sizeBytes??null,mediaFingerprint,JSON.stringify(quality),input.status,input.failureReason??null,now,input.status==="ready"?now:null]);for(const slide of input.slides)await client.query(`insert into carousel_rendered_slide_assets(rendered_version_id,slide_id,position,object_key,sha256,mime_type,width,height,size_bytes) values($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[id,slide.slideId,slide.position,required(slide.objectKey,"objectKey",1000),sha(slide.sha256),slide.mimeType,slide.width,slide.height,slide.sizeBytes]);
+    await client.query(`insert into carousel_rendered_asset_versions(id,workspace_id,brand_id,project_id,version,project_revision,storage_provider,manifest_object_key,manifest_sha256,thumbnail_object_key,thumbnail_sha256,thumbnail_mime_type,thumbnail_width,thumbnail_height,thumbnail_size_bytes,media_fingerprint,quality_report,status,failure_reason,created_at,ready_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21)`,[id,workspaceId,brandId,projectId,version,input.projectRevision,required(input.storageProvider,"storageProvider",100),required(input.manifestObjectKey,"manifestObjectKey",1000),sha(input.manifestSha256),thumbnail?.objectKey??null,thumbnail?.sha256??null,thumbnail?.mimeType??null,thumbnail?.width??null,thumbnail?.height??null,thumbnail?.sizeBytes??null,mediaFingerprint,JSON.stringify(persistedQuality),input.status,input.failureReason??null,now,input.status==="ready"?now:null]);for(const slide of input.slides)await client.query(`insert into carousel_rendered_slide_assets(rendered_version_id,slide_id,position,object_key,sha256,mime_type,width,height,size_bytes) values($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[id,slide.slideId,slide.position,required(slide.objectKey,"objectKey",1000),sha(slide.sha256),slide.mimeType,slide.width,slide.height,slide.sizeBytes]);
     await client.query("commit");
     return{id,version,status:input.status,qualityReport:quality,mediaFingerprint,...(thumbnail?{thumbnail}: {})}
    }catch(error){await rollback(client);throw error}

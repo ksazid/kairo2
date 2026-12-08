@@ -5,7 +5,7 @@ import type { PgCarouselStudioStore } from "./carousel-studio-postgres";
 
 type Scope = Parameters<CarouselImportStagingPorts["resolve"]>[0];
 export type TrustedCarouselImportManifest = NonNullable<Awaited<ReturnType<CarouselImportStagingPorts["resolve"]>>>["trusted"]
-  & Readonly<{ captionSha256:string; destinationRef:string }>;
+  & Readonly<{ captionSha256:string; destinationRef:string; reviewedProjectSha256?:string }>;
 type Slides = Parameters<typeof stageExactCarouselImport>[2];
 type Writes = ReturnType<typeof buildPrivateCarouselVersion> extends Promise<infer T>
   ? T extends { objects: infer O } ? O : never : never;
@@ -13,7 +13,7 @@ type Writes = ReturnType<typeof buildPrivateCarouselVersion> extends Promise<inf
 /** Internal/private only. The trusted manifest loader and the bounded private writer are server dependencies. */
 export class PrivateCarouselImportService {
   constructor(
-    private readonly studio: Pick<PgCarouselStudioStore,"getPrivateImportBinding"|"savePendingImportedVersion">,
+    private readonly studio: Pick<PgCarouselStudioStore,"getPrivateImportBinding"|"savePendingImportedVersion"|"saveReviewedImportedVersion">,
     private readonly loadTrustedManifest: (scope:Scope) => Promise<TrustedCarouselImportManifest|null>,
     private readonly writer: { provider:string; ensurePrivateBatch(scope:Scope,objects:Writes):Promise<void> },
   ) {}
@@ -39,8 +39,12 @@ export class PrivateCarouselImportService {
         if(!verified) throw new Error("Missing verified carousel manifest.");
         const {captionSha256,destinationRef}=verified;
         await this.writer.ensurePrivateBatch(requested,objects);
-        return this.studio.savePendingImportedVersion(requested.accountId,requested.brandId,requested.projectId,record,
-          {contentVersionId:bundle.draft.contentVersionId,channelAccountId:bundle.draft.channelAccountId,captionSha256,destinationRef});
+        const binding={contentVersionId:bundle.draft.contentVersionId,channelAccountId:bundle.draft.channelAccountId,captionSha256,destinationRef};
+        if(verified.reviewedProjectSha256) {
+          return this.studio.saveReviewedImportedVersion(requested.accountId,requested.brandId,requested.projectId,record,
+            {...binding,reviewedProjectSha256:verified.reviewedProjectSha256});
+        }
+        return this.studio.savePendingImportedVersion(requested.accountId,requested.brandId,requested.projectId,record,binding);
       },
     },scope,slides);
   }

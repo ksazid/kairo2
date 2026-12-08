@@ -6,7 +6,9 @@ import { readPrivateImportedSlide } from "./carousel-import-review";
 import { PrivateCarouselImportService } from "./carousel-import-service";
 import { carouselImportBundleId } from "./carousel-import-staging";
 import { createPrivateCarouselStorage } from "./carousel-import-storage";
-import { PgCarouselStudioStore } from "./carousel-studio-postgres";
+import { PgPublishingRepository } from "./publishing-postgres-store";
+import { PgSimplePublishFlowRepository } from "./simple-publish-flow-postgres";
+import { carouselImportProjectSha256, PgCarouselStudioStore } from "./carousel-studio-postgres";
 import { PgKairoRepository } from "./postgres-store";
 import { isolatedTestPostgres } from "./testing/isolated-postgres";
 
@@ -19,7 +21,7 @@ suite("exact carousel render record on the actual migrated Kairo database", () =
   beforeAll(setup,30_000);
   afterAll(cleanup);
 
-  it("uses the current studio schema, reloads exact ordered hashes, and cannot approve a pending import", async () => {
+  it("keeps pending imports private and moves only exact reviewed media into normal approval", async () => {
     const core = new PgKairoRepository(pool);
     const user = await core.resolveAccount({provider:"fixture",subject:"exact-import-owner"});
     const other = await core.resolveAccount({provider:"fixture",subject:"exact-import-other"});
@@ -103,11 +105,36 @@ suite("exact carousel render record on the actual migrated Kairo database", () =
     await expect(readPrivateImportedSlide(studio,reader,{...preview,accountId:other.id})).rejects.toThrow("Brand not found");
     await expect(readPrivateImportedSlide(studio,{provider:"fixture",async readBounded(){return Buffer.alloc(image.bytes.length)}},preview))
       .rejects.toThrow("Private carousel slide not found");
+    const previewSigner={sign:async()=>{throw new Error("Pending render must not receive shareable preview URLs")}};
+    const pendingFlow=await new PgSimplePublishFlowRepository(pool,previewSigner).read(user.id,brandId,"a");
+    expect(pendingFlow?.media).toMatchObject({approved:false,qualityStatus:"blocked",previewUrls:[]});
+
+    const reviewed=(projectSha256:string)=>{
+      const bytes=Buffer.from(JSON.stringify({...JSON.parse(manifestBytes.toString("utf8")),
+        visualReview:{method:"human-exact-artwork",projectSha256}}));
+      return new PrivateCarouselImportService(studio,async()=>readPinnedCarouselManifest(bytes,hash(bytes)),exactStorage);
+    };
+    await expect(reviewed("a".repeat(64)).stage(scope,slides)).rejects.toThrow("Reviewed carousel copy does not match");
+    const approvedImport=reviewed(carouselImportProjectSha256(source.project));
+    const [ready,again]=await Promise.all([approvedImport.stage(scope,slides),approvedImport.stage(scope,slides)]);
+    expect(again).toEqual(ready);
+    expect(ready.id).toBe(receipt.id);
+    expect((await new PgCarouselStudioStore(pool).getReview(user.id,brandId,"c","a")).status).toBe("ready");
+    expect((await pool.query("select count(*)::int as n from carousel_rendered_asset_versions")).rows[0].n).toBe(1);
+    const publishing=new PgPublishingRepository(pool);
+    await expect(publishing.saveCommand(user.id,{
+      brandId,channel:"instagram",channelAccountId:"test-destination",accountRef:"different",approvedAssetVersionId:ready.id,
+    } as Parameters<typeof publishing.saveCommand>[1])).rejects.toThrow("reviewed Instagram destination");
+
     await pool.query("update channel_accounts set status='disabled' where id='test-destination'");
     await expect(save()).rejects.toThrow("No matching carousel draft");
     expect(objects.size).toBe(4);
     for (const table of ["carousel_rendered_approvals","content_approvals","publish_commands"]) {
       expect((await pool.query(`select count(*)::int as count from ${table}`)).rows[0].count).toBe(0);
     }
+    await pool.query("update channel_accounts set status='connected' where id='test-destination'");
+    const lock=await studio.approve(user.id,brandId,"c","a",source.revision,ready.id);
+    expect(lock).toMatchObject({locked:true,renderVersionId:ready.id});
+    expect((await pool.query("select count(*)::int as n from publish_commands")).rows[0].n).toBe(0);
   });
 });

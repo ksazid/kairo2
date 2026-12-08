@@ -28,7 +28,10 @@ export class PgApprovedMediaDelivery implements ApprovedMediaDeliveryPort {
           join carousel_projects p
             on p.id=v.project_id and p.workspace_id=v.workspace_id and p.brand_id=v.brand_id
             and p.campaign_id=c.campaign_id and p.content_asset_id=c.asset_id and p.content_version_id=c.version_id
-          where c.id=$1 and c.approved_asset_version_id=$2 and c.approved_media_fingerprint=$3 and v.status='ready'`,
+          where c.id=$1 and c.approved_asset_version_id=$2 and c.approved_media_fingerprint=$3 and v.status='ready'
+          and (v.id not like 'carousel-import-%' or
+            (c.channel='instagram' and v.quality_report#>>'{exactImport,destinationRef}'=c.account_ref
+             and v.quality_report#>>'{exactImport,channelAccountId}'=c.channel_account_id))`,
         [input.commandId, input.approvedAssetVersionId, input.approvedMediaFingerprint],
       )).rows[0];
       if (!version) return { failureCode: "approved-media-unavailable" as const };

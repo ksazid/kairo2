@@ -24,6 +24,12 @@ export function readPinnedCarouselManifest(input:Buffer,pin:string):TrustedCarou
   if(!isText(workspaceId) || !isText(brandId) || !isText(projectId) ||
       !isText(contentVersionId) || !isText(channelAccountId) || typeof projectRevision!=="number" ||
       !Number.isSafeInteger(projectRevision) || projectRevision<1) throw invalid();
+  // The trusted operator attests the exact images and their matching Studio
+  // transcription were visually reviewed. Absence preserves pending-only imports.
+  const visualReview = decoded.visualReview;
+  if (visualReview !== undefined &&
+      (!isRecord(visualReview) || visualReview.method !== "human-exact-artwork" ||
+       !isHash(visualReview.projectSha256))) throw invalid();
   const slides: {slideId:string;sha256:string}[]=[];
   const seen=new Set<string>();
   for(const entry of decoded.slides) {
@@ -34,5 +40,7 @@ export function readPinnedCarouselManifest(input:Buffer,pin:string):TrustedCarou
   return {
     draft:{workspaceId,brandId,projectId,projectRevision,contentVersionId,channelAccountId},
     captionSha256:decoded.captionSha256,destinationRef:decoded.destinationRef,slides,
+    ...(isRecord(visualReview) && isHash(visualReview.projectSha256)
+      ? {reviewedProjectSha256:visualReview.projectSha256} : {}),
   };
 }

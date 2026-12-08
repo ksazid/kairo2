@@ -7,7 +7,7 @@ import { createPrivateCarouselStorage } from "./carousel-import-storage";
 import type { PgCarouselStudioStore } from "./carousel-studio-postgres";
 import type { S3PrivateObjectStorageConfig } from "./private-object-storage";
 
-type Studio=Pick<PgCarouselStudioStore,"getPrivateImportBinding"|"savePendingImportedVersion"|"getPendingImportedSlide">;
+type Studio=Pick<PgCarouselStudioStore,"getPrivateImportBinding"|"savePendingImportedVersion"|"saveReviewedImportedVersion"|"getPendingImportedSlide">;
 const invalid=()=>new Error("Invalid private R2 carousel registration.");
 const maxAttestationAge=15*60*1000;
 const acceptableAccountId=(s:unknown):s is string=>typeof s==="string"&&/^[a-zA-Z0-9._:-]{1,200}$/.test(s);
