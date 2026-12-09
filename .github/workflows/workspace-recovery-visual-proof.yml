@@ -1,0 +1,30 @@
+name: Workspace recovery visual proof
+on:
+  push:
+    branches: [qa/workspace-recovery-visual-proof]
+    paths: [".github/workflows/workspace-recovery-visual-proof.yml"]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-save --package-lock=false @playwright/test@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - name: Verify the real fallback UI using isolated session timeouts
+        run: |
+          export KAIRO_AUDIT_PREVIEWS="$RUNNER_TEMP/workspace-previews"
+          mkdir -p "$KAIRO_AUDIT_PREVIEWS"
+          npm run e2e:kairo -- workspace-recovery.e2e.mjs --grep "session timeout gets"
+          for image in workspace-checking-1360 workspace-checking-390 workspace-manual-390; do
+            file="$KAIRO_AUDIT_PREVIEWS/$image.png"
+            test -s "$file"
+            sha256sum "$file"
+            base64 -w 480 "$file" | sed "s/^/SCREENSHOT $image /"
+          done
