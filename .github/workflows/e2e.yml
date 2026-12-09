@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/e2e.yml
       - apps/ui/e2e/brand-kit.e2e.mjs
+      - apps/ui/e2e/stub-api.mjs
 
 permissions:
   contents: read
