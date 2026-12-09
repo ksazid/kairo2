@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { contentFallback } from "./content";
-import { createFromInsightHref, filterInsightContent, insightMetrics, insightSeries } from "./insights";
+import { createFromInsightHref, filterInsightContent, insightMetrics, insightSeries, readInsightIdeaReference } from "./insights";
 
 describe("Kairo UI v2 Insights behavior", () => {
   it("scales metrics by range and channel", () => {
@@ -19,7 +19,15 @@ describe("Kairo UI v2 Insights behavior", () => {
   });
 
   it("preserves the Brand in create-from-insight routes", () => {
-    expect(createFromInsightHref("brand/one")).toContain("brand=brand%2Fone");
+    const href = createFromInsightHref("brand/one", { campaignId: "campaign-1", assetId: "asset-1", versionId: "version-1" });
+    expect(href).toContain("brand=brand%2Fone");
+    expect(href).toContain("insightVersion=version-1");
+    expect(href).toContain("#create-your-idea");
+    expect(href).not.toContain("title=");
+    expect(href).not.toContain("Malta");
+    expect(readInsightIdeaReference({ insightCampaign: "campaign-1", insightAsset: "asset-1", insightVersion: "version-1" }))
+      .toEqual({ campaignId: "campaign-1", assetId: "asset-1", versionId: "version-1" });
+    expect(readInsightIdeaReference({ insightCampaign: "../campaign", insightAsset: "asset-1", insightVersion: "version-1" })).toBeUndefined();
   });
 });
 
