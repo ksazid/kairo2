@@ -362,6 +362,7 @@ test("Calendar draft picker keeps the selected draft private and View all drafts
 });
 
 test("Calendar full preview opens the exact private draft without saving drawer edits", async ({ page, request }) => {
+  await approveFixture(request);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/calendar?brand=brand-1");
   await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
@@ -370,7 +371,7 @@ test("Calendar full preview opens the exact private draft without saving drawer 
   await expect(drawer.getByRole("heading", { name: topic, exact: true })).toBeVisible();
   await drawer.getByLabel("Date", { exact: true }).fill(firstDate);
   await drawer.getByLabel("Time", { exact: true }).fill("12:30");
-  await expect(drawer.getByRole("button", { name: "Save schedule" })).toBeDisabled();
+  await expect(drawer.getByRole("button", { name: "Save schedule" })).toBeEnabled();
   await drawer.getByRole("link", { name: "Open full preview", exact: true }).press("Enter");
   await expect(page).toHaveURL(app + "/content/campaign-ai/asset-ai?brand=brand-1");
   await expect(page.getByRole("textbox", { name: "Content caption" })).toBeVisible();
