@@ -440,9 +440,10 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
   if (path === "/__e2e/media-draft" && req.method === "POST") {
+    const input = await body(req);
     creationStarted = true;
     mediaDraft = true;
-    versions = [{ ...version, libraryAssetRefs: [] }];
+    versions = [{ ...version, libraryAssetRefs: input?.withImage === true ? version.libraryAssetRefs : [] }];
     return send(res, 200, { ok: true });
   }
   if (path === "/__e2e/editor-state" && req.method === "GET") return send(res, 200, { version: latestVersion(), review, approval });
