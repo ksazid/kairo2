@@ -32,7 +32,9 @@
     "runtime:build": "npm run build --workspaces --if-present",
     "runtime:verify": "npm run runtime:typecheck && npm run runtime:test && npm run runtime:build",
     "agent:benchmark": "node scripts/agent-efficiency-benchmark.mjs",
-    "agent:route": "node scripts/agent-route.mjs"
+    "agent:route": "node scripts/agent-route.mjs",
+    "skills:validate": "node scripts/wondel-skill-evaluation.mjs",
+    "pilot:readiness": "node scripts/wondel-pilot-readiness.mjs"
   },
   "devDependencies": {
     "@types/node": "26.1.2",

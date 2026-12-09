@@ -30,6 +30,10 @@ Ratings (1–5): Brand fit 25%; evidence accuracy 25%; clarity 15%; editability 
 
 Proposed directional improvement thresholds, **not approved gates**: blind mean quality gain ≥0.4/5, median human edit time decrease ≥20%, content cost increase ≤20%, zero additional claim/permission failures, and simpler observed editing. An improvement in one metric must not conceal a regression elsewhere.
 
+## Consent and spend preflight
+
+Run `npm run skills:validate` to validate the pinned skill manifest and `npm run pilot:readiness` to show the current recruitment, consent and zero-spend blockers. Both commands are local and never make an LLM call. Actual participant records must stay in the ignored `evaluations/wondel-five-skills/private/` directory, not in GitHub or CI artifacts. See [Consent-first pilot procedure](WONDEL-PILOT-CONSENT.md). The user has approved preparing the limited paid pilot but has **not set a numeric budget cap**; the effective limit is **€0** until specified.
+
 ## Research and UX
 
 - Mom Test/JTBD: interview 10 operators about the last actual content decision, what it took, alternatives used, mistakes/rework and existing spend. Obtain consent, separate claimed pain from observed actions and document counterevidence.
