@@ -42,10 +42,22 @@ export function filterInsightContent(items: ContentItem[], channel: InsightChann
   return [...visible].sort((a, b) => scoreForStatus(b.status) - scoreForStatus(a.status));
 }
 
-export function createFromInsightHref(brandId?: string, title = "Create a save-worthy Malta travel guide"): string {
-  const params = new URLSearchParams({ format: "post", title, direction: "Turn this proven practical-travel pattern into a new Brand-led concept." });
-  if (brandId) params.set("brand", brandId);
-  return `/?${params.toString()}`;
+export type InsightIdeaReference = { campaignId: string; assetId: string; versionId: string };
+
+export function createFromInsightHref(brandId: string, reference: InsightIdeaReference): string {
+  const params = new URLSearchParams({
+    brand: brandId, format: "post",
+    insightCampaign: reference.campaignId, insightAsset: reference.assetId, insightVersion: reference.versionId,
+  });
+  return `/?${params.toString()}#create-your-idea`;
+}
+
+export function readInsightIdeaReference(input: { insightCampaign?: unknown; insightAsset?: unknown; insightVersion?: unknown }): InsightIdeaReference | undefined {
+  const isId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9._-]{1,160}$/.test(value);
+  const { insightCampaign, insightAsset, insightVersion } = input;
+  return isId(insightCampaign) && isId(insightAsset) && isId(insightVersion)
+    ? { campaignId: insightCampaign, assetId: insightAsset, versionId: insightVersion }
+    : undefined;
 }
 
 function scoreForStatus(status: ContentItem["status"]) {

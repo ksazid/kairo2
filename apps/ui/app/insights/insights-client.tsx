@@ -96,12 +96,18 @@ export function InsightsClient({
     [channel, items],
   );
 
+  const measured = liveView?.topContent.flatMap(({ assetId, versionId }) => {
+    const item = versionId && items.find(entry => entry.id === assetId && entry.versionId === versionId);
+    return item && versionId ? [{ campaignId: item.campaignId, assetId, versionId }] : [];
+  })[0];
+  const createHref = brandId && measured ? createFromInsightHref(brandId, measured) : undefined;
+
   return <>
     <header className="insights-page-header">
       <div><h1>Insights</h1><p>Understand what is working and what to create next.</p></div>
-      {sample
-        ? <span className="insights-preview-action" aria-disabled="true"><WandSparkles aria-hidden="true"/>Preview only</span>
-        : <Link href={createFromInsightHref(brandId)}><WandSparkles aria-hidden="true"/>Create from insight</Link>}
+      {createHref
+        ? <Link href={createHref}><WandSparkles aria-hidden="true"/>Create from insight</Link>
+        : <span className="insights-preview-action" aria-disabled="true"><WandSparkles aria-hidden="true"/>{sample ? "Preview only" : "No matching insight"}</span>}
     </header>
 
     {activity.length ? <details className="kairo-data-mode-notice" aria-label="Publishing activity">

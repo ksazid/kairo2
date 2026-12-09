@@ -29,7 +29,7 @@ type GenerationInput = {
   plannedAssetCount?: number;
 };
 
-export function HeroControls({ brandId, selectedFormat }: { brandId?: string; selectedFormat: CreationFormat }) {
+export function HeroControls({ brandId, selectedFormat, insightTitle, insightUnavailable }: { brandId?: string; selectedFormat: CreationFormat; insightTitle?: string; insightUnavailable?: boolean }) {
   const router = useRouter();
   const [switchingFormat, startFormatSwitch] = useTransition();
   const [url, setUrl] = useState("");
@@ -50,8 +50,8 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
   const [ownError, setOwnError] = useState("");
   const [ownProgress, setOwnProgress] = useState("");
   const [plannedAssets, setPlannedAssets] = useState("");
-  const [ownTitle, setOwnTitle] = useState("");
-  const [ownDirection, setOwnDirection] = useState("");
+  const [ownTitle, setOwnTitle] = useState(insightTitle ?? "");
+  const [ownDirection, setOwnDirection] = useState(insightTitle ? "Take a different angle on this topic and verify any claims with fresh evidence." : "");
   const [themeEnabled, setThemeEnabled] = useState(false);
   const [ownSource, setOwnSource] = useState("");
   const [supportingSource, setSupportingSource] = useState("");
@@ -170,7 +170,8 @@ export function HeroControls({ brandId, selectedFormat }: { brandId?: string; se
         <em>{creationFormatLabel(concept.suggestion.format)} suggested · {concept.suggestion.reason}</em>
       </span><button type="button" disabled={generating} onClick={() => void createFromConcept()}><Sparkles aria-hidden="true"/>{generating ? "Creating draft…" : "Create draft"}</button></div> : null}
     </section>
-    <section className="viral-strip editorial-creation" aria-label="Create your own idea">
+    <section id="create-your-idea" className="viral-strip editorial-creation" aria-label="Create your own idea">
+      {insightUnavailable ? <small role="status">That insight no longer matches an available version. You can still start from your own idea.</small> : null}
       <div className="viral-copy"><Sparkles aria-hidden="true"/><span><strong>Start from your idea</strong><small>Give Kairo a topic for a private draft, or write your own without AI.</small></span></div>
       <div className="viral-input editorial-main"><input aria-label="Idea title" disabled={!clientReady} value={ownTitle} maxLength={240} onChange={event => setOwnTitle(event.target.value)} placeholder="What should this post explain?"/><input aria-label="Idea direction" disabled={!clientReady} value={ownDirection} maxLength={1000} onChange={event => setOwnDirection(event.target.value)} placeholder={themeEnabled ? "Optional extra direction" : "Audience and evidence boundary"}/><button type="button" disabled={!clientReady || !ownReady || generating || switchingFormat} onClick={() => void createOwnIdea()}>{generating ? "Creating draft…" : selectedFormat === "campaign" ? "Draft a campaign" : "Draft from idea"}</button></div>
       {selectedFormat === "campaign" ? <div className="viral-input"><label>Planned assets (optional) <input type="number" min={1} max={100} step={1} value={plannedAssets} onChange={event => setPlannedAssets(event.target.value)} /></label>{!validPlan ? <p role="status">Enter a whole number from 1 to 100.</p> : null}</div> : null}
