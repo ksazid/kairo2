@@ -317,3 +317,46 @@ test("Calendar drawer Edit opens the exact draft at its caption editor", async (
   )).toBe(true);
   expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
 });
+
+test("Calendar campaign filter switches between each campaign and all drafts", async ({ page, request }) => {
+  expect((await request.post("http://127.0.0.1:4189/__e2e/calendar-second-campaign")).ok()).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/calendar?brand=brand-1");
+  await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
+  const campaign = page.getByRole("combobox", { name: "Campaign", exact: true });
+  const workflow = page.getByRole("button", { name: new RegExp(topic) });
+  const rider = page.getByRole("button", { name: /Find better light at a familiar stop/ });
+  await expect(workflow).toBeVisible();
+  await expect(rider).toBeVisible();
+  await campaign.selectOption({ label: "Rider Photography" });
+  await expect(workflow).toHaveCount(0);
+  await expect(rider).toBeVisible();
+  await campaign.selectOption({ label: "AI Workflow Education" });
+  await expect(rider).toHaveCount(0);
+  await expect(workflow).toBeVisible();
+  await campaign.selectOption({ label: "All campaigns" });
+  await expect(workflow).toBeVisible();
+  await expect(rider).toBeVisible();
+  expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
+});
+
+test("Calendar draft picker keeps the selected draft private and View all drafts preserves the brand", async ({ page, request }) => {
+  expect((await request.post("http://127.0.0.1:4189/__e2e/calendar-second-campaign")).ok()).toBe(true);
+  await page.goto("/calendar?brand=brand-1");
+  const open = page.getByRole("button", { name: "Schedule content", exact: true });
+  await expect(open).toBeEnabled();
+  await open.press("Enter");
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByRole("heading", { name: "Choose content to schedule" })).toBeVisible();
+  await drawer.getByRole("button", { name: /Find better light at a familiar stop/ }).press("Enter");
+  await expect(drawer.getByRole("heading", { name: "Find better light at a familiar stop" })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Save schedule" })).toBeDisabled();
+  await expect(drawer.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(open).toBeFocused();
+  await page.getByRole("link", { name: "View all drafts" }).press("Enter");
+  await expect(page).toHaveURL(app + "/content?brand=brand-1");
+  await expect(page.getByRole("heading", { name: "Content", exact: true })).toBeVisible();
+  expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
+});

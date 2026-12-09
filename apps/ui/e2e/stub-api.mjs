@@ -63,6 +63,7 @@ let campaignBookmarked = false;
 const campaignAddedDrafts = new Map();
 let hunterZeroResult = false;
 let limitHomeOpportunities;
+let secondCalendarCampaign = false;
 let editorialEvidenceRequested = false;
 let mediaDraft = false;
 let staleClaimDraft = false;
@@ -148,6 +149,7 @@ function resetState() {
   campaignAddedDrafts.clear();
   hunterZeroResult = false;
   limitHomeOpportunities = undefined;
+  secondCalendarCampaign = false;
   editorialEvidenceRequested = false;
   mediaDraft = false;
   staleClaimDraft = false;
@@ -575,6 +577,10 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
   if (path === "/__e2e/creation-busy" && req.method === "POST") { creationBusy = true; return send(res, 200, { ok: true }); }
+  if (path === "/__e2e/calendar-second-campaign" && req.method === "POST") {
+    secondCalendarCampaign = true;
+    return send(res, 200, { ok: true });
+  }
   if (path === "/__e2e/manual-draft-state" && req.method === "GET") return send(res, 200, { draft: manualDraftState, attempts: manualDraftRequests, commands: commands.length });
   if (path === "/__e2e/activation-unavailable" && req.method === "POST") {
     activationUnavailable = true;
@@ -885,7 +891,17 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (/\/campaigns$/.test(path) && req.method === "GET") {
-    return send(res, 200, creationStarted && (!journeyBrandId || brandId === journeyBrandId) ? [{ ...campaign, brandId: campaignBrandId }] : []);
+    const campaigns = creationStarted && (!journeyBrandId || brandId === journeyBrandId) ? [{ ...campaign, brandId: campaignBrandId }] : [];
+    if (secondCalendarCampaign && brandId === campaignBrandId) campaigns.push({ ...campaign, brandId: campaignBrandId, id: "campaign-photo", name: "Rider Photography" });
+    return send(res, 200, campaigns);
+  }
+
+  if (path.endsWith("/campaigns/campaign-photo") && req.method === "GET" && secondCalendarCampaign && brandId === campaignBrandId) {
+    return send(res, 200, {
+      campaign: { ...campaign, brandId: campaignBrandId, id: "campaign-photo", name: "Rider Photography" },
+      assets: [{ asset: { ...asset, id: "asset-photo", campaignId: "campaign-photo", topic: "Find better light at a familiar stop" },
+        versions: [{ ...version, id: "version-photo-1", assetId: "asset-photo", content: "Try a frame with light from the side." }] }]
+    });
   }
 
   if (path.endsWith(`/campaigns/${campaign.id}/private-drafts`) && req.method === "POST") {
