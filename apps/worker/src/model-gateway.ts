@@ -1,3 +1,4 @@
+import { weeklyPilotProviderLimitsActive } from "./weekly-pilot-provider-scope";
 import type {
   ModelGatewayPort,
   ModelGatewayRequest,
@@ -75,6 +76,10 @@ export class OpenAICompatibleModelGateway implements ModelGatewayPort {
     if (request.policy.allowedProviders.length && !request.policy.allowedProviders.includes(this.provider)) {
       throw new ModelGatewayError(`Provider ${this.provider} is not allowed by this invocation policy`);
     }
+    const weeklyPilot = weeklyPilotProviderLimitsActive();
+    if (weeklyPilot && (this.pricing.inputUsdPerMillionTokens !== 0 || this.pricing.outputUsdPerMillionTokens !== 0)) {
+      throw new ModelGatewayError("Weekly pilot requires a model configured with zero token prices");
+    }
     const started = performance.now();
     const signal = request.timeoutMs ? AbortSignal.timeout(boundedInteger(request.timeoutMs, "request timeout", 1, 180_000)) : undefined;
     const response = await fetchWithRetry(
@@ -82,6 +87,7 @@ export class OpenAICompatibleModelGateway implements ModelGatewayPort {
       `${this.baseUrl}/chat/completions`,
       {
         method: "POST",
+        ...(weeklyPilot ? { redirect: "error" as const } : {}),
         signal,
         headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` },
         body: JSON.stringify({
@@ -94,7 +100,7 @@ export class OpenAICompatibleModelGateway implements ModelGatewayPort {
           response_format: responseFormatForOutputSchema(this.provider, this.model, request.outputSchema, request.input),
         }),
       },
-      this.maxAttempts,
+      weeklyPilot ? 1 : this.maxAttempts,
       this.maxRetryDelayMs,
       this.sleep,
     );

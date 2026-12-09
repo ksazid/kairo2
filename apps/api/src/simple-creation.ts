@@ -1,3 +1,4 @@
+import { runWithWeeklyPilotProviderLimits } from "@kairo/worker/agent-runtime";
 import { normalizePlannedAssetCount } from "@kairo/domain/campaign";
 import { readEditorialBrief } from "@kairo/contracts";
 import { createHash, randomUUID } from "node:crypto";
@@ -195,6 +196,12 @@ export class SimpleCreationService {
   async runOnce(workerId: string) {
     const job = await this.store.claim(workerId, 900);
     if (!job) return false;
+    return job.weeklyInstagram
+      ? runWithWeeklyPilotProviderLimits(() => this.runClaimed(job, workerId))
+      : this.runClaimed(job, workerId);
+  }
+
+  private async runClaimed(job: SimpleCreationRequest, workerId: string): Promise<boolean> {
     try {
       // Only a new or explicitly requeued weekly item may start provider work.
       // An expired lease can expose an in-progress item with an unknown outcome.

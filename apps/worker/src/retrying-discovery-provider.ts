@@ -1,3 +1,4 @@
+import { weeklyPilotProviderLimitsActive } from "./weekly-pilot-provider-scope";
 import type { DiscoveryEvidence, DiscoveryRequest, DiscoverySourceProvider } from "@kairo/agent-contracts";
 
 type SleepLike = (ms: number) => Promise<void>;
@@ -26,13 +27,14 @@ export class RetryingDiscoverySourceProvider implements DiscoverySourceProvider 
   }
 
   async discover(request: DiscoveryRequest): Promise<DiscoveryEvidence[]> {
+    const maxAttempts = weeklyPilotProviderLimitsActive() ? 1 : this.maxAttempts;
     const deadline = this.now() + request.timeoutMs;
     let attemptRequest = request;
-    for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
         return await this.inner.discover(attemptRequest);
       } catch (error) {
-        if (!isRetryable(error) || attempt >= this.maxAttempts) throw error;
+        if (!isRetryable(error) || attempt >= maxAttempts) throw error;
         const delay = Math.min(this.maxRetryDelayMs, 250 * (2 ** (attempt - 1)));
         // Public providers require at least 100ms. Retries share the original deadline,
         // including backoff, instead of multiplying the caller's timeout budget.

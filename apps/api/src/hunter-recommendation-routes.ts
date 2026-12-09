@@ -1,3 +1,4 @@
+import { runWithWeeklyPilotProviderLimits } from "@kairo/worker/agent-runtime";
 import type { WeeklyPilot } from "@kairo/contracts/weekly-pilot";
 import { Pool } from "pg";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -277,7 +278,8 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
         const brand = await core.getBrand(scope.accountId, scope.brandId);
         const prepared = await prepareHunter(scope.accountId, brand);
         if (prepared.blocked) throw new DomainValidationError(prepared.blocked.detail);
-        await executeRecordedHunterRun({ ...scope, ...prepared, fixedRunId: runId, runStore, runner: weeklyRunner });
+        await runWithWeeklyPilotProviderLimits(() =>
+          executeRecordedHunterRun({ ...scope, ...prepared, fixedRunId: runId, runStore, runner: weeklyRunner }));
       },
       select: async (scope, run) => selectWeeklyInstagramTopics(run,
         run.opportunityCount ? await weeklyDiscovery.list(scope.accountId, scope.brandId) : [], new Date()),
