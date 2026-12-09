@@ -348,7 +348,7 @@ function CalendarDrawer({ item, zone, drawer, brandId, error, pending, onChange,
       {item?.publishDestination ? <p>Approved destination: {item.publishDestination}</p> : null}
       {item && !calendarCanSchedule(item) ? <p>{item.scheduleIssue ?? "This publishing request can no longer be moved."}</p> : null}
       {error ? <p className="calendar-drawer-notice" role="alert">{error}</p> : null}
-      <footer>{calendarCanCancel(item) ? <button className="calendar-danger" type="button" disabled={pending} onClick={onUnschedule}><Trash2 aria-hidden="true"/>Unschedule</button> : <span/>}<div>{item ? <><Link href={`${contentPreviewHref(item, brandId)}#caption`}><Pencil aria-hidden="true"/>Edit</Link><Link href={contentPreviewHref(item, brandId)}>Open full preview</Link></> : null}<button className="calendar-save" type="button" onClick={onSave} disabled={pending || !brandId || !calendarCanSchedule(item)}><Save aria-hidden="true"/>{pending ? "Updating schedule…" : "Save schedule"}</button></div></footer>
+      <footer>{calendarCanCancel(item) ? <button className="calendar-danger" type="button" disabled={pending} onClick={onUnschedule}><Trash2 aria-hidden="true"/>Unschedule</button> : <span/>}<div>{item ? <><Link href={`${contentPreviewHref(item, brandId)}#caption-editor`}><Pencil aria-hidden="true"/>Edit</Link><Link href={contentPreviewHref(item, brandId)}>Open full preview</Link></> : null}<button className="calendar-save" type="button" onClick={onSave} disabled={pending || !brandId || !calendarCanSchedule(item)}><Save aria-hidden="true"/>{pending ? "Updating schedule…" : "Save schedule"}</button></div></footer>
     </aside>
   </div>;
 }

@@ -276,6 +276,48 @@ test("List view shows all scheduled content without inactive period controls", a
   ]);
 });
 
+test("Calendar channel filters hide nonmatching drafts and restore them without scheduling", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/calendar?brand=brand-1");
+  await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
+  const filters = page.getByRole("group", { name: "Channel filter" });
+  const draft = page.getByRole("button", { name: new RegExp(topic) });
+  await expect(draft).toBeVisible();
+  for (const channel of ["LinkedIn", "Facebook"]) {
+    const filter = filters.getByRole("button", { name: channel, exact: true });
+    await filter.press("Enter");
+    await expect(filter).toHaveAttribute("aria-pressed", "true");
+    await expect(draft).toHaveCount(0);
+    await expect(page.getByText("No unscheduled content for these filters.")).toBeVisible();
+  }
+  const instagram = filters.getByRole("button", { name: "Instagram" });
+  await instagram.press("Enter");
+  await expect(instagram).toHaveAttribute("aria-pressed", "true");
+  await expect(draft).toBeVisible();
+  const all = filters.getByRole("button", { name: "All" });
+  await all.click();
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await expect(draft).toBeVisible();
+  expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
+});
+
+test("Calendar drawer Edit opens the exact draft at its caption editor", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/calendar?brand=brand-1");
+  await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
+  await page.getByRole("button", { name: new RegExp(topic) }).press("Enter");
+  const drawer = page.getByRole("dialog");
+  await drawer.getByRole("link", { name: "Edit", exact: true }).press("Enter");
+  await expect(page).toHaveURL(app + "/content/campaign-ai/asset-ai?brand=brand-1#caption-editor");
+  const editor = page.getByRole("textbox", { name: "Content caption" });
+  await expect(editor).toHaveAttribute("id", "caption-editor");
+  await expect(editor).toBeInViewport();
+  await expect.poll(() => editor.evaluate(node =>
+    node.getBoundingClientRect().top >= document.querySelector(".topbar").getBoundingClientRect().bottom
+  )).toBe(true);
+  expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
+});
+
 test("Calendar campaign filter switches between each campaign and all drafts", async ({ page, request }) => {
   expect((await request.post("http://127.0.0.1:4189/__e2e/calendar-second-campaign")).ok()).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
