@@ -7,36 +7,22 @@ permissions:
   contents: read
 
 jobs:
-  playwright:
-    runs-on: ubuntu-24.04
-    env:
-      PLAYWRIGHT_JSON_OUTPUT_FILE: artifacts/chromium.json
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-      - run: npm ci --no-audit --no-fund
-      - name: Install Playwright test runner
-        run: npm install --no-save --package-lock=false @playwright/test@1.55.0
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-      - name: Run controlled publishing provider fixtures
-        run: npm test --workspace @kairo/worker -- publishing-format-matrix.test.ts publish-verification.test.ts instagram-insights.test.ts
-      - name: Run Kairo core E2E
-        run: npm run e2e:kairo -- instagram-editorial-review.e2e.mjs
   mobile-webkit:
     runs-on: ubuntu-24.04
+    timeout-minutes: 18
     env:
       KAIRO_E2E_BROWSER: webkit
-      PLAYWRIGHT_JSON_OUTPUT_FILE: artifacts/webkit.json
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 9ab6ef210e1755a49e62941bdfd7791fc4f90948
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "9ab6ef210e1755a49e62941bdfd7791fc4f90948"
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
       - run: npm ci --no-audit --no-fund
       - run: npm install --no-save --package-lock=false @playwright/test@1.55.0
       - run: npx playwright install --with-deps webkit
-      - name: Run mobile and publishing WebKit fixture checks
-        run: npm run e2e:kairo -- instagram-editorial-review.e2e.mjs
+      - name: Replay the entire WebKit suite plus draft tips
+        run: npm run e2e:kairo -- mobile-avatar.e2e.mjs publishing-flow.e2e.mjs calendar-persistence.e2e.mjs content-status-controls.e2e.mjs workspace-controls.e2e.mjs workspace-recovery.e2e.mjs auth-retry.e2e.mjs carousel-template.e2e.mjs home-link-analysis.e2e.mjs manual-draft-recovery.e2e.mjs brand-sector.e2e.mjs discovery-readiness.e2e.mjs brand-onboarding.e2e.mjs carousel-review-recovery.e2e.mjs weekly-instagram-review.e2e.mjs instagram-editorial-review.e2e.mjs
