@@ -59,6 +59,7 @@ let sectorReviewAlsoMissingAudience = false;
 let activationUnavailable = false;
 let confirmedSector = null;
 const brandKitVoice = new Map();
+const brandKitPalette = new Map();
 let campaignBookmarked = false;
 const campaignAddedDrafts = new Map();
 let hunterZeroResult = false;
@@ -145,6 +146,7 @@ function resetState() {
   activationUnavailable = false;
   confirmedSector = null;
   brandKitVoice.clear();
+  brandKitPalette.clear();
   campaignBookmarked = false;
   campaignAddedDrafts.clear();
   hunterZeroResult = false;
@@ -275,6 +277,7 @@ function activation(brandId) {
     brain: [
       ...(sector ? [{ fieldKey: "identity.sector-pack-id", section: "identity", value: sector, state: "confirmed", sourceIds: [], version: 1, updatedAt: "2026-11-24T00:00:00Z" }] : []),
       ...(brandKitVoice.has(brandId) ? [brandKitVoice.get(brandId)] : []),
+      ...(brandKitPalette.has(brandId) ? [brandKitPalette.get(brandId)] : []),
     ],
     sources: setupMode ? (onboardingSources.get(brandId).sources ?? []) : brandSources,
     status: ready ? "ready-for-hunter" : "needs-enrichment",
@@ -695,6 +698,24 @@ const server = http.createServer(async (req, res) => {
     if (input.expectedVersion !== undefined && input.expectedVersion !== (previous?.version ?? 0)) return send(res, 409, { detail: "Brand Brain field changed; reload and retry" });
     const field = { fieldKey: "voice.tone", section: "voice", state: "confirmed", value: input.value, version: (previous?.version ?? 0) + 1, sourceIds: [], updatedAt: new Date().toISOString() };
     brandKitVoice.set(brandId, field);
+    return send(res, 200, field);
+  }
+
+  if (path === `/api/v1/brands/${brandId}/brain/content.color-direction` && req.method === "PUT") {
+    const input = await body(req);
+    const previous = brandKitPalette.get(brandId);
+    if (!brands.some(brand => brand.id === brandId) || input.section !== "content-strategy" || typeof input.value !== "string" ||
+        !/^#[0-9A-F]{6}(?:, #[0-9A-F]{6}){0,2}$/.test(input.value)) {
+      return send(res, 400, { detail: "Expected normalized Brand Kit colors" });
+    }
+    if (input.expectedVersion !== undefined && input.expectedVersion !== (previous?.version ?? 0)) {
+      return send(res, 409, { detail: "Brand Brain field changed; reload and retry" });
+    }
+    const field = {
+      fieldKey: "content.color-direction", section: "content-strategy", state: "confirmed",
+      value: input.value, version: (previous?.version ?? 0) + 1, sourceIds: [], updatedAt: new Date().toISOString()
+    };
+    brandKitPalette.set(brandId, field);
     return send(res, 200, field);
   }
 

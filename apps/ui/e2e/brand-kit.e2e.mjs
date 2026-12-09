@@ -108,3 +108,35 @@ test("Brand Kit Cancel discards keyboard edits without changing the saved Brand 
   await expect(page.getByText("Temporary edit that must disappear", { exact: true })).toHaveCount(0);
   expect(writes).toHaveLength(0);
 });
+
+test("Brand Kit saves one normalized palette and restores it after reload", async ({ page, context, request }) => {
+  const app = "http://127.0.0.1:4173";
+  expect((await request.post("http://127.0.0.1:4189/__e2e/reset")).ok()).toBe(true);
+  await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: app }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/brand-kit?brand=brand-1");
+  await page.getByRole("button", { name: "Open Visuals", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Add Color palette", exact: true }).press("Enter");
+  const input = page.getByRole("textbox", { name: "Color palette" });
+  await input.fill("#0a1b2c; #f8f8f8 #8840be");
+
+  const writes = [];
+  const isPaletteWrite = req => new URL(req.url()).pathname === "/api/brain" && req.method() === "POST";
+  page.on("request", req => { if (isPaletteWrite(req)) writes.push(req.postDataJSON()); });
+  const result = page.waitForResponse(resp => isPaletteWrite(resp.request()));
+  await page.getByRole("button", { name: "Save and confirm", exact: true }).press("Enter");
+  expect((await result).ok()).toBe(true);
+  await expect(page.getByRole("status").filter({ hasText: "Color palette saved to Brand DNA." })).toBeVisible();
+
+  await page.reload();
+  await page.getByRole("button", { name: "Open Visuals", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Edit Color palette", exact: true }).press("Enter");
+  await expect(input).toHaveValue("#0A1B2C, #F8F8F8, #8840BE");
+  expect(writes).toEqual([expect.objectContaining({
+    action: "edit-field",
+    brandId: "brand-1",
+    fieldKey: "content.color-direction",
+    section: "content-strategy",
+    value: "#0A1B2C, #F8F8F8, #8840BE"
+  })]);
+});
