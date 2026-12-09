@@ -16,9 +16,11 @@ costs, and rendered files go to private object storage. Do not run if any requir
 provider or storage budget is unknown. Use one live brief and no provider retries
 during the first pilot. After a caught transient failure the weekly caption worker
 stops on the saved item instead of requeueing it automatically. Do not use the
-manual item retry in the first live run. This does not disable retries in provider
-adapters or interrupted-job recovery, or prevent fallback routing; prove those
-paths cannot add charges before enabling the pilot. Do not use a paid fallback.
+manual item retry in the first live run. When an expired lease exposes a weekly
+caption job already in progress, the worker preserves it for review rather than
+replaying the unknown provider outcome. These creation-worker safeguards do not
+disable retries in provider adapters, other jobs' recovery, or fallback routing;
+prove those paths cannot add charges before enabling the pilot. Do not use a paid fallback.
 Disable the switch in both
 deployments to stop new weekly work; already-started shared jobs may finish, so
 verify the shared worker ledger and provider usage before declaring the pilot

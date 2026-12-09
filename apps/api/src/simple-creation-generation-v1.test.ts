@@ -206,6 +206,46 @@ describe("Create with Kairo generation v1", () => {
     });
   });
 
+  it.each([false, true])("does not replay a weekly provider call after an interrupted lease (explicit retry: %s)", async (weeklyRetryUsed) => {
+    const harness = createHarness({ critic: "passed" });
+    harness.research.seedOpportunity({ accountId: "account-a", premise: "Use the owner guide" });
+    const job = await harness.service.start("account-a", "workspace-a", "brand-a", {
+      requestId: "aa942ddd-1f93-4a56-a112-799a7ae471b9",
+      goal: "Prepare the private weekly draft",
+      contentPreference: "carousel",
+      ideaId: "idea-opportunity",
+    }, "weekly-instagram");
+    harness.generator.failures.push(...Array.from({ length: weeklyRetryUsed ? 2 : 1 },
+      () => new DOMException("timeout", "TimeoutError")));
+    await harness.service.runOnce("original");
+    if (weeklyRetryUsed) {
+      await harness.service.retryWeeklyInstagram("account-a", "brand-a", job.id);
+      await harness.service.runOnce("explicit-retry");
+    }
+    const saved = harness.store.row(job.id)!;
+    const providerCalls = harness.generator.inputs.length;
+    expect(providerCalls).toBe(weeklyRetryUsed ? 2 : 1);
+    // Model the same saved job before the vanished worker recorded its outcome.
+    await harness.store.advance(job.id, "interrupted", "building-campaign", { failureReason: undefined });
+
+    expect(await harness.service.runOnce("recovery")).toBe(true);
+    expect(await harness.service.runOnce("next-tick")).toBe(false);
+    expect(harness.generator.inputs).toHaveLength(providerCalls);
+    expect(harness.store.row(job.id)).toMatchObject({
+      status: "needs-attention", assetId: saved.assetId, campaignId: saved.campaignId,
+      failureReason: expect.stringContaining("interrupted"),
+    });
+    expect((await harness.service.get("account-a", "brand-a", job.id)).canRetry).toBe(!weeklyRetryUsed);
+    if (!weeklyRetryUsed) {
+      await harness.service.retryWeeklyInstagram("account-a", "brand-a", job.id);
+      expect(await harness.service.runOnce("explicit-recovery")).toBe(true);
+      expect(harness.generator.inputs).toHaveLength(providerCalls + 1);
+      expect(harness.store.row(job.id)).toMatchObject({
+        status: "ready", assetId: saved.assetId, campaignId: saved.campaignId,
+      });
+    }
+  });
+
   it("does not overwrite a caption the owner edited while generation was waiting", async () => {
     const harness = createHarness({ critic: "passed" });
     harness.generator.failures.push(new DOMException("timeout", "TimeoutError"));
