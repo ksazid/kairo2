@@ -360,3 +360,23 @@ test("Calendar draft picker keeps the selected draft private and View all drafts
   await expect(page.getByRole("heading", { name: "Content", exact: true })).toBeVisible();
   expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
 });
+
+test("Calendar full preview opens the exact private draft without saving drawer edits", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/calendar?brand=brand-1");
+  await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
+  await page.getByRole("button", { name: new RegExp(topic) }).press("Enter");
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByRole("heading", { name: topic, exact: true })).toBeVisible();
+  await drawer.getByLabel("Date", { exact: true }).fill(firstDate);
+  await drawer.getByLabel("Time", { exact: true }).fill("12:30");
+  await expect(drawer.getByRole("button", { name: "Save schedule" })).toBeDisabled();
+  await drawer.getByRole("link", { name: "Open full preview", exact: true }).press("Enter");
+  await expect(page).toHaveURL(app + "/content/campaign-ai/asset-ai?brand=brand-1");
+  await expect(page.getByRole("textbox", { name: "Content caption" })).toBeVisible();
+  expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
+  await page.goBack();
+  await expect(page).toHaveURL(app + "/calendar?brand=brand-1");
+  await expect(page.getByRole("button", { name: new RegExp(topic) })).toBeVisible();
+  expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
+});
