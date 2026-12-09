@@ -4,7 +4,8 @@ import { DiscoveryReadinessNotice } from "../components/discovery-readiness-noti
 import Link from "next/link";
 import { Compass, FileImage, FileText, LayoutGrid, Lightbulb, Megaphone, MoreVertical, PlaySquare, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
 import { ConceptMockupPreview } from "../components/concept-mockup";
-import { getHomeData } from "../lib/api";
+import { getHomeData, getInsightIdeaTopic } from "../lib/api";
+import { readInsightIdeaReference } from "../lib/insights";
 import type { ConceptMockupView } from "../lib/concept-mockup";
 import { presentAiText, presentOpportunityCopy } from "../lib/ai-presentation";
 import { creationFormatLabel, normalizeCreationFormat } from "../lib/home";
@@ -13,7 +14,7 @@ import { WorkspaceUnavailable } from "../components/workspace-unavailable";
 import { CreateButton, HeroControls } from "./home-controls";
 import { KairoShell } from "./kairo-shell";
 
-type SearchParams = Promise<{ brand?: string; format?: string; idea?: string; authError?: string }>;
+type SearchParams = Promise<{ brand?: string; format?: string; idea?: string; authError?: string; insightCampaign?: string; insightAsset?: string; insightVersion?: string }>;
 type OpportunityWithConcept = { conceptMockup?: ConceptMockupView };
 
 const previewOpportunity = {
@@ -29,7 +30,13 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
   const params = await searchParams;
   const data = await readAuthenticatedPage(getHomeData(params.brand), "/");
   if (data instanceof BrandDirectoryUnavailable) return <WorkspaceUnavailable retryOnSessionTimeout={data.sessionTimeout} />;
-  const activation = await readBrandDiscoveryActivation(data.authenticated, data.brandId);
+  const insight = readInsightIdeaReference(params);
+  const [activation, insightTopic] = await Promise.all([
+    readBrandDiscoveryActivation(data.authenticated, data.brandId),
+    insight && data.authenticated && data.brandId && data.brandId === params.brand
+      ? getInsightIdeaTopic(data.brandId, insight) : undefined,
+  ]);
+  const insightTitle = insightTopic ? presentAiText(insightTopic, "title", "").slice(0, 240) : undefined;
   const readiness = describeDiscoveryReadiness({ authenticated: data.authenticated, brandId: data.brandId, activation, pathname: "/" });
   const previewMode = data.opportunities.length === 0;
   const opportunities = previewMode ? [previewOpportunity] : data.opportunities;
@@ -52,7 +59,7 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
 
   return <KairoShell active="Home" authenticated={data.authenticated} brandId={data.brandId} brandName={data.brandName} discoveryReadiness={readiness}>
         {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
-        <section className="hero"><h1>What should we create next?</h1><p>{previewMode ? "Explore an example before your first grounded opportunities are available." : "Kairo found a promising opportunity for your Brand."}</p><HeroControls brandId={data.brandId} selectedFormat={selectedFormat}/></section>
+        <section className="hero"><h1>What should we create next?</h1><p>{previewMode ? "Explore an example before your first grounded opportunities are available." : "Kairo found a promising opportunity for your Brand."}</p><HeroControls key={insightTitle && insight ? `insight:${data.brandId}:${insight.campaignId}:${insight.assetId}:${insight.versionId}` : "home"} brandId={data.brandId} selectedFormat={selectedFormat} insightTitle={insightTitle} insightUnavailable={Boolean(insight && !insightTitle)}/></section>
         <DiscoveryReadinessNotice readiness={readiness}/>
         <section className="recommendation">
           <div className="recommend-head"><h2><Sparkles aria-hidden="true"/>Kairo recommends</h2><div>{previewMode ? <span className="preview-badge">Preview only</span> : <><span><TrendingUp aria-hidden="true"/>Trending</span><span><ShieldCheck aria-hidden="true"/>Great fit</span></>}</div></div>

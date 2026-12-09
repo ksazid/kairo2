@@ -19,9 +19,10 @@ export interface FfmpegExecutionPort { run(request:FfmpegExecutionRequest):Promi
 
 interface EncoderOptions { timeoutMs?:number; maxOutputBytes?:number }
 const PNG_SIGNATURE=[137,80,78,71,13,10,26,10] as const;
+const framesPerSecond = 25;
 
 export class FfmpegReelEncoder implements ReelEncoderPort {
-  readonly version="ffmpeg-h264-v1";
+  readonly version="ffmpeg-h264-v2";
   private readonly timeoutMs:number;
   private readonly maxOutputBytes:number;
   constructor(private readonly executable:string,private readonly execution:FfmpegExecutionPort=new NodeFfmpegExecutionPort(),options:EncoderOptions={}){
@@ -32,19 +33,33 @@ export class FfmpegReelEncoder implements ReelEncoderPort {
   async encode(input:{sourceFingerprint:string;frames:{bytes:Uint8Array;durationSeconds:number}[]}):Promise<{contentType:"video/mp4";bytes:Uint8Array}>{
     if(!/^[a-f0-9]{64}$/.test(input?.sourceFingerprint??""))throw new Error("Reel source fingerprint is invalid");
     if(!Array.isArray(input.frames)||input.frames.length<1||input.frames.length>120)throw new Error("Reel encoder requires 1 to 120 frames");
-    const files:FfmpegExecutionFile[]=[];const concat:string[]=[];let total=0;
-    input.frames.forEach((frame,index)=>{
+    let total = 0;
+    const endTimes = input.frames.map(frame => {
       if(!(frame?.bytes instanceof Uint8Array)||frame.bytes.byteLength<PNG_SIGNATURE.length||!PNG_SIGNATURE.every((value,i)=>frame.bytes[i]===value))throw new Error("Reel encoder frame must be a PNG");
       if(typeof frame.durationSeconds!=="number"||!Number.isFinite(frame.durationSeconds)||frame.durationSeconds<=0||frame.durationSeconds>600)throw new Error("Reel frame duration is invalid");
       total+=frame.durationSeconds;if(total>600)throw new Error("Reel duration exceeds configured encoder bound");
-      const name=`frame-${String(index).padStart(3,"0")}.png`;files.push({name,bytes:frame.bytes});concat.push(`file '${name}'`,`duration ${formatDuration(frame.durationSeconds)}`);
+      return total;
     });
-    const lastName=files[files.length-1]!.name;concat.push(`file '${lastName}'`);
+    const frameCount = Math.max(input.frames.length, Math.round(total * framesPerSecond));
+    const concat: string[] = [];
+    let previousEnd = 0;
+    const files = input.frames.map((frame, index) => {
+      const name = `frame-${String(index).padStart(3, "0")}.png`;
+      // Round cumulative cuts and reserve one output frame for each remaining scene.
+      const remainingScenes = input.frames.length - index - 1;
+      const end = Math.min(frameCount - remainingScenes, Math.max(previousEnd + 1, Math.round(endTimes[index]! * framesPerSecond)));
+      concat.push(`file '${name}'`, `duration ${formatDuration((end - previousEnd) / framesPerSecond)}`);
+      previousEnd = end;
+      return { name, bytes: frame.bytes };
+    });
+    // The final repeated input supplies an end timestamp. The output cap removes the marker frame.
+    concat.push(`file '${files.at(-1)!.name}'`);
     files.push({name:"frames.txt",bytes:new TextEncoder().encode(`${concat.join("\n")}\n`)});
     const args=[
       "-hide_banner","-loglevel","error","-nostdin","-y",
       "-protocol_whitelist","file,pipe","-f","concat","-safe","1","-i","frames.txt",
-      "-an","-vf","scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p",
+      "-an","-vf",`fps=${framesPerSecond},scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p`,
+      "-frames:v", String(frameCount),
       "-c:v","libx264","-preset","medium","-crf","20","-pix_fmt","yuv420p","-threads","1",
       "-movflags","+faststart","-map_metadata","-1","-metadata","creation_time=1970-01-01T00:00:00Z",
       "-fflags","+bitexact","-flags:v","+bitexact","output.mp4",

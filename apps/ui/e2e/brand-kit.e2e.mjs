@@ -78,3 +78,33 @@ test("two tabs adding the same Brand Kit guidance cannot silently overwrite the 
   await page.getByRole("button", { name: "Open Voice", exact: true }).click();
   await expect(page.getByText("First tab saved", { exact: true })).toBeVisible();
 });
+
+test("Brand Kit Cancel discards keyboard edits without changing the saved Brand DNA", async ({ page, context, request }) => {
+  const app = "http://127.0.0.1:4173";
+  expect((await request.post("http://127.0.0.1:4189/__e2e/reset")).ok()).toBe(true);
+  await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: app }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/brand-kit?brand=brand-1");
+  await page.getByRole("button", { name: "Open Voice", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Add Tone of voice", exact: true }).press("Enter");
+  const field = page.getByRole("textbox", { name: "Tone of voice" });
+  await field.fill("Confirmed tone for this brand");
+  await page.getByRole("button", { name: "Save and confirm", exact: true }).press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Tone of voice saved to Brand DNA." })).toBeVisible();
+
+  const writes = [];
+  page.on("request", req => {
+    if (new URL(req.url()).pathname === "/api/brain" && req.method() === "POST") writes.push(req);
+  });
+  await page.getByRole("button", { name: "Edit Tone of voice", exact: true }).press("Enter");
+  await field.fill("Temporary edit that must disappear");
+  await page.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+  await expect(field).toHaveCount(0);
+  await expect(page.getByText("Confirmed tone for this brand", { exact: true })).toBeVisible();
+
+  await page.reload();
+  await page.getByRole("button", { name: "Open Voice", exact: true }).press("Enter");
+  await expect(page.getByText("Confirmed tone for this brand", { exact: true })).toBeVisible();
+  await expect(page.getByText("Temporary edit that must disappear", { exact: true })).toHaveCount(0);
+  expect(writes).toHaveLength(0);
+});

@@ -5,6 +5,7 @@ import { loadAccessibleBrandDirectory, resolveAccessibleBrand, workspaceForBrand
 import { buildContinueItems, type CampaignSummary, type ContinueItem, type CreationFormat, type IdeaSummary } from "./home";
 import { settingsFallback, type PresenterResponse, type SettingsChannel, type SettingsData } from "./settings-data";
 import type { ConceptMockupView } from "./concept-mockup";
+import type { InsightIdeaReference } from "./insights";
 
 export type HomeOpportunity = {
   id: string;
@@ -328,6 +329,22 @@ export async function saveSettingsPresenter(brandId: string, body: Record<string
     await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/presenter`, { method: "PUT", body: JSON.stringify(body) }),
     "Kairo could not save this presenter.",
   );
+}
+
+export async function getInsightIdeaTopic(brandId: string, reference: InsightIdeaReference): Promise<string | undefined> {
+  const token = await accessToken();
+  if (!token) return undefined;
+  try {
+    const result = await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/campaigns/${encodeURIComponent(reference.campaignId)}`, { signal: AbortSignal.timeout(5_000) });
+    if (!result.ok) return undefined;
+    const detail = await result.json() as CampaignDetailView;
+    if (detail.campaign?.brandId !== brandId || detail.campaign.id !== reference.campaignId || !Array.isArray(detail.assets)) return undefined;
+    const entry = detail.assets.find(({ asset }) => asset.id === reference.assetId && asset.campaignId === reference.campaignId);
+    if (!entry?.versions.some(version => version.id === reference.versionId && version.assetId === reference.assetId && version.version === entry.asset.currentVersion)) return undefined;
+    return entry.asset.topic.trim() || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function getContentData(requestedBrandId?: string, scope?: { campaignId: string; assetId: string }): Promise<ContentData> {

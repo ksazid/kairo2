@@ -16,6 +16,9 @@ test("Discovery readiness is consistent across Home, Settings, Brand Brain, and 
     await expect(page.getByRole("region", { name: "Discovery readiness", exact: true })).toContainText("Discovery can run now.");
   }
   await expect(page.getByRole("button", { name: "Refresh discovery" })).toBeEnabled();
+  const thumbnail = page.getByRole("img", { name: "AI workflows your team can use this week", exact: true });
+  await expect(thumbnail).toHaveAttribute("src", "/malta-car.webp");
+  await expect.poll(() => thumbnail.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
 });
 
 test("Discovery readiness names blockers and links to the correct Brand DNA", async ({ page, request }) => {
