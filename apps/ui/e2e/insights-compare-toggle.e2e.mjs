@@ -45,7 +45,7 @@ for (const width of [390, 1366]) {
       await expect(legend).toHaveCount(0);
       await expect(callout).toHaveCount(0);
       await expect(chart).toBeVisible();
-      await expect(summary).toHaveText(originalReach);
+      await expect.poll(() => summary.innerText()).toBe(originalReach);
 
       await compare.press("Space");
       await expect(compare).toHaveAttribute("aria-pressed", "true");
