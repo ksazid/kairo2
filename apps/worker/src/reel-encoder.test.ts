@@ -50,6 +50,20 @@ describe("FfmpegReelEncoder", () => {
     expect(execution.run).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { durations: [2.55, 1.82, 1.82, 2.91], outputFrames: "228", timings: ["2.56", "1.8", "1.84", "2.92"] },
+    { durations: [1, 0.001, 0.001], outputFrames: "25", timings: ["0.92", "0.04", "0.04"] },
+  ])("snaps scene boundaries to the output cadence for $durations", async ({ durations, outputFrames, timings }) => {
+    const run = vi.fn(async (_request: FfmpegExecutionRequest) => ({ exitCode: 0, stderr: "", outputBytes: mp4 }));
+    const encoder = new FfmpegReelEncoder("ffmpeg", { run });
+    await encoder.encode({ sourceFingerprint: "b".repeat(64), frames: durations.map(durationSeconds => ({ bytes: png, durationSeconds })) });
+    const request = run.mock.calls[0]![0];
+    expect(request.args[request.args.indexOf("-vf") + 1]).toMatch(/^fps=25,/);
+    expect(request.args[request.args.indexOf("-frames:v") + 1]).toBe(outputFrames);
+    const manifest = new TextDecoder().decode(request.files.at(-1)!.bytes);
+    expect(manifest.match(/^duration .+$/gm)).toEqual(timings.map(seconds => `duration ${seconds}`));
+  });
+
   it("propagates bounded encoder failure without fabricating output", async () => {
     const execution: FfmpegExecutionPort = { run:vi.fn(async () => ({ exitCode:1, stderr:"encoder failed", outputBytes:new Uint8Array() })) };
     const encoder = new FfmpegReelEncoder("ffmpeg", execution);

@@ -4,12 +4,13 @@ import { useEffect, useState, type Ref } from "react";
 
 export type CarouselReadiness = { version: number; status: "checking" | "needs-slides" | "needs-slide-approval" | "ready" | "unavailable" };
 
+type EditorialSlides = { versionId: string; slides: readonly { headline: string; body: string }[] };
 type Slide = { id: string; headline: string; body: string; imageAssetId?: string; renderedUrl?: string; qualityFindings?: Array<{ message: string; severity: string }> };
 type Review = { id: string; contentVersionId?: string; templateId?: string; assetVersion: number; renderVersionId: string; status: string; privateImport?: boolean; importAvailable?: boolean; slides: Slide[]; qualitySummary: { errors: number; warnings: number; advisories: number } };
 type Photo = { id: string; name: string; kind: string; privateMedia?: boolean };
 type Delivery = { slides: Array<{ publicUrl?: string }> };
 
-export function CarouselStudio({ brandId, campaignId, assetId, contentVersion, contentVersionId, headingRef, onImages, onReadiness }: { brandId: string; campaignId: string; assetId: string; contentVersion: number; contentVersionId?: string; headingRef?: Ref<HTMLHeadingElement>; onImages?: (images: string[]) => void; onReadiness?: (result: CarouselReadiness) => void }) {
+export function CarouselStudio({ brandId, campaignId, assetId, contentVersion, contentVersionId, headingRef, onImages, onReadiness, onEditorialSlides }: { brandId: string; campaignId: string; assetId: string; contentVersion: number; contentVersionId?: string; headingRef?: Ref<HTMLHeadingElement>; onImages?: (images: string[]) => void; onReadiness?: (result: CarouselReadiness) => void; onEditorialSlides?: (result: EditorialSlides | undefined) => void }) {
   const [review, setReview] = useState<Review | null>(null);
   const [drafts, setDrafts] = useState<Record<string, { headline: string; body: string }>>({});
   const [newSlide, setNewSlide] = useState({ headline: "", body: "" });
@@ -136,6 +137,17 @@ export function CarouselStudio({ brandId, campaignId, assetId, contentVersion, c
       : slideStatus ? "needs-slide-approval" : loadState === "empty" ? "needs-slides"
       : loadState === "error" ? "unavailable" : "checking" });
   }, [contentVersion, loadState, onReadiness, slideStatus, slidesBelongToDraft]);
+  useEffect(() => {
+    if (!onEditorialSlides) return;
+    if (loadState !== "ready" || !contentVersionId || !review || review.contentVersionId !== contentVersionId || review.privateImport) {
+      onEditorialSlides(undefined);
+      return;
+    }
+    onEditorialSlides({ versionId: contentVersionId, slides: review.slides.map(slide => {
+      const copy = drafts[slide.id] ?? slide;
+      return { headline: copy.headline, body: copy.body };
+    }) });
+  }, [contentVersionId, drafts, loadState, onEditorialSlides, review]);
   const hasPendingEdits = review?.slides.some(slide => {
     const draft = drafts[slide.id];
     return draft && (draft.headline !== slide.headline || draft.body !== slide.body);

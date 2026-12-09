@@ -506,6 +506,14 @@ main { min-width: 0; margin-left: 218px; }
 .social-dots { height: 26px; display: flex; align-items: center; justify-content: center; gap: 5px; }
 .social-dots button { width: 6px; height: 6px; border: 0; border-radius: 50%; background: #3b4655; padding: 0; cursor: pointer; }
 .social-dots button[aria-pressed="true"] { background: #8060ed; }
+.instagram-editorial { border-top: 1px solid #202c3b; padding: 15px 18px; color: #d1d6dd; font-size: 13px; line-height: 1.5; min-width: 0; }
+.instagram-editorial h3, .instagram-editorial h4 { margin: 0 0 4px; color: #f0f3f8; font-size: 13px; }
+.instagram-editorial h4 { margin-top: 12px; }
+.instagram-editorial h4 span, .instagram-editorial p { color: #a7b2c2; font-weight: normal; }
+.instagram-editorial p { margin: 0 0 8px; }
+.instagram-editorial-caption { background: #101925; border: 1px solid #344153; border-radius: 7px; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 8px; }
+.instagram-editorial-caption span { color: #a7b2c2; }
+.instagram-editorial ul { margin: 8px 0 0; padding-inline-start: 20px; }
 .content-ai-assistance { min-height: 113px; border-top: 1px solid #202c3b; padding: 15px 18px; display: grid; grid-template-columns: 150px 1fr; gap: 15px; align-items: start; }
 .content-ai-assistance h3 { margin: 1px 0 0; font-size: 13px; }
 .content-ai-assistance > div:first-child p { margin: 2px 0 0; color: #8e99a8; font-size: 10px; }
