@@ -6,6 +6,9 @@ import type {
   ModelPolicy,
 } from "@kairo/agent-contracts";
 
+import { weeklyPilotProviderLimitsActive } from "./weekly-pilot-provider-scope";
+export { runWithWeeklyPilotProviderLimits } from "./weekly-pilot-provider-scope";
+
 const HERMES_POLICY_FINGERPRINT = "kairo-hermes-reasoning-only-vs03:d2c6af3aa258c47d64c41a56fe9ff61815334e17";
 
 export class AgentRuntimeError extends Error {
@@ -46,6 +49,10 @@ export class HermesBridgeRuntime implements AgentRuntimePort {
 
   async invoke<TOutput>(request: AgentInvocationRequest): Promise<AgentRuntimeResult<TOutput>> {
     const validator = this.options.validators[schemaKey(request.outputSchema.name, request.outputSchema.version)];
+    if (weeklyPilotProviderLimitsActive()) {
+      // The bridge does not attest its internal transport attempts.
+      throw new AgentRuntimeError("Hermes is not verified for the weekly pilot.");
+    }
     if (!validator) throw new AgentRuntimeError("No Kairo output validator is registered for this Hermes invocation");
 
     const controller = new AbortController();
@@ -172,7 +179,11 @@ export class AgentRuntimeRouter implements AgentRuntimePort {
   constructor(private readonly primary: AgentRuntimePort | null, private readonly fallback: AgentRuntimePort) {}
 
   async invoke<TOutput>(request: AgentInvocationRequest): Promise<AgentRuntimeResult<TOutput>> {
-    if (!this.primary) return this.fallback.invoke<TOutput>(request);
+    if (!this.primary) {
+      if (weeklyPilotProviderLimitsActive()) throw new AgentRuntimeError("Weekly pilot requires a configured primary model.");
+      return this.fallback.invoke<TOutput>(request);
+    }
+    if (weeklyPilotProviderLimitsActive()) return this.primary.invoke<TOutput>(request);
     try {
       return await this.primary.invoke<TOutput>(request);
     } catch (error) {
