@@ -54,3 +54,8 @@ Proceed to the next research stage only after consent for real customer intervie
 **Run in:** CHAT → CODEX (controlled offline generation) → CI/PLAYWRIGHT (contract/evidence checks).
 **Reason:** Prepared fixtures cannot establish whether skills improve real customer outcomes.
 **Approval:** REQUIRED before real customer data or paid generation.
+
+
+## Oracle Always Free offline model path (selected)
+
+The pilot's chosen no-provider-API-cost runner is documented in [Oracle Always Free + Qwen](ORACLE-ALWAYS-FREE-LLM.md). As of December 2026, Oracle A1 Always Free is **2 OCPUs / 12 GB RAM total**. Use only a free-eligible Ubuntu ARM64 VM; start with `qwen3.5:2b`. The runner is default dry-run, fictional-only, loopback-only and outside production, and no Oracle VM has yet been provisioned. The model workload must be measured before judging usefulness. **Real participant data and any paid services remain separately gated.**
