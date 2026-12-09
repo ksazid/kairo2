@@ -158,6 +158,54 @@ describe("Create with Kairo generation v1", () => {
     expect(harness.generator.seeds[0]).toContain(input.input);
   });
 
+  it.each([
+    ["rate limit", () => Object.assign(new Error("Model provider returned 429"), { statusCode: 429 })],
+    ["timeout", () => new DOMException("timeout", "TimeoutError")],
+  ] as const)("does not automatically repeat weekly caption generation after a %s", async (_scenario, failure) => {
+    const harness = createHarness({ critic: "passed" });
+    harness.research.seedOpportunity({ accountId: "account-a", premise: "Use the owner guide" });
+    harness.generator.failures.push(failure());
+    const job = await harness.service.start("account-a", "workspace-a", "brand-a", {
+      requestId: "aa942ddd-1f93-4a56-a112-799a7ae471b9",
+      goal: "Prepare the private weekly draft",
+      contentPreference: "carousel",
+      ideaId: "idea-opportunity",
+    }, "weekly-instagram");
+
+    expect(await harness.service.runOnce("worker-a")).toBe(true);
+    expect(await harness.service.runOnce("worker-b")).toBe(false);
+    expect(harness.generator.inputs).toHaveLength(1);
+    expect(harness.store.row(job.id)).toMatchObject({
+      status: "needs-attention", attempt: 1, assetId: expect.any(String),
+    });
+    expect(harness.store.row(job.id)?.retryAfter).toBeUndefined();
+  });
+
+  it("reuses the weekly draft for one explicit retry after a transient generation failure", async () => {
+    const harness = createHarness({ critic: "passed" });
+    harness.research.seedOpportunity({ accountId: "account-a", premise: "Use the owner guide" });
+    harness.generator.failures.push(new DOMException("timeout", "TimeoutError"), new DOMException("timeout", "TimeoutError"));
+    const job = await harness.service.start("account-a", "workspace-a", "brand-a", {
+      requestId: "aa942ddd-1f93-4a56-a112-799a7ae471b9",
+      goal: "Prepare the private weekly draft",
+      contentPreference: "carousel",
+      ideaId: "idea-opportunity",
+    }, "weekly-instagram");
+
+    await harness.service.runOnce("worker-a");
+    const saved = harness.store.row(job.id)!;
+    expect((await harness.service.get("account-a", "brand-a", job.id)).canRetry).toBe(true);
+    await harness.service.retryWeeklyInstagram("account-a", "brand-a", job.id);
+    await harness.service.runOnce("worker-b");
+    expect((await harness.service.retryWeeklyInstagram("account-a", "brand-a", job.id)).canRetry).toBe(false);
+    expect(await harness.service.runOnce("worker-c")).toBe(false);
+    expect(harness.generator.inputs).toHaveLength(2);
+    expect(harness.store.rows).toHaveLength(1);
+    expect(harness.store.row(job.id)).toMatchObject({
+      status: "needs-attention", attempt: 2, campaignId: saved.campaignId, assetId: saved.assetId,
+    });
+  });
+
   it("does not overwrite a caption the owner edited while generation was waiting", async () => {
     const harness = createHarness({ critic: "passed" });
     harness.generator.failures.push(new DOMException("timeout", "TimeoutError"));
@@ -232,6 +280,12 @@ class MemoryCreationStore implements SimpleCreationStore {
   rows: SimpleCreationRequest[] = [];
   async create(value: SimpleCreationRequest) { const found = this.row(value.id); if (found) return found; this.rows.push(structuredClone(value)); return value; }
   async get(accountId: string, brandId: string, id: string) { return this.rows.find((row) => row.accountId === accountId && row.brandId === brandId && row.id === id) ?? null; }
+  async retryWeeklyInstagram(accountId: string, brandId: string, id: string) {
+    const row = await this.get(accountId, brandId, id);
+    if (row?.weeklyInstagram && row.status === "needs-attention" && !row.weeklyRetryUsed) {
+      Object.assign(row, { status: "queued", weeklyRetryUsed: true, retryAfter: undefined, failureReason: undefined });
+    }
+  }
   async claim() { const found = this.rows.find((row) => row.status !== "ready" && row.status !== "needs-attention"); return found ? { ...found, attempt: ++found.attempt } : null; }
   async advance(id: string, _workerId: string, status: SimpleCreationRequest["status"], patch: Partial<SimpleCreationRequest> = {}) {
     const index = this.rows.findIndex((row) => row.id === id);

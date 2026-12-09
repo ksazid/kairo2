@@ -276,7 +276,9 @@ export class SimpleCreationService {
       return true;
     } catch (error) {
       const transient = transientCreationFailure(error);
-      if (transient && job.attempt < 3 && !job.weeklyRetryUsed) {
+      // Weekly preparation must not silently repeat a provider request after
+      // an uncertain outcome. Preserve the job for an explicit item retry.
+      if (transient && job.attempt < 3 && !job.weeklyInstagram) {
         const retryAfter = new Date(this.now().getTime() + (job.attempt <= 1 ? 15_000 : 45_000)).toISOString();
         await this.store.advance(job.id, workerId, "queued", { retryAfter });
       } else {
