@@ -196,6 +196,14 @@ export class SimpleCreationService {
     const job = await this.store.claim(workerId, 900);
     if (!job) return false;
     try {
+      // Only a new or explicitly requeued weekly item may start provider work.
+      // An expired lease can expose an in-progress item with an unknown outcome.
+      if (job.weeklyInstagram && job.status !== "queued") {
+        await this.store.advance(job.id, workerId, "needs-attention", {
+          failureReason: "Weekly preparation was interrupted. Open the saved draft to check what finished.",
+        });
+        return true;
+      }
       await this.store.advance(job.id, workerId, "understanding-goal");
       const brandContextVersion = `${job.brandId}@current`;
       const editorial = readEditorialBrief(job.input);
