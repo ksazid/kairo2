@@ -17,9 +17,10 @@ const SITES: CertificationSite[] = [
   { name: "KPMG Malta", url: "https://kpmg.com/mt/en/services.html", identity: /kpmg/i, offering: /audit|tax|advisory|consulting/i, context: /malta/i },
   { name: "db Hotels & Resorts", url: "https://www.dbhotelsresorts.com/en", identity: /db hotels|db seabank|db san antonio/i, offering: /hotel|resort|all-inclusive|hospitality/i, context: /malta|mellieha|qawra/i },
   { name: "Hard Rock Cafe Malta", url: "https://cafe.hardrock.com/malta-bar-valletta/", identity: /hard rock/i, offering: /food|restaurant|cafe|cocktail/i, context: /malta|valletta/i },
-  { name: "Corinthia", url: "https://www.corinthia.com/en-gb/hotels/", identity: /corinthia/i, offering: /hotel|luxury|hospitality/i, context: /malta|london|rome|new york|brussels/i },
+  // Use Tablet Hotels’ public listing while the hotel website rejects the live reader.
+  { name: "Corinthia", url: "https://www.tablethotels.com/en/attard-hotels/corinthia-palace-malta", identity: /corinthia/i, offering: /hotel|luxury|hospitality/i, context: /malta|london|rome|new york|brussels/i },
   // Certify Wolt Malta’s own brand description rather than its dynamic storefront.
-  { name: "Wolt Malta", url: "https://explore.wolt.com/en/mlt/about", identity: /wolt/i, offering: /restaurant|grocery|delivery|food/i, context: /malta/i },
+  { name: "Wolt Malta", url: "https://press.wolt.com/mt-MT/about/", identity: /wolt/i, offering: /restaurant|grocery|delivery|food/i, context: /malta/i },
   { name: "Bolt Food Malta", url: "https://bolt.eu/en-mt/food/", identity: /bolt/i, offering: /food|delivery|restaurant|store/i, context: /malta/i },
   { name: "Stripe", url: "https://stripe.com/en-mt", identity: /stripe/i, offering: /payment|financial|billing|revenue/i, context: /business|internet|platform|company/i },
   { name: "Notion", url: "https://www.notion.com/product", identity: /notion/i, offering: /workspace|docs|projects|wiki|ai/i, context: /team|work/i },
