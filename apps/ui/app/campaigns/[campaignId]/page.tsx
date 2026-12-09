@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { getContentData } from "../../../lib/api";
 import { toCampaignItems } from "../../../lib/campaigns";
-import { readAuthenticatedPage } from "../../../lib/page-auth";
+import { BrandDirectoryUnavailable, readAuthenticatedPage } from "../../../lib/page-auth";
 import { WorkspaceUnavailable } from "../../../components/workspace-unavailable";
 import { KairoShell } from "../../kairo-shell";
 import { CampaignPreviewClient } from "./campaign-preview-client";
@@ -12,7 +12,7 @@ type SearchParams = Promise<{ brand?: string }>;
 export default async function CampaignPreviewPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const [{ campaignId }, query] = await Promise.all([params, searchParams]);
   const data = await readAuthenticatedPage(getContentData(query.brand), `/campaigns/${encodeURIComponent(campaignId)}`);
-  if (!data) return <WorkspaceUnavailable />;
+  if (data instanceof BrandDirectoryUnavailable) return <WorkspaceUnavailable retryOnSessionTimeout={data.sessionTimeout} />;
   const projected = toCampaignItems(data.details, data.reviews, data.commands, data.mediaPreviews);
   const campaigns = projected;
   const campaign = campaigns.find((candidate) => candidate.id === campaignId);

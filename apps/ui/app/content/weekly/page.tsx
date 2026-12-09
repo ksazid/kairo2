@@ -1,7 +1,7 @@
 import { weeklyBrandVisible, weeklyFixture, weeklyPilot } from "../../../lib/weekly-pilot";
 import { notFound } from "next/navigation";
 import { getSettingsData } from "../../../lib/api";
-import { readAuthenticatedPage } from "../../../lib/page-auth";
+import { BrandDirectoryUnavailable, readAuthenticatedPage } from "../../../lib/page-auth";
 import { WorkspaceUnavailable } from "../../../components/workspace-unavailable";
 import { KairoShell } from "../../kairo-shell";
 import { WeeklyReview } from "./weekly-review";
@@ -15,7 +15,7 @@ export default async function WeeklyContentPage({ searchParams }: { searchParams
   const { brand, week } = await searchParams;
   const returnTo = `/content/weekly?${new URLSearchParams({ ...(brand ? { brand } : {}), ...(week ? { week } : {}) })}`;
   const data = await readAuthenticatedPage(getSettingsData(brand), returnTo);
-  if (!data) return <WorkspaceUnavailable />;
+  if (data instanceof BrandDirectoryUnavailable) return <WorkspaceUnavailable retryOnSessionTimeout={data.sessionTimeout} />;
   if (!weeklyBrandVisible(data.brand?.id) || (pilot && (data.brand?.workspaceId !== pilot.workspaceId ||
     (brand && brand !== pilot.brandId) || (week && week !== pilot.weekOf)))) notFound();
   return <KairoShell active="Content" authenticated brandId={data.brand?.id} brandName={data.brand?.name ?? "Kairo"}>

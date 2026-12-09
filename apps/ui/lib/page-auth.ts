@@ -9,12 +9,14 @@ export function requirePageAuthentication<T extends AuthenticationState>(data: T
   return data;
 }
 
-export async function readAuthenticatedPage<T extends AuthenticationState>(read: Promise<T>, returnTo: string): Promise<T | null> {
+export { BrandDirectoryUnavailable };
+
+export async function readAuthenticatedPage<T extends AuthenticationState>(read: Promise<T>, returnTo: string): Promise<T | BrandDirectoryUnavailable> {
   let data: T;
   try {
     data = await read;
   } catch (error) {
-    if (error instanceof BrandDirectoryUnavailable) return null;
+    if (error instanceof BrandDirectoryUnavailable) return error;
     throw error;
   }
   return requirePageAuthentication(data, returnTo);

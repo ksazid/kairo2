@@ -17,7 +17,7 @@ import {
 import { ConceptMockupPreview } from "../../../components/concept-mockup";
 import { getHomeData } from "../../../lib/api";
 import { discoverFallback, toDiscoverCards } from "../../../lib/discover";
-import { readAuthenticatedPage } from "../../../lib/page-auth";
+import { BrandDirectoryUnavailable, readAuthenticatedPage } from "../../../lib/page-auth";
 import { WorkspaceUnavailable } from "../../../components/workspace-unavailable";
 import { KairoShell } from "../../kairo-shell";
 import { DiscoverPreviewActions } from "./discover-preview-actions";
@@ -28,7 +28,7 @@ type SearchParams = Promise<{ brand?: string }>;
 export default async function DiscoverPreviewPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const [{ opportunityId }, query] = await Promise.all([params, searchParams]);
   const data = await readAuthenticatedPage(getHomeData(query.brand), `/discover/${encodeURIComponent(opportunityId)}`);
-  if (!data) return <WorkspaceUnavailable />;
+  if (data instanceof BrandDirectoryUnavailable) return <WorkspaceUnavailable retryOnSessionTimeout={data.sessionTimeout} />;
   const cards = toDiscoverCards(data.authenticated ? data.opportunities : discoverFallback);
   const card = cards.find((item) => item.id === opportunityId);
   if (!card) notFound();

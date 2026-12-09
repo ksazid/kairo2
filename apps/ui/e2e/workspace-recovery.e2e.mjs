@@ -38,3 +38,54 @@ for (const { target, route, restored } of [
     await expect(page).toHaveURL(new URL(route, "http://127.0.0.1:4173").href);
   });
 }
+
+for (const { width, height, sessionTimeouts } of [
+  { width: 1360, height: 900, sessionTimeouts: 2 },
+  { width: 390, height: 844, sessionTimeouts: 4 },
+]) {
+  test(`session timeout gets one automatic deep-link retry at ${width}px`, async ({ page, context, request }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width, height });
+    expect((await request.post(`${fixtures}/reset`)).ok()).toBe(true);
+    await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
+    expect((await request.post(`${fixtures}/directory-unavailable`, { data: { target: "session", sessionTimeouts } })).ok()).toBe(true);
+    const route = "/settings?brand=brand-1&tab=workspace";
+    const absolute = new URL(route, "http://127.0.0.1:4173").href;
+    const loads = [];
+    const writes = [];
+    page.on("request", req => {
+      if (req.isNavigationRequest() && req.url() === absolute) loads.push(req.url());
+      if (!["GET", "HEAD"].includes(req.method())) writes.push(req.method());
+    });
+
+    await page.goto(route, { waitUntil: "commit" });
+    const automatic = page.getByRole("status").filter({ hasText: "Kairo is checking for your workspace again" });
+    await expect(automatic).toBeVisible({ timeout: 20_000 });
+    if (process.env.KAIRO_AUDIT_PREVIEWS) {
+      await page.screenshot({ path: `${process.env.KAIRO_AUDIT_PREVIEWS}/workspace-checking-${width}.png`, fullPage: true });
+    }
+    await expect.poll(() => loads.length).toBe(2);
+
+    if (sessionTimeouts === 2) {
+      await expect(page.getByRole("heading", { name: "Workspace details", exact: true })).toBeVisible();
+    } else {
+      await expect(page.getByText("Kairo couldn’t load your workspace. Try again in a moment.", { exact: false })).toBeVisible({ timeout: 20_000 });
+      await expect(automatic).toHaveCount(0);
+      // The retry delay elapses but the guard prevents a third automatic navigation.
+      await page.waitForTimeout(3000);
+      expect(loads).toEqual([absolute, absolute]);
+      const retry = page.getByRole("button", { name: "Try again", exact: true });
+      await page.keyboard.press("Tab");
+      await expect(retry).toBeFocused();
+      if (process.env.KAIRO_AUDIT_PREVIEWS) {
+        await page.screenshot({ path: `${process.env.KAIRO_AUDIT_PREVIEWS}/workspace-manual-${width}.png`, fullPage: true });
+      }
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("heading", { name: "Workspace details", exact: true })).toBeVisible();
+      expect(loads).toEqual([absolute, absolute, absolute]);
+    }
+    await expect(page).toHaveURL(absolute);
+    expect((await (await request.get(`${fixtures}/directory-unavailable`)).json()).failures).toBe(sessionTimeouts);
+    expect(writes).toEqual([]);
+  });
+}

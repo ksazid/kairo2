@@ -3,7 +3,7 @@ import { describeDiscoveryReadiness } from "../../lib/discovery-readiness";
 import { DiscoveryReadinessNotice } from "../../components/discovery-readiness-notice";
 import { getSettingsData } from "../../lib/api";
 import { isSettingsTabId } from "../../lib/settings";
-import { readAuthenticatedPage } from "../../lib/page-auth";
+import { BrandDirectoryUnavailable, readAuthenticatedPage } from "../../lib/page-auth";
 import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { SettingsClient } from "./settings-client";
@@ -14,7 +14,7 @@ type SearchParams = Promise<{ brand?: string; workspace?: string; authError?: st
 export default async function SettingsPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const data = await readAuthenticatedPage(getSettingsData(params.brand, params.workspace), "/settings");
-  if (!data) return <WorkspaceUnavailable />;
+  if (data instanceof BrandDirectoryUnavailable) return <WorkspaceUnavailable retryOnSessionTimeout={data.sessionTimeout} />;
 
   const activation = await readBrandDiscoveryActivation(data.authenticated, data.brand?.id);
   const readiness = describeDiscoveryReadiness({ authenticated: data.authenticated, brandId: data.brand?.id, activation, pathname: "/settings" });

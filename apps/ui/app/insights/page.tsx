@@ -5,7 +5,7 @@ import { hasSufficientLiveMetrics } from "../../lib/insights-live";
 import { getInsightsMetricData, getInstagramInsightCollectionStatus } from "../../lib/insights-status";
 import { instagramCollectionEvidence } from "../../lib/instagram-collection-evidence";
 import { publishingActivity } from "../../lib/publishing-activity";
-import { readAuthenticatedPage } from "../../lib/page-auth";
+import { BrandDirectoryUnavailable, readAuthenticatedPage } from "../../lib/page-auth";
 import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { InsightsClient } from "./insights-client";
@@ -16,7 +16,7 @@ type SearchParams = Promise<{ brand?: string; authError?: string }>;
 export default async function InsightsPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const data = await readAuthenticatedPage(getContentData(params.brand), "/insights");
-  if (!data) return <WorkspaceUnavailable />;
+  if (data instanceof BrandDirectoryUnavailable) return <WorkspaceUnavailable retryOnSessionTimeout={data.sessionTimeout} />;
   const projected = toContentItems(data.details, data.reviews, data.commands, data.mediaPreviews);
   const [statuses, liveRows] = data.authenticated
     ? await Promise.all([

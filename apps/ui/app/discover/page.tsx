@@ -4,7 +4,7 @@ import { getHomeData } from "../../lib/api";
 import { resolveDiscoveryDataMode } from "../../lib/data-mode";
 import { discoverPreviewFallback, toDiscoverCards } from "../../lib/discover";
 import { getLatestHunterRun } from "../../lib/hunter-run-status";
-import { readAuthenticatedPage } from "../../lib/page-auth";
+import { BrandDirectoryUnavailable, readAuthenticatedPage } from "../../lib/page-auth";
 import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { DiscoverClient } from "./discover-client";
@@ -14,7 +14,7 @@ type SearchParams = Promise<{ brand?: string; authError?: string }>;
 export default async function DiscoverPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const data = await readAuthenticatedPage(getHomeData(params.brand), "/discover");
-  if (!data) return <WorkspaceUnavailable />;
+  if (data instanceof BrandDirectoryUnavailable) return <WorkspaceUnavailable retryOnSessionTimeout={data.sessionTimeout} />;
   const [latestRun, activation] = await Promise.all([
     data.authenticated ? getLatestHunterRun(data.brandId) : undefined,
     readBrandDiscoveryActivation(data.authenticated, data.brandId),

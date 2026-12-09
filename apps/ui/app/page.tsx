@@ -9,7 +9,7 @@ import { readInsightIdeaReference } from "../lib/insights";
 import type { ConceptMockupView } from "../lib/concept-mockup";
 import { presentAiText, presentOpportunityCopy } from "../lib/ai-presentation";
 import { creationFormatLabel, normalizeCreationFormat } from "../lib/home";
-import { readAuthenticatedPage } from "../lib/page-auth";
+import { BrandDirectoryUnavailable, readAuthenticatedPage } from "../lib/page-auth";
 import { WorkspaceUnavailable } from "../components/workspace-unavailable";
 import { CreateButton, HeroControls } from "./home-controls";
 import { KairoShell } from "./kairo-shell";
@@ -29,7 +29,7 @@ const previewOpportunity = {
 export default async function Home({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const data = await readAuthenticatedPage(getHomeData(params.brand), "/");
-  if (!data) return <WorkspaceUnavailable />;
+  if (data instanceof BrandDirectoryUnavailable) return <WorkspaceUnavailable retryOnSessionTimeout={data.sessionTimeout} />;
   const insight = readInsightIdeaReference(params);
   const [activation, insightTopic] = await Promise.all([
     readBrandDiscoveryActivation(data.authenticated, data.brandId),
