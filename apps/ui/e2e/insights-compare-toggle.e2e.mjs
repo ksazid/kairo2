@@ -22,23 +22,36 @@ for (const width of [390, 1366]) {
       const legend = page.getByText(sample ? "Previous period" : "Previous captured point", { exact: true });
       const callout = page.getByText(sample ? "+31% vs previous" : /No prior captured point|% vs previous captured point/);
       const currentReach = page.locator(".insights-chart-tooltip strong");
+      const narrow = width === 390;
+      const chart = page.getByRole("img", { name: /Performance trend for/ });
+      const summary = page.getByRole("region", { name: "Performance summary" });
       await expect(compare).toHaveAttribute("aria-pressed", "true");
       await expect(legend).toBeVisible();
-      await expect(callout).toBeVisible();
-      await expect(currentReach).toBeVisible();
-      const originalReach = await currentReach.innerText();
+      await expect(chart).toBeVisible();
+      await expect(summary).toBeVisible();
+      if (narrow) {
+        // The layout already hides the floating tooltip at phone width.
+        await expect(callout).toBeHidden();
+        await expect(currentReach).toBeHidden();
+      } else {
+        await expect(callout).toBeVisible();
+        await expect(currentReach).toBeVisible();
+      }
+      const originalReach = await summary.innerText();
 
       if (width === 390) await compare.press("Enter");
       else await compare.click();
       await expect(compare).toHaveAttribute("aria-pressed", "false");
       await expect(legend).toHaveCount(0);
       await expect(callout).toHaveCount(0);
-      await expect(currentReach).toHaveText(originalReach);
+      await expect(chart).toBeVisible();
+      await expect(summary).toHaveText(originalReach);
 
       await compare.press("Space");
       await expect(compare).toHaveAttribute("aria-pressed", "true");
       await expect(legend).toBeVisible();
-      await expect(callout).toBeVisible();
+      if (narrow) await expect(callout).toBeHidden();
+      else await expect(callout).toBeVisible();
       expect(writes).toEqual([]);
       expect(await (await request.get(`${api}/__e2e/publish-state`)).json()).toMatchObject({ requests: [], commands: [] });
     });
