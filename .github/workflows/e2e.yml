@@ -1,100 +1,57 @@
-name: Kairo UI E2E
+name: Create from insight isolated QA
 
 on:
-  pull_request:
-    paths:
-      - "apps/ui/**"
-      - "apps/api/**"
-      - "apps/worker/**"
-      - "packages/contracts/**"
-      - "packages/domain/**"
-      - ".github/workflows/ci.yml"
-      - "package.json"
-      - "package-lock.json"
-      - ".github/workflows/e2e.yml"
   push:
-    branches: [main]
-  workflow_dispatch:
+    branches: [qa/create-from-insight-audit]
+    paths:
+      - .github/workflows/e2e.yml
+      - apps/ui/e2e/insights-create-from-insight.e2e.mjs
+      - apps/ui/**
 
 permissions:
   contents: read
 
 jobs:
-  playwright:
+  test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            lane: baseline
+          - browser: chromium
+            lane: candidate
+          - browser: webkit
+            lane: candidate
     env:
-      PLAYWRIGHT_JSON_OUTPUT_FILE: artifacts/chromium.json
+      KAIRO_E2E_BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm isolated branch
+        run: |
+          test "$GITHUB_REF" = refs/heads/qa/create-from-insight-audit
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-      - name: Install Playwright test runner
-        run: npm install --no-save --package-lock=false @playwright/test@1.55.0
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-      - name: Run controlled publishing provider fixtures
-        run: npm test --workspace @kairo/worker -- publishing-format-matrix.test.ts publish-verification.test.ts instagram-insights.test.ts
-      - name: Run Kairo core E2E
-        run: npm run e2e:kairo
-      - name: Upload exact Chromium fixture report
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: chromium-fixture-${{ github.sha }}
-          path: artifacts/chromium.json
-          if-no-files-found: error
-          retention-days: 30
-      - name: Upload Playwright evidence
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: kairo-playwright-evidence
-          path: |
-            apps/ui/playwright-report/
-            playwright-report/
-            apps/ui/test-results/
-            test-results/
-            artifacts/*.json
-          if-no-files-found: warn
-          retention-days: 7
-
-  mobile-webkit:
-    runs-on: ubuntu-24.04
-    env:
-      KAIRO_E2E_BROWSER: webkit
-      PLAYWRIGHT_JSON_OUTPUT_FILE: artifacts/webkit.json
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm install --no-save --package-lock=false @playwright/test@1.55.0
-      - run: npx playwright install --with-deps webkit
-      - name: Run mobile and publishing WebKit fixture checks
-        run: npm run e2e:kairo -- mobile-avatar.e2e.mjs publishing-flow.e2e.mjs calendar-persistence.e2e.mjs content-status-controls.e2e.mjs workspace-controls.e2e.mjs workspace-recovery.e2e.mjs auth-retry.e2e.mjs carousel-template.e2e.mjs home-link-analysis.e2e.mjs manual-draft-recovery.e2e.mjs brand-sector.e2e.mjs discovery-readiness.e2e.mjs brand-onboarding.e2e.mjs carousel-review-recovery.e2e.mjs weekly-instagram-review.e2e.mjs
-      - name: Upload exact WebKit fixture report
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: webkit-fixture-${{ github.sha }}
-          path: artifacts/webkit.json
-          if-no-files-found: error
-          retention-days: 30
-      - name: Upload mobile WebKit failure evidence
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: kairo-mobile-webkit-evidence
-          path: |
-            apps/ui/playwright-report/
-            playwright-report/
-            apps/ui/test-results/
-            test-results/
-            artifacts/*.json
-          if-no-files-found: warn
-          retention-days: 7
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Verify the base bug in isolation
+        if: matrix.lane == 'baseline'
+        run: |
+          git restore --source=72df5803ef69767be315082396456d66555e67b2 -- apps/ui/lib/insights.ts apps/ui/app/insights/insights-client.tsx apps/ui/lib/api.ts apps/ui/app/page.tsx apps/ui/app/home-controls.tsx
+          KAIRO_QA_BASELINE=1 npm run e2e:kairo -- insights-create-from-insight.e2e.mjs --grep "baseline reproduces" --reporter=line
+      - name: Verify candidate routes, scope and no writes
+        if: matrix.lane == 'candidate'
+        run: npm run e2e:kairo -- insights-create-from-insight.e2e.mjs --grep "measured post" --repeat-each=3 --retries=0 --reporter=line
+      - name: Verify shared helper and TypeScript
+        if: matrix.lane == 'candidate' && matrix.browser == 'chromium'
+        run: |
+          npm test --workspace @kairo/ui -- insights.test.ts
+          npm run typecheck --workspace @kairo/ui

@@ -1,6 +1,4 @@
 import type { NextConfig } from "next";
 
-const config: NextConfig = {
-};
-
-export default config;
+// QA only: use bundled fixture assets without the dev optimizer.
+export default { images: { unoptimized: process.env.KAIRO_E2E === "1" } } satisfies NextConfig;
