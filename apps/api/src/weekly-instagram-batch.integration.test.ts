@@ -27,6 +27,7 @@ import { createResearchDossier } from "@kairo/domain/research";
 import { PgWeeklyBriefStore } from "./weekly-instagram-brief-postgres";
 import { PgHunterOpportunityIntelligenceWriter } from "./hunter-opportunity-intelligence-postgres";
 import { projectOpportunityIntelligenceV2 } from "@kairo/worker/hunter";
+import { OpenAICompatibleModelGateway } from "@kairo/worker/model-gateway";
 
 
 
@@ -166,6 +167,28 @@ postgres("weekly Instagram batch persistence", () => {
     const research = new PgResearchRepository(pool);
     const campaigns = new PgCampaignRepository(pool);
     const caption = "Pick a place to stop before the ride. Save the route for later.";
+    const transportAttempts: string[] = [];
+    // Probe the real gateway in each workflow callback without making a network
+    // request. The synthetic content below remains deterministic.
+    async function verifyWeeklyTransport(stage: "hunter" | "caption") {
+      const gateway = new OpenAICompatibleModelGateway({
+        provider: "fixture", baseUrl: "https://models.fixture.invalid/v1", apiKey: "fixture", model: "fixture",
+        pricing: { inputUsdPerMillionTokens: 0, outputUsdPerMillionTokens: 0, version: "fixture" },
+        fetchImpl: async (_url, init) => {
+          transportAttempts.push(`${stage}:${init?.redirect ?? "normal"}`);
+          return new Response("synthetic 429", { status: 429 });
+        },
+        sleep: async () => {},
+      });
+      const role = stage === "hunter" ? "hunter" : "drafter";
+      const before = transportAttempts.length;
+      await expect(gateway.generate({
+        role, scope: { visibility: "global-public" },
+        policy: { qualityTier: "balanced", privacyClass: "global-public", maxCostUsd: 0, maxOutputTokens: 10, allowedProviders: [] },
+        input: "Synthetic evidence", outputSchema: { name: "fixture-transport", version: "1" },
+      })).rejects.toMatchObject({ statusCode: 429 });
+      expect(transportAttempts.slice(before)).toEqual([`${stage}:error`]);
+    }
     let fixtureIdea = 0;
     const fixtureWorker = new SimpleCreationService(jobs, research, campaigns, {
       develop: async ({ accountId, idea, workspaceId, brandId }) => {
@@ -189,11 +212,15 @@ postgres("weekly Instagram batch persistence", () => {
           supportingClaimIds: [cl], status: "candidate" as const, version: 1,
         })));
       },
-    }, undefined, undefined, { generate: async input => appendContentVersion({
-      id: randomUUID(), asset: input.asset, parent: input.parent, expectedVersion: input.parent.version,
-      content: input.asset.topic === "Keep a photo checklist" ? "Clean the camera lens before taking photos at your stop." : caption, supportingClaimIds: input.claims.map(claim => claim.id), actor: "ai", action: "initial-draft", createdAt: "2026-12-07T10:01:00Z",
-    }) });
+    }, undefined, undefined, { generate: async input => {
+      await verifyWeeklyTransport("caption");
+      return appendContentVersion({
+        id: randomUUID(), asset: input.asset, parent: input.parent, expectedVersion: input.parent.version,
+        content: input.asset.topic === "Keep a photo checklist" ? "Clean the camera lens before taking photos at your stop." : caption, supportingClaimIds: input.claims.map(claim => claim.id), actor: "ai", action: "initial-draft", createdAt: "2026-12-07T10:01:00Z",
+      });
+    } });
     expect(await fixtureWorker.runOnce("fixture-caption")).toBe(true);
+    expect(transportAttempts.splice(0)).toEqual(["caption:error"]);
     const images = new Map<string, Uint8Array>();
     const studio = new PgCarouselStudioStore(pool, undefined, undefined, {
       sign: async ({ objectKey }) => {
@@ -288,6 +315,7 @@ postgres("weekly Instagram batch persistence", () => {
         weeklyBriefStore: new PgWeeklyBriefStore(pool, pilotOnly ? pilot : undefined),
         ...(pilotOnly ? { weeklyPilot: pilot } : {}),
         runner: { async runForAuthorizedBrand(input) {
+          await verifyWeeklyTransport("hunter");
           expect((await hunter.getById(scope.accountId, scope.brandId, input.hunterRunId!))?.status).toBe("running");
           associations.push(input.hunterRunId!);
           const scores = { relevance: .9, evidence: .9, novelty: .9, timeliness: .9, brandAuthority: .9, audienceFit: .9 };
@@ -379,6 +407,7 @@ postgres("weekly Instagram batch persistence", () => {
         } finally { await reopened.api.close(); }
       }
       expect(renderCount).toBe(count);
+      expect(transportAttempts).toEqual(["hunter:error", "caption:error", "caption:error"]);
       expect(associations).toEqual([briefId]);
       expect(await processor.runner.runOnce()).toBe(false);
       const photo = actual.items.find((item: {caption: string}) => item.caption.includes("camera lens"))!;
