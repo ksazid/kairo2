@@ -34,9 +34,9 @@
   overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #0b131d;
+  background: #ffffff;
   padding: 6px;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, .42);
+  box-shadow: 0 18px 48px rgba(32, 32, 32, 0.16);
 }
 
 .brand-menu > button {
@@ -57,7 +57,7 @@
 
 .brand-menu > button:hover,
 .brand-menu > button[aria-selected="true"] {
-  background: rgba(118, 79, 221, .15);
+  background: rgba(234, 40, 4, 0.08);
 }
 
 .brand-menu > button strong {
@@ -102,8 +102,8 @@
   padding: 7px;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: #0b131d;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, .42);
+  background: #ffffff;
+  box-shadow: 0 18px 48px rgba(32, 32, 32, 0.16);
 }
 
 .user-menu-panel > a {
@@ -120,7 +120,7 @@
 
 .user-menu-panel > a:hover,
 .user-menu-panel > a:focus-visible {
-  background: rgba(118, 79, 221, .15);
+  background: rgba(234, 40, 4, 0.08);
   outline: none;
 }
 
@@ -152,7 +152,7 @@
 }
 
 .user-menu-panel > .user-menu-logout > svg {
-  color: #f07b86;
+  color: #b42318;
 }
 
 @media (max-width: 620px) {
@@ -197,7 +197,7 @@
   margin: 0 0 12px;
   border: 1px solid var(--line);
   border-radius: 9px;
-  background: #0d151f;
+  background: #ffffff;
   padding: 10px 12px;
   display: flex;
   flex-wrap: wrap;
@@ -208,7 +208,7 @@
 }
 
 .discover-run-status strong {
-  color: #d8ccff;
+  color: #c01f00;
   font-size: 11px;
 }
 
