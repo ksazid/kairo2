@@ -12,9 +12,11 @@ export class PgCampaignRepository implements CampaignRepository {
       await client.query("begin");
       const ws = await scope(client, accountId, c.brandId);
       if (ws !== c.workspaceId) throw new ResourceNotFoundError("Brand not found");
+      // Concurrent inserts may collide on either the primary key or scoped unique key.
+      // A skipped insert is only accepted after the ownership and fingerprint check below.
       const result = await client.query(
         `insert into campaigns(id,workspace_id,brand_id,name,objective,supporting_claim_ids,status,created_at,planned_asset_count,manual_request_fingerprint)
-         values($1,$2,$3,$4,$5,'[]','draft',$6,1,$7) on conflict(id) do nothing`,
+         values($1,$2,$3,$4,$5,'[]','draft',$6,1,$7) on conflict do nothing`,
         [c.id, ws, c.brandId, c.name, c.objective, c.createdAt, fingerprint],
       );
       if (!result.rowCount) {
