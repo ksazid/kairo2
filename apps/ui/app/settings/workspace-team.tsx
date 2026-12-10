@@ -104,7 +104,7 @@ export function WorkspaceDataActions({ data }: { data: SettingsData }) {
   if (workspace?.role !== "owner") return <p>Only an owner can export workspace information or remove an empty workspace.</p>;
   return <div className={styles.formPanel}>
     <h3>Workspace data</h3>
-    <a className={styles.outlineButton} href={`${path}?action=export&workspaceId=${encodeURIComponent(workspace.id)}`}>Download workspace summary</a>
+    <a className={styles.outlineButton} download="kairo-workspace-summary.json" href={`${path}?action=export&workspaceId=${encodeURIComponent(workspace.id)}`}>Download workspace summary</a>
     <p>The summary includes Brand names and active membership counts. It does not include credentials, draft content, or personal account data.</p>
     {data.brand ? <p>Workspaces with Brands cannot be deleted here. This does not delete your identity-provider account.</p> : <form onSubmit={async event => {
       event.preventDefault();
