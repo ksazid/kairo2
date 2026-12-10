@@ -229,8 +229,10 @@ postgres("weekly Instagram batch persistence", () => {
       },
     });
     let renderCount = 0;
+    const storageWrites: { key: string; mime: string }[] = [];
     const realRenderer = new CarouselRenderService(studio, {
       putPrivateObject: async input => {
+        storageWrites.push({ key: input.objectKey, mime: input.contentType });
         images.set(input.objectKey, input.bytes);
         return { objectId: input.objectKey };
       },
@@ -260,8 +262,10 @@ postgres("weekly Instagram batch persistence", () => {
       renderVersionId: expect.any(String),
     });
     expect(renderCount).toBe(1);
+    expect(storageWrites).toHaveLength(5);
     expect((await render()).state).toBe("media-ready");
     expect(renderCount).toBe(1);
+    expect(storageWrites).toHaveLength(5);
     expect([...images.values()].filter(bytes => bytes[0] === 255 && bytes[1] === 216)).toHaveLength(3);
     await pool.query("update claims set freshness='stale' where id='weekly-fixture-claim'");
     const stale = (await mediaPipeline().progress(scope, workPlan.weekOf)).items[1];
@@ -356,6 +360,7 @@ postgres("weekly Instagram batch persistence", () => {
     const briefId = submission!.json().id;
     expect(associations).toEqual([]);
     await intake.api.close();
+    const writesBeforeBrief = storageWrites.length;
     const processor = startApp();
     try {
       expect(await processor.runner.runOnce()).toBe(true);
@@ -392,6 +397,13 @@ postgres("weekly Instagram batch persistence", () => {
       const savedPlan = await batches.get(owner.account.id, owner.scope.brandId, briefInput.weekOf);
       const projectIds = actual.items.map((item: {assetId: string; renderVersionId: string}) => [item.assetId, item.renderVersionId]);
       const count = renderCount;
+      const briefWrites = storageWrites.slice(writesBeforeBrief);
+      expect(briefWrites.map(write => write.mime).sort()).toEqual([
+        ...Array<string>(2).fill("application/json"),
+        ...Array<string>(6).fill("image/jpeg"),
+        ...Array<string>(2).fill("image/png"),
+      ]);
+      expect(new Set(briefWrites.map(write => write.key)).size).toBe(10);
       for (let reload = 0; reload < 3; reload += 1) {
         const reopened = startApp();
         try {
@@ -407,6 +419,7 @@ postgres("weekly Instagram batch persistence", () => {
         } finally { await reopened.api.close(); }
       }
       expect(renderCount).toBe(count);
+      expect(storageWrites.slice(writesBeforeBrief)).toEqual(briefWrites);
       expect(transportAttempts).toEqual(["hunter:error", "caption:error", "caption:error"]);
       expect(associations).toEqual([briefId]);
       expect(await processor.runner.runOnce()).toBe(false);
