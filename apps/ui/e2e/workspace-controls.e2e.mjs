@@ -116,3 +116,16 @@ test("each personal alert preference can be independently changed and restored",
     await expect(page.getByText("In-app alert preferences saved.", { exact: true })).toBeVisible();
   }
 });
+
+test("opening Channels does not start an Instagram connection before Connect is clicked", async ({ page }) => {
+  const startRequests = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/channels/instagram/start") startRequests.push(request.url());
+  });
+  await page.goto("/settings?tab=channels&brand=brand-1");
+  await expect(page.getByRole("heading", { name: "Connected channels", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Connect Instagram", exact: true }))
+    .toHaveAttribute("href", "/channels/instagram/start?brand=brand-1");
+  await page.waitForTimeout(1000);
+  expect(startRequests).toEqual([]);
+});

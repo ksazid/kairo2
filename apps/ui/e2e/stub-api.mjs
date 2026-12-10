@@ -69,6 +69,8 @@ let mediaDraft = false;
 let staleClaimDraft = false;
 let uploadComplete = false;
 let uploadReceived = false;
+let pendingUpload = null;
+let uploadedMedia = null;
 let queueImmediatePublish = false;
 const initialSources = [{ id: "src-1", type: "website", status: "active", title: "Public website", sourceUrl: "https://example.com/" }];
 let brandSources = initialSources.map(source => ({ ...source }));
@@ -155,6 +157,8 @@ function resetState() {
   staleClaimDraft = false;
   uploadComplete = false;
   uploadReceived = false;
+  pendingUpload = null;
+  uploadedMedia = null;
   queueImmediatePublish = false;
   brandSources = initialSources.map(source => ({ ...source }));
   metricRetryState = undefined;
@@ -208,6 +212,7 @@ const version = {
 let versions = [version];
 const TEST_UPLOAD_ID = "media-kai-07";
 const uploadedImage = { id: TEST_UPLOAD_ID, name: "workflows.png", kind: "image", mimeType: "image/png", libraryId: "private-media", previewRef: "/malta-drive.webp" };
+function currentUploadedMedia() { return uploadedMedia ?? uploadedImage; }
 function latestVersion() { return versions.at(-1); }
 function appendDraft(content, libraryAssetRefs) {
   const parent = latestVersion();
@@ -234,7 +239,7 @@ function opportunitiesFor(brandId) {
 }
 
 function campaignDetail() {
-  return { saved: campaignBookmarked, campaign: { ...campaign, brandId: journeyBrandId ?? campaign.brandId, ...(manualDraftState?.format === "carousel" && !manualDraftState.claimId ? { ideaId: null } : {}), ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: matrixFixture?.format ?? (staleClaimDraft ? "text" : mediaDraft ? "image" : asset.format), ...(matrixFixture?.channel ? {channel:matrixFixture.channel} : staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }, ...campaignAddedDrafts.values()] };
+  return { saved: campaignBookmarked, campaign: { ...campaign, brandId: journeyBrandId ?? campaign.brandId, ...(manualDraftState?.format === "carousel" && !manualDraftState.claimId ? { ideaId: null } : {}), ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: matrixFixture?.format ?? (staleClaimDraft ? "text" : manualDraftState?.format ?? (mediaDraft ? "image" : asset.format)), ...(manualDraftState?.title ? { topic: manualDraftState.title } : {}), ...(matrixFixture?.channel ? {channel:matrixFixture.channel} : staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }, ...campaignAddedDrafts.values()] };
 }
 
 function liveMetricsFor(brandId) {
@@ -551,7 +556,7 @@ const server = http.createServer(async (req, res) => {
   if (path === carouselFixturePath + "/slides/cover/image" && req.method === "PATCH") {
     const input = await body(req);
     if (!carouselTemplateFixture || input.expectedAssetVersion !== carouselTemplateFixture.assetVersion) return send(res, 409, { detail: "Draft changed." });
-    if (input.imageAssetId !== null && (!uploadComplete || input.imageAssetId !== TEST_UPLOAD_ID)) return send(res, 404, { detail: "Photo not found for this Brand." });
+    if (input.imageAssetId !== null && (!uploadComplete || input.imageAssetId !== TEST_UPLOAD_ID || currentUploadedMedia().kind !== "image")) return send(res, 404, { detail: "Photo not found for this Brand." });
     carouselTemplateFixture.assetVersion++;
     if (input.imageAssetId === null) delete carouselTemplateFixture.slides[0].imageAssetId;
     else carouselTemplateFixture.slides[0].imageAssetId = input.imageAssetId;
@@ -872,19 +877,30 @@ const server = http.createServer(async (req, res) => {
   if (/\/manual-drafts$/.test(path) && req.method === "POST") {
     const input = await body(req);
     manualDraftRequests.push(input.requestId);
+    if (!["image", "carousel", "reel"].includes(input.format)) return send(res, 400, { detail: "Choose an image, carousel, or Reel draft." });
+    // Mirror the real manual-draft contract: artwork is optional, but any
+    // uploaded media must match the format (video for a Reel, image
+    // otherwise) and non-carousel drafts take at most one item.
+    const mediaIds = Array.isArray(input.mediaAssetIds) ? [...new Set(input.mediaAssetIds)] : [];
+    if (mediaIds.length) {
+      if (!uploadComplete || mediaIds.some((id) => id !== TEST_UPLOAD_ID)) return send(res, 400, { detail: "Select the uploaded artwork." });
+      if (currentUploadedMedia().kind !== (input.format === "reel" ? "video" : "image") || (input.format !== "carousel" && mediaIds.length > 1)) {
+        return send(res, 400, { detail: "Choose artwork that matches this format." });
+      }
+    }
+    const libraryAssetRefs = mediaIds.map((id) => ({ kind: currentUploadedMedia().kind, libraryAssetId: id }));
     if (input.format === "carousel") {
       if (input.claimId && (input.claimId !== "current-workflow-claim" || input.sourceCampaignId !== campaign.id)) return send(res, 400, { detail: "Choose current evidence." });
       manualDraftState = input;
       creationStarted = true;
-      versions = [{ ...version, actor: "user", content: input.caption, libraryAssetRefs: [] }];
+      versions = [{ ...version, actor: "user", content: input.caption, libraryAssetRefs }];
       return send(res, 201, { campaignId: campaign.id, assetId: asset.id });
     }
-    if (!uploadComplete || input.mediaAssetIds?.join() !== TEST_UPLOAD_ID) return send(res, 400, { detail: "Select the uploaded image." });
     if (!manualDraftState) {
       manualDraftState = input;
       creationStarted = true;
       mediaDraft = true;
-      versions = [{ ...version, content: input.caption, libraryAssetRefs: [{ kind: "image", libraryAssetId: TEST_UPLOAD_ID }] }];
+      versions = [{ ...version, actor: "user", content: input.caption, libraryAssetRefs }];
       return send(res, 502, { detail: "Kairo could not confirm the save. Retry to check the same draft." });
     }
     if (manualDraftState.requestId !== input.requestId) return send(res, 409, { detail: "Duplicate attempt used another ID." });
@@ -936,15 +952,25 @@ const server = http.createServer(async (req, res) => {
   if (/\/channel-accounts$/.test(path) && req.method === "GET") return send(res, 200, [matrixFixture ? { ...account, channel:matrixFixture.channel, capabilities:matrixFixture.capabilities } : staleClaimDraft ? { ...account, channel: "linkedin", displayName: "Acme LinkedIn", accountRef: "li-acme", capabilities: ["publish-text"] } : brandId === campaignBrandId || !journeyBrandId ? activeChannelAccount : account]);
 
   if (path.endsWith("/content-asset-libraries") && req.method === "GET") return send(res, 200, []);
-  if (path.endsWith("/content-assets") && req.method === "GET") return send(res, 200, uploadComplete ? [uploadedImage] : []);
-  if (path.endsWith("/home-media") && req.method === "GET") return send(res, 200, uploadComplete ? [{ id: TEST_UPLOAD_ID, previewUrl: uploadedImage.previewRef }] : []);
+  if (path.endsWith("/content-assets") && req.method === "GET") return send(res, 200, uploadComplete ? [currentUploadedMedia()] : []);
+  if (path.endsWith("/home-media") && req.method === "GET") return send(res, 200, uploadComplete ? [{ id: TEST_UPLOAD_ID, name: currentUploadedMedia().name, kind: currentUploadedMedia().kind, mimeType: currentUploadedMedia().mimeType, previewUrl: currentUploadedMedia().previewRef }] : []);
   if (path.endsWith("/home-media/uploads") && req.method === "POST") {
-    return send(res, 200, { mediaAssetId: TEST_UPLOAD_ID, uploadUrl: `http://127.0.0.1:${PORT}/__e2e/upload`, headers: { "content-type": "image/png" } });
+    const input = await body(req);
+    const mimeType = typeof input.mimeType === "string" ? input.mimeType.trim().toLowerCase() : "";
+    const kind = ["image/jpeg", "image/png", "image/webp"].includes(mimeType) ? "image"
+      : ["video/mp4", "video/quicktime", "video/webm"].includes(mimeType) ? "video" : null;
+    if (!kind || typeof input.name !== "string" || !input.name.trim() || !Number.isInteger(input.sizeBytes) || input.sizeBytes < 1) {
+      return send(res, 400, { detail: "Unsupported media type. Use JPEG, PNG, WebP, MP4, MOV, or WebM." });
+    }
+    pendingUpload = { id: TEST_UPLOAD_ID, name: input.name.trim(), kind, mimeType, libraryId: "private-media", previewRef: uploadedImage.previewRef };
+    uploadReceived = false;
+    return send(res, 201, { mediaAssetId: TEST_UPLOAD_ID, uploadUrl: `http://127.0.0.1:${PORT}/__e2e/upload`, expiresInSeconds: 600, headers: { "content-type": mimeType } });
   }
   if (path.endsWith(`/home-media/uploads/${TEST_UPLOAD_ID}/complete`) && req.method === "POST") {
     if (!uploadReceived) return send(res, 400, { detail: "Upload not found." });
     uploadComplete = true;
-    return send(res, 200, { id: TEST_UPLOAD_ID });
+    uploadedMedia = pendingUpload ?? uploadedImage;
+    return send(res, 200, { id: TEST_UPLOAD_ID, name: uploadedMedia.name, kind: uploadedMedia.kind, source: "uploaded", mimeType: uploadedMedia.mimeType, previewUrl: uploadedMedia.previewRef });
   }
   if (path.endsWith(`/campaigns/${campaign.id}/assets/${asset.id}/generate-image`) && req.method === "POST") {
     const input = await body(req);
@@ -961,8 +987,8 @@ const server = http.createServer(async (req, res) => {
       appendDraft(latestVersion().content, []);
       return send(res, 200, campaignDetail());
     }
-    if (!uploadComplete || input.libraryAssetIds?.join() !== TEST_UPLOAD_ID) return send(res, 400, { detail: "Select the uploaded image." });
-    appendDraft(latestVersion().content, [{ kind: "image", libraryAssetId: TEST_UPLOAD_ID }]);
+    if (!uploadComplete || input.libraryAssetIds?.join() !== TEST_UPLOAD_ID) return send(res, 400, { detail: "Select the uploaded artwork." });
+    appendDraft(latestVersion().content, [{ kind: currentUploadedMedia().kind, libraryAssetId: TEST_UPLOAD_ID }]);
     return send(res, 200, campaignDetail());
   }
   if (path.endsWith(`/campaigns/${campaign.id}/assets/${asset.id}/versions`) && req.method === "POST") {

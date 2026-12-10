@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { beginInstagramConnection, safeV2ChannelsHref } from "../../../../lib/meta-channel-api";
+import { isRouterPrefetch } from "../../../../lib/router-prefetch";
 
 export const dynamic = "force-dynamic";
 const returnCookie = "kairo_v2_instagram_return_to";
 
 export async function GET(request: NextRequest) {
+  // Starting a connection has side effects; a router prefetch is not a click.
+  if (isRouterPrefetch(request)) return new NextResponse(null, { status: 404, headers: { "cache-control": "no-store" } });
   const brandId = request.nextUrl.searchParams.get("brand") ?? "";
   const returnTo = safeV2ChannelsHref(request.nextUrl.searchParams.get("returnTo"), brandId);
   if (!brandId) return redirectWithError(request, "/settings?tab=channels", "Choose a Brand before connecting Instagram.");

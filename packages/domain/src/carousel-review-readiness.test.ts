@@ -36,6 +36,7 @@ describe("Instagram carousel readiness", () => {
     expect((await f.call()).status).toBe("passed");
     expect(f.getApprovedCarouselReviewCopy).toHaveBeenCalledExactlyOnceWith("account", "brand", "campaign", "asset", "version-3");
     expect(f.evaluate).toHaveBeenCalledWith(expect.objectContaining({ content: caption, versionId: "version-3", carousel: locked }));
+    expect(f.evaluate.mock.calls[0]?.[0]).not.toHaveProperty("presentation");
   });
 
   it("does not mistake a caption-only or unlocked carousel for a passed review", async () => {
@@ -46,11 +47,12 @@ describe("Instagram carousel readiness", () => {
     expect(f.evaluate).not.toHaveBeenCalled();
   });
 
-  it("leaves non-carousel review unchanged", async () => {
+  it("passes format metadata when reviewing a legacy image draft with no audience", async () => {
     const f = fixture(null, "image");
     expect((await f.call()).status).toBe("passed");
     expect(f.getApprovedCarouselReviewCopy).not.toHaveBeenCalled();
     expect(f.evaluate.mock.calls[0]?.[0]).not.toHaveProperty("carousel");
+    expect(f.evaluate.mock.calls[0]?.[0].presentation).toEqual({ channel: "instagram", format: "image" });
   });
 });
 
