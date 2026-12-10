@@ -9,6 +9,7 @@ import type {
   ToolResult,
 } from "@kairo/agent-contracts";
 import { HunterOrchestrator, type HunterJudgmentOutput, type HunterFailureDiagnostic } from "./hunter";
+import { runWithWeeklyPilotProviderLimits } from "./weekly-pilot-provider-scope";
 import type { DiscoverySourceDefinition } from "@kairo/domain/source-policy";
 
 const evidence = [{
@@ -321,6 +322,24 @@ describe("Hunter orchestration", () => {
     expect(result.candidateCount).toBe(1);
     expect(result.opportunityCount).toBe(1);
     expect(sink.records).toHaveLength(1);
+  });
+
+  it("keeps an empty weekly Hunter judgment without making a second model call", async () => {
+    const sink = new FakeSink();
+    const runtime = new FakeRuntime({ candidates: [] });
+    const hunter = new HunterOrchestrator(new FakeTools(), runtime, sink as never);
+    const result = await runWithWeeklyPilotProviderLimits(() => hunter.runForAuthorizedBrand({
+      accountId: "account-1",
+      brand,
+      intelligenceProfile: aiProfile,
+      maxEvidence: 8,
+      refreshSeed: "2026-09-19T23:27:14.000Z",
+    }));
+
+    expect(runtime.calls).toBe(1);
+    expect(result).toMatchObject({ evidenceCount: 1, candidateCount: 0, opportunityCount: 0,
+      diagnostics: { stage: "no-candidates" } });
+    expect(sink.records).toHaveLength(0);
   });
 
   it("drops candidates that do not reference supplied evidence", async () => {

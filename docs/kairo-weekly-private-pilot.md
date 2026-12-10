@@ -20,7 +20,8 @@ manual item retry in the first live run. When an expired lease exposes a weekly
 caption job already in progress, the worker preserves it for review rather than
 replaying the unknown provider outcome. Weekly Hunter and caption work use a
 scoped transport restriction: no automatic retry in the direct model or
-standard source retry wrappers, no model fallback, and no unverified Hermes
+standard source retry wrappers, no extra Hunter judgment after an empty result,
+no model fallback, and no unverified Hermes
 bridge. If both runtimes are configured, weekly scope stays blocked on the
 Hermes path by default. After external zero-cost controls are independently
 verified, the API can explicitly select its existing direct runtime for weekly
