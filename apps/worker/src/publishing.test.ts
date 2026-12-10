@@ -127,6 +127,26 @@ describe("deterministic publishing adapters", () => {
     expect(await new DeterministicPublishingWorker([adapter]).execute({ ...textJob, contentType: "carousel" })).toMatchObject({ status: "manual-required" });
   });
 
+  it("treats transient final-write failures as unknown, never retryable duplicates", async () => {
+    let calls = 0;
+    const instagram = new InstagramProfessionalAdapter(secrets, "v24.0", async () => {
+      calls += 1;
+      return calls === 1
+        ? new Response(JSON.stringify({ id: "container-1" }), { status: 200, headers: { "content-type": "application/json" } })
+        : new Response(JSON.stringify({ error: { code: 2, is_transient: true } }), { status: 500, headers: { "content-type": "application/json" } });
+    });
+    expect(await instagram.publish({
+      ...base, channel: "instagram", accountRef: "123", credentialRef: "vault://ig",
+      contentType: "image", mediaUrls: ["https://cdn.example.com/image.jpg"],
+    })).toMatchObject({ status: "unknown", providerCorrelationId: "container-1" });
+
+    const facebook = new FacebookPageAdapter(secrets, "v24.0", async () =>
+      new Response(JSON.stringify({ error: { code: 2 } }), { status: 503, headers: { "content-type": "application/json" } }));
+    expect(await facebook.publish({
+      ...base, channel: "facebook", authMethod: "facebook-login", accountRef: "456", credentialRef: "vault://fb", contentType: "text",
+    })).toMatchObject({ status: "unknown", failureCode: "provider-http-503" });
+  });
+
   it("fails closed to manual and preserves unknown network outcomes", async () => {
     const adapter = new LinkedInOrganizationAdapter(secrets, "202607", async () => {
       throw new Error("timeout");

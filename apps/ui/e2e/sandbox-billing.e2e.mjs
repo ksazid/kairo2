@@ -25,6 +25,10 @@ test("test checkout stays pending until provider coverage is reflected on reload
   await page.reload();
   await expect(page.getByRole("button",{name:"Manage test subscription",exact:true})).toBeVisible();
   await expect(page.getByText(/Test entitlement active/)).toBeVisible();
+  await page.route("https://billing.stripe.com/**",route=>route.fulfill({status:200,contentType:"text/html",body:"<h1>Test billing portal</h1>"}));
+  await page.getByRole("button",{name:"Manage test subscription",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Test billing portal"})).toBeVisible();
+  await page.goto(settings);
   await request.post(`${api}/__e2e/sandbox-billing`,{data:{state:"canceled"}});
   await page.reload();
   await expect(page.getByText("Canceled",{exact:true})).toBeVisible();

@@ -29,7 +29,7 @@ export function projectContentPreview(data: ContentData, campaignId: string, ass
   const supported = automaticPublishingBlock(item.rawChannel, publishType);
   const connected = data.channelAccounts.filter((account) => account.channel === item.rawChannel && account.status === "connected");
   const dispatchAccounts = !supported && publishType ? connected.filter(account => account.capabilities.includes(publishingCapabilityFor(publishType))) : [];
-  const eligibleAccounts = connected;
+  const eligibleAccounts = dispatchAccounts;
   const destination = currentApproval?.destination;
   const approvedAccount = destination ? dispatchAccounts.find((account) => account.channel === destination.channel && account.accountRef === destination.accountRef) : undefined;
   const publishingBlock = supported ?? (destination && !approvedAccount

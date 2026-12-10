@@ -633,6 +633,32 @@ const server = http.createServer(async (req, res) => {
     sandboxBilling="pending";
     return send(res,409,{detail:"Waiting for the payment provider to confirm this test checkout."});
   }
+  if (path === "/api/v1/workspaces/ws-1/sandbox-billing/portal" && req.method === "POST") {
+    if (!["active","past_due"].includes(sandboxBilling)) return send(res,409,{detail:"No test subscription to manage."});
+    return send(res,200,{url:"https://billing.stripe.com/p/session/test-fixture"});
+  }
+  if (path === "/api/v1/workspaces/ws-1/summary-export" && req.method === "GET") {
+    if (teamMemberOnly) return send(res,404,{detail:"Workspace owner access is required."});
+    return send(res,200,{exportType:"workspace-summary",workspace:{id:"ws-1",name:"Kairo E2E"},
+      activeMembershipCounts:{owners:1,members:0},
+      brands:brands.map(b=>({id:b.id,name:b.name,createdAt:"2026-12-01T00:00:00.000Z"})),
+      truncated:false,exportedAt:"2026-12-10T00:00:00.000Z"});
+  }
+  if (path === "/api/v1/workspace-invitations/accept" && req.method === "POST") {
+    const {code} = await body(req);
+    if (code !== teamFixtureCode) return send(res,404,{detail:"Invitation not found."});
+    return send(res,200,{workspaceId:"ws-1",role:"member"});
+  }
+  if (/^\/api\/v1\/workspaces\/ws-1\/members\/[^/]+$/.test(path) && req.method === "PATCH") {
+    if (teamMemberOnly) return send(res,404,{detail:"Workspace owner access is required."});
+    await body(req); return send(res,204,{});
+  }
+  if (path === "/api/v1/workspaces/ws-1/empty" && req.method === "DELETE") {
+    const {confirmation} = await body(req);
+    if (confirmation !== "Kairo E2E") return send(res,400,{detail:"Type the workspace name to confirm."});
+    if (brands.length) return send(res,409,{detail:"Workspace still has Brands."});
+    return send(res,204,{});
+  }
   if (path === "/__e2e/team-member" && req.method === "POST") { teamMemberOnly = true; return send(res,200,{ok:true}); }
   if (path === "/api/v1/workspaces/ws-1/team" && req.method === "GET") return send(res, 200, {
     role: teamMemberOnly ? "member" : "owner", members: [{ accountId:"acct-1", displayName:"Kairo E2E",role:teamMemberOnly?"member":"owner",self:true }],
