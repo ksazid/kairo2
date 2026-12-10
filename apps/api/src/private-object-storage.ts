@@ -51,8 +51,8 @@ export class S3ReviewedInstagramRenditions {
     const bytes = Buffer.from(input.bytes);
     if (!safeHash(input.sha256, sha256(bytes))) throw new Error("Reviewed media does not match the recorded bytes");
     await this.client.put(key, input.contentType, bytes, input.sha256, true);
-    // 412 means the key already exists, not that it has the right bytes.
-    // Always verify before the rendition can enter review or delivery.
+    // A create-only conflict is not proof of what is stored. Always verify
+    // the exact bytes before the rendition can enter review or delivery.
     await this.verifiedUrl(input, 120);
   }
   async verifiedUrl(input: ReviewRendition, expiresInSeconds: number): Promise<string> {
@@ -113,7 +113,10 @@ class S3SigV4Client {
     const canonicalHeaders=`content-type:${contentType.trim()}\nhost:${url.host}\n${createOnly?"if-none-match:*\n":""}x-amz-content-sha256:${payloadHash}\nx-amz-date:${date}\n`,signedHeaders=`content-type;host;${createOnly?"if-none-match;":""}x-amz-content-sha256;x-amz-date`;
     const canonicalRequest=`PUT\n${canonicalPath}\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`,scope=`${day}/${this.config.region}/s3/aws4_request`,signature=sign(this.config.secretAccessKey,day,this.config.region,`AWS4-HMAC-SHA256\n${date}\n${scope}\n${sha256(canonicalRequest)}`);
     const response=await this.fetcher(url,{method:"PUT",headers:{"content-type":contentType,"x-amz-content-sha256":payloadHash,"x-amz-date":date,...(createOnly?{"if-none-match":"*"}:{}),authorization:`AWS4-HMAC-SHA256 Credential=${this.config.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`},body:Buffer.from(bytes),...(createOnly?{redirect:"error" as const,signal:AbortSignal.timeout(8000)}:{})});
-    if(createOnly && response.status===412){await response.body?.cancel().catch(()=>undefined);return;}
+    // R2 can return 409 instead of 412 for an existing locked object.
+    // Only the reviewed staging caller uses createOnly, and it always verifies
+    // via readback after this return. Never retry PUT or treat conflict as a write.
+    if(createOnly && (response.status===412 || response.status===409)){await response.body?.cancel().catch(()=>undefined);return;}
     if(!response.ok)throw new Error(`Private object upload failed (${response.status})`);
   }
   presignGet(key:string,ttlInput:number):string{

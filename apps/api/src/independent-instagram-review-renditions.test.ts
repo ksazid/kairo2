@@ -35,6 +35,26 @@ describe("server-owned Instagram review renditions", () => {
     expect(fake.mock.calls.filter(([, req]) => req?.method === "PUT")).toHaveLength(1);
   });
 
+  it.each([200, 404])("reconciles an R2 lock conflict only against a verified object (GET %s)", async status => {
+    const locked = new Response("<Error><Code>ObjectLockedByBucketPolicy</Code></Error>", { status: 409 });
+    const object = status === 200 ? image() : new Response(null, { status });
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(locked).mockResolvedValueOnce(object);
+    const store = new S3ReviewedInstagramRenditions(config, { fetch: fake });
+    if (status === 200) await expect(store.stage(input)).resolves.toBeUndefined();
+    else await expect(store.stage(input)).rejects.toThrow("not verified");
+    expect(fake).toHaveBeenCalledTimes(2);
+    expect(fake.mock.calls[0]?.[1]?.method).toBe("PUT");
+    expect(fake.mock.calls[1]?.[1]?.method).toBeUndefined();
+    expect(path(fake.mock.calls[1]![0])).toBe(path(fake.mock.calls[0]![0]));
+  });
+
+  it("rejects a locked object whose bytes do not match review", async () => {
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 409 }))
+      .mockResolvedValueOnce(image(Buffer.from("Fixture image")));
+    await expect(new S3ReviewedInstagramRenditions(config, { fetch: fake }).stage(input)).rejects.toThrow("not verified");
+    expect(fake).toHaveBeenCalledTimes(2);
+  });
+
   it("isolates object keys by workspace and brand and blocks changed bytes before storage", async () => {
     const fake = vi.fn<typeof fetch>().mockImplementation(async () => image());
     const store = new S3ReviewedInstagramRenditions(config, { fetch: fake });
