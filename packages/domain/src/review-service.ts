@@ -39,6 +39,12 @@ export interface ReviewRepository {
   listApprovals(accountId: string, brandId: string, assetId: string): Promise<ContentApproval[]>;
 }
 
+export type ReviewPresentation = {
+  channel: import("./campaign").ContentChannel;
+  format: string;
+  audience?: string;
+};
+
 export interface CriticEvaluationPort {
   evaluate(input: {
     workspaceId: string;
@@ -49,6 +55,7 @@ export interface CriticEvaluationPort {
     brandContextVersion: string;
     editorial?: EditorialDraftScope;
     carousel?: ApprovedCarouselReviewCopy;
+    presentation?: ReviewPresentation;
   }): Promise<CriticResult>;
 }
 
@@ -169,6 +176,11 @@ export class ReviewService {
         };
       }),
       brandContextVersion: input.brandContextVersion,
+      presentation: {
+        channel: entry.asset.channel,
+        format: entry.asset.format,
+        ...(entry.asset.audience.trim() && entry.asset.audience !== "Not specified" ? { audience: entry.asset.audience } : {}),
+      },
       ...(carousel ? { carousel } : {}),
       ...(editorial ? { editorial } : {}),
     });
