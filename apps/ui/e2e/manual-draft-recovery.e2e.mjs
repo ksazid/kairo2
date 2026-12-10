@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 
 const api = "http://127.0.0.1:4189";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aM5cAAAAASUVORK5CYII=", "base64");
+const mp4 = Buffer.from("000000186674797069736f6d0000020069736f6d69736f32", "hex");
 
 test("Home does not accept idea text before the client is ready", async ({ browser, request }) => {
   await request.post(`${api}/__e2e/reset`);
@@ -27,6 +28,7 @@ test("an owner can save caption, intent, and artwork during AI downtime without 
 
   await page.getByRole("button", { name: "Write my own", exact: true }).click();
   const draft = page.getByRole("region", { name: "Write my own", exact: true });
+  await draft.getByLabel("Format", { exact: true }).selectOption("image");
   await expect(draft.getByLabel("Draft title")).toHaveValue("Buying used");
   await expect(draft.getByLabel("Editorial intent (optional)")).toHaveValue("Ask for dated service receipts.");
   await draft.getByLabel("Caption", { exact: true }).fill("Ask for dated receipts before paying a deposit.");
@@ -40,7 +42,7 @@ test("an owner can save caption, intent, and artwork during AI downtime without 
   const state = await (await request.get(`${api}/__e2e/manual-draft-state`)).json();
   expect(state.attempts).toHaveLength(2);
   expect(new Set(state.attempts).size).toBe(1);
-  expect(state.draft).toMatchObject({ title: "Buying used", caption: "Ask for dated receipts before paying a deposit.", intent: "Ask for dated service receipts.", mediaAssetIds: [expect.any(String)] });
+  expect(state.draft).toMatchObject({ title: "Buying used", caption: "Ask for dated receipts before paying a deposit.", intent: "Ask for dated service receipts.", format: "image", mediaAssetIds: [expect.any(String)] });
   expect(state.commands).toBe(0);
 });
 
@@ -101,4 +103,45 @@ test("a caption-only carousel explains its blocker and offers a sourced copy", a
   await expect(studio.getByLabel("Caption", { exact: true })).toHaveValue("Keep this caption.");
   await expect(studio.getByRole("button", { name: "Save draft", exact: true })).toBeDisabled();
   expect((await (await request.get(`${api}/__e2e/manual-draft-state`)).json()).commands).toBe(0);
+});
+
+test("an owner can save a manual Reel draft with MP4 artwork and it stays a Reel after reload", async ({ page, context, request }) => {
+  await request.post(`${api}/__e2e/reset`);
+  await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
+  await page.goto("/?brand=brand-1");
+  await page.getByRole("button", { name: "Write my own", exact: true }).click();
+  const draft = page.getByRole("region", { name: "Write my own", exact: true });
+  await draft.getByLabel("Format", { exact: true }).selectOption("reel");
+  await draft.getByLabel("Draft title").fill("Cold-start checks");
+  await draft.getByLabel("Caption", { exact: true }).fill("Check the basics before the first ride of the day.");
+  const artwork = draft.getByLabel("Artwork (optional)");
+  await expect(artwork).toHaveAttribute("accept", "video/mp4");
+  await artwork.setInputFiles({ name: "qa-reel.mp4", mimeType: "video/mp4", buffer: mp4 });
+  await draft.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(draft.getByRole("alert")).toContainText("could not confirm the save");
+  await expect(draft.getByLabel("Caption", { exact: true })).toHaveValue("Check the basics before the first ride of the day.");
+  await expect(draft.getByText("qa-reel.mp4", { exact: true })).toBeVisible();
+  await draft.getByRole("button", { name: "Check or retry the same save" }).click();
+  await expect(page).toHaveURL(/\/content\/campaign-ai\/asset-ai\?brand=brand-1/);
+
+  const expectSavedReel = async () => {
+    await expect(page.getByRole("heading", { level: 1, name: "Cold-start checks", exact: true })).toBeVisible();
+    await expect(page.locator(".content-preview-meta").getByText("Reel", { exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Content caption" })).toHaveValue("Check the basics before the first ride of the day.");
+    await expect(page.getByLabel("Cold-start checks Reel preview")).toBeVisible();
+  };
+  await expectSavedReel();
+  await page.reload();
+  await expectSavedReel();
+
+  const state = await (await request.get(`${api}/__e2e/manual-draft-state`)).json();
+  expect(state.attempts).toHaveLength(2);
+  expect(new Set(state.attempts).size).toBe(1);
+  expect(state.draft).toMatchObject({
+    title: "Cold-start checks",
+    caption: "Check the basics before the first ride of the day.",
+    format: "reel",
+    mediaAssetIds: [expect.any(String)],
+  });
+  expect(state.commands).toBe(0);
 });
