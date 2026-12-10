@@ -152,6 +152,11 @@ export class ReviewService {
     const missingImage = entry.asset.channel === "instagram" && ["image", "post", "static"].includes(entry.asset.format.toLowerCase()) && !version.libraryAssetRefs?.some(ref => ref.kind === "image");
     if (missingImage) copyFindings.push({code:"missing-production-media",severity:"revision",message:"Add an approved image from the asset library before approving this Instagram post."});
     if (copyFindings.length) return this.reviews.saveReview(accountId, completeContentReview({review: pending,critic:{passed:false,score:0,findings:copyFindings},revisionCycle:input.revisionCycle,completedAt:this.now().toISOString()}));
+    const format = entry.asset.format.trim().toLowerCase();
+    const audience = entry.asset.audience?.trim();
+    const presentation: ReviewPresentation | undefined = entry.asset.channel === "instagram" && ["image", "post", "static", "reel"].includes(format)
+      ? { channel: entry.asset.channel, format, ...(audience && audience !== "Not specified" ? { audience } : {}) }
+      : undefined;
     const critic = await this.critic.evaluate({
       workspaceId: scope.workspaceId,
       brandId,
@@ -176,11 +181,7 @@ export class ReviewService {
         };
       }),
       brandContextVersion: input.brandContextVersion,
-      presentation: {
-        channel: entry.asset.channel,
-        format: entry.asset.format,
-        ...(entry.asset.audience.trim() && entry.asset.audience !== "Not specified" ? { audience: entry.asset.audience } : {}),
-      },
+      ...(presentation ? { presentation } : {}),
       ...(carousel ? { carousel } : {}),
       ...(editorial ? { editorial } : {}),
     });
