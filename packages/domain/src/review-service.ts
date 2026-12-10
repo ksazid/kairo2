@@ -4,7 +4,7 @@ import { publicCopyFindings } from "./publishable-copy";
 import { randomUUID } from "node:crypto";
 import { ConcurrencyConflictError, DomainValidationError, ResourceNotFoundError } from "./index";
 import type { CampaignRepository } from "./campaign-service";
-import { appendContentVersion } from "./campaign";
+import { appendContentVersion, type ContentLibraryAssetReference } from "./campaign";
 import { buildClaimRecovery, claimRecoveryChoices, type ClaimRecoveryChoice } from "./claim-recovery";
 import type { ResearchRepository } from "./research-service";
 import type { ResearchDossier } from "./research";
@@ -59,6 +59,15 @@ export interface CriticEvaluationPort {
   }): Promise<CriticResult>;
 }
 
+/** Server-selected lane. Null means outside its scope; a selected draft never falls back. */
+export interface IndependentInstagramReviewPort {
+  evaluate(input: {
+    accountId: string; campaignId: string; assetId: string;
+    draft: Parameters<CriticEvaluationPort["evaluate"]>[0];
+    media: readonly ContentLibraryAssetReference[];
+  }): Promise<CriticResult | null>;
+}
+
 export class ReviewService {
   constructor(
     private readonly campaigns: CampaignRepository,
@@ -66,6 +75,7 @@ export class ReviewService {
     private readonly reviews: ReviewRepository,
     private readonly critic: CriticEvaluationPort,
     private readonly now: () => Date = () => new Date(),
+    private readonly independentInstagram?: IndependentInstagramReviewPort,
   ) {}
 
   async review(
@@ -157,7 +167,7 @@ export class ReviewService {
     const presentation: ReviewPresentation | undefined = entry.asset.channel === "instagram" && ["image", "post", "static", "reel"].includes(format)
       ? { channel: entry.asset.channel, format, ...(audience && audience !== "Not specified" ? { audience } : {}) }
       : undefined;
-    const critic = await this.critic.evaluate({
+    const criticInput: Parameters<CriticEvaluationPort["evaluate"]>[0] = {
       workspaceId: scope.workspaceId,
       brandId,
       versionId: version.id,
@@ -184,7 +194,11 @@ export class ReviewService {
       ...(presentation ? { presentation } : {}),
       ...(carousel ? { carousel } : {}),
       ...(editorial ? { editorial } : {}),
-    });
+    };
+    const independentResult = this.independentInstagram
+      ? await this.independentInstagram.evaluate({ accountId, campaignId, assetId, draft: criticInput, media: version.libraryAssetRefs ?? [] })
+      : null;
+    const critic = independentResult ?? await this.critic.evaluate(criticInput);
     return this.reviews.saveReview(
       accountId,
       completeContentReview({ review: pending, critic, revisionCycle: input.revisionCycle, completedAt: this.now().toISOString() }),

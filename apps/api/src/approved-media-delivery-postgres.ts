@@ -1,8 +1,23 @@
 import type { Pool } from "pg";
 import type { ApprovedMediaDeliveryPort } from "@kairo/worker/publishing";
 import type { TemporaryObjectSigner } from "./carousel-studio-postgres";
+import { INDEPENDENT_INSTAGRAM_REVIEW_MARKER } from "./independent-instagram-review";
 
 import { privatePublishingFingerprint, type PrivatePublishingAssetRow } from "./private-publishing-fingerprint";
+
+/** Only server-selected assets can use this path. Null is a hard stop, not an original-file fallback. */
+export interface ReviewedInstagramDeliveryPort {
+  resolve(input: {
+    workspaceId: string; brandId: string; campaignId: string; assetId: string;
+    versionId: string; approvalId: string; accountRef: string; channelAccountId: string;
+    caption: string; libraryAssetId: string; format: "image" | "reel"; expiresInSeconds: number;
+  }): Promise<string | null | undefined>;
+}
+
+type PrivateDeliveryRow = PrivatePublishingAssetRow & {
+  workspace_id: string; brand_id: string; campaign_id: string; asset_id: string; version_id: string;
+  approval_id: string; account_ref: string; channel_account_id: string; content: string; independent_review: boolean;
+};
 
 export class PgApprovedMediaDelivery implements ApprovedMediaDeliveryPort {
   constructor(
@@ -11,6 +26,7 @@ export class PgApprovedMediaDelivery implements ApprovedMediaDeliveryPort {
     private ttlSeconds = 900,
     private now: () => Date = () => new Date(),
     private privateStorageProvider?: string,
+    private reviewedInstagram?: ReviewedInstagramDeliveryPort,
   ) {}
   async deliver(input: { commandId: string; approvedAssetVersionId: string; approvedMediaFingerprint: string; privateInstagram?: "image" | "reel" }) {
     if (input.privateInstagram) return this.deliverPrivateInstagram(input, input.privateInstagram);
@@ -66,8 +82,15 @@ export class PgApprovedMediaDelivery implements ApprovedMediaDeliveryPort {
   ) {
     const unavailable = { failureCode: "approved-media-unavailable" as const };
     if (!this.privateStorageProvider) return unavailable;
-    const { rows } = await this.pool.query<PrivatePublishingAssetRow>(
-      `select m.id,m.library_asset_id,m.object_key,m.kind,m.mime_type,m.size_bytes,m.checksum
+    const { rows } = await this.pool.query<PrivateDeliveryRow>(
+      `select m.id,m.library_asset_id,m.object_key,m.kind,m.mime_type,m.size_bytes,m.checksum,
+              c.workspace_id,c.brand_id,c.campaign_id,c.asset_id,c.version_id,c.approval_id,c.account_ref,c.channel_account_id,v.content,
+              exists(select 1 from content_reviews review,
+                jsonb_array_elements(case when jsonb_typeof(review.critic->'findings')='array'
+                  then review.critic->'findings' else '[]'::jsonb end) finding
+                where review.id=a.review_id and review.workspace_id=c.workspace_id and review.brand_id=c.brand_id
+                  and review.asset_id=c.asset_id and review.version_id=c.version_id
+                  and left(finding->>'code',length($6::text))=$6) as independent_review
        from publish_commands c
        join content_approvals a on a.id=c.approval_id and a.workspace_id=c.workspace_id and a.brand_id=c.brand_id
          and a.campaign_id=c.campaign_id and a.asset_id=c.asset_id and a.version_id=c.version_id and a.version=c.version
@@ -84,7 +107,7 @@ export class PgApprovedMediaDelivery implements ApprovedMediaDeliveryPort {
          and (select count(*) from jsonb_array_elements(v.library_asset_refs) ref where ref->>'kind' in ('image','video'))=1
          and exists (select 1 from jsonb_array_elements(v.library_asset_refs) ref
            where ref->>'libraryAssetId'=m.library_asset_id and ref->>'kind'=m.kind and coalesce(ref->>'previewRef','')='')`,
-      [input.commandId, input.approvedAssetVersionId, input.approvedMediaFingerprint, format, format === "image" ? "image" : "video"],
+      [input.commandId, input.approvedAssetVersionId, input.approvedMediaFingerprint, format, format === "image" ? "image" : "video", INDEPENDENT_INSTAGRAM_REVIEW_MARKER],
     );
     const asset = rows[0];
     if (!asset || privatePublishingFingerprint(asset) !== input.approvedMediaFingerprint) return unavailable;
@@ -92,7 +115,14 @@ export class PgApprovedMediaDelivery implements ApprovedMediaDeliveryPort {
     const signedAt = this.now().getTime();
     let url: string;
     try {
-      url = await this.signer.sign({
+      const reviewedUrl = await this.reviewedInstagram?.resolve({
+        workspaceId: asset.workspace_id, brandId: asset.brand_id, campaignId: asset.campaign_id, assetId: asset.asset_id,
+        versionId: asset.version_id, approvalId: asset.approval_id, accountRef: asset.account_ref,
+        channelAccountId: asset.channel_account_id, caption: asset.content, libraryAssetId: asset.library_asset_id,
+        format, expiresInSeconds: seconds,
+      });
+      if (reviewedUrl === null || (asset.independent_review && !reviewedUrl)) return unavailable;
+      url = reviewedUrl ?? await this.signer.sign({
         storageProvider: this.privateStorageProvider, objectKey: asset.object_key, expiresInSeconds: seconds,
       });
     } catch { return unavailable; }

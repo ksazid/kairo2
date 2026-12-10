@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { CreativeObjectStorePort } from "@kairo/worker/creative-renderer";
 import type { TemporaryObjectSigner } from "./carousel-studio-postgres";
+import { matchesIndependentlyReviewedMedia } from "./independent-instagram-review-media";
 
 export interface S3PrivateObjectStorageConfig {
   endpoint: string;
@@ -23,6 +24,61 @@ export class S3PrivateCreativeObjectStore implements CreativeObjectStorePort {
     await this.client.put(key,input.contentType,input.bytes,hash);
     return { objectId:key };
   }
+}
+
+const REVIEW_RENDITION_TYPES = {
+  "image/jpeg": "jpg",
+  "video/mp4": "mp4",
+} as const;
+type ReviewRendition = {
+  workspaceId: string; brandId: string; contentType: keyof typeof REVIEW_RENDITION_TYPES;
+  sha256: string; sizeBytes: number;
+};
+
+/** Server-only, content-addressed staging. This is not a review or a publish approval. */
+export class S3ReviewedInstagramRenditions {
+  private readonly client: S3SigV4Client;
+  private readonly fetcher: typeof fetch;
+  constructor(config: S3PrivateObjectStorageConfig, options: Options = {}) {
+    this.client = new S3SigV4Client(config, options);
+    this.fetcher = options.fetch ?? fetch;
+  }
+  async stage(input: ReviewRendition & { bytes: Uint8Array }): Promise<void> {
+    const key = reviewRenditionKey(input);
+    // Take one snapshot rather than hashing and uploading a caller-owned mutable buffer.
+    if (!(input.bytes instanceof Uint8Array) || input.bytes.byteLength !== input.sizeBytes)
+      throw new Error("Reviewed media does not match the recorded bytes");
+    const bytes = Buffer.from(input.bytes);
+    if (!safeHash(input.sha256, sha256(bytes))) throw new Error("Reviewed media does not match the recorded bytes");
+    await this.client.put(key, input.contentType, bytes, input.sha256, true);
+    // 412 means the key already exists, not that it has the right bytes.
+    // Always verify before the rendition can enter review or delivery.
+    await this.verifiedUrl(input, 120);
+  }
+  async verifiedUrl(input: ReviewRendition, expiresInSeconds: number): Promise<string> {
+    const key = reviewRenditionKey(input);
+    const signal = AbortSignal.timeout(8000);
+    const url = this.client.presignGet(key, expiresInSeconds);
+    const response = await this.fetcher(url, { signal, redirect: "error" });
+    if (response.status !== 200 || !response.body ||
+        response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !== input.contentType) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error("Reviewed media object was not verified");
+    }
+    if (!await matchesIndependentlyReviewedMedia(response.body, input, signal))
+      throw new Error("Reviewed media object was not verified");
+    return url;
+  }
+}
+
+function reviewRenditionKey(input: ReviewRendition) {
+  const workspace = segment(input.workspaceId, "workspaceId", 200), brand = segment(input.brandId, "brandId", 200);
+  const scope = sha256(JSON.stringify([workspace, brand]));
+  if (!Object.hasOwn(REVIEW_RENDITION_TYPES, input.contentType) || typeof input.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(input.sha256) || !Number.isSafeInteger(input.sizeBytes) ||
+      input.sizeBytes < 1 || input.sizeBytes > 8 * 1024 * 1024)
+    throw new Error("Reviewed media metadata is invalid");
+  return `instagram-review-renditions/${scope}/${input.sha256}.${REVIEW_RENDITION_TYPES[input.contentType]}`;
 }
 
 export class S3TemporaryObjectSigner implements TemporaryObjectSigner {
@@ -52,11 +108,12 @@ class S3SigV4Client {
   constructor(config:S3PrivateObjectStorageConfig,options:Options={}){
     this.config=validateConfig(config);this.endpoint=new URL(this.config.endpoint);this.fetcher=options.fetch??fetch;this.now=options.now??(()=>new Date());
   }
-  async put(key:string,contentType:string,bytes:Uint8Array,payloadHash:string):Promise<void>{
+  async put(key:string,contentType:string,bytes:Uint8Array,payloadHash:string,createOnly=false):Promise<void>{
     const now=validNow(this.now()),date=amzDate(now),day=date.slice(0,8),url=this.objectUrl(key),canonicalPath=url.pathname;
-    const canonicalHeaders=`content-type:${contentType.trim()}\nhost:${url.host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${date}\n`,signedHeaders="content-type;host;x-amz-content-sha256;x-amz-date";
+    const canonicalHeaders=`content-type:${contentType.trim()}\nhost:${url.host}\n${createOnly?"if-none-match:*\n":""}x-amz-content-sha256:${payloadHash}\nx-amz-date:${date}\n`,signedHeaders=`content-type;host;${createOnly?"if-none-match;":""}x-amz-content-sha256;x-amz-date`;
     const canonicalRequest=`PUT\n${canonicalPath}\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`,scope=`${day}/${this.config.region}/s3/aws4_request`,signature=sign(this.config.secretAccessKey,day,this.config.region,`AWS4-HMAC-SHA256\n${date}\n${scope}\n${sha256(canonicalRequest)}`);
-    const response=await this.fetcher(url,{method:"PUT",headers:{"content-type":contentType,"x-amz-content-sha256":payloadHash,"x-amz-date":date,authorization:`AWS4-HMAC-SHA256 Credential=${this.config.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`},body:Buffer.from(bytes)});
+    const response=await this.fetcher(url,{method:"PUT",headers:{"content-type":contentType,"x-amz-content-sha256":payloadHash,"x-amz-date":date,...(createOnly?{"if-none-match":"*"}:{}),authorization:`AWS4-HMAC-SHA256 Credential=${this.config.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`},body:Buffer.from(bytes),...(createOnly?{redirect:"error" as const,signal:AbortSignal.timeout(8000)}:{})});
+    if(createOnly && response.status===412){await response.body?.cancel().catch(()=>undefined);return;}
     if(!response.ok)throw new Error(`Private object upload failed (${response.status})`);
   }
   presignGet(key:string,ttlInput:number):string{
