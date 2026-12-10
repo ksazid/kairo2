@@ -14,7 +14,7 @@ export class PgCampaignRepository implements CampaignRepository {
       if (ws !== c.workspaceId) throw new ResourceNotFoundError("Brand not found");
       const result = await client.query(
         `insert into campaigns(id,workspace_id,brand_id,name,objective,supporting_claim_ids,status,created_at,planned_asset_count,manual_request_fingerprint)
-         values($1,$2,$3,$4,$5,'[]','draft',$6,1,$7) on conflict(id) do nothing`,
+         values($1,$2,$3,$4,$5,'[]','draft',$6,1,$7) on conflict do nothing`,
         [c.id, ws, c.brandId, c.name, c.objective, c.createdAt, fingerprint],
       );
       if (!result.rowCount) {

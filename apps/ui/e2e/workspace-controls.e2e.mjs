@@ -18,6 +18,18 @@ test("workspace owner creates and revokes an invitation without sending anything
   await expect(section.getByRole("textbox",{name:"Invitation code",exact:true})).toHaveCount(0);
 });
 
+test("workspace owner downloads the workspace summary export", async ({ page }) => {
+  await page.goto("/settings?tab=workspace&brand=brand-1");
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("link",{name:"Download workspace summary",exact:true}).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("kairo-workspace-summary.json");
+  const stream = await download.createReadStream();
+  let text = "";
+  for await (const chunk of stream) text += chunk;
+  expect(JSON.parse(text)).toMatchObject({exportType:"workspace-summary",workspace:{id:"ws-1"}});
+});
+
 test("workspace member only sees their role and cannot create invitations", async ({ page, request }) => {
   await request.post(`${api}/__e2e/team-member`);
   await page.goto("/settings?tab=team&brand=brand-1");

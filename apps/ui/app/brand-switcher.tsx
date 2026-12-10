@@ -61,6 +61,7 @@ export function BrandSwitcher({
       aria-expanded={open}
       disabled={!canOpen}
       onClick={() => canOpen && setOpen((value) => !value)}
+      aria-label={!authenticated ? "Sign in to switch Brands" : brands.length ? `Switch Brand, current ${brandName}` : "No Brands available"}
       title={!authenticated ? "Sign in to switch Brands" : brands.length ? "Switch Brand" : "No Brands available"}
     >
       <span className="brand-avatar">{brandName.slice(0, 1).toUpperCase()}</span>
