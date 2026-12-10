@@ -6,6 +6,8 @@ import { WorkspaceUnavailable } from "../../../components/workspace-unavailable"
 import { KairoShell } from "../../kairo-shell";
 import { WeeklyReview } from "./weekly-review";
 
+export const dynamic = "force-dynamic";
+
 type Params = Promise<{ brand?: string; week?: string }>;
 
 export default async function WeeklyContentPage({ searchParams }: { searchParams: Params }) {

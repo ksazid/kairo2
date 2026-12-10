@@ -35,3 +35,12 @@ test("See another changes the idea and preserves the chosen brand and format", a
   await expect(page).toHaveURL(`${base}/?format=carousel&idea=opp-trust&brand=brand-1`);
   await expect(featured.getByRole("link", { name: "View evidence" })).toHaveAttribute("href", "/discover/opp-trust?brand=brand-1");
 });
+
+test("View evidence is clickable at 1366px with multiple recommendations", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto("/?brand=brand-1&format=carousel");
+  const featured = page.locator(".recommendation");
+  await expect(featured.getByRole("link", { name: "See another", exact: true })).toBeVisible();
+  await featured.getByRole("link", { name: "View evidence" }).click();
+  await expect(page).toHaveURL(`${base}/discover/opp-ai?brand=brand-1`);
+});
