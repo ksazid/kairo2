@@ -29,7 +29,10 @@ export function projectContentPreview(data: ContentData, campaignId: string, ass
   const supported = automaticPublishingBlock(item.rawChannel, publishType);
   const connected = data.channelAccounts.filter((account) => account.channel === item.rawChannel && account.status === "connected");
   const dispatchAccounts = !supported && publishType ? connected.filter(account => account.capabilities.includes(publishingCapabilityFor(publishType))) : [];
-  const eligibleAccounts = connected;
+  // Approval destinations: when automatic publishing is unsupported (e.g. LinkedIn/manual),
+  // a connected account may still be approved for manual use; when it is supported, only
+  // dispatch-capable accounts are eligible so approval cannot trap content in a dead end.
+  const eligibleAccounts = supported ? connected : dispatchAccounts;
   const destination = currentApproval?.destination;
   const approvedAccount = destination ? dispatchAccounts.find((account) => account.channel === destination.channel && account.accountRef === destination.accountRef) : undefined;
   const publishingBlock = supported ?? (destination && !approvedAccount

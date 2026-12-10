@@ -17,6 +17,8 @@ describe("Instagram connection start route", () => {
     ["router prefetch header", { "next-router-prefetch": "1" }, ""],
     ["RSC header", { rsc: "1" }, ""],
     ["RSC query", {}, "&_rsc=abc"],
+    ["purpose header", { purpose: "prefetch" }, ""],
+    ["sec-purpose header", { "sec-purpose": "prefetch;anonymous-client-ip" }, ""],
   ])("does not start a connection for a %s request", async (_label, headers, query) => {
     const response = await GET(new NextRequest(
       `http://localhost/channels/instagram/start?brand=brand-1${query}`,

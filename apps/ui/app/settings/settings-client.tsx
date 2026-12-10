@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState, type ComponentType } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import {
   ArrowLeft,
   BellRing,
@@ -55,6 +55,8 @@ type EditableKey = "name" | "email" | "timezone" | "language";
 
 export function SettingsClient({ data, initialTab = "account" }: { data: SettingsData; initialTab?: SettingsTabId }) {
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
+  const [ready, setReady] = useState(false);
+  useEffect(() => { setReady(true); }, []);
   const [notice, setNotice] = useState(`${SETTINGS_TABS.find((item) => item.id === initialTab)?.label ?? "Settings"} opened.`);
 
   function chooseTab(tab: SettingsTabId) {
@@ -72,14 +74,14 @@ export function SettingsClient({ data, initialTab = "account" }: { data: Setting
       <h1 id="settings-title">{copy.title}</h1>
       <p>{copy.description}</p>
     </header>
-    <SettingsNav activeTab={activeTab} onChange={chooseTab}/>
+    <SettingsNav activeTab={activeTab} ready={ready} onChange={chooseTab}/>
     {data.workspaces && data.workspaces.length > 1 ? <label>Settings workspace <select value={data.workspace?.id ?? ""} onChange={event => {
       if(event.target.value) window.location.assign(`/settings?tab=${encodeURIComponent(activeTab)}&workspace=${encodeURIComponent(event.target.value)}`);
     }}><option value="" disabled>Choose workspace</option>{data.workspaces.map(workspace => <option value={workspace.id} key={workspace.id}>{workspace.name}</option>)}</select></label> : null}
 
     <p className={styles.srStatus} role="status" aria-live="polite">{notice}</p>
     {!data.authenticated ? <p className={styles.runtimeNotice}><LockKeyhole aria-hidden="true"/>Sign in to load your account and workspace settings.</p> : null}
-    {activeTab === "account" ? <AccountPanel data={data} onNotice={setNotice} onOpenChannels={() => chooseTab("channels")}/> : null}
+    {activeTab === "account" ? <AccountPanel data={data} ready={ready} onNotice={setNotice} onOpenChannels={() => chooseTab("channels")}/> : null}
     {activeTab === "workspace" ? <WorkspacePanel data={data} onNotice={setNotice}/> : null}
     {activeTab === "channels" ? <ChannelsPanel data={data} onNotice={setNotice}/> : null}
     {activeTab === "providers" ? <ProvidersPanel data={data} onNotice={setNotice}/> : null}
@@ -87,13 +89,13 @@ export function SettingsClient({ data, initialTab = "account" }: { data: Setting
   </section>;
 }
 
-function SettingsNav({ activeTab, onChange }: { activeTab: SettingsTabId; onChange: (tab: SettingsTabId) => void }) {
+function SettingsNav({ activeTab, ready, onChange }: { activeTab: SettingsTabId; ready: boolean; onChange: (tab: SettingsTabId) => void }) {
   return <div className={styles.tabs} role="tablist" aria-label="Settings sections">
-    {SETTINGS_TABS.map((tab) => <button key={tab.id} type="button" role="tab" aria-selected={activeTab === tab.id} onClick={() => onChange(tab.id)}>{tab.label}</button>)}
+    {SETTINGS_TABS.map((tab) => <button key={tab.id} type="button" role="tab" aria-selected={activeTab === tab.id} disabled={!ready} onClick={() => onChange(tab.id)}>{tab.label}</button>)}
   </div>;
 }
 
-function AccountPanel({ data, onNotice, onOpenChannels }: { data: SettingsData; onNotice: (message: string) => void; onOpenChannels: () => void }) {
+function AccountPanel({ data, ready, onNotice, onOpenChannels }: { data: SettingsData; ready: boolean; onNotice: (message: string) => void; onOpenChannels: () => void }) {
   const name = data.account.displayName;
   const email = data.account.email ?? "Not provided by the identity provider";
   const role = data.workspace?.role === "owner" ? "Owner" : data.workspace ? "Member" : "No workspace";
@@ -128,7 +130,7 @@ function AccountPanel({ data, onNotice, onOpenChannels }: { data: SettingsData; 
         <section className={styles.sectionBlock}>
           <header><h2>Privacy & Data</h2><p>Control access to your information.</p></header>
           <ActionRow icon={Download} title="Personal data export" detail="A workspace owner can download a workspace summary from Workspace; it is not a personal-data export." action="Unavailable" disabled onAction={() => onNotice("Data export is not enabled.")}/>
-          <ActionRow icon={LockKeyhole} title="Connected-source permissions" detail="Manage connections from the Brand Channels surface." action="Open Channels" onAction={onOpenChannels}/>
+          <ActionRow icon={LockKeyhole} title="Connected-source permissions" detail="Manage connections from the Brand Channels surface." action="Open Channels" disabled={!ready} onAction={onOpenChannels}/>
           <ActionRow icon={Trash2} title="Delete account" detail="No account-deletion command is exposed in this release." tone="danger" action="Unavailable" disabled onAction={() => onNotice("Account deletion is not enabled.")}/>
         </section>
       </div>

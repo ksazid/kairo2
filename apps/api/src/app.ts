@@ -74,6 +74,13 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     if (error instanceof DomainValidationError) return reply.status(400).send(problem(400, "Invalid request", error.message, error.code, request.id));
     if (error instanceof ResourceNotFoundError) return reply.status(404).send(problem(404, "Not found", error.message, error.code, request.id));
     if (error instanceof ConcurrencyConflictError) return reply.status(409).send(problem(409, "Conflict", error.message, error.code, request.id));
+    // A concurrent duplicate that loses a unique-constraint race is a
+    // conflict the client can retry/refresh, not a server fault.
+    if (error && typeof error === "object" && "code" in error && error.code === "23505")
+      return reply.status(409).send(problem(409, "Conflict", "This was already saved. Refresh before trying again.", "concurrency_conflict", request.id));
+    const statusCode = error && typeof error === "object" && "statusCode" in error ? Number(error.statusCode) : NaN;
+    if (statusCode === 400 || statusCode === 413)
+      return reply.status(statusCode).send(problem(statusCode, statusCode === 413 ? "Payload too large" : "Invalid request", undefined, "validation_error", request.id));
     request.log.error({ err: error }, "request failed");
     return reply.status(500).send(problem(500, "Internal server error", undefined, "internal_error", request.id));
   });
