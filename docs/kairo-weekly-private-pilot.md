@@ -21,7 +21,12 @@ caption job already in progress, the worker preserves it for review rather than
 replaying the unknown provider outcome. Weekly Hunter and caption work use a
 scoped transport restriction: no automatic retry in the direct model or
 standard source retry wrappers, no model fallback, and no unverified Hermes
-bridge. The direct model also blocks configured nonzero token prices. These
+bridge. If both runtimes are configured, weekly scope stays blocked on the
+Hermes path by default. After external zero-cost controls are independently
+verified, the API can explicitly select its existing direct runtime for weekly
+scope with `KAIRO_WEEKLY_INSTAGRAM_DIRECT_MODEL=1`. This does not enable the
+pilot, change ordinary routing, or introduce a fallback. The direct model
+still blocks configured nonzero token prices. These
 are application checks, not account billing caps: verify zero actual cost,
 storage and any other provider or job paths before activation.
 Disable the switch in both

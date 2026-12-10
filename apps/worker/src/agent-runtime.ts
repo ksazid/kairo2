@@ -176,9 +176,14 @@ export class DirectModelRuntime implements AgentRuntimePort {
 }
 
 export class AgentRuntimeRouter implements AgentRuntimePort {
-  constructor(private readonly primary: AgentRuntimePort | null, private readonly fallback: AgentRuntimePort) {}
+  constructor(
+    private readonly primary: AgentRuntimePort | null,
+    private readonly fallback: AgentRuntimePort,
+    private readonly weeklyPrimary?: AgentRuntimePort,
+  ) {}
 
   async invoke<TOutput>(request: AgentInvocationRequest): Promise<AgentRuntimeResult<TOutput>> {
+    if (weeklyPilotProviderLimitsActive() && this.weeklyPrimary) return this.weeklyPrimary.invoke<TOutput>(request);
     if (!this.primary) {
       if (weeklyPilotProviderLimitsActive()) throw new AgentRuntimeError("Weekly pilot requires a configured primary model.");
       return this.fallback.invoke<TOutput>(request);
@@ -191,6 +196,17 @@ export class AgentRuntimeRouter implements AgentRuntimePort {
       return this.fallback.invoke<TOutput>(request);
     }
   }
+}
+
+// Opt-in selection only for the existing capped weekly scope. Ordinary
+// routing is unchanged, and a weekly failure never tries the other runtime.
+export function composeKairoAgentRuntime(
+  hermes: HermesBridgeRuntime | null,
+  direct: DirectModelRuntime | null,
+  selectDirectForWeekly: boolean,
+): AgentRuntimePort | undefined {
+  if (hermes && direct) return new AgentRuntimeRouter(hermes, direct, selectDirectForWeekly ? direct : undefined);
+  return hermes ?? direct ?? undefined;
 }
 
 export { HERMES_POLICY_FINGERPRINT };
