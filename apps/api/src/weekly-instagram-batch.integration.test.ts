@@ -230,8 +230,15 @@ postgres("weekly Instagram batch persistence", () => {
     });
     let renderCount = 0;
     const storageWrites: { key: string; mime: string }[] = [];
+    const storageFailures: string[] = [];
+    let failNextObjectWrite = false;
     const realRenderer = new CarouselRenderService(studio, {
       putPrivateObject: async input => {
+        if (failNextObjectWrite) {
+          failNextObjectWrite = false;
+          storageFailures.push(input.objectKey);
+          throw new Error("Synthetic private storage failure");
+        }
         storageWrites.push({ key: input.objectKey, mime: input.contentType });
         images.set(input.objectKey, input.bytes);
         return { objectId: input.objectKey };
@@ -367,8 +374,37 @@ postgres("weekly Instagram batch persistence", () => {
       expect(associations).toEqual([briefId]);
       expect(await fixtureWorker.runOnce("fixture-brief-caption-a")).toBe(true);
       expect(await fixtureWorker.runOnce("fixture-brief-caption-b")).toBe(true);
+      failNextObjectWrite = true;
       await pool.query("update weekly_instagram_briefs set next_check_at=now() where id=$1", [briefId]);
       expect(await processor.runner.runOnce()).toBe(true);
+      await pool.query("update weekly_instagram_briefs set next_check_at=now() where id=$1", [briefId]);
+      expect(await processor.runner.runOnce()).toBe(true);
+
+      const batchUrl = "/api/v1/brands/" + owner.scope.brandId + "/weekly-instagram-batches/" + briefInput.weekOf;
+      const interrupted = (await processor.api.inject({ url: batchUrl + "/progress", headers })).json();
+      const failedItem = interrupted.items.find((item: { state: string }) => item.state === "slides-need-attention");
+      const readyItem = interrupted.items.find((item: { state: string }) => item.state === "media-ready");
+      expect(interrupted.items).toHaveLength(2);
+      expect(failedItem).toMatchObject({ canRender: true, reason: "Slides did not finish. Retry this item." });
+      expect(readyItem).toMatchObject({ renderVersionId: expect.any(String), caption: expect.any(String) });
+      expect((await processor.api.inject({ url: route + "/" + briefInput.weekOf, headers })).json())
+        .toMatchObject({ stage: "needs-attention" });
+      expect(storageFailures).toHaveLength(1);
+      const successfulSiblingWrites = storageWrites.slice(writesBeforeBrief);
+      expect(successfulSiblingWrites).toHaveLength(5);
+      expect(await processor.runner.runOnce()).toBe(false);
+      expect(storageWrites.slice(writesBeforeBrief)).toEqual(successfulSiblingWrites);
+
+      const retry = await processor.api.inject({ method: "POST",
+        url: batchUrl + "/items/" + failedItem.opportunityId + "/render", headers,
+        payload: { expectedContentVersionId: failedItem.contentVersionId } });
+      expect(retry.statusCode).toBe(200);
+      expect(retry.json()).toMatchObject({ state: "media-ready", assetId: failedItem.assetId });
+      const recovered = (await processor.api.inject({ url: batchUrl + "/progress", headers })).json();
+      expect(recovered.items.find((item: { assetId: string }) => item.assetId === readyItem.assetId))
+        .toMatchObject({ renderVersionId: readyItem.renderVersionId, caption: readyItem.caption });
+      expect(storageWrites.slice(writesBeforeBrief, writesBeforeBrief + 5)).toEqual(successfulSiblingWrites);
+      expect(storageFailures).toHaveLength(1);
       await pool.query("update weekly_instagram_briefs set next_check_at=now() where id=$1", [briefId]);
       expect(await processor.runner.runOnce()).toBe(true);
       expect((await processor.api.inject({ url: `${route}/${briefInput.weekOf}`, headers })).json())
