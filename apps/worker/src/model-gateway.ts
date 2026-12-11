@@ -39,6 +39,8 @@ export interface OpenAICompatibleGatewayOptions {
   baseUrl: string;
   apiKey: string;
   model: string;
+  /** Optional per-role model overrides (e.g. drafter/critic/strategist). */
+  modelOverrides?: Partial<Record<string, string>>;
   pricing: ModelTokenPricing;
   fetchImpl?: FetchLike;
   maxAttempts?: number;
@@ -51,6 +53,7 @@ export class OpenAICompatibleModelGateway implements ModelGatewayPort {
   private readonly provider: string;
   private readonly baseUrl: string;
   private readonly model: string;
+  private readonly modelOverrides: Partial<Record<string, string>>;
   private readonly apiKey: string;
   private readonly pricing: ModelTokenPricing;
   private readonly maxAttempts: number;
@@ -61,6 +64,10 @@ export class OpenAICompatibleModelGateway implements ModelGatewayPort {
     this.provider = required(options.provider, "provider").toLowerCase();
     this.baseUrl = required(options.baseUrl, "baseUrl").replace(/\/$/, "");
     this.model = required(options.model, "model");
+    this.modelOverrides = Object.fromEntries(
+      Object.entries(options.modelOverrides ?? {}).flatMap(([role, model]) =>
+        model?.trim() ? [[role, model.trim()]] : []),
+    );
     this.apiKey = required(options.apiKey, "apiKey");
     this.pricing = validatePricing(options.pricing);
     this.fetchImpl = options.fetchImpl ?? fetch;
@@ -80,6 +87,7 @@ export class OpenAICompatibleModelGateway implements ModelGatewayPort {
     if (weeklyPilot && (this.pricing.inputUsdPerMillionTokens !== 0 || this.pricing.outputUsdPerMillionTokens !== 0)) {
       throw new ModelGatewayError("Weekly pilot requires a model configured with zero token prices");
     }
+    const model = this.modelOverrides[request.role] ?? this.model;
     const started = performance.now();
     const signal = request.timeoutMs ? AbortSignal.timeout(boundedInteger(request.timeoutMs, "request timeout", 1, 180_000)) : undefined;
     const response = await fetchWithRetry(
@@ -91,13 +99,13 @@ export class OpenAICompatibleModelGateway implements ModelGatewayPort {
         signal,
         headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` },
         body: JSON.stringify({
-          model: this.model,
+          model,
           messages: [
             { role: "system", content: `Return only valid JSON matching Kairo schema ${request.outputSchema.name}@${request.outputSchema.version}.` },
             { role: "user", content: request.input },
           ],
           max_tokens: request.policy.maxOutputTokens,
-          response_format: responseFormatForOutputSchema(this.provider, this.model, request.outputSchema, request.input),
+          response_format: responseFormatForOutputSchema(this.provider, model, request.outputSchema, request.input),
         }),
       },
       weeklyPilot ? 1 : this.maxAttempts,
@@ -130,7 +138,7 @@ export class OpenAICompatibleModelGateway implements ModelGatewayPort {
       output,
       metadata: {
         provider: this.provider,
-        model: payload.model ?? this.model,
+        model: payload.model ?? model,
         inputTokens,
         outputTokens,
         costUsd,
@@ -189,10 +197,18 @@ export function openAICompatibleGatewayFromEnv(env: NodeJS.ProcessEnv = process.
   if (pricingValues.some((value) => !value)) {
     throw new ModelGatewayError("KAIRO_LLM_INPUT_USD_PER_1M_TOKENS, KAIRO_LLM_OUTPUT_USD_PER_1M_TOKENS and KAIRO_LLM_PRICING_VERSION must be configured together");
   }
+  const modelOverrides = {
+    ...(env.KAIRO_LLM_DRAFT_MODEL?.trim() ? { drafter: env.KAIRO_LLM_DRAFT_MODEL.trim() } : {}),
+    ...(env.KAIRO_LLM_REVIEW_MODEL?.trim()
+      ? { critic: env.KAIRO_LLM_REVIEW_MODEL.trim(), judge: env.KAIRO_LLM_REVIEW_MODEL.trim() } : {}),
+    ...(env.KAIRO_LLM_STRATEGY_MODEL?.trim()
+      ? { strategist: env.KAIRO_LLM_STRATEGY_MODEL.trim(), researcher: env.KAIRO_LLM_STRATEGY_MODEL.trim() } : {}),
+  };
   return new OpenAICompatibleModelGateway({
     provider: provider!,
     baseUrl: baseUrl!,
     model: model!,
+    ...(Object.keys(modelOverrides).length ? { modelOverrides } : {}),
     apiKey: apiKey!,
     pricing: {
       inputUsdPerMillionTokens: pricingRate(inputRate!, "KAIRO_LLM_INPUT_USD_PER_1M_TOKENS"),

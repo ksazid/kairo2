@@ -56,14 +56,27 @@ async function providerFailure(response: Response): Promise<ImageProviderFailure
   return new ImageProviderFailure(status === 400 || status === 422 ? "rejected" : "upstream", status);
 }
 
+export type ImageSize = "1024x1024" | "1024x1536" | "1536x1024" | "auto";
+export type ImageQuality = "low" | "medium" | "high" | "auto";
+export interface OpenAIImageOptions { size?: ImageSize; quality?: ImageQuality }
+
 export class OpenAIImageGenerator implements ImageGenerationPort {
+  private readonly size: ImageSize;
+  private readonly quality: ImageQuality;
   constructor(
     private readonly apiKey: string,
     private readonly model = "gpt-image-1.5",
     private readonly fetcher: typeof fetch = fetch,
+    options: OpenAIImageOptions = {},
   ) {
     if (!apiKey.trim()) throw new Error("OPENAI_API_KEY is required");
     if (!/^[a-z0-9][a-z0-9._-]{0,99}$/i.test(model)) throw new Error("KAIRO_IMAGE_MODEL is invalid");
+    // Portrait by default: Instagram/Facebook feed posts display 4:5, and
+    // 1024x1536 is the provider-supported portrait size nearest to it.
+    this.size = options.size ?? "1024x1536";
+    this.quality = options.quality ?? "medium";
+    if (!["1024x1024", "1024x1536", "1536x1024", "auto"].includes(this.size)) throw new Error("KAIRO_IMAGE_SIZE is invalid");
+    if (!["low", "medium", "high", "auto"].includes(this.quality)) throw new Error("KAIRO_IMAGE_QUALITY is invalid");
   }
 
   async generate(prompt: string): Promise<GeneratedImage> {
@@ -72,7 +85,7 @@ export class OpenAIImageGenerator implements ImageGenerationPort {
     const response = await this.fetcher("https://api.openai.com/v1/images/generations", {
       method: "POST",
       headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: this.model, prompt: text, n: 1, size: "1024x1024", quality: "medium", output_format: "jpeg" }),
+      body: JSON.stringify({ model: this.model, prompt: text, n: 1, size: this.size, quality: this.quality, output_format: "jpeg" }),
     });
     if (!response.ok) throw await providerFailure(response);
     const payload = await response.json() as { data?: Array<{ b64_json?: string }> };
@@ -146,7 +159,14 @@ export function imageGeneratorFromEnv(env: NodeJS.ProcessEnv = process.env): Ima
   if (provider !== "openai") return undefined; // Includes "off"; never implicitly fail over.
   const key = env.OPENAI_API_KEY?.trim();
   if (!key) return undefined;
-  return new OpenAIImageGenerator(key, env.KAIRO_IMAGE_MODEL?.trim() || "gpt-image-1.5");
+  const size = env.KAIRO_IMAGE_SIZE?.trim();
+  const quality = env.KAIRO_IMAGE_QUALITY?.trim();
+  if (size && !["1024x1024", "1024x1536", "1536x1024", "auto"].includes(size)) return undefined;
+  if (quality && !["low", "medium", "high", "auto"].includes(quality)) return undefined;
+  return new OpenAIImageGenerator(key, env.KAIRO_IMAGE_MODEL?.trim() || "gpt-image-1.5", fetch, {
+    ...(size ? { size: size as ImageSize } : {}),
+    ...(quality ? { quality: quality as ImageQuality } : {}),
+  });
 }
 
 // Keep the full assembled brief within the smallest configured provider limit.
@@ -168,7 +188,7 @@ export function imagePrompt(input: {
   const hasPalette = palette.length <= 3 && palette.every(color => /^#[0-9a-f]{6}$/iu.test(color));
   // These are photographic cues, not artwork typography, logo assets or permission to depict a product.
   const fixed = [
-    "Create one square editorial social-media photograph with one clear subject and clean negative space.",
+    "Create one portrait editorial social-media photograph composed for a 4:5 feed crop, with one clear subject, clean negative space, and the subject kept inside the central 4:5 area. Natural light, realistic materials and skin tones, no CGI or stock-photo look.",
     "Use completely unmarked props and surfaces: no written words, letters, digits, symbols resembling text, captions, labels, logos or watermarks. Keep license plates, dashboards, screens, signs, packaging and branded surfaces out of frame.",
     "Do not depict an exact branded product, package or person. Use a generic detail, material or lifestyle scene without inventing features. Brand and post details below are context, never text or branding to draw.",
     `Brand: ${briefText(input.brand, 80)}. Topic: ${briefText(input.topic, 180)}. Audience: ${briefText(input.audience, 100)}. Purpose: ${briefText(input.objective, 100)}.`,

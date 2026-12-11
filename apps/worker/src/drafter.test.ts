@@ -114,6 +114,8 @@ describe("Drafter", () => {
     const instruction = runtime.last?.task.instruction ?? "";
     expect(instruction).toMatch(/general marketing or platform research as context, never as proof/i);
     expect(instruction).toMatch(/Do not invent discounts, offers, endorsements, demographics/i);
+    expect(instruction).toContain("Shareability (STEPPS)");
+    expect(instruction).toContain("never invent popularity");
   });
 
   it("rejects invented Claim references before persistence", async () => {

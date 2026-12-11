@@ -61,7 +61,9 @@
     "./hunter-shadow-evidence": "./src/hunter-shadow-evidence.ts",
     "./editorial-compliance": "./src/editorial-compliance.ts",
     "./publishable-copy": "./src/publishable-copy.ts",
-    "./weekly-instagram-topics": "./src/weekly-instagram-topics.ts"
+    "./weekly-instagram-topics": "./src/weekly-instagram-topics.ts",
+    "./content-quality": "./src/content-quality.ts",
+    "./marketing-frameworks": "./src/marketing-frameworks.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

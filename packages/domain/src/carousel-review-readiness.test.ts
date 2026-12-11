@@ -36,7 +36,7 @@ describe("Instagram carousel readiness", () => {
     expect((await f.call()).status).toBe("passed");
     expect(f.getApprovedCarouselReviewCopy).toHaveBeenCalledExactlyOnceWith("account", "brand", "campaign", "asset", "version-3");
     expect(f.evaluate).toHaveBeenCalledWith(expect.objectContaining({ content: caption, versionId: "version-3", carousel: locked }));
-    expect(f.evaluate.mock.calls[0]?.[0]).not.toHaveProperty("presentation");
+    expect(f.evaluate.mock.calls[0]?.[0].presentation).toEqual({ channel: "instagram", format: "carousel" });
   });
 
   it("does not mistake a caption-only or unlocked carousel for a passed review", async () => {

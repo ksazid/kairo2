@@ -53,18 +53,18 @@ it("cannot approve a critic pass that contains mandatory revision findings", () 
   expect(() => approveContentVersion({id:"approval-conflict",review,currentVersionId:scope.versionId,approverAccountId:"account-1",destination:{channel:"linkedin",accountRef:"page"},approvedAt:"2026-09-30T10:02:00Z"})).toThrow();
 });
 
-it("downgrades brand-voice and call-to-action findings to suggestions so they never block approval", () => {
+it("blocks on revision brand-voice and call-to-action findings that reach review (evidence-aware downgrade happens upstream)", () => {
   const truth = evaluateTruthGate({ ...scope, claimUses: [], prohibitedBrandLanguage: [] });
   const review = completeContentReview({
     review: requestContentReview({ id: "review-advisory", ...scope, truth, requestedAt: "2026-12-10T10:00:00Z" }),
     critic: { passed: false, score: 70, findings: [
-      { code: "brand-voice", severity: "revision", message: "No brand voice evidence provided; cannot assess brand-fit" },
-      { code: "missing-cta", severity: "revision", message: "Copy lacks a clear call-to-action" },
+      { code: "brand-voice", severity: "revision", message: "Tone contradicts the confirmed brand voice evidence" },
+      { code: "missing-required-cta", severity: "revision", message: "Add the intended call to action" },
     ] },
     revisionCycle: 0, completedAt: "2026-12-10T10:01:00Z",
   });
-  expect(review.status).toBe("passed");
-  expect(review.critic?.findings.every((finding) => finding.severity === "advisory")).toBe(true);
+  expect(review.status).toBe("revision-required");
+  expect(review.critic?.findings.every((finding) => finding.severity === "revision")).toBe(true);
 });
 
 it("still blocks on a real revision finding alongside advisory ones", () => {
@@ -78,4 +78,11 @@ it("still blocks on a real revision finding alongside advisory ones", () => {
     revisionCycle: 0, completedAt: "2026-12-10T10:01:00Z",
   });
   expect(review.status).toBe("revision-required");
+});
+
+it("advisory-only findings never block approval, whatever the model passed flag says", () => {
+  const truth = evaluateTruthGate({...scope,claimUses:[],prohibitedBrandLanguage:[]});
+  const review = completeContentReview({review:requestContentReview({id:"review-advisory",...scope,truth,requestedAt:"2026-09-30T10:00:00Z"}),critic:{passed:false,score:70,findings:[{code:"brand-fit",severity:"advisory",message:"No brand voice evidence supplied"}]},revisionCycle:0,completedAt:"2026-09-30T10:01:00Z"});
+  expect(review.status).toBe("passed");
+  expect(review.critic?.passed).toBe(true);
 });
