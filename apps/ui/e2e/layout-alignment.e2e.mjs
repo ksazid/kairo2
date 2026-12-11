@@ -131,9 +131,15 @@ for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/content?brand=brand-1", { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(700);
+    await page.waitForFunction(() => {
+      const v = document.querySelector(".content-grid-media video");
+      return Boolean(v) && v.readyState >= 2 && v.currentTime >= 0.7;
+    }, null, { timeout: 5000 });
     const measured = await page.evaluate(() => ({
       fallbacks: [...document.querySelectorAll(".content-grid-media .content-media-fallback")].map((el) => el.textContent?.trim()),
-      videos: document.querySelectorAll(".content-grid-media > video").length,
+      videos: [...document.querySelectorAll(".content-grid-media video")].map((v) => ({ currentTime: v.currentTime, readyState: v.readyState, paused: v.paused, duration: v.duration })),
+      playOverlays: document.querySelectorAll(".content-grid-media .content-video-play svg").length,
+      reelMarkers: [...document.querySelectorAll(".content-grid-media .media-marker.reel")].map((el) => ({ text: el.textContent?.trim(), color: getComputedStyle(el).color })),
       brokenImages: [...document.querySelectorAll(".content-grid-media > img")].filter((img) => img.complete && img.naturalWidth === 0).length,
       placeholderImages: [...document.querySelectorAll(".content-grid-media > img")].filter((img) => img.src.includes("kairo-media-placeholder")).length,
       versionAccounts: [...document.querySelectorAll(".content-grid-campaign .content-version-account")].map((el) => ({
@@ -148,6 +154,15 @@ for (const width of [1366, 390]) {
     // video URL and must render as <video> (or fall back), never <img>.
     expect(measured.fallbacks.length).toBeGreaterThanOrEqual(1);
     expect(measured.fallbacks.every((text) => text === "Preview pending")).toBe(true);
+    expect(measured.videos.length).toBeGreaterThanOrEqual(1);
+    for (const video of measured.videos) {
+      expect(video.currentTime).toBeGreaterThanOrEqual(0.7); // past 0.6s black intro
+      expect(video.readyState).toBeGreaterThanOrEqual(2);
+      expect(video.paused).toBe(true); // no autoplay
+    }
+    expect(measured.playOverlays).toBeGreaterThanOrEqual(1);
+    expect(measured.reelMarkers.length).toBeGreaterThanOrEqual(1);
+    for (const marker of measured.reelMarkers) expect(marker.color).toBe("rgb(255, 255, 255)");
     expect(measured.placeholderImages).toBe(0);
     expect(measured.brokenImages).toBe(0);
     expect(measured.overflow).toBeLessThanOrEqual(0);

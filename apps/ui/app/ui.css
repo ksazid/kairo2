@@ -2115,7 +2115,14 @@ button, a { text-wrap: balance; }
    Reel video previews were rendered in <img> (broken alt), and cards with
    no library preview showed the placeholder graphic cropped by object-fit.
    The fallback is a centred, intentional state in both grid and table. */
-.content-thumb > video, .content-grid-media > video { width: 100%; height: 100%; object-fit: cover; display: block; background: #202020; }
+.content-video-preview { position: relative; display: block; width: 100%; height: 100%; background: #202020; }
+.content-video-preview > video { width: 100%; height: 100%; object-fit: cover; display: block; background: #202020; }
+.content-video-play { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.content-video-play svg { width: 34px; height: 34px; padding: 9px; box-sizing: border-box; border-radius: 999px; background: rgba(32, 32, 32, 0.72); color: #ffffff; fill: #ffffff; }
+.content-thumb .content-video-play svg { width: 24px; height: 24px; padding: 6px; }
+/* Play/duration badge: ink text on the dark badge was invisible over black
+   video frames. White text, above the video/overlay. */
+.media-marker { color: #ffffff; z-index: 2; }
 .content-media-fallback { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #f3f0e8; color: #646464; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; text-align: center; padding: 12px; box-sizing: border-box; }
 .content-media-fallback svg { width: 26px; height: 26px; color: #3a3a3a; }
 .content-thumb .content-media-fallback { gap: 4px; font-size: 10px; padding: 6px; }
