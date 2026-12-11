@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 const routes = [
   "/?brand=brand-1",
   "/content?brand=brand-1",
+  "/content/campaign-ai/asset-ai?brand=brand-1",
   "/campaigns?brand=brand-1",
   "/calendar?brand=brand-1",
   "/discover?brand=brand-1",
@@ -12,16 +13,63 @@ const routes = [
   "/settings?tab=channels&brand=brand-1",
 ];
 
-for (const width of [1366, 834, 390, 320]) {
+async function seed(request, route) {
+  await request.post("http://127.0.0.1:4189/__e2e/reset");
+  // Realistic long titles/accounts so Content cards carry production-like text;
+  // the empty fixture hid the mobile clipping this suite exists to catch.
+  if (route.startsWith("/content") || route.startsWith("/campaigns")) {
+    await request.post("http://127.0.0.1:4189/__e2e/content-items");
+  }
+}
+
+for (const width of [1366, 834, 540, 390, 320]) {
   for (const route of routes) {
-    test(`no page-level horizontal overflow on ${route} at ${width}px`, async ({ page, context, request }) => {
-      await request.post("http://127.0.0.1:4189/__e2e/reset");
+    test(`aligned, no horizontal overflow on ${route} at ${width}px`, async ({ page, context, request }) => {
+      await seed(request, route);
       await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
       await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
       await page.goto(route, { waitUntil: "domcontentloaded" });
-      await page.waitForTimeout(400);
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-      expect(overflow, `${route} at ${width}px`).toBeLessThanOrEqual(0);
+      await page.waitForTimeout(500);
+      const measured = await page.evaluate(() => {
+        const workspace = document.querySelector(".workspace");
+        const workspaceRect = workspace?.getBoundingClientRect();
+        const gutter = workspaceRect
+          ? Math.round(workspaceRect.left + parseFloat(getComputedStyle(workspace).paddingLeft))
+          : null;
+        const h1 = document.querySelector("h1");
+        const h1Left = h1 ? Math.round(h1.getBoundingClientRect().left) : null;
+        const cards = [...document.querySelectorAll(".content-table-row, .content-grid-card")]
+          .map((el) => {
+            const rect = el.getBoundingClientRect();
+            return { left: Math.round(rect.left), right: Math.round(rect.right), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+          });
+        const navItems = [...document.querySelectorAll(".sidebar nav > a, .sidebar nav > details > summary")]
+          .filter((el) => getComputedStyle(el).display !== "none")
+          .map((el) => {
+            const rect = el.getBoundingClientRect();
+            return { label: el.textContent?.trim(), left: Math.round(rect.left), right: Math.round(rect.right) };
+          });
+        return {
+          overflow: document.documentElement.scrollWidth - innerWidth,
+          h1Delta: h1Left !== null && gutter !== null ? h1Left - gutter : null,
+          cards,
+          navItems,
+        };
+      });
+      expect(measured.overflow, `${route} at ${width}px page overflow`).toBeLessThanOrEqual(0);
+      expect(measured.h1Delta, `${route} at ${width}px h1 on gutter`).toBe(0);
+      for (const card of measured.cards) {
+        expect(card.left, `${route} at ${width}px card left`).toBeGreaterThanOrEqual(0);
+        expect(card.right, `${route} at ${width}px card right`).toBeLessThanOrEqual(width);
+        expect(card.scrollWidth, `${route} at ${width}px card content clipped`).toBeLessThanOrEqual(card.clientWidth + 1);
+      }
+      if (width <= 620) {
+        expect(measured.navItems.map((item) => item.label)).toEqual(["Home", "Ideas", "Content", "Calendar", "Insights", "More"]);
+        for (const item of measured.navItems) {
+          expect(item.left, `${item.label} nav left at ${width}px`).toBeGreaterThanOrEqual(0);
+          expect(item.right, `${item.label} nav right at ${width}px`).toBeLessThanOrEqual(width);
+        }
+      }
     });
   }
 }

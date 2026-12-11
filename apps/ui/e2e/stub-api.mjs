@@ -66,6 +66,7 @@ let limitHomeOpportunities;
 let secondCalendarCampaign = false;
 let editorialEvidenceRequested = false;
 let mediaDraft = false;
+let contentItemsFixture = false;
 let staleClaimDraft = false;
 let uploadComplete = false;
 let uploadReceived = false;
@@ -156,6 +157,7 @@ function resetState() {
   secondCalendarCampaign = false;
   editorialEvidenceRequested = false;
   mediaDraft = false;
+  contentItemsFixture = false;
   staleClaimDraft = false;
   uploadComplete = false;
   uploadReceived = false;
@@ -240,8 +242,21 @@ function opportunitiesFor(brandId) {
   return brandId === (journeyBrandId ?? campaign.brandId) && (!journeyBrandId || journeyHunterRan) ? opportunities() : [];
 }
 
+function contentFixtureAssets() {
+  const topics = [
+    ["asset-long-post", "image", "Safety Gear Guide Featuring Dainese Smart Airbag for Duke Riders on Longer Weekend Rides"],
+    ["asset-long-post-copy", "image", "Safety Gear Guide Featuring Dainese Smart Airbag for Duke Riders on Longer Weekend Rides"],
+    ["asset-long-reel", "reel", "Duke 390 rider tip: look where you want to go on unfamiliar mountain roads"],
+    ["asset-long-carousel", "carousel", "2026 KTM 390 Duke seat height: a dealer-visit checklist for shorter riders"],
+  ];
+  return topics.map(([id, format, topic]) => ({
+    asset: { ...asset, id, format, topic, currentVersion: 12, createdAt: "2026-12-10T10:00:00Z" },
+    versions: [{ ...version, id: `${id}-v12`, assetId: id, version: 12, content: "A longer caption first line that should ellipsise cleanly inside the card without pushing anything off-screen. Save this for your next ride." }],
+  }));
+}
+
 function campaignDetail() {
-  return { saved: campaignBookmarked, campaign: { ...campaign, brandId: journeyBrandId ?? campaign.brandId, ...(manualDraftState?.format === "carousel" && !manualDraftState.claimId ? { ideaId: null } : {}), ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: matrixFixture?.format ?? (staleClaimDraft ? "text" : manualDraftState?.format ?? (mediaDraft ? "image" : asset.format)), ...(manualDraftState?.title ? { topic: manualDraftState.title } : {}), ...(matrixFixture?.channel ? {channel:matrixFixture.channel} : staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }, ...campaignAddedDrafts.values()] };
+  return { saved: campaignBookmarked, campaign: { ...campaign, ...(contentItemsFixture ? { name: "TheDukeMan Weekend Rider Education Campaign" } : {}), brandId: journeyBrandId ?? campaign.brandId, ...(manualDraftState?.format === "carousel" && !manualDraftState.claimId ? { ideaId: null } : {}), ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: matrixFixture?.format ?? (staleClaimDraft ? "text" : manualDraftState?.format ?? (mediaDraft ? "image" : asset.format)), ...(manualDraftState?.title ? { topic: manualDraftState.title } : {}), ...(matrixFixture?.channel ? {channel:matrixFixture.channel} : staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }, ...(contentItemsFixture ? contentFixtureAssets() : []), ...campaignAddedDrafts.values()] };
 }
 
 function liveMetricsFor(brandId) {
@@ -423,6 +438,11 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
   if (path === "/__e2e/directory-unavailable" && req.method === "GET") return send(res, 200, { failures: directoryFailuresServed });
+  if (path === "/__e2e/content-items" && req.method === "POST") {
+    creationStarted = true;
+    contentItemsFixture = true;
+    return send(res, 200, { ok: true });
+  }
   if (path === "/__e2e/content-unavailable" && req.method === "POST") {
     contentUnavailable = true;
     return send(res, 200, { ok: true });
@@ -982,7 +1002,7 @@ const server = http.createServer(async (req, res) => {
   if (/\/ideas$/.test(path) && req.method === "GET") return send(res, 200, []);
   if (/\/learnings$/.test(path) && req.method === "GET") return send(res, 200, []);
   if (/\/calendar$/.test(path) && req.method === "GET") return send(res, 200, !journeyBrandId || brandId === journeyBrandId ? commands : []);
-  if (/\/channel-accounts$/.test(path) && req.method === "GET") return send(res, 200, [matrixFixture ? { ...account, channel:matrixFixture.channel, capabilities:matrixFixture.capabilities } : staleClaimDraft ? { ...account, channel: "linkedin", displayName: "Acme LinkedIn", accountRef: "li-acme", capabilities: ["publish-text"] } : brandId === campaignBrandId || !journeyBrandId ? activeChannelAccount : account]);
+  if (/\/channel-accounts$/.test(path) && req.method === "GET") return send(res, 200, [matrixFixture ? { ...account, channel:matrixFixture.channel, capabilities:matrixFixture.capabilities } : staleClaimDraft ? { ...account, channel: "linkedin", displayName: "Acme LinkedIn", accountRef: "li-acme", capabilities: ["publish-text"] } : contentItemsFixture ? { ...account, displayName: "@_dukeman390" } : brandId === campaignBrandId || !journeyBrandId ? activeChannelAccount : account]);
 
   if (path.endsWith("/content-asset-libraries") && req.method === "GET") return send(res, 200, []);
   if (path.endsWith("/content-assets") && req.method === "GET") return send(res, 200, uploadComplete ? [currentUploadedMedia()] : []);
@@ -1045,6 +1065,10 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (contentItemsFixture && /\/assets\/asset-long-[^/]+\/review-status$/.test(path) && req.method === "GET") {
+    const fixtureAssetId = path.split("/assets/")[1].split("/")[0];
+    return send(res, 200, { review: null, approval: { versionId: `${fixtureAssetId}-v12`, destination: { channel: "instagram", accountRef: account.accountRef } } });
+  }
   if (path.endsWith(`/assets/${asset.id}/review-status`) && req.method === "GET") {
     return send(res, 200, { review, approval });
   }
