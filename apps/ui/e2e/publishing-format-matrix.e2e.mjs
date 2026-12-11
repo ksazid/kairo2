@@ -25,7 +25,9 @@ test("native Reel Publish now sends native reel format instead of generic video"
 test("unsupported Facebook carousel shows a reason even with stale account capabilities", async ({ page, request }) => {
   await request.post(fixture, { data: { channel: "facebook", format: "carousel", capabilities: ["publish-carousel"] } });
   await page.goto(content);
-  await expect(page.getByText("Kairo supports text and single images for Facebook publishing, not this format.", { exact: true })).toBeVisible();
+  const reason = "Kairo supports text and single images for Facebook publishing, not this format.";
+  await expect(page.getByLabel("Required changes").getByText(reason, { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Next step").getByText(reason, { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Publish now" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Schedule", exact: true })).toBeDisabled();
   expect(await (await request.get(fixture)).json()).toEqual([]);

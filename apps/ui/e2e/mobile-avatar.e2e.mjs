@@ -61,12 +61,12 @@ for (const {label,width,height} of phones) {
 
 test.describe("phone-width main navigation",()=>{
   test.use({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
-  test("opens Home, Discover, Content and Calendar without page-level horizontal overflow",async({page,context,request})=>{
+  test("opens Home, Ideas, Content and Calendar without page-level horizontal overflow",async({page,context,request})=>{
     await request.post(`${api}/__e2e/reset`);
     await context.addCookies([{name:"kairo_access_token",value:"e2e-token",url:"http://127.0.0.1:4173"}]);
     const screens=[
       ["/?brand=brand-1","What should we create next?"],
-      ["/discover?brand=brand-1","Discover"],
+      ["/discover?brand=brand-1","Ideas"],
       ["/content?brand=brand-1","Content"],
       ["/calendar?brand=brand-1","Calendar"],
     ];
