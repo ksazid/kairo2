@@ -65,6 +65,24 @@ describe("VS-77 Carousel Studio routes",()=>{
 
 });
 
+it("serves carousel list thumbnails only to a signed-in account, privately",async()=>{
+  const core=new MemoryKairoRepository(),verifier=new Verifier();
+  const listContentThumbnails=vi.fn().mockResolvedValue([{assetId:"asset-1",previewUrl:"https://cdn.example.com/thumb.png?sig=1",slideCount:5}]);
+  const app=buildApp({store:core,identityVerifier:verifier});
+  registerCarouselStudioRoutes(app,{coreStore:core,identityVerifier:verifier,store:{listContentThumbnails} as unknown as PgCarouselStudioStore});
+  const headers={authorization:"Bearer "+"test"+":alice"};
+  const setup=await app.inject({method:"POST",url:"/api/v1/workspaces",headers,payload:{workspaceName:"Studio",brandName:"Brand"}});
+  const brandId=setup.json().brand.id,url=`/api/v1/brands/${brandId}/carousel-thumbnails`;
+  expect((await app.inject({url})).statusCode).toBe(401);
+  expect(listContentThumbnails).not.toHaveBeenCalled();
+  const response=await app.inject({url,headers});
+  expect(response.statusCode).toBe(200);
+  expect(response.headers["cache-control"]).toBe("private, no-store");
+  expect(response.json()).toEqual([{assetId:"asset-1",previewUrl:"https://cdn.example.com/thumb.png?sig=1",slideCount:5}]);
+  expect(listContentThumbnails).toHaveBeenCalledWith(expect.any(String),brandId);
+  await app.close();
+});
+
 it("serves pending import previews privately only when the reviewed reader is configured",async()=>{
   const core=new MemoryKairoRepository(),verifier=new Verifier();
   const versionId="carousel-import-"+"a".repeat(64), raw=Buffer.from([255,216,255,217]);

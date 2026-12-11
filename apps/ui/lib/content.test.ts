@@ -60,6 +60,33 @@ describe("Kairo UI v2 Content behavior", () => {
     expect(toContentItems(details, {}, [])[0]?.image).toBe("/kairo-media-placeholder.svg");
   });
 
+  it("uses the rendered first-slide thumbnail for carousel cards", () => {
+    const details = [{
+      campaign: { id: "campaign", ideaId: "idea", name: "Summer Guide", objective: "Drive bookings", status: "draft", createdAt: "2026-08-01T00:00:00Z" },
+      assets: [{
+        asset: { id: "asset", currentVersion: 1, campaignId: "campaign", topic: "Seasonal menu", format: "carousel", channel: "instagram", audience: "Diners", cta: "View menu", createdAt: "2026-08-01T00:00:00Z" },
+        versions: [{ id: "version", version: 1, assetId: "asset", content: "Try our seasonal menu.", libraryAssetRefs: [{ kind: "image", previewRef: "https://media.example/source-photo.jpg" }], createdAt: "2026-08-02T00:00:00Z" }],
+      }, {
+        asset: { id: "post", currentVersion: 1, campaignId: "campaign", topic: "Seasonal post", format: "image", channel: "instagram", audience: "Diners", cta: "View menu", createdAt: "2026-08-01T00:00:00Z" },
+        versions: [{ id: "post-version", version: 1, assetId: "post", content: "Try our seasonal menu.", createdAt: "2026-08-02T00:00:00Z" }],
+      }],
+    }] as CampaignDetailView[];
+    const previews = {
+      asset: { previewUrl: "https://private-media.example/signed-thumbnail.png", slideCount: 5 },
+      post: { previewUrl: "https://private-media.example/not-a-carousel.png", slideCount: 1 },
+    };
+    const items = toContentItems(details, {}, [], {}, [], previews);
+    const carousel = items.find((item) => item.id === "asset")!;
+    // Rendered artwork wins over the library source photo, with real count.
+    expect(carousel.image).toBe("https://private-media.example/signed-thumbnail.png");
+    expect(carousel.media).toEqual(["https://private-media.example/signed-thumbnail.png"]);
+    expect(carousel.cardCount).toBe(5);
+    // A thumbnail entry never leaks onto a non-carousel card.
+    expect(items.find((item) => item.id === "post")?.image).toBe("/kairo-media-placeholder.svg");
+    // Without a rendered thumbnail the carousel keeps its library preview.
+    expect(toContentItems(details, {}, [])[0]?.image).toBe("https://media.example/source-photo.jpg");
+  });
+
   it("projects real Campaign assets and lifecycle evidence into Content items", () => {
     const details = [{
       campaign: { id: "campaign", ideaId: "idea", name: "Summer Guide", objective: "Drive bookings", status: "draft", createdAt: "2026-08-01T00:00:00Z" },

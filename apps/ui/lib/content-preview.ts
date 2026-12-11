@@ -19,7 +19,7 @@ export function projectContentPreview(data: ContentData, campaignId: string, ass
   const entry = detail?.assets.find(({ asset }) => asset.id === assetId);
   const current = entry?.versions.at(-1);
   if (!detail || !entry || !current || current.version !== entry.asset.currentVersion) return undefined;
-  const item = toContentItems([{ ...detail, assets: [entry] }], data.reviews, data.commands, data.mediaPreviews)[0];
+  const item = toContentItems([{ ...detail, assets: [entry] }], data.reviews, data.commands, data.mediaPreviews, data.channelAccounts, data.carouselPreviews)[0];
   if (!item) return undefined;
   const review = data.reviews[assetId]?.review;
   const approval = data.reviews[assetId]?.approval;

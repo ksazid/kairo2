@@ -25,6 +25,9 @@ export function registerCarouselStudioRoutes(app:FastifyInstance,deps:{coreStore
   });
   return review;
  });
+ app.get<{Params:{brandId:string}}>("/api/v1/brands/:brandId/carousel-thumbnails",async(request,reply)=>{const account=await auth(request,reply,core,deps.identityVerifier);if(!account)return;
+  return reply.header("Cache-Control","private, no-store").send(await deps.store.listContentThumbnails(account.id,request.params.brandId));
+ });
  if(deps.readPendingSlide) app.get<{Params:{brandId:string;projectId:string;versionId:string;position:string}}>(
   "/api/v1/brands/:brandId/carousel-projects/:projectId/import-preview/:versionId/:position",async(request,reply)=>{
    const account=await auth(request,reply,core,deps.identityVerifier);if(!account)return;

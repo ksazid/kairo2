@@ -99,7 +99,7 @@ export function contentFallback(): ContentItem[] {
   return fallbackContent.map((item) => ({ ...item, media: [...item.media] }));
 }
 
-export function toContentItems(details: CampaignDetailView[], reviews: Record<string, ContentReviewStatusView | null>, commands: PublishCommandView[], mediaPreviews: Record<string, string> = {}, channelAccounts: ChannelAccountView[] = []): ContentItem[] {
+export function toContentItems(details: CampaignDetailView[], reviews: Record<string, ContentReviewStatusView | null>, commands: PublishCommandView[], mediaPreviews: Record<string, string> = {}, channelAccounts: ChannelAccountView[] = [], carouselPreviews: Record<string, { previewUrl: string; slideCount: number }> = {}): ContentItem[] {
   const items: ContentItem[] = details.flatMap((detail) => detail.assets.map(({ asset, versions }, index) => {
     const current = versions.find(version => version.version === asset.currentVersion);
     const command = choosePublishCommand(commands, asset.id, current?.id);
@@ -107,7 +107,11 @@ export function toContentItems(details: CampaignDetailView[], reviews: Record<st
     const status = statusFor(command, review, current?.id);
     const format = normalizeFormat(asset.format);
     const libraryMedia = current?.libraryAssetRefs?.filter((item) => item.kind === (format === "reel" ? "video" : "image")).map((item) => item.previewRef ?? (item.libraryAssetId ? mediaPreviews[item.libraryAssetId] : undefined)).filter((url): url is string => Boolean(url)) ?? [];
-    const image = libraryMedia[0] ?? "/kairo-media-placeholder.svg";
+    // A rendered carousel's first slide is the actual card artwork; library
+    // refs (when present) are only its source photos. Prefer the rendered
+    // thumbnail so Studio carousels never sit at "Preview pending".
+    const carouselPreview = format === "carousel" ? carouselPreviews[asset.id] : undefined;
+    const image = carouselPreview?.previewUrl ?? libraryMedia[0] ?? "/kairo-media-placeholder.svg";
     const content = current?.content?.trim() || asset.topic;
     return {
       id: asset.id,
@@ -123,10 +127,10 @@ export function toContentItems(details: CampaignDetailView[], reviews: Record<st
       statusLabel: contentStatusLabels[status],
       updatedAt: command?.createdAt ?? current?.createdAt ?? asset.createdAt,
       image,
-      media: libraryMedia.length ? libraryMedia : [image],
+      media: carouselPreview ? [carouselPreview.previewUrl] : libraryMedia.length ? libraryMedia : [image],
       ...(current?.libraryAssetRefs?.some(item => item.kind === "image" && item.libraryAssetId) ? { hasLibraryImage: true } : {}),
       ...(format === "reel" && libraryMedia.length ? { mediaKind: "video" as const } : {}),
-      ...(format === "carousel" ? { cardCount: Math.max(libraryMedia.length, 1) } : {}),
+      ...(format === "carousel" ? { cardCount: Math.max(carouselPreview?.slideCount ?? 0, libraryMedia.length, 1) } : {}),
       audience: presentAiText(asset.audience, "audience", "Your priority audience"),
       objective: presentAiText(detail.campaign.objective, "objective", "Build relevant engagement"),
       cta: presentAiText(asset.cta, "cta", "Learn more"),

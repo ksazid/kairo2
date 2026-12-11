@@ -18,6 +18,58 @@ export class PgCarouselStudioStore{
     join content_versions v on v.workspace_id=a.workspace_id and v.brand_id=a.brand_id and v.campaign_id=a.campaign_id and v.asset_id=a.id and v.version=a.current_version and v.id=p.content_version_id
     where p.workspace_id=$1 and p.brand_id=$2 and p.campaign_id=$3 and p.content_asset_id=$4
     order by p.updated_at desc,p.id limit 1`,[workspaceId,brandId,campaignId,assetId]);const project=projectResult.rows[0];if(!project)throw new ResourceNotFoundError("Carousel project not found");return await this.view(client,project,approvedRenderVersionId)}finally{client.release()}}
+ /**
+  * First-slide thumbnails for the content list, keyed by content asset.
+  * Rendered carousel slides are not library media refs, so the list had no
+  * preview for Carousel Studio cards. Mirrors getReview's render choice:
+  * the approved render when one exists, otherwise the latest ready render
+  * of the current project revision, bound to the asset's current content
+  * version. Tenant scope is checked first and only short-lived signed URLs
+  * leave the API — never object keys.
+  */
+ async listContentThumbnails(accountId:string,brandId:string){
+  const client=await this.pool.connect();
+  try{
+   const workspaceId=await scope(client,accountId,brandId);
+   if(!this.signer)return[];
+   const result=await client.query(`
+    select a.id as asset_id,r.storage_provider,
+     coalesce(r.thumbnail_object_key,first_slide.object_key) as object_key,
+     (select count(*)::int from carousel_rendered_slide_assets s where s.rendered_version_id=r.id) as slide_count,
+     (approval.id is not null) as approved,r.version as render_version,p.updated_at as project_updated_at
+    from carousel_projects p
+    join content_assets a on a.workspace_id=p.workspace_id and a.brand_id=p.brand_id
+     and a.campaign_id=p.campaign_id and a.id=p.content_asset_id and lower(a.format)='carousel'
+    join content_versions v on v.workspace_id=a.workspace_id and v.brand_id=a.brand_id
+     and v.campaign_id=a.campaign_id and v.asset_id=a.id and v.version=a.current_version
+     and v.id=p.content_version_id
+    left join lateral (
+     select id,rendered_version_id from carousel_rendered_approvals
+     where workspace_id=p.workspace_id and brand_id=p.brand_id and project_id=p.id
+     order by approved_at desc,id limit 1
+    ) approval on true
+    join carousel_rendered_asset_versions r on r.workspace_id=p.workspace_id and r.brand_id=p.brand_id
+     and r.project_id=p.id and r.status='ready'
+     and (r.id=approval.rendered_version_id
+       or (approval.id is null and r.project_revision=p.revision))
+    left join lateral (
+     select object_key from carousel_rendered_slide_assets
+     where rendered_version_id=r.id order by position limit 1
+    ) first_slide on true
+    where p.workspace_id=$1 and p.brand_id=$2
+     and coalesce(r.thumbnail_object_key,first_slide.object_key) is not null
+    order by a.id,approved desc,r.version desc,p.updated_at desc,p.id`,[workspaceId,brandId]);
+   const seen=new Set<string>(),thumbnails=[];
+   for(const row of result.rows){
+    const assetId=String(row.asset_id);
+    if(seen.has(assetId))continue;
+    seen.add(assetId);
+    thumbnails.push({assetId,slideCount:Number(row.slide_count),
+     previewUrl:await this.signer.sign({storageProvider:row.storage_provider,objectKey:row.object_key,expiresInSeconds:900})});
+   }
+   return thumbnails;
+  }finally{client.release()}
+ }
  async bootstrap(accountId:string,brandId:string,campaignId:string,assetId:string,templateId: "kairo-brand" | "kairo-editorial-v1" = "kairo-brand", prepared?: {contentVersionId:string;project:CarouselProject}){const client=await this.pool.connect();let input:CarouselProjectInput;try{const workspaceId=await scope(client,accountId,brandId),row=(await client.query(`select a.*,v.id content_version_id,v.content,v.supporting_claim_ids version_claim_ids,c.supporting_claim_ids campaign_claim_ids from content_assets a join content_versions v on v.asset_id=a.id and v.version=a.current_version join campaigns c on c.id=a.campaign_id and c.workspace_id=a.workspace_id and c.brand_id=a.brand_id where a.workspace_id=$1 and a.brand_id=$2 and a.campaign_id=$3 and a.id=$4`,[workspaceId,brandId,campaignId,assetId])).rows[0];if(!row)throw new ResourceNotFoundError("Carousel Content Asset not found");if(String(row.format).toLowerCase()!=="carousel")throw new DomainValidationError("Content Asset is not a Carousel");const claimIds=((row.hook_type==="Owner-written" ? (Array.isArray(row.version_claim_ids) ? row.version_claim_ids : []) : [...(Array.isArray(row.supporting_claim_ids)?row.supporting_claim_ids:[]),...(Array.isArray(row.campaign_claim_ids)?row.campaign_claim_ids:[])]) as unknown[]).filter((value,index,all)=>typeof value==="string"&&value.trim()&&all.indexOf(value)===index) as string[];if(!claimIds.length)throw new DomainValidationError("Carousel requires at least one supporting Claim");const content=required(row.content,"content",5000);
     const previous=(await client.query(`select id,template_id from carousel_projects
       where workspace_id=$1 and brand_id=$2 and campaign_id=$3 and content_asset_id=$4

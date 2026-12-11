@@ -1028,6 +1028,7 @@ const server = http.createServer(async (req, res) => {
 
   if (path.endsWith("/content-asset-libraries") && req.method === "GET") return send(res, 200, []);
   if (path.endsWith("/content-assets") && req.method === "GET") return send(res, 200, uploadComplete ? [currentUploadedMedia()] : []);
+  if (path.endsWith("/carousel-thumbnails") && req.method === "GET") return send(res, 200, contentItemsFixture ? [{ assetId: "asset-long-carousel", previewUrl: "/malta-harbour.webp", slideCount: 5 }] : []);
   if (path.endsWith("/home-media") && req.method === "GET") return send(res, 200, uploadComplete ? [{ id: TEST_UPLOAD_ID, name: currentUploadedMedia().name, kind: currentUploadedMedia().kind, mimeType: currentUploadedMedia().mimeType, previewUrl: currentUploadedMedia().previewRef }] : []);
   if (path.endsWith("/home-media/uploads") && req.method === "POST") {
     const input = await body(req);
