@@ -2082,3 +2082,31 @@ button, a { text-wrap: balance; }
   .sidebar nav > a, .sidebar nav > details { min-width: 0; }
   .nav-more summary { min-width: 0; }
 }
+
+/* Mobile polish (post PR #252 live check): excerpt ellipsis + nav bottom padding.
+   The fingerprint is a <span> inside .content-identity, so the generic
+   ".content-identity > div:last-child > span { display: flex }" rule won on
+   specificity and text-overflow never applied to the flex text run: the
+   excerpt ran to the card edge and was cut mid-word. Force block layout. */
+.content-identity > div:last-child > span.content-fingerprint {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  padding-right: var(--space-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 620px) {
+  /* The alignment system gave .sidebar nav a desktop margin-top that the
+     mobile block never reset, pushing the 52px items past the 64px bar so
+     labels sat flush with the viewport bottom. Reset it and give the bar
+     real bottom padding above the safe-area inset. */
+  .sidebar {
+    height: calc(72px + env(safe-area-inset-bottom));
+    padding: 8px 8px calc(12px + env(safe-area-inset-bottom));
+  }
+  .sidebar nav { margin-top: 0; height: 100%; align-items: stretch; }
+  .nav-more-panel { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  main { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+}
