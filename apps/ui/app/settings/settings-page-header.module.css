@@ -13,7 +13,7 @@
   font-size: clamp(38px, 3.3vw, 48px);
   line-height: 1.04;
   letter-spacing: -.044em;
-  font-weight: 720;
+  font-weight: 600;
 }
 
 .pageHeader p {

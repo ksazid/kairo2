@@ -33,7 +33,7 @@
   max-height: 320px;
   overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: #ffffff;
   padding: 6px;
   box-shadow: 0 18px 48px rgba(32, 32, 32, 0.16);
@@ -43,7 +43,7 @@
   width: 100%;
   min-height: 48px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 10px;
   background: transparent;
   color: var(--text);
   padding: 6px 9px;
@@ -57,7 +57,7 @@
 
 .brand-menu > button:hover,
 .brand-menu > button[aria-selected="true"] {
-  background: rgba(234, 40, 4, 0.08);
+  background: var(--panel-soft);
 }
 
 .brand-menu > button strong {
@@ -70,7 +70,7 @@
 
 .brand-menu > button > svg {
   width: 16px;
-  color: var(--violet-2);
+  color: #3a3a3a;
 }
 
 .user-menu {
@@ -101,7 +101,7 @@
   width: 286px;
   padding: 7px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 10px;
   background: #ffffff;
   box-shadow: 0 18px 48px rgba(32, 32, 32, 0.16);
 }
@@ -113,20 +113,20 @@
   align-items: center;
   gap: 9px;
   padding: 7px 9px;
-  border-radius: 9px;
+  border-radius: 10px;
   color: var(--text);
   text-decoration: none;
 }
 
 .user-menu-panel > a:hover,
 .user-menu-panel > a:focus-visible {
-  background: rgba(234, 40, 4, 0.08);
+  background: var(--panel-soft);
   outline: none;
 }
 
 .user-menu-panel > a > svg {
   width: 17px;
-  color: var(--violet-2);
+  color: #3a3a3a;
 }
 
 .user-menu-panel > a > span {
@@ -196,7 +196,7 @@
 .discover-run-status {
   margin: 0 0 12px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 10px;
   background: #ffffff;
   padding: 10px 12px;
   display: flex;
@@ -208,7 +208,7 @@
 }
 
 .discover-run-status strong {
-  color: #c01f00;
+  color: #202020;
   font-size: 11px;
 }
 

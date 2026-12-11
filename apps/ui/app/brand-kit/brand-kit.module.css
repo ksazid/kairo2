@@ -1,9 +1,9 @@
-.tab[data-current="true"] { border-bottom-color: #ea2804; color: #c01f00; }
+.tab[data-current="true"] { border-bottom-color: #ea2804; color: #202020; }
 .panelNote { padding: 14px 18px; border-top: 1px solid var(--line-soft); color: #3a3a3a; font-size: 12px; }
 .field { grid-template-columns: 26px minmax(0, 1fr) auto; gap: 12px; }
 .field .value { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .field > div { align-items: center; gap: 10px; }
-.field textarea { background: #ffffff; border: 1px solid #cfc6b4; color: var(--text); border-radius: 7px; padding: 9px; margin-top: 6px; min-height: 78px; resize: vertical; font: inherit; }
+.field textarea { background: #ffffff; border: 1px solid #cfc6b4; color: var(--text); border-radius: 10px; padding: 9px; margin-top: 6px; min-height: 78px; resize: vertical; font: inherit; }
 @media (max-width: 620px) {
   .summary { grid-template-columns: 50px minmax(0, 1fr); }
   .summary > button { grid-column: 2; justify-self: start; }
