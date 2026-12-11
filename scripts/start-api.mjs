@@ -31,6 +31,7 @@ const approvedRanges = new Set([
   "0029_brand_presenters.sql..0030_home_media_inputs.sql",
   "0034_brand_delete_cascade.sql..0036_hunter_run_records.sql",
   "0039_hunter_feedback_v2.sql..0043_hunter_eei_metrics.sql",
+  "0058_weekly_instagram_batches.sql..0062_content_asset_archived.sql",
 ]);
 const approvedMarketingAuthorization = "vs23-qualification-20260820-d";
 const approvedMarketingEvidenceExport = "vs23-qualification-20260820-d";
