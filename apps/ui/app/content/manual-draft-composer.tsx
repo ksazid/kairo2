@@ -22,6 +22,29 @@ export function ManualDraftComposer({ brandId, initial = {}, label = "Write a dr
   const [sourceAttempt, setSourceAttempt] = useState(0);
   const [selection, setSelection] = useState("");
   const source = sourceState === "ready" ? sources.find(item => sourceKey(item) === selection) : undefined;
+  // Unsaved-work protection for every editable field, not just the caption:
+  // persist text fields on this device, restore them, and warn on leave.
+  // Artwork files cannot be restored by browsers, so say so when chosen.
+  const draftKey = `kairo:manual-draft:${brandId}:${label}`;
+  const [restored, setRestored] = useState(false);
+  const dirty = JSON.stringify(draft) !== JSON.stringify({ ...blank, ...initial }) || Boolean(selection);
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(draftKey);
+      if (saved) { const parsed = JSON.parse(saved) as { draft?: Draft; selection?: string };
+        if (parsed.draft && (parsed.draft.title || parsed.draft.caption)) { setDraft({ ...blank, ...parsed.draft }); setSelection(parsed.selection ?? ""); setRestored(true); } }
+    } catch { /* storage unavailable */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey]);
+  useEffect(() => {
+    try { if (dirty) window.localStorage.setItem(draftKey, JSON.stringify({ draft, selection })); else window.localStorage.removeItem(draftKey); } catch { /* ignore */ }
+  }, [draft, selection, dirty, draftKey]);
+  useEffect(() => {
+    if (!dirty && !files.length) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, files.length]);
   useEffect(() => {
     if (!open || draft.format !== "carousel") return;
     const controller = new AbortController();
@@ -80,6 +103,7 @@ export function ManualDraftComposer({ brandId, initial = {}, label = "Write a dr
         if (response.status < 500 && response.status !== 409) request.current = null;
         throw new Error(body?.error || "The save could not be confirmed. Retry to check the same draft.");
       }
+      try { window.localStorage.removeItem(draftKey); } catch { /* ignore */ }
       window.location.assign(body.destination);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The draft could not be saved.");
@@ -96,6 +120,7 @@ export function ManualDraftComposer({ brandId, initial = {}, label = "Write a dr
     }}>{open ? "Hide draft form" : label}</button>
     {open ? <form id={id} onSubmit={save} className="editorial-brief">
       <p>Save your own caption and artwork. Nothing is scheduled or published.</p>
+      {dirty ? <p role="status">Unsaved changes — kept on this device{restored ? " (restored from your last visit)" : ""}. Save draft to keep them{files.length ? "; chosen artwork files must be re-chosen after a refresh" : ""}.</p> : null}
       <fieldset disabled={busy || Boolean(error && request.current)}>
         <legend>Draft details</legend>
         <label>Draft title<input required maxLength={240} value={draft.title} onChange={event => text("title", event.target.value)}/></label>

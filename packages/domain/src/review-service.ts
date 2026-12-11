@@ -92,6 +92,16 @@ export class ReviewService {
     if (entry.asset.currentVersion !== input.expectedVersion) throw new ConcurrencyConflictError("Content Version is stale");
     const version = entry.versions.at(-1);
     if (!version) throw new ResourceNotFoundError("Content Version not found");
+    // An approved exact version is locked: re-review must never overwrite the
+    // review the approval points at, nor re-call the paid critic.
+    const [existingReview, approvals] = await Promise.all([
+      this.reviews.getLatestReview?.(accountId, brandId, assetId) ?? Promise.resolve(null),
+      this.reviews.listApprovals?.(accountId, brandId, assetId) ?? Promise.resolve([]),
+    ]);
+    if (approvals.some((approval) => approval.versionId === version.id)) {
+      if (existingReview?.versionId === version.id) return existingReview;
+      throw new ConcurrencyConflictError("This version is approved and locked. Save a new version to review changed copy.");
+    }
 
     const bundle = detail.campaign.ideaId ? await this.research.getIdeaBundle(accountId, brandId, detail.campaign.ideaId) : null;
     if (detail.campaign.ideaId && !bundle?.research) throw new ResourceNotFoundError("Campaign Research not found");
@@ -333,8 +343,8 @@ export class ReviewService {
     if (entry.asset.currentVersion !== expectedVersion || parent.version !== expectedVersion) throw new ConcurrencyConflictError("Content Version is stale");
     const [bundle, review, approvals] = await Promise.all([
       detail.campaign.ideaId ? this.research.getIdeaBundle(accountId, brandId, detail.campaign.ideaId) : null,
-      this.reviews.getLatestReview(accountId, brandId, assetId),
-      this.reviews.listApprovals(accountId, brandId, assetId),
+      this.reviews.getLatestReview?.(accountId, brandId, assetId) ?? Promise.resolve(null),
+      this.reviews.listApprovals?.(accountId, brandId, assetId) ?? Promise.resolve([]),
     ]);
     if (!bundle?.research) throw new ResourceNotFoundError("Campaign Research not found");
     if (review?.versionId !== parent.id || review.status !== "revision-required" ||
@@ -347,8 +357,8 @@ export class ReviewService {
 
   async status(accountId: string, brandId: string, assetId: string) {
     const [review, allApprovals] = await Promise.all([
-      this.reviews.getLatestReview(accountId, brandId, assetId),
-      this.reviews.listApprovals(accountId, brandId, assetId),
+      this.reviews.getLatestReview?.(accountId, brandId, assetId) ?? Promise.resolve(null),
+      this.reviews.listApprovals?.(accountId, brandId, assetId) ?? Promise.resolve([]),
     ]);
     const approvals = review ? allApprovals.filter((item) => item.versionId === review.versionId) : [];
     return { review, approval: approvals[0] ?? null, approvals };

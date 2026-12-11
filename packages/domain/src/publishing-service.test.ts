@@ -124,7 +124,7 @@ describe("PublishingService", () => {
       campaign: { id: "campaign-1", workspaceId: "ws-1", brandId: "brand-1", ideaId: "idea-1", researchId: "research-1", angleId: "angle-1", name: "Reel", objective: "Reach", supportingClaimIds: [], createdAt: "2026-08-13T00:00:00Z" },
       assets: [{
         asset: { id: "asset-1", workspaceId: "ws-1", brandId: "brand-1", campaignId: "campaign-1", channel: "instagram", format: "reel", audience: "riders", topic: "launch", hookType: "fact", cta: "watch", currentVersion: 2, createdAt: "2026-08-13T00:00:00Z" },
-        versions: [{ id: "version-2", workspaceId: "ws-1", brandId: "brand-1", campaignId: "campaign-1", assetId: "asset-1", version: 2, content: "Watch", supportingClaimIds: [], actor: "user", action: "manual-edit", createdAt: "2026-08-13T00:00:00Z" }],
+        versions: [{ id: "version-2", workspaceId: "ws-1", brandId: "brand-1", campaignId: "campaign-1", assetId: "asset-1", version: 2, content: "Watch", supportingClaimIds: [], actor: "user", action: "manual-edit", createdAt: "2026-08-13T00:00:00Z", libraryAssetRefs: [{ kind: "video", libraryAssetId: "lib-reel", previewRef: "https://cdn.example.test/reel.mp4", mimeType: "video/mp4" }] }],
       }],
     }) } as unknown as CampaignRepository;
     const reelApproval = { ...approval, destination: { channel: "instagram" as const, accountRef: "ig-1" } };

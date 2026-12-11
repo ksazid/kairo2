@@ -16,7 +16,7 @@ const snapshot: BrandIntelligenceSnapshot = {
   status: "ready-for-hunter",
   hunterReady: true,
   completeness: { score: 92, knownGroups: 6, totalGroups: 6 },
-  readiness: { status: "ready", score: 92, brandIntelligenceScore: 90, evidenceCoverage: 84, confidence: 88, gaps: [], evaluatedAt: "2026-09-01T10:00:00.000Z" },
+  readiness: { status: "ready", score: 92, brandIntelligenceScore: 90, evidenceCoverage: 84, confidence: 88, gaps: [], generationReady: true, generationGaps: [], evaluatedAt: "2026-09-01T10:00:00.000Z" },
   context: { brandName: "Kairo" },
   fields: [
     { fieldKey: "audience.primary", section: "audience", value: "Malta founders", state: "confirmed", origin: "user-confirmed", confidence: { score: 1, level: "high" }, sourceIds: [], version: 1, updatedAt: "2026-09-01T10:00:00.000Z" },

@@ -47,8 +47,18 @@ export function evaluateBrandDnaReadiness(fields: readonly BrandBrainFieldDto[],
   const confidence = relevant.length ? Math.round((relevant.filter((field) => field.state === "confirmed").length / relevant.length) * 100) : 0;
   const brandIntelligenceScore = Math.round(score * 0.6 + evidenceCoverage * 0.25 + confidence * 0.15);
   const nextAction = nextReadinessAction(gaps, usable);
+  // Generation requires a different, stricter set than idea search (see
+  // validateBrandDnaForGeneration). Report it separately so "ready" for
+  // finding ideas is never read as ready to generate.
+  const generationRequirements: Array<[string, string]> = [
+    ["audience.primary", "Primary audience"], ["voice.tone", "Voice tone"],
+    ["content.pillars", "Content pillars"], ["content.preferred-topics", "Preferred topics"],
+  ];
+  const generationGaps = generationRequirements.filter(([key]) => !usable.has(key)).map(([, label]) => label);
   return {
     status: gaps.length ? "needs-enrichment" : "ready",
+    generationReady: generationGaps.length === 0,
+    generationGaps,
     score,
     brandIntelligenceScore,
     evidenceCoverage,

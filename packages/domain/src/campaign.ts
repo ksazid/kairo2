@@ -10,7 +10,7 @@ export interface CampaignLineage {
   angleStatus: "candidate" | "selected"; supportingClaimIds: string[];
 }
 export interface Campaign { id: string; workspaceId: string; brandId: string; ideaId: string | null; researchId: string | null; angleId: string | null; name: string; objective: string; supportingClaimIds: string[]; status: "draft"; createdAt: string; plannedAssetCount?: number }
-export interface ContentAsset { id: string; workspaceId: string; brandId: string; campaignId: string; channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; supportingClaimIds: string[]; currentVersion: number; status: "draft"; createdAt: string }
+export interface ContentAsset { id: string; workspaceId: string; brandId: string; campaignId: string; channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; supportingClaimIds: string[]; currentVersion: number; status: "draft" | "archived"; createdAt: string }
 export interface ContentVersionProvenance { runtime: string; provider?: string; model?: string; skillVersion?: string; inputTokens?: number; outputTokens?: number; costUsd?: number; latencyMs: number }
 export interface ContentLibraryAssetReference {
   libraryId: string;

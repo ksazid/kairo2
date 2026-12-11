@@ -51,7 +51,7 @@ function harness(channel: PublishingTransport, type: PublishingFormat, enabled =
   const scope = { workspaceId: "workspace", brandId: "brand", campaignId: "campaign", assetId: "asset" };
   const approval = { ...scope, id:"approval", versionId:"version", version:1, destination:{ channel, accountRef:"123" } };
   const account = { ...scope, id:"account", channel, accountRef:"123", status:"connected", capabilities:caps?[publishingCapabilityFor(type)]:[] };
-  const campaigns = { getCampaign: async () => ({ assets: [{ asset: { id:"asset", format:type, channel, currentVersion:1 }, versions: [{ id:"version", version:1 }] }] }) } as unknown as CampaignRepository;
+  const campaigns = { getCampaign: async () => ({ assets: [{ asset: { id:"asset", format:type, channel, currentVersion:1 }, versions: [{ id:"version", version:1, libraryAssetRefs: type==="image" ? [{kind:"image",libraryAssetId:"lib",previewRef:"https://media.example.test/one.jpg",mimeType:"image/jpeg"}] : type==="reel"||type==="video" ? [{kind:"video",libraryAssetId:"lib",previewRef:"https://media.example.test/reel.mp4",mimeType:"video/mp4"}] : [] }] }] }) } as unknown as CampaignRepository;
   const reviews = { getApprovalForDestination: async () => approval } as unknown as ReviewRepository;
   const saveCommand = vi.fn(async (_: string, value: PublishCommand) => value);
   const publishing = {

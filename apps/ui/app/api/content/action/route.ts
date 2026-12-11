@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { automaticPublishingBlock, automaticPublishingMediaBlock, publishingCapabilityFor, publishingTypeForFormat } from "@kairo/contracts";
 import { NextResponse } from "next/server";
 import { appendedContentVersion } from "../../../../lib/content-preview";
-import { addCampaignPrivateDraft, approveContentVersion, contentClaimRecoveryOptions, generateContentImage, getContentData, linkExternalInstagramPost, recoverContentClaim, resumeInstagramPublish, reviewContentVersion, saveContentVersion, scheduleContentVersion, selectContentLibraryAssets } from "../../../../lib/api";
+import { addCampaignPrivateDraft, approveContentVersion, contentClaimRecoveryOptions, generateContentImage, getContentData, linkExternalInstagramPost, recoverContentClaim, resolveUnknownPublish, resumeInstagramPublish, reviewContentVersion, saveContentVersion, scheduleContentVersion, selectContentLibraryAssets } from "../../../../lib/api";
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
@@ -85,6 +85,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ command, message: reel ? "Queued a check of the original Instagram upload. It is not live yet." : "Queued the previously approved carousel for one more attempt. It is not live yet." });
     }
 
+
+    if (action === "resolve-unknown") {
+      const commandId = text(body?.commandId, 200);
+      const outcome = body?.outcome;
+      if (!commandId || (outcome !== "published" && outcome !== "not-published") || body?.confirmedCheckedDestination !== true)
+        return problem("Check the destination account first, then confirm whether the post is live there.");
+      const publishedUrl = text(body?.publishedUrl, 500) || undefined;
+      const command = await resolveUnknownPublish(brandId, commandId, { outcome, confirmedCheckedDestination: true, ...(publishedUrl ? { publishedUrl } : {}) });
+      return NextResponse.json({ command, message: outcome === "published" ? "Recorded as live with the link you checked. Nothing was sent again." : "Recorded as not published. You can now retry explicitly if you still want to publish." });
+    }
 
     if (action === "recover-format") {
       // Recovery for a version whose saved format (or an explicit provider

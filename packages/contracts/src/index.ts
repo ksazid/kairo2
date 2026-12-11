@@ -114,6 +114,9 @@ export type BrandDnaReadinessAction =
 
 export interface BrandDnaReadinessResponse {
   status: BrandDnaReadinessStatus;
+  /** Distinct from idea-search readiness: the fields generation actually requires. */
+  generationReady: boolean;
+  generationGaps: string[];
   score: number;
   brandIntelligenceScore: number;
   evidenceCoverage: number;
