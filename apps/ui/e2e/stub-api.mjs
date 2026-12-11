@@ -266,7 +266,10 @@ function contentFixtureAssets() {
 }
 
 function campaignDetail() {
-  return { saved: campaignBookmarked, campaign: { ...campaign, ...(contentItemsFixture ? { name: "TheDukeMan Weekend Rider Education Campaign" } : {}), brandId: journeyBrandId ?? campaign.brandId, ...(manualDraftState?.format === "carousel" && !manualDraftState.claimId ? { ideaId: null } : {}), ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: matrixFixture?.format ?? (staleClaimDraft ? "text" : manualDraftState?.format ?? (mediaDraft ? "image" : asset.format)), ...(manualDraftState?.title ? { topic: manualDraftState.title } : {}), ...(matrixFixture?.channel ? {channel:matrixFixture.channel} : staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions }, ...(contentItemsFixture ? contentFixtureAssets() : []), ...campaignAddedDrafts.values()] };
+  // contentItemsFixture mirrors production mobile cards: a long campaign
+  // title/objective, no scheduled dates and no preview media (placeholder),
+  // so layout geometry tests catch narrow-column/overlap regressions.
+  return { saved: campaignBookmarked, campaign: { ...campaign, ...(contentItemsFixture ? { name: "DukeMan One-Stop Rides: One-stop Malta ride idea: Dingli Cliffs", objective: "Pick Dingli Cliffs as one possible stop and recognise the chapel landmark, without implying the route is suitable for every rider or every weather condition", plannedAssetCount: 1 } : {}), brandId: journeyBrandId ?? campaign.brandId, ...(manualDraftState?.format === "carousel" && !manualDraftState.claimId ? { ideaId: null } : {}), ...(plannedAssetCount === undefined ? {} : { plannedAssetCount }) }, assets: [{ asset: { ...asset, format: matrixFixture?.format ?? (staleClaimDraft ? "text" : manualDraftState?.format ?? (mediaDraft ? "image" : asset.format)), ...(manualDraftState?.title ? { topic: manualDraftState.title } : {}), ...(matrixFixture?.channel ? {channel:matrixFixture.channel} : staleClaimDraft ? { channel: "linkedin" } : {}), currentVersion: latestVersion().version }, versions: contentItemsFixture ? versions.map((entry) => ({ ...entry, libraryAssetRefs: [] })) : versions }, ...(contentItemsFixture ? contentFixtureAssets() : []), ...campaignAddedDrafts.values()] };
 }
 
 function liveMetricsFor(brandId) {
@@ -1103,7 +1106,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  if (contentItemsFixture && /\/assets\/asset-long-[^/]+\/review-status$/.test(path) && req.method === "GET") {
+  if (contentItemsFixture && /\/assets\/asset-(?:long|reel)-[^/]+\/review-status$/.test(path) && req.method === "GET") {
     const fixtureAssetId = path.split("/assets/")[1].split("/")[0];
     return send(res, 200, { review: null, approval: { versionId: `${fixtureAssetId}-v12`, destination: { channel: "instagram", accountRef: account.accountRef } } });
   }
