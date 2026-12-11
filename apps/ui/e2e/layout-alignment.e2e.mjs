@@ -176,6 +176,7 @@ for (const width of [1366, 390]) {
       reelMarkers: [...document.querySelectorAll(".content-grid-media .media-marker.reel")].map((el) => ({ text: el.textContent?.trim(), color: getComputedStyle(el).color })),
       brokenImages: [...document.querySelectorAll(".content-grid-media > img")].filter((img) => img.complete && img.naturalWidth === 0).length,
       placeholderImages: [...document.querySelectorAll(".content-grid-media > img")].filter((img) => img.src.includes("kairo-media-placeholder")).length,
+      carouselThumbnails: [...document.querySelectorAll(".content-grid-media > img")].filter((img) => img.src.includes("malta-harbour")).map((img) => ({ loaded: img.complete && img.naturalWidth > 0, marker: img.closest(".content-grid-media")?.querySelector(".media-marker")?.textContent?.trim() })),
       versionAccounts: [...document.querySelectorAll(".content-grid-campaign .content-version-account")].map((el) => ({
         text: el.textContent?.trim(),
         whiteSpace: getComputedStyle(el).whiteSpace,
@@ -210,10 +211,12 @@ for (const width of [1366, 390]) {
         };
       }),
     }));
-    // Carousel fixture has no library preview: intentional fallback, not a
-    // cropped placeholder graphic or broken alt. Reel fixture preview is a
-    // video URL and must render as <video> (or fall back), never <img>.
-    expect(measured.fallbacks.length).toBeGreaterThanOrEqual(1);
+    // Carousel fixture has no library preview but a rendered first-slide
+    // thumbnail: the card shows that artwork (with its slide count), not
+    // "Preview pending". Reel fixture preview is a video URL and must
+    // render as <video> (or fall back), never <img>.
+    expect(measured.carouselThumbnails).toEqual([{ loaded: true, marker: "5" }]);
+    expect(measured.fallbacks.length).toBeLessThanOrEqual(3);
     expect(measured.fallbacks.every((text) => text === "Preview pending")).toBe(true);
     expect(measured.videos.length + measured.fallbacks.length).toBeGreaterThanOrEqual(2);
     for (const video of measured.videos) {

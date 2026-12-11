@@ -19,7 +19,7 @@ export default async function InsightsPage({ searchParams }: { searchParams: Sea
   const params = await searchParams;
   const data = await readAuthenticatedPage(getContentData(params.brand), "/insights");
   if (!data) return <WorkspaceUnavailable />;
-  const projected = toContentItems(data.details, data.reviews, data.commands, data.mediaPreviews);
+  const projected = toContentItems(data.details, data.reviews, data.commands, data.mediaPreviews, data.channelAccounts, data.carouselPreviews);
   const [statuses, liveRows] = data.authenticated
     ? await Promise.all([
         getInstagramInsightCollectionStatus(data.brandId),

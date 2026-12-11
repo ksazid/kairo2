@@ -13,7 +13,7 @@ export default async function CampaignPreviewPage({ params, searchParams }: { pa
   const [{ campaignId }, query] = await Promise.all([params, searchParams]);
   const data = await readAuthenticatedPage(getContentData(query.brand), `/campaigns/${encodeURIComponent(campaignId)}`);
   if (!data) return <WorkspaceUnavailable />;
-  const projected = toCampaignItems(data.details, data.reviews, data.commands, data.mediaPreviews);
+  const projected = toCampaignItems(data.details, data.reviews, data.commands, data.mediaPreviews, data.carouselPreviews);
   const campaigns = projected;
   const campaign = campaigns.find((candidate) => candidate.id === campaignId);
   if (!campaign) notFound();

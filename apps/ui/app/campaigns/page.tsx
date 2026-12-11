@@ -13,7 +13,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Se
   const params = await searchParams;
   const data = await readAuthenticatedPage(getContentData(params.brand), "/campaigns");
   if (!data) return <WorkspaceUnavailable />;
-  const projected = toCampaignItems(data.details, data.reviews, data.commands, data.mediaPreviews);
+  const projected = toCampaignItems(data.details, data.reviews, data.commands, data.mediaPreviews, data.carouselPreviews);
   const campaigns = projected;
 
   return <KairoShell

@@ -14,7 +14,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Sea
   const params = await searchParams;
   const data = await readAuthenticatedPage(getContentData(params.brand), "/calendar");
   if (!data) return <WorkspaceUnavailable />;
-  const projected = toContentItems(data.details, data.reviews, data.commands, data.mediaPreviews);
+  const projected = toContentItems(data.details, data.reviews, data.commands, data.mediaPreviews, data.channelAccounts, data.carouselPreviews);
   const byAsset = new Map(data.details.flatMap(detail => detail.assets).map(entry => [entry.asset.id, entry]));
   const items = toCalendarItems(projected).map(item => {
     const entry = byAsset.get(item.id);

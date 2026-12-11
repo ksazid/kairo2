@@ -113,9 +113,9 @@ function ContentMedia({ item }: { item: ContentItem }) {
     return () => window.clearTimeout(timer);
   }, [failed, framePainted, item.mediaKind]);
   // Reel previews are video URLs: rendering them in <img> showed broken-image
-  // alt text. Carousel rendered slides are not library refs, so those cards
-  // (and any failed/expired preview URL) get an intentional fallback instead
-  // of a cropped placeholder graphic or broken alt.
+  // alt text. Carousel cards use the rendered first-slide thumbnail when one
+  // exists; only a genuinely missing or failed/expired preview gets the
+  // intentional fallback instead of a cropped placeholder or broken alt.
   if (failed || item.image.includes("kairo-media-placeholder")) {
     const Icon = item.format === "reel" ? PlaySquare : item.format === "carousel" ? Grid2X2 : FileImage;
     return <span className="content-media-fallback" role="img" aria-label={`Preview pending for ${item.title}`}><Icon aria-hidden="true"/><span>Preview pending</span></span>;

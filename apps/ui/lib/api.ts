@@ -141,6 +141,8 @@ export type ContentData = HomeData & {
   publishingActivityAvailable?: boolean;
   channelAccounts: ChannelAccountView[];
   mediaPreviews: Record<string, string>;
+  /** Rendered first-slide thumbnails for carousel assets, by asset id. */
+  carouselPreviews: Record<string, { previewUrl: string; slideCount: number }>;
   /** Parts that failed to load (e.g. "your content", "publishing status"); empty means complete. */
   loadErrors?: string[];
 };
@@ -355,21 +357,30 @@ export async function getInsightIdeaTopic(brandId: string, reference: InsightIde
 
 export async function getContentData(requestedBrandId?: string, scope?: { campaignId: string; assetId: string }): Promise<ContentData> {
   const identity = await getHomeData(requestedBrandId);
-  if (!identity.authenticated || !identity.brandId) return { ...identity, details: [], reviews: {}, commands: [], channelAccounts: [], mediaPreviews: {} };
+  if (!identity.authenticated || !identity.brandId) return { ...identity, details: [], reviews: {}, commands: [], channelAccounts: [], mediaPreviews: {}, carouselPreviews: {} };
   const token = await accessToken();
-  if (!token) return { ...identity, details: [], reviews: {}, commands: [], channelAccounts: [], mediaPreviews: {} };
+  if (!token) return { ...identity, details: [], reviews: {}, commands: [], channelAccounts: [], mediaPreviews: {}, carouselPreviews: {} };
   const brand = encodeURIComponent(identity.brandId);
-  const [campaignsResponse, commandsResponse, accountsResponse, mediaResponse] = await Promise.all([
+  const [campaignsResponse, commandsResponse, accountsResponse, mediaResponse, carouselResponse] = await Promise.all([
     api(token, `/api/v1/brands/${brand}/campaigns${scope ? `/${encodeURIComponent(scope.campaignId)}` : ""}`),
     api(token, `/api/v1/brands/${brand}/calendar`),
     api(token, `/api/v1/brands/${brand}/channel-accounts`),
     api(token, `/api/v1/brands/${brand}/home-media`),
+    // Rendered carousel slides are not library refs; without this the
+    // content list can only show "Preview pending" for those cards.
+    // A failure here (e.g. an older API during rollout) degrades to that
+    // fallback rather than a load-error banner.
+    api(token, `/api/v1/brands/${brand}/carousel-thumbnails`).catch(() => null),
   ]);
   const campaignPayload = campaignsResponse.ok ? await campaignsResponse.json() as CampaignView[] | CampaignDetailView : null;
   const commands = commandsResponse.ok ? await commandsResponse.json() as PublishCommandView[] : [];
   const channelAccounts = accountsResponse.ok ? await accountsResponse.json() as ChannelAccountView[] : [];
   const mediaAssets = mediaResponse.ok ? await mediaResponse.json() as Array<{ id: string; previewUrl: string }> : [];
   const mediaPreviews = Object.fromEntries(mediaAssets.map((asset) => [asset.id, asset.previewUrl]));
+  const carouselAssets = carouselResponse?.ok ? await carouselResponse.json().catch(() => []) as Array<{ assetId: string; previewUrl: string; slideCount: number }> : [];
+  const carouselPreviews = Object.fromEntries((Array.isArray(carouselAssets) ? carouselAssets : [])
+    .filter((asset) => asset?.assetId && asset?.previewUrl)
+    .map((asset) => [asset.assetId, { previewUrl: asset.previewUrl, slideCount: asset.slideCount }])) as ContentData["carouselPreviews"];
   const loadErrors: string[] = [];
   if (!campaignsResponse.ok) loadErrors.push("your content");
   if (!commandsResponse.ok) loadErrors.push("publishing status");
@@ -391,7 +402,7 @@ export async function getContentData(requestedBrandId?: string, scope?: { campai
     return [asset.id, response.ok ? await response.json() as ContentReviewStatusView : null] as const;
   })));
   if (reviewFailed) loadErrors.push("review status");
-  return { ...identity, details, reviews, commands, channelAccounts, mediaPreviews, publishingActivityAvailable: campaignsResponse.ok && commandsResponse.ok, ...(loadErrors.length ? { loadErrors } : {}) };
+  return { ...identity, details, reviews, commands, channelAccounts, mediaPreviews, carouselPreviews, publishingActivityAvailable: campaignsResponse.ok && commandsResponse.ok, ...(loadErrors.length ? { loadErrors } : {}) };
 }
 
 export async function generateContentImage(brandId: string, campaignId: string, assetId: string, expectedVersion: number) {

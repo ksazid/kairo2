@@ -46,6 +46,7 @@ export function toCampaignItems(
   reviews: Record<string, ContentReviewStatusView | null>,
   commands: PublishCommandView[],
   mediaPreviews: Record<string, string> = {},
+  carouselPreviews: Record<string, { previewUrl: string; slideCount: number }> = {},
 ): CampaignItem[] {
   const commandsByAsset = new Map<string, PublishCommandView[]>();
   for (const command of commands) {
@@ -55,7 +56,7 @@ export function toCampaignItems(
   }
   return details.map((detail) => {
     const entries = new Map(detail.assets.map((entry) => [entry.asset.id, entry]));
-    const assets: CampaignAsset[] = toContentItems([detail], reviews, detail.assets.flatMap(({ asset }) => commandsByAsset.get(asset.id) ?? []), mediaPreviews).map((item) => {
+    const assets: CampaignAsset[] = toContentItems([detail], reviews, detail.assets.flatMap(({ asset }) => commandsByAsset.get(asset.id) ?? []), mediaPreviews, [], carouselPreviews).map((item) => {
       const entry = entries.get(item.id)!;
       const current = entry.versions.find((version) => version.version === entry.asset.currentVersion);
       const review = reviews[item.id];

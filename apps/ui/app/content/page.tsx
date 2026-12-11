@@ -17,7 +17,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Sear
   const params = await searchParams;
   const data = await readAuthenticatedPage(getContentData(params.brand), "/content");
   if (!data) return <WorkspaceUnavailable />;
-  const projected = toContentItems(data.details, data.reviews, data.commands, data.mediaPreviews, data.channelAccounts);
+  const projected = toContentItems(data.details, data.reviews, data.commands, data.mediaPreviews, data.channelAccounts, data.carouselPreviews);
   const items = projected;
 
   return <KairoShell
