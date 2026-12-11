@@ -7,6 +7,7 @@ const routes = [
   "/campaigns?brand=brand-1",
   "/calendar?brand=brand-1",
   "/discover?brand=brand-1",
+  "/discover/opp-ai?brand=brand-1",
   "/brand?brand=brand-1",
   "/brand-kit?brand=brand-1",
   "/insights?brand=brand-1",
@@ -429,5 +430,43 @@ for (const width of [390, 360, 320, 1366]) {
     expectNoOverlap(home, [["create", "another"], ["create", "evidence"], ["another", "evidence"]], `home at ${width}px`);
     expect(Math.abs(home.create.height - home.another.height), `home action heights match at ${width}px`).toBeLessThanOrEqual(1);
     expect(home.create.height, `home actions at Ideas control height at ${width}px`).toBeGreaterThanOrEqual(44);
+
+    // Ideas concept preview: long source titles must sit in the evidence
+    // card's text column. Regression (2026-12-12 screenshots): the Sources
+    // <ul> had no grid column, so it fell into the 32px number column and
+    // rendered one word per line with the card mostly empty.
+    await seed(request, "/discover/opp-ai?brand=brand-1");
+    await page.goto("/discover/opp-ai?brand=brand-1", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(500);
+    const preview = await rects(page, {
+      sourcesCard: ".discover-evidence > div:first-child",
+      sourcesNumber: ".discover-evidence > div:first-child > span",
+      sourcesHeading: ".discover-evidence > div:first-child > h2",
+      sourcesList: ".discover-evidence > div:first-child > ul",
+      sourceLink: ".discover-evidence > div:first-child > ul > li:first-child > a",
+      audienceCard: ".discover-evidence > div:nth-child(2)",
+      confidenceCard: ".discover-evidence > div:nth-child(3)",
+    });
+    expect(preview.__overflow, `ideas preview overflow at ${width}px`).toBeLessThanOrEqual(0);
+    expect(preview.sourcesList, "sources list present").not.toBeNull();
+    expect(preview.sourceLink.text).toContain("Photobooks of the Year, 2026");
+    // List uses the text column: nearly the full card width, never the
+    // narrow number column, and the link wraps in a readable measure.
+    expect(preview.sourcesList.width, `sources list width at ${width}px`)
+      .toBeGreaterThanOrEqual(preview.sourcesCard.width - 90);
+    expect(preview.sourceLink.width, `source link readable width at ${width}px`).toBeGreaterThanOrEqual(150);
+    expect(preview.sourcesList.left, `sources list inside card at ${width}px`)
+      .toBeGreaterThanOrEqual(preview.sourcesCard.left - 1);
+    expect(preview.sourcesList.right, `sources list inside card at ${width}px`)
+      .toBeLessThanOrEqual(preview.sourcesCard.right + 1);
+    expect(preview.sourcesList.bottom, `sources list inside card at ${width}px`)
+      .toBeLessThanOrEqual(preview.sourcesCard.bottom + 1);
+    expectNoOverlap(preview, [
+      ["sourcesNumber", "sourcesHeading"],
+      ["sourcesNumber", "sourcesList"],
+      ["sourcesHeading", "sourcesList"],
+      ["sourcesCard", "audienceCard"],
+      ["sourcesCard", "confidenceCard"],
+    ], `ideas preview at ${width}px`);
   });
 }

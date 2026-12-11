@@ -346,11 +346,19 @@ main { min-width: 0; margin-left: 218px; }
 .discover-preview-meta hr { border: 0; border-top: 1px solid var(--line); margin: 22px 0; }
 .discover-preview-meta a { margin-top: 6px; color: #202020; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; }
 .discover-preview-meta a svg { width: 13px; }
-.discover-evidence { margin-top: 13px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.discover-evidence > div { min-height: 145px; border: 1px solid var(--line); border-radius: 10px; background: #ffffff; padding: 17px; display: grid; grid-template-columns: 32px 1fr; column-gap: 9px; align-content: start; }
-.discover-evidence span { width: 29px; height: 29px; border-radius: 50%; background: var(--panel-soft); color: #202020; display: grid; place-items: center; font-size: 11px; }
-.discover-evidence h2 { margin: 4px 0 7px; font-size: 14px; }
-.discover-evidence p { grid-column: 2; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.discover-evidence { margin-top: 13px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.discover-evidence > div { min-width: 0; min-height: 145px; border: 1px solid var(--line); border-radius: 10px; background: #ffffff; padding: 17px; display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 9px; align-content: start; }
+.discover-evidence span { grid-column: 1; width: 29px; height: 29px; border-radius: 50%; background: var(--panel-soft); color: #202020; display: grid; place-items: center; font-size: 11px; }
+.discover-evidence h2 { grid-column: 2; min-width: 0; margin: 4px 0 7px; font-size: 14px; }
+.discover-evidence p { grid-column: 2; min-width: 0; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: break-word; }
+/* Sources list belongs in the text column beside the number badge; without
+   an explicit column it auto-placed into the 32px badge column and wrapped
+   one word per line (2026-12-12 production screenshots). */
+.discover-evidence ul { grid-column: 2; min-width: 0; margin: 0; padding-left: 16px; display: grid; gap: 12px; }
+.discover-evidence li { min-width: 0; color: #3a3a3a; font-size: 13px; line-height: 1.5; overflow-wrap: break-word; }
+.discover-evidence li a { color: #202020; font-weight: 600; overflow-wrap: anywhere; }
+.discover-evidence li small { color: var(--muted); font-size: 11px; }
+.discover-evidence li p { margin-top: 3px; }
 
 .content-workspace, .content-preview-workspace { max-width: 1320px; }
 .content-page-header { min-height: 126px; padding: 16px 0 25px; display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }

@@ -16,6 +16,30 @@ const baseOpportunities = [
     whyNow: "Teams are actively looking for practical AI workflows.",
     developmentDirection: "Turn the trend into a concise carousel with actionable examples.",
     status: "new",
+    // Production-like long source titles: the preview Sources list must use
+    // the card's text column, not collapse into the number column.
+    evidenceSources: [
+      {
+        id: "src-photobooks",
+        title: "Photobooks of the Year, 2026 – as nominated by the V&A Photography team",
+        summary: "Photobooks of the Year, 2026 – as nominated by the V&A Photography team, with the full shortlist and judges' notes for every category.",
+        sourceUrl: "https://example.com/photobooks-of-the-year-2026",
+        publisher: "V&A Blog",
+        publishedAt: "2026-12-11T09:00:00Z",
+        retrievedAt: "2026-12-11T10:00:00Z",
+        provider: "e2e"
+      },
+      {
+        id: "src-riders",
+        title: "Rider-generated photo journals: what community submissions teach small brands about memorable stops",
+        summary: "Owners submit two or three high-quality images with brief, plain-spoken captions of memorable stops.",
+        sourceUrl: "https://example.com/rider-photo-journals",
+        publisher: "Example Review",
+        publishedAt: "2026-12-10T09:00:00Z",
+        retrievedAt: "2026-12-11T10:00:00Z",
+        provider: "e2e"
+      }
+    ],
     scores: { relevance: 0.94, audienceFit: 0.92, overall: 0.93 },
     details: {
       recommendedFormat: "carousel",
