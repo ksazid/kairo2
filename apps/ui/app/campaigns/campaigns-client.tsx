@@ -88,13 +88,23 @@ function CampaignTable({ items, brandId }: { items: CampaignItem[]; brandId?: st
 
 function CampaignGrid({ items, brandId }: { items: CampaignItem[]; brandId?: string }) {
   return <div className="campaign-grid" data-testid="campaign-grid-view">{items.map((item) => <article className="campaign-card" key={item.id}>
-    <Link className="campaign-card-media" href={campaignHref(item.id, brandId)}><img src={item.image} alt={item.name}/><span className={`campaign-status campaign-status-${item.status}`}><i/>{item.statusLabel}</span></Link>
+    <Link className="campaign-card-media" href={campaignHref(item.id, brandId)}><CampaignMedia item={item} alt={item.name}/><span className={`campaign-status campaign-status-${item.status}`}><i/>{item.statusLabel}</span></Link>
     <div className="campaign-card-body"><div><h2><Link href={campaignHref(item.id, brandId)}>{item.name}</Link></h2><p>{item.objective}</p></div><CampaignProgress item={item}/><CampaignBadges item={item}/><div className="campaign-card-dates"><CalendarDays/><CampaignDates item={item}/></div><CampaignActions item={item} brandId={brandId}/></div>
   </article>)}</div>;
 }
 
 function CampaignIdentity({ item, role }: { item: CampaignItem; role?: "cell" }) {
-  return <div className="campaign-identity" role={role}><img src={item.image} alt=""/><div><strong>{item.name}</strong><CampaignBadges item={item}/></div></div>;
+  return <div className="campaign-identity" role={role}><span className="campaign-thumb"><CampaignMedia item={item}/></span><div><strong>{item.name}</strong><CampaignBadges item={item}/></div></div>;
+}
+
+// The placeholder SVG is a wide 1200x800 graphic; object-fit: cover in a
+// near-square thumb cropped it to a giant "Y" glyph. Show the same centred
+// "Preview pending" fallback Content cards use instead.
+function CampaignMedia({ item, alt = "" }: { item: CampaignItem; alt?: string }) {
+  if (item.image.includes("kairo-media-placeholder")) {
+    return <span className="content-media-fallback" role="img" aria-label={`Preview pending for ${item.name}`}><FileImage aria-hidden="true"/><span>Preview pending</span></span>;
+  }
+  return <img src={item.image} alt={alt}/>;
 }
 
 function CampaignBadges({ item }: { item: CampaignItem }) {

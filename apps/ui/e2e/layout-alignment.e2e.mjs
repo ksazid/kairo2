@@ -253,3 +253,181 @@ for (const width of [1366, 390]) {
     }
   });
 }
+
+// Regression geometry for the 2026-12-11 production mobile screenshots:
+// campaign title/objective/preview/progress/status painted over each
+// other, the content format marker covered "Preview pending", the
+// Insights "Audience" tab orphaned below its bar, and Home
+// "Create draft" overlapped "See another". Ideas (/discover) is the
+// control reference: segmented containers and selected segments must
+// match its listing-view toggle treatment.
+async function rects(page, selectors) {
+  return page.evaluate((map) => {
+    const out = {};
+    for (const [name, selector] of Object.entries(map)) {
+      const el = document.querySelector(selector);
+      if (!el) { out[name] = null; continue; }
+      const r = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      out[name] = {
+        left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+        width: r.width, height: r.height,
+        radius: style.borderRadius, padding: style.padding,
+        background: style.backgroundColor, text: el.textContent?.trim(),
+      };
+    }
+    const workspace = document.querySelector(".workspace");
+    if (workspace) {
+      const r = workspace.getBoundingClientRect();
+      const style = getComputedStyle(workspace);
+      out.__gutterLeft = r.left + parseFloat(style.paddingLeft);
+      out.__gutterRight = r.right - parseFloat(style.paddingRight);
+    }
+    out.__overflow = document.documentElement.scrollWidth - innerWidth;
+    return out;
+  }, selectors);
+}
+
+function expectNoOverlap(measured, pairs, label) {
+  for (const [a, b] of pairs) {
+    const ra = measured[a]; const rb = measured[b];
+    expect(ra, `${label}: ${a} present`).not.toBeNull();
+    expect(rb, `${label}: ${b} present`).not.toBeNull();
+    const overlapX = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+    const overlapY = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+    expect(
+      overlapX <= 1 || overlapY <= 1,
+      `${label}: ${a} must not overlap ${b} (overlap ${Math.round(overlapX)}x${Math.round(overlapY)})`,
+    ).toBe(true);
+  }
+}
+
+for (const width of [390, 360, 320, 1366]) {
+  test(`no element overlap on Campaigns/Content/Insights/Home at ${width}px`, async ({ page, context, request }) => {
+    await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
+    await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+    const mobile = width <= 620;
+
+    // Ideas reference standard for segmented controls.
+    await seed(request, "/discover?brand=brand-1");
+    await page.goto("/discover?brand=brand-1", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(500);
+    const ideas = await rects(page, {
+      toggle: ".listing-view-toggle",
+      toggleSelected: ".listing-view-toggle button[aria-pressed='true']",
+    });
+    expect(ideas.toggle, "Ideas listing toggle present").not.toBeNull();
+
+    // Campaigns: long title/objective, placeholder preview, no dates.
+    await seed(request, "/campaigns?brand=brand-1");
+    await page.goto("/campaigns?brand=brand-1", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(500);
+    const campaign = await rects(page, {
+      thumb: ".campaign-table-row .campaign-thumb",
+      fallbackText: ".campaign-table-row .content-media-fallback > span",
+      title: ".campaign-table-row .campaign-identity strong",
+      objective: ".campaign-table-row .campaign-objective",
+      progressCircle: ".campaign-table-row .campaign-progress > span",
+      progressText: ".campaign-table-row .campaign-progress small",
+      dates: ".campaign-table-row .campaign-dates",
+      status: ".campaign-table-row > .campaign-status",
+      openAction: ".campaign-table-row .campaign-actions > a",
+      statusSelected: ".campaigns-status-tabs button[aria-pressed='true']",
+    });
+    expect(campaign.__overflow, `campaigns overflow at ${width}px`).toBeLessThanOrEqual(0);
+    expect(campaign.fallbackText?.text, "campaign placeholder is the pending fallback, not a cropped graphic").toBe("Preview pending");
+    if (mobile) expect(campaign.title.width, `campaign title column width at ${width}px`).toBeGreaterThanOrEqual(110);
+    expectNoOverlap(campaign, [
+      ["thumb", "title"], ["thumb", "objective"], ["title", "objective"],
+      ["objective", "progressCircle"], ["objective", "dates"],
+      ["progressCircle", "dates"], ["progressText", "dates"],
+      ["progressCircle", "status"], ["status", "openAction"],
+      ["dates", "openAction"],
+    ], `campaigns at ${width}px`);
+    expect(campaign.statusSelected.background, "campaign selected segment matches Ideas").toBe(ideas.toggleSelected.background);
+
+    // Content: format/count marker must clear "Preview pending" text.
+    await seed(request, "/content?brand=brand-1");
+    await page.goto("/content?brand=brand-1", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(500);
+    const content = await page.evaluate(() => {
+      const pairs = [...document.querySelectorAll(".content-table-row")].map((row) => {
+        const marker = row.querySelector(".media-marker")?.getBoundingClientRect();
+        const pending = row.querySelector(".content-media-fallback > span")?.getBoundingClientRect();
+        const campaignCell = row.querySelector(".content-campaign-cell")?.getBoundingClientRect();
+        const updated = row.querySelector(".content-updated-cell")?.getBoundingClientRect();
+        const overlap = (a, b) => a && b
+          ? Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
+            && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
+          : false;
+        return {
+          markerCoversPending: overlap(marker, pending),
+          campaignCoversDate: overlap(campaignCell, updated),
+          hasPending: Boolean(pending),
+        };
+      });
+      return { pairs, overflow: document.documentElement.scrollWidth - innerWidth };
+    });
+    expect(content.overflow, `content overflow at ${width}px`).toBeLessThanOrEqual(0);
+    expect(content.pairs.some((pair) => pair.hasPending), "content fixture has a pending preview").toBe(true);
+    for (const pair of content.pairs) {
+      expect(pair.markerCoversPending, `content marker covers Preview pending at ${width}px`).toBe(false);
+      expect(pair.campaignCoversDate, `content campaign cell covers date at ${width}px`).toBe(false);
+    }
+
+    // Insights: all four tabs inside one full-gutter bar, no orphan.
+    await seed(request, "/insights?brand=brand-1");
+    await page.goto("/insights?brand=brand-1", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(500);
+    const insights = await rects(page, {
+      tabs: ".insights-tabs",
+      channelTabs: ".insights-channel-tabs",
+      evidence: ".insights-evidence",
+      selected: ".insights-tabs button[aria-current='page']",
+    });
+    const tabButtons = await page.evaluate(() =>
+      [...document.querySelectorAll(".insights-tabs button")].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { label: el.textContent?.trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height };
+      }));
+    expect(insights.__overflow, `insights overflow at ${width}px`).toBeLessThanOrEqual(0);
+    expect(tabButtons.map((tab) => tab.label)).toEqual(["Overview", "Content", "Campaigns", "Audience"]);
+    for (const tab of tabButtons) {
+      expect(tab.left, `${tab.label} tab inside bar at ${width}px`).toBeGreaterThanOrEqual(insights.tabs.left - 1);
+      expect(tab.right, `${tab.label} tab inside bar at ${width}px`).toBeLessThanOrEqual(insights.tabs.right + 1);
+      expect(tab.top, `${tab.label} tab inside bar at ${width}px`).toBeGreaterThanOrEqual(insights.tabs.top - 1);
+      expect(tab.bottom, `${tab.label} tab not orphaned below bar at ${width}px`).toBeLessThanOrEqual(insights.tabs.bottom + 1);
+      expect(Math.abs(tab.top - tabButtons[0].top), `${tab.label} tab aligned at ${width}px`).toBeLessThanOrEqual(1);
+      expect(Math.abs(tab.height - tabButtons[0].height), `${tab.label} tab same height at ${width}px`).toBeLessThanOrEqual(1);
+    }
+    if (mobile) {
+      expect(Math.abs(insights.tabs.left - insights.__gutterLeft), `insights tabs on left gutter at ${width}px`).toBeLessThanOrEqual(1);
+      expect(Math.abs(insights.tabs.right - insights.__gutterRight), `insights tabs on right gutter at ${width}px`).toBeLessThanOrEqual(1);
+      expect(Math.abs(insights.channelTabs.left - insights.__gutterLeft), `insights channel tabs on gutter at ${width}px`).toBeLessThanOrEqual(1);
+    }
+    expect(insights.tabs.radius, "insights tabs radius matches Ideas toggle").toBe(ideas.toggle.radius);
+    expect(insights.tabs.padding, "insights tabs padding matches Ideas toggle").toBe(ideas.toggle.padding);
+    expect(insights.selected.background, "insights selected tab matches Ideas").toBe(ideas.toggleSelected.background);
+    expectNoOverlap(insights, [["tabs", "evidence"]], `insights at ${width}px`);
+
+    // Home: Create draft / See another / View evidence never overlap.
+    await seed(request, "/?brand=brand-1");
+    await page.goto("/?brand=brand-1", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(500);
+    const home = await page.evaluate(() => {
+      const byText = (text) => [...document.querySelectorAll(".actions button, .actions a")]
+        .find((el) => el.textContent?.trim() === text)?.getBoundingClientRect();
+      const box = (r) => r && { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+      return {
+        create: box(byText("Create draft")),
+        another: box(byText("See another")),
+        evidence: box(byText("View evidence")),
+        overflow: document.documentElement.scrollWidth - innerWidth,
+      };
+    });
+    expect(home.overflow, `home overflow at ${width}px`).toBeLessThanOrEqual(0);
+    expectNoOverlap(home, [["create", "another"], ["create", "evidence"], ["another", "evidence"]], `home at ${width}px`);
+    expect(Math.abs(home.create.height - home.another.height), `home action heights match at ${width}px`).toBeLessThanOrEqual(1);
+    expect(home.create.height, `home actions at Ideas control height at ${width}px`).toBeGreaterThanOrEqual(44);
+  });
+}
