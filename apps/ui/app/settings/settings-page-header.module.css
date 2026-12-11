@@ -2,7 +2,7 @@
 
 .pageHeader {
   min-height: 108px;
-  padding: 16px 7px 24px;
+  padding: 16px 0 24px;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
