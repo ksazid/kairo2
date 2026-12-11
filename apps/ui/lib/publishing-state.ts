@@ -71,3 +71,33 @@ export function activePublishNotice(notice: PublishNotice | undefined, command?:
   if (!notice || !command || command.id !== notice.commandId || command.versionId !== notice.versionId) return undefined;
   return command.status === "scheduled" || command.status === "dispatching" ? notice : undefined;
 }
+
+/**
+ * Plain-English, actionable reading of a provider failure code.
+ * Only codes for an explicit `failed` outcome reach here: the provider
+ * rejected the request, so this attempt did not publish and fixing the
+ * cause before a fresh attempt cannot duplicate this post. `unknown`
+ * outcomes keep their separate check-the-account guidance.
+ */
+export function providerFailureExplanation(failureCode: string | undefined, channel: string): string | undefined {
+  const match = failureCode?.match(/^provider-http-(\d{3})(?:-meta-(\d+)(?:-(\d+))?)?$/);
+  if (!match) return undefined;
+  const http = Number(match[1]);
+  const meta = match[2] === undefined ? undefined : Number(match[2]);
+  if (meta === 190 || http === 401) {
+    return `${channel} rejected the connection (its access token is no longer valid). This attempt did not publish. Reconnect the account in Settings, then create a fresh attempt — do not resend until it is reconnected.`;
+  }
+  if (meta === 200 || meta === 10 || http === 403) {
+    return `${channel} refused permission for this post. This attempt did not publish. Reconnect the account in Settings and accept the publishing permissions, then create a fresh attempt.`;
+  }
+  if (http === 429 || meta === 4 || meta === 17 || meta === 613) {
+    return `${channel} rate-limited this attempt, so it did not publish. Wait before trying again; resending immediately will be refused again.`;
+  }
+  if (http >= 500) {
+    return `${channel} had a server problem before confirming this post. Check the account first; if it is not there, a fresh attempt is safe.`;
+  }
+  if (http === 400) {
+    return `${channel} rejected this post's media or caption, so it did not publish. For a single image, use a JPEG within Instagram's size and aspect-ratio limits, check the caption, then create a corrected copy — resending the same version will be rejected again.`;
+  }
+  return `${channel} rejected this attempt (HTTP ${http}), so it did not publish. Fix the cause shown by the code below before creating a fresh attempt.`;
+}

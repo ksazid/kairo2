@@ -410,7 +410,7 @@ export interface HunterRunDiagnostics {
   qualityExclusions?: Partial<Record<HunterQualityExclusion, number>>;
 }
 
-export { META_PUBLISHING_CHANNELS, automaticPublishingBlock, publishingCapabilityFor, publishingTypeForFormat, type PublishingFormat, type PublishingTransport } from "./publishing-capabilities";
+export { META_PUBLISHING_CHANNELS, automaticPublishingBlock, automaticPublishingMediaBlock, publishingCapabilityFor, publishingTypeForFormat, type PublishingFormat, type PublishingTransport } from "./publishing-capabilities";
 
 /** Instagram shares both singular and plural Reel permalinks. Drop tracking parameters. */
 export function instagramReelShortcode(input: unknown): string | undefined {

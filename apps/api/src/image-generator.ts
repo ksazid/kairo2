@@ -72,7 +72,7 @@ export class OpenAIImageGenerator implements ImageGenerationPort {
     const response = await this.fetcher("https://api.openai.com/v1/images/generations", {
       method: "POST",
       headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: this.model, prompt: text, n: 1, size: "1024x1024", quality: "medium", output_format: "png" }),
+      body: JSON.stringify({ model: this.model, prompt: text, n: 1, size: "1024x1024", quality: "medium", output_format: "jpeg" }),
     });
     if (!response.ok) throw await providerFailure(response);
     const payload = await response.json() as { data?: Array<{ b64_json?: string }> };
@@ -81,8 +81,10 @@ export class OpenAIImageGenerator implements ImageGenerationPort {
       throw new Error("Image generation provider returned an invalid image");
     }
     const bytes = Buffer.from(encoded, "base64");
-    if (!bytes.length || bytes.byteLength > 25 * 1024 * 1024 || !isPng(bytes)) throw new Error("Image generation provider returned an unsupported image");
-    return { bytes, mimeType: "image/png", model: this.model };
+    // JPEG, not PNG: Instagram's single-image endpoint rejects PNG with an
+    // opaque HTTP 400, so generated Posts must be publishable as saved.
+    if (!bytes.length || bytes.byteLength > 25 * 1024 * 1024 || !isJpeg(bytes)) throw new Error("Image generation provider returned an unsupported image");
+    return { bytes, mimeType: "image/jpeg", model: this.model };
   }
 }
 
@@ -180,6 +182,7 @@ export function imagePrompt(input: {
   return caption ? fixed + prefix + caption : fixed;
 }
 
-function isPng(bytes: Uint8Array) {
-  return bytes.byteLength > 33 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71 && bytes[4] === 13 && bytes[5] === 10 && bytes[6] === 26 && bytes[7] === 10;
+function isJpeg(bytes: Uint8Array) {
+  return bytes.byteLength > 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+    && bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9;
 }

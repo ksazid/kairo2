@@ -87,7 +87,7 @@ export type ContentVersionView = {
   content: string;
   actor: "user" | "ai";
   createdAt: string;
-  libraryAssetRefs?: Array<{ libraryAssetId?: string; kind: "image" | "video" | "document" | "other"; previewRef?: string }>;
+  libraryAssetRefs?: Array<{ libraryAssetId?: string; kind: "image" | "video" | "document" | "other"; mimeType?: string; previewRef?: string }>;
 };
 
 export type CampaignDetailView = {

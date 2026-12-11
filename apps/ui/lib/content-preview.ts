@@ -1,4 +1,4 @@
-import { automaticPublishingBlock, publishingCapabilityFor, publishingTypeForFormat } from "@kairo/contracts";
+import { automaticPublishingBlock, automaticPublishingMediaBlock, publishingCapabilityFor, publishingTypeForFormat } from "@kairo/contracts";
 import type { CampaignDetailView, ChannelAccountView, ContentData, ContentReviewStatusView, ContentReviewFinding, EditorialReviewClaimView } from "./api";
 import { toContentItems } from "./content";
 
@@ -11,6 +11,10 @@ export type ContentPreviewActionContext = {
   editorialClaims?: EditorialReviewClaimView[];
   eligibleAccounts: ChannelAccountView[];
   publishingBlock?: string;
+  /** Approve & Lock would trap this version: format/media/destination cannot publish. */
+  approveBlocked?: boolean;
+  /** Instagram format mismatch that a corrected copy can recover. */
+  formatRecovery?: boolean;
   approvedAccountId?: string;
 };
 
@@ -35,7 +39,9 @@ export function projectContentPreview(data: ContentData, campaignId: string, ass
   const eligibleAccounts = supported ? connected : dispatchAccounts;
   const destination = currentApproval?.destination;
   const approvedAccount = destination ? dispatchAccounts.find((account) => account.channel === destination.channel && account.accountRef === destination.accountRef) : undefined;
-  const publishingBlock = supported ?? (destination && !approvedAccount
+  const mediaBlock = automaticPublishingMediaBlock(item.rawChannel, publishType,
+    (current.libraryAssetRefs ?? []).filter(ref => ref.kind === "image").map(ref => ref.mimeType));
+  const publishingBlock = supported ?? mediaBlock ?? (destination && !approvedAccount
     ? "The approved account is disconnected or does not allow this publishing format."
     : !dispatchAccounts.length && connected.length ? "The connected account does not allow this publishing format." : undefined);
   const actionContext: ContentPreviewActionContext | undefined = data.brandId ? {
@@ -46,6 +52,8 @@ export function projectContentPreview(data: ContentData, campaignId: string, ass
     findings: contentReviewFindings(currentReview),
     editorialClaims: currentReview?.truth?.editorialClaims,
     eligibleAccounts,
+    ...((item.rawChannel === "instagram" || item.rawChannel === "facebook") && (supported || mediaBlock || (connected.length > 0 && dispatchAccounts.length === 0)) ? { approveBlocked: true } : {}),
+    ...(item.rawChannel === "instagram" && supported ? { formatRecovery: true } : {}),
     ...(publishingBlock ? { publishingBlock } : {}),
     ...(approvedAccount ? { approvedAccountId: approvedAccount.id } : {}),
   } : undefined;

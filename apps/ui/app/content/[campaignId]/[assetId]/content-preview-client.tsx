@@ -26,7 +26,7 @@ import type { ClaimRecoveryOptionsView, ContentReviewStatusView, ExternalInstagr
 import type { ContentItem } from "../../../../lib/content";
 import { contentReviewFindings, evidenceLink, type ContentPreviewActionContext, type ContentPreviewSnapshot } from "../../../../lib/content-preview";
 import { captionNeedsSave, contentWithCaption, publishingStatusLabel } from "../../../../lib/content";
-import { activePublishNotice, isImmediateCommand, reconcilePublishCommand, type PublishNotice } from "../../../../lib/publishing-state";
+import { activePublishNotice, isImmediateCommand, providerFailureExplanation, reconcilePublishCommand, type PublishNotice } from "../../../../lib/publishing-state";
 import { fromWallTime, publishingTimeError, readPublishingZone, zonedWallTime } from "../../../../lib/publishing-time";
 import { ManualDraftComposer } from "../../manual-draft-composer";
 import { nextStepFor, scheduleConfirmation } from "../../../../lib/consumer-next-step";
@@ -203,7 +203,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
         ? "Instagram could not accept a slide. Check the rendered slide files before trying again."
         : failureCode?.startsWith("instagram-carousel-readiness-") || failureCode?.includes("carousel-processing-")
           ? "Instagram did not finish preparing the carousel. No publish was confirmed."
-          : "Kairo could not publish this post."
+          : providerFailureExplanation(failureCode, item.channel) ?? "Kairo could not publish this post."
     : publishStatus === "unknown"
       ? `${item.channel} has not confirmed the result. Check the account before sending a second copy.`
       : publishStatus === "manual-required"
@@ -497,6 +497,9 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     (publishCommand.status === "cancelled" || (publishCommand.status === "scheduled" && Date.parse(publishCommand.scheduledFor) > Date.now()))
     ? { commandId: publishCommand.id, scheduledFor: publishCommand.scheduledFor, status: publishCommand.status } : undefined;
   const canPublishNow = authenticated && approved && !linkedPost && (!publishingLocked || Boolean(previousForPublishNow));
+  const showFormatRecovery = authenticated && Boolean(actionContext) && !linkedPost && item.rawChannel === "instagram" &&
+    ((Boolean(actionContext?.formatRecovery) && !publishCommand) ||
+      (publishStatus === "failed" && /^provider-http-4\d\d(?:-meta-\d+(?:-\d+)?)?$/.test(failureCode ?? "")));
 
   const publishDestination = actionContext?.eligibleAccounts.find(({ id }) => id === actionContext.approvedAccountId);
   const blockingFindings = reviewFindings.filter((finding) => finding.severity && finding.severity !== "advisory");
@@ -508,6 +511,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     destinationName: publishDestination?.displayName ?? identity,
   });
   const approveHint = approved ? undefined
+    : actionContext?.approveBlocked ? "Fix the publishing problem above first — approving now would lock a version that cannot be published."
     : copyChanged ? "Save your caption first."
     : !accountId ? `Connect ${item.channel} in Settings first.`
     : reviewStatus !== "passed" ? "Check readiness first — Approve unlocks when it passes."
@@ -516,7 +520,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     : publishingLocked ? undefined
     : authenticated && !actionContext?.approvedAccountId ? "The approved account is unavailable."
     : undefined;
-  const intentKey = canPublishNow && item.versionId && publishDestination
+  const intentKey = canPublishNow && !actionContext?.publishingBlock && item.versionId && publishDestination
     ? JSON.stringify([actionContext?.brandId, item.campaignId, item.id, item.versionId, item.currentVersion,
       item.format, publishDestination.id, publishDestination.accountRef, previousForPublishNow])
     : undefined;
@@ -539,6 +543,20 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       await run("publish-now", { channelAccountId: publishDestination.id,
         ...(previousForPublishNow ? { publishNowFrom: previousForPublishNow } : {}) });
     } finally { setSubmittingPublish(false); }
+  }
+
+  async function recoverFormat() {
+    if (!actionContext || !beginRequest()) return;
+    try {
+      const response = await fetch("/api/content/action", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "recover-format", brandId: actionContext.brandId, campaignId: item.campaignId, assetId: item.id, expectedVersion: item.currentVersion }),
+      });
+      const result = await response.json().catch(() => null) as { destination?: string; error?: string } | null;
+      if (!response.ok || !result?.destination?.startsWith("/content/")) throw new Error(result?.error ?? "Kairo could not create the corrected copy.");
+      router.push(result.destination);
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "Kairo could not create the corrected copy."); }
+    finally { endRequest(); }
   }
 
   async function openMediaLibrary() {
@@ -632,7 +650,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     </div>
 
     {lockedCarouselKey && !publishingLocked && actionContext?.publishingBlock ? <section aria-label="Publishing requirements" className="content-review-findings"><p>{actionContext.publishingBlock}</p></section> : null}
-    {authenticated && !lockedCarouselKey && (reviewFindings.length > 0 || showCarouselReview || (missingMedia && !editableCarousel) || !accountId || Boolean(actionContext?.publishingBlock) || copyChanged || (item.format === "reel" && !approved)) ? <section aria-label="Required changes" className="content-review-findings"><h2>Before approval</h2><ul>
+    {authenticated && !lockedCarouselKey && (reviewFindings.length > 0 || showCarouselReview || (missingMedia && !editableCarousel) || !accountId || Boolean(actionContext?.publishingBlock) || copyChanged || (item.format === "reel" && !approved)) ? <section aria-label="Required changes" className="content-review-findings"><h2>{approved ? "Publishing problem" : "Before approval"}</h2><ul>
       {needsCarouselSource ? <li className="carousel-review-next-step">
         <p><strong>A supporting source is needed to start the slides.</strong> {sourceKey&&registeredSource===sourceKey?"A verified source is ready to attach.":"Choose an existing claim for a sourced copy."} The original caption stays unchanged.</p>
         <button type="button" className="editorial-toggle" onClick={() => focusReviewTarget(sourceRecoveryButton.current)}>Choose a source</button>
@@ -681,6 +699,11 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
         <ManualDraftComposer brandId={actionContext.brandId} openerRef={sourceRecoveryButton} label="Create sourced copy" requireSource initial={{ format: "carousel", title: item.title, audience: item.audience, cta: item.cta, caption: item.caption }}/></>}
     </section> : <CarouselStudio key={item.currentVersion} brandId={actionContext.brandId} campaignId={item.campaignId} assetId={item.id} contentVersion={item.currentVersion} contentVersionId={item.versionId} headingRef={carouselHeading} onImages={setCarouselImages} onReadiness={setCarouselReadiness} onEditorialSlides={setEditorialSlides}/> : null}
     {authenticated && actionContext && item.format === "reel" && item.channel === "Instagram" && item.status !== "published" && publishStatus !== "published" ? <section className="content-review-findings" aria-label="Existing Instagram post"><h2>Existing Instagram Reel</h2>{linkedPost ? <><a href={linkedPost.published_url} target="_blank" rel="noopener noreferrer">View the linked Reel</a><p>Kairo recorded the supplied Instagram link. Kairo did not verify or publish it, and performance metrics are unavailable.</p></> : <><p>Already posted through Meta? Link the live Reel here to avoid publishing it twice.</p><label>Instagram Reel URL <input type="url" value={externalUrl} onChange={event => setExternalUrl(event.target.value)} placeholder="https://www.instagram.com/reel/…/"/></label><button type="button" disabled={pending || !instagramReelShortcode(externalUrl)} onClick={() => run("link-external-reel", { publishedUrl: externalUrl, channelAccountId: accountId })}>Link existing Reel</button></>}</section> : null}
+    {showFormatRecovery ? <section className="content-review-findings" aria-label="Publishing recovery">
+      <h2>{publishStatus === "failed" ? "Create a corrected copy to try again" : "This version cannot be published as saved"}</h2>
+      <p>{actionContext?.publishingBlock ?? publishDetail} The saved format of this version cannot be changed, and {approved ? "it is already approved and locked" : "approving it would lock it"} without a way to publish. Create a corrected copy instead: Kairo copies the caption and attached media into a new draft in a supported Instagram format. Nothing is approved, scheduled or published automatically, and this version stays here unchanged.</p>
+      <button type="button" className="editorial-toggle" disabled={pending} onClick={() => void recoverFormat()}>Create corrected copy</button>
+    </section> : null}
     {authenticated ? <section className="content-next-step" aria-label="Next step"><h2>Next step</h2><p>{nextStep.message}</p>{publishStatus === "unknown" ? <p>Do not schedule or publish this again until you have checked {item.channel}. If it is live there, leave this as it is; if it is not, contact support with this post title rather than retrying blindly.</p> : null}</section> : null}
     {confirmingSchedule && approved && !publishingLocked ? <section className="content-schedule-confirmation" aria-label="Confirm schedule"><p>{scheduleConfirmation({ destinationName: publishDestination?.displayName ?? identity, channel: item.channel, localTime: scheduledFor.replace("T", " "), zone: publishingZone ?? "local time" })}</p><button type="button" disabled={pending} onClick={schedule}>Confirm schedule</button><button type="button" onClick={() => setConfirmingSchedule(false)}>Cancel</button></section> : null}
     <section className="content-approval-bar" aria-label="Approval actions"><div><span><Lock aria-hidden="true"/></span><p><span className="content-publish-status" role="status"><strong>{linkedPost ? "Linked to live Reel" : submittingPublish ? "Submitting publish request" : publishMessage ?? (approved ? "Approved & locked" : reviewStatus === "passed" ? "Ready to approve" : reviewStatus === "revision-required" ? "Changes needed" : "Needs review")}</strong><small>{linkedPost ? "This Reel was published outside Kairo. Do not schedule it again." : submittingPublish ? "Waiting for Kairo to acknowledge the request." : publishDetail ?? (scheduled ? "Kairo has accepted the publishing request. It is not live yet." : approved ? "This exact version is locked for its destination." : reviewStatus === "revision-required" ? "Make the required changes and run the review again." : "Run readiness review before approval.")}{safeFailureCode ? ` (${safeFailureCode})` : ""}</small></span>{scheduled && publishCommand?.scheduledFor && publishingZone ? <time dateTime={publishCommand.scheduledFor}>{zonedWallTime(publishCommand.scheduledFor, publishingZone).replace("T", " ")} ({publishingZone})</time> : null}{liveLink ? <a href={liveLink} target="_blank" rel="noopener noreferrer">View on {item.channel}</a> : null}</p></div><div className="content-approval-controls">{canResumeOriginalReel ? <button type="button" disabled={pending || serverAdvanced} onClick={() => {
@@ -691,7 +714,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       if (publishCommand?.id && window.confirm(`Retry the exact approved carousel once on ${identity}?`)) {
         void run("resume-instagram-carousel", { commandId: publishCommand.id });
       }
-    }}><Send/>Retry approved carousel</button> : null}{authenticated && !approved && reviewStatus !== "passed" ? <button type="button" disabled={pending || serverAdvanced || copyChanged || Boolean(linkedPost)} onClick={() => run("review")}><Check aria-hidden="true"/>{reviewStatus === "revision-required" ? "Check again" : "Check readiness"}</button> : null}{authenticated && !approved && actionContext && actionContext.eligibleAccounts.length > 1 ? <select aria-label="Publishing destination" value={accountId} disabled={pending} onChange={(event) => setAccountId(event.target.value)}>{actionContext.eligibleAccounts.map((account) => <option key={account.id} value={account.id}>{account.displayName}</option>)}</select> : null}<button className="approve" type="button" disabled={pending || serverAdvanced || approved || Boolean(linkedPost) || (authenticated && (reviewStatus !== "passed" || !accountId || copyChanged))} onClick={approve}>{approved ? <Check/> : <Lock/>}{approved ? "Approved & Locked" : "Approve & Lock"}</button>{authenticated && approved && !publishingLocked && !linkedPost ? <label className="content-publishing-time">Publishing time ({publishingZone ?? "loading time zone"})<input aria-label="Publishing time" type="datetime-local" value={scheduledFor} disabled={pending || !publishingZone} onChange={(event) => setScheduledFor(event.target.value)}/></label> : null}{canPublishNow ? <button type="button" disabled={pending || !intentKey} onClick={openPublishConfirmation}><Send/>Publish now</button> : null}<button type="button" disabled={pending || !approved || publishingLocked || Boolean(linkedPost) || (authenticated && !actionContext?.approvedAccountId)} onClick={schedule}><CalendarDays/>{scheduled ? "Scheduled" : "Schedule"}</button>{approveHint ? <small className="content-button-hint">{approveHint}</small> : null}{scheduleHint ? <small className="content-button-hint">{scheduleHint}</small> : null}</div></section>
+    }}><Send/>Retry approved carousel</button> : null}{authenticated && !approved && reviewStatus !== "passed" ? <button type="button" disabled={pending || serverAdvanced || copyChanged || Boolean(linkedPost)} onClick={() => run("review")}><Check aria-hidden="true"/>{reviewStatus === "revision-required" ? "Check again" : "Check readiness"}</button> : null}{authenticated && !approved && actionContext && actionContext.eligibleAccounts.length > 1 ? <select aria-label="Publishing destination" value={accountId} disabled={pending} onChange={(event) => setAccountId(event.target.value)}>{actionContext.eligibleAccounts.map((account) => <option key={account.id} value={account.id}>{account.displayName}</option>)}</select> : null}<button className="approve" type="button" disabled={pending || serverAdvanced || approved || Boolean(linkedPost) || (authenticated && (reviewStatus !== "passed" || !accountId || copyChanged || Boolean(actionContext?.approveBlocked)))} onClick={approve}>{approved ? <Check/> : <Lock/>}{approved ? "Approved & Locked" : "Approve & Lock"}</button>{authenticated && approved && !publishingLocked && !linkedPost ? <label className="content-publishing-time">Publishing time ({publishingZone ?? "loading time zone"})<input aria-label="Publishing time" type="datetime-local" value={scheduledFor} disabled={pending || !publishingZone} onChange={(event) => setScheduledFor(event.target.value)}/></label> : null}{canPublishNow ? <button type="button" disabled={pending || !intentKey} onClick={openPublishConfirmation}><Send/>Publish now</button> : null}<button type="button" disabled={pending || !approved || publishingLocked || Boolean(linkedPost) || Boolean(actionContext?.publishingBlock) || (authenticated && !actionContext?.approvedAccountId)} onClick={schedule}><CalendarDays/>{scheduled ? "Scheduled" : "Schedule"}</button>{approveHint ? <small className="content-button-hint">{approveHint}</small> : null}{scheduleHint ? <small className="content-button-hint">{scheduleHint}</small> : null}</div></section>
     {showErrorByPublish && (error || needsLatest || serverAdvanced) ? <div className="content-publish-recovery">
       {error ? <p className="content-action-error" role="alert">{error}</p> : null}
       {needsLatest || serverAdvanced ? <button type="button" disabled={busy || transitionPending} onClick={() => void recoverVersion()}>Load latest version</button> : null}

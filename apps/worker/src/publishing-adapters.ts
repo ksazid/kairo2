@@ -297,7 +297,7 @@ export class FacebookPageAdapter implements PublishingAdapter {
     try {
       const image = job.contentType === "image" ? media(job)[0] : undefined;
       const response = await this.fetchImpl(`${base}/${image ? "photos" : "feed"}`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(image ? { url: image.url, caption: job.content, published: true } : { message: job.content }) });
-      if (!response.ok) { const outcome = failure(response); return outcome.status === "failed" && outcome.retryable ? { status: "unknown", failureCode: outcome.failureCode } : outcome; }
+      if (!response.ok) { const outcome = await instagramFailure(response, undefined, "publish"); return outcome.status === "failed" && outcome.retryable ? { status: "unknown", failureCode: outcome.failureCode } : outcome; }
       const result = await response.json() as { id?: unknown; post_id?: unknown };
       const id = typeof result.post_id === "string" ? result.post_id : typeof result.id === "string" ? result.id : undefined;
       return id ? { status: "published", externalPostId: id } : { status: "unknown" };
@@ -331,7 +331,10 @@ async function instagramFailure(response: Response, correlation?: string, stage?
   const transient = rateLimited || response.status >= 500 || providerError?.is_transient === true;
   const retryAfter = parseRetryAfter(response.headers.get("retry-after"));
   const codeSuffix = providerError?.code === undefined ? "" : `-meta-${providerError.code}${providerError.subcode === undefined ? "" : `-${providerError.subcode}`}`;
-  const failureCode = stage && carousel ? `instagram-carousel-${stage}-http-${response.status}${codeSuffix}` : `provider-http-${response.status}`;
+  // Keep Meta's numeric code/subcode for every format, not only carousels:
+  // "provider-http-400" alone cannot tell a JPEG rejection from an expired
+  // token. Only numbers are kept, never Meta's free-text message.
+  const failureCode = stage && carousel ? `instagram-carousel-${stage}-http-${response.status}${codeSuffix}` : `provider-http-${response.status}${codeSuffix}`;
   // A transient or server-side failure at the final write cannot prove that
   // Instagram did not publish. Only retry before making the final write.
   if (stage === "publish" && transient)

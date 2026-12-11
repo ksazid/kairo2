@@ -3,7 +3,7 @@ import type { PublishCommandView } from "./api";
 import { calendarCanSchedule, calendarPublishingActivity, toCalendarItems } from "./calendar";
 import { contentFallback } from "./content";
 import { publishingActivity } from "./publishing-activity";
-import { activePublishNotice, choosePublishCommand, publishingState, publishingStatusLabel, reconcilePublishCommand } from "./publishing-state";
+import { activePublishNotice, choosePublishCommand, providerFailureExplanation, publishingState, publishingStatusLabel, reconcilePublishCommand } from "./publishing-state";
 
 const createdAt = "2026-12-04T10:00:00Z";
 const command: PublishCommandView = {
@@ -65,4 +65,24 @@ describe("canonical publishing state", () => {
       if (status !== "cancelled") expect(calendarCanSchedule({ ...calendar!, publishDestination: "Test" })).toBe(false);
     },
   );
+});
+
+describe("provider failure explanation", () => {
+  it("explains a Meta 400 media rejection as not published and not resendable as-is", () => {
+    const text = providerFailureExplanation("provider-http-400-meta-9004-2207052", "Instagram");
+    expect(text).toMatch(/did not publish/);
+    expect(text).toMatch(/JPEG/);
+    expect(text).toMatch(/corrected copy/);
+  });
+  it("explains an expired token as a reconnect-first failure", () => {
+    expect(providerFailureExplanation("provider-http-400-meta-190", "Instagram")).toMatch(/Reconnect the account/);
+  });
+  it("explains rate limiting and legacy bare codes", () => {
+    expect(providerFailureExplanation("provider-http-400-meta-4", "Instagram")).toMatch(/rate-limited/);
+    expect(providerFailureExplanation("provider-http-400", "Instagram")).toMatch(/did not publish/);
+  });
+  it("does not invent an explanation for non-provider codes", () => {
+    expect(providerFailureExplanation("instagram-carousel-parent-unavailable", "Instagram")).toBeUndefined();
+    expect(providerFailureExplanation(undefined, "Instagram")).toBeUndefined();
+  });
 });

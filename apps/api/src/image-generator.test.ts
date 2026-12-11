@@ -1,22 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 import { CloudflareImageGenerator, imageGeneratorFromEnv, imagePrompt, OpenAIImageGenerator } from "./image-generator";
 
-function pngBytes() {
+function jpegBytes() {
   const bytes = Buffer.alloc(40);
-  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(bytes);
+  Buffer.from([0xff, 0xd8, 0xff, 0xe0]).copy(bytes);
+  Buffer.from([0xff, 0xd9]).copy(bytes, 38);
   return bytes;
 }
 
 describe("OpenAIImageGenerator", () => {
-  it("sends an image prompt and returns the decoded PNG", async () => {
-    const bytes = pngBytes();
+  it("sends an image prompt and returns the decoded JPEG (Instagram rejects PNG posts)", async () => {
+    const bytes = jpegBytes();
     const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       expect(init?.method).toBe("POST");
-      expect(JSON.parse(String(init?.body))).toMatchObject({ model: "test-image-model", n: 1, size: "1024x1024", output_format: "png" });
+      expect(JSON.parse(String(init?.body))).toMatchObject({ model: "test-image-model", n: 1, size: "1024x1024", output_format: "jpeg" });
       return Response.json({ data: [{ b64_json: bytes.toString("base64") }] });
     });
     const generator = new OpenAIImageGenerator("test-key", "test-image-model", fetcher as typeof fetch);
-    await expect(generator.generate("A calm coastal scene")).resolves.toMatchObject({ bytes, mimeType: "image/png", model: "test-image-model" });
+    await expect(generator.generate("A calm coastal scene")).resolves.toMatchObject({ bytes, mimeType: "image/jpeg", model: "test-image-model" });
     expect(fetcher).toHaveBeenCalledOnce();
   });
 
