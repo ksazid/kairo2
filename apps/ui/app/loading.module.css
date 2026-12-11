@@ -1,3 +1,0 @@
-.loading { width: min(100% - 32px, 620px); margin: clamp(32px, 16vh, 160px) auto 24px; padding: clamp(18px, 5vw, 36px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
-.loading h1 { font-size: clamp(26px, 4vw, 38px); }
-.loading p { margin: 10px 0 0; color: var(--muted); }
