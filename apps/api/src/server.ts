@@ -284,7 +284,11 @@ if(googleDrive){
   });
 }
 registerGoogleDriveContentAssetRoutes(app,{coreStore,identityVerifier,requireOwner:requireBrandOwner,...(googleDriveService?{service:googleDriveService}:{})});
-registerReadinessRoutes(app,{releaseSha:requiredEnv("KAIRO_RELEASE_SHA"),check:async()=>{await pool.query("select 1")}});
+registerReadinessRoutes(app, {
+  releaseSha: requiredEnv("KAIRO_RELEASE_SHA"),
+  runtime: { render: process.env.RENDER, gitCommit: process.env.RENDER_GIT_COMMIT },
+  check: async () => { await pool.query("select 1"); },
+});
 registerInstagramInsightsRoutes(app,{coreStore,identityVerifier,store:new PgInstagramInsightsStatusStore(pool)});
 registerMetaMcpRoutes(app,{coreStore,identityVerifier,handler:new MetaMcpToolHandler(new KairoInstagramPublisher(new RepositoryInstagramPublishingOperations(publishingStore)),new StoredInstagramInsightsReader(analyticsStore))});
 

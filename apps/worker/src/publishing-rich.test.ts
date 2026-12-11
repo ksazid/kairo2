@@ -170,17 +170,30 @@ describe("VS-15 Instagram image carousel publishing", () => {
     ]);
   });
 
-  it("keeps the approved carousel inside the configured provider budget", async () => {
-    const shared = new AbortController().signal;
-    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(shared);
+  it.each([false, true])("keeps the carousel and link budgets distinct when the carousel expires: %s", async expires => {
+    const shared = new AbortController();
+    const lookupDeadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(ms =>
+      ms === 75_000 ? shared.signal : lookupDeadline.signal);
     try {
-      let children = 0;
+      let children = 0, permalinkReads = 0;
+      let lookupSignal: AbortSignal | undefined;
+      let lookupMethod: string | undefined;
       const adapter = new InstagramProfessionalAdapter(secrets, "v24.0", async (input, init) => {
-        expect(init?.signal).toBe(shared);
         const url = String(input);
+        if (url.endsWith("/carousel?fields=permalink")) {
+          permalinkReads += 1;
+          lookupSignal = init?.signal ?? undefined;
+          lookupMethod = init?.method;
+          if (expires) {
+            shared.abort();
+            lookupSignal?.throwIfAborted();
+          }
+          return json({ permalink: "https://www.instagram.com/p/Fixture/" });
+        }
+        expect(init?.signal).toBe(shared.signal);
         if (url.endsWith("/parent?fields=status_code")) return json({ status_code: "FINISHED" });
         if (url.endsWith("/123/media_publish")) return json({ id: "carousel" });
-        if (url.endsWith("/carousel?fields=permalink")) return json({ permalink: "https://www.instagram.com/p/Fixture/" });
         const body = JSON.parse(String(init?.body));
         if (body.is_carousel_item) return json({ id: "child-" + ++children });
         return json({ id: "parent" });
@@ -190,8 +203,21 @@ describe("VS-15 Instagram image carousel publishing", () => {
         { kind: "image", url: "https://cdn.example.com/2.jpg" },
         { kind: "image", url: "https://cdn.example.com/3.jpg" },
       ] }));
-      expect(timeout).toHaveBeenCalledExactlyOnceWith(75_000);
-      expect(result).toMatchObject({ status: "published", externalPostId: "carousel" });
+      expect(timeout.mock.calls).toEqual([[75_000], [1_500]]);
+      expect(permalinkReads).toBe(1);
+      expect(lookupMethod).toBe("GET");
+      expect(lookupSignal).toBeInstanceOf(AbortSignal);
+      expect(lookupSignal).not.toBe(shared.signal);
+      expect(lookupSignal).not.toBe(lookupDeadline.signal);
+      expect(lookupSignal?.aborted).toBe(expires);
+      expect(lookupDeadline.signal.aborted).toBe(false);
+      if (!expires) {
+        lookupDeadline.abort();
+        expect(lookupSignal?.aborted).toBe(true);
+        expect(shared.signal.aborted).toBe(false);
+      }
+      expect(result).toEqual({ status: "published", externalPostId: "carousel", providerCorrelationId: "parent",
+        ...(!expires ? { publishedUrl: "https://www.instagram.com/p/Fixture/" } : {}) });
     } finally { timeout.mockRestore(); }
   });
 
