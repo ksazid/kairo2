@@ -1,13 +1,29 @@
-import type { CampaignDetailView, ContentReviewStatusView, PublishCommandView } from "./api";
+import type { CampaignDetailView, ChannelAccountView, ContentReviewStatusView, PublishCommandView } from "./api";
 import { normalizePublishableCopy } from "@kairo/domain/publishable-copy";
 import { presentAiText } from "./ai-presentation";
 
 import { choosePublishCommand, publishingLabels, publishingState, type PublishingState } from "./publishing-state";
 export { publishingStatusLabel } from "./publishing-state";
 
-export type ContentStatus = "draft" | "in-review" | PublishingState;
+export type ContentStatus = "draft" | "in-review" | "approved" | PublishingState;
+/** Consumer triage buckets: the five questions a brand owner actually asks. */
+export type ContentBucket = "needs-you" | "ready" | "scheduled" | "live" | "problem";
+export const contentBuckets: Array<{ value: ContentBucket; label: string }> = [
+  { value: "needs-you", label: "Needs you" },
+  { value: "ready", label: "Ready" },
+  { value: "scheduled", label: "Scheduled" },
+  { value: "live", label: "Live" },
+  { value: "problem", label: "Problem" },
+];
+export function contentBucketFor(status: ContentStatus): ContentBucket {
+  if (status === "approved") return "ready";
+  if (status === "scheduled" || status === "pending" || status === "dispatching") return "scheduled";
+  if (status === "published") return "live";
+  if (status === "failed" || status === "unknown" || status === "manual-required" || status === "cancelled") return "problem";
+  return "needs-you";
+}
 export const contentStatusLabels: Record<ContentStatus, string> = {
-  ...publishingLabels, draft: "Draft", "in-review": "In review",
+  ...publishingLabels, draft: "Draft", "in-review": "In review", approved: "Approved",
 };
 export type ContentFormat = "image" | "reel" | "carousel";
 
@@ -38,6 +54,10 @@ export type ContentItem = {
   rawChannel: "linkedin" | "instagram" | "facebook" | "manual";
   rawContent: string;
   publishCommand?: PublishCommandView;
+  /** Destination account display name, when an approval names one. */
+  destinationAccount?: string;
+  /** True when another item looks like the same post (same title, channel and format). */
+  possibleDuplicate?: boolean;
 };
 
 const fallbackContent: ContentItem[] = [
@@ -79,8 +99,8 @@ export function contentFallback(): ContentItem[] {
   return fallbackContent.map((item) => ({ ...item, media: [...item.media] }));
 }
 
-export function toContentItems(details: CampaignDetailView[], reviews: Record<string, ContentReviewStatusView | null>, commands: PublishCommandView[], mediaPreviews: Record<string, string> = {}): ContentItem[] {
-  return details.flatMap((detail) => detail.assets.map(({ asset, versions }, index) => {
+export function toContentItems(details: CampaignDetailView[], reviews: Record<string, ContentReviewStatusView | null>, commands: PublishCommandView[], mediaPreviews: Record<string, string> = {}, channelAccounts: ChannelAccountView[] = []): ContentItem[] {
+  const items: ContentItem[] = details.flatMap((detail) => detail.assets.map(({ asset, versions }, index) => {
     const current = versions.find(version => version.version === asset.currentVersion);
     const command = choosePublishCommand(commands, asset.id, current?.id);
     const review = reviews[asset.id];
@@ -115,8 +135,27 @@ export function toContentItems(details: CampaignDetailView[], reviews: Record<st
       rawChannel: asset.channel,
       rawContent: current?.content ?? "",
       ...(command ? { publishCommand: command } : {}),
+      ...destinationAccountFor(review, current?.id, channelAccounts),
     } satisfies ContentItem;
   })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const fingerprints = new Map<string, number>();
+  for (const item of items) {
+    const key = duplicateFingerprint(item);
+    fingerprints.set(key, (fingerprints.get(key) ?? 0) + 1);
+  }
+  for (const item of items) if ((fingerprints.get(duplicateFingerprint(item)) ?? 0) > 1) item.possibleDuplicate = true;
+  return items;
+}
+
+function duplicateFingerprint(item: Pick<ContentItem, "title" | "channel" | "format">): string {
+  return `${item.title.trim().toLowerCase()}|${item.channel}|${item.format}`;
+}
+
+function destinationAccountFor(review: ContentReviewStatusView | null | undefined, versionId: string | undefined, accounts: ChannelAccountView[]): { destinationAccount: string } | Record<string, never> {
+  const destination = review?.approval && review.approval.versionId === versionId ? review.approval.destination : undefined;
+  if (!destination) return {};
+  const account = accounts.find((candidate) => candidate.channel === destination.channel && candidate.accountRef === destination.accountRef);
+  return { destinationAccount: account?.displayName ?? destination.accountRef };
 }
 
 export function captionNeedsSave(rawContent: string, caption: string): boolean {
@@ -138,12 +177,13 @@ export function contentWithCaption(rawContent: string, caption: string): string 
   return clean;
 }
 
-export function filterContent(items: ContentItem[], input: { query: string; status: "all" | ContentStatus; format: "all" | ContentFormat }): ContentItem[] {
+export function filterContent(items: ContentItem[], input: { query: string; status: "all" | ContentStatus; format: "all" | ContentFormat; bucket?: "all" | ContentBucket }): ContentItem[] {
   const query = input.query.trim().toLowerCase();
   return items.filter((item) => {
     if (input.status !== "all" && item.status !== input.status) return false;
+    if (input.bucket && input.bucket !== "all" && contentBucketFor(item.status) !== input.bucket) return false;
     if (input.format !== "all" && item.format !== input.format) return false;
-    if (query && ![item.title, item.campaignName, item.channel, item.formatLabel].some((value) => value.toLowerCase().includes(query))) return false;
+    if (query && ![item.title, item.campaignName, item.channel, item.formatLabel, item.caption, item.statusLabel, item.destinationAccount ?? ""].some((value) => value.toLowerCase().includes(query))) return false;
     return true;
   });
 }
@@ -156,7 +196,8 @@ export function contentPreviewHref(item: Pick<ContentItem, "campaignId" | "id">,
 function statusFor(command: PublishCommandView | undefined, review: ContentReviewStatusView | null | undefined, versionId?: string): ContentStatus {
   const state = publishingState(command);
   if (state) return state;
-  if (versionId && (review?.review?.versionId === versionId || review?.approval?.versionId === versionId)) return "in-review";
+  if (versionId && review?.approval?.versionId === versionId) return "approved";
+  if (versionId && review?.review?.versionId === versionId) return "in-review";
   return "draft";
 }
 

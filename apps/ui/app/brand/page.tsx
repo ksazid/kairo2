@@ -6,6 +6,8 @@ import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { BrandBrainClient } from "./brand-brain-client";
 
+export const metadata = { title: "Brand voice & facts · Kairo" };
+
 type SearchParams = Promise<{ brand?: string; authError?: string; setup?: string; section?: string; review?: string }>;
 
 export default async function BrandBrainPage({ searchParams }: { searchParams: SearchParams }) {
@@ -31,9 +33,6 @@ export default async function BrandBrainPage({ searchParams }: { searchParams: S
     brandId={data.brandId}
     brandName={data.brandName}
     workspaceClassName="brand-brain-workspace"
-    proTip="Confirm high-impact Brand context so Discovery Intelligence stays relevant."
-    proTipAction="Review Brand DNA"
-    proTipHref="#brand-brain"
     discoveryReadiness={readiness}
   >
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}

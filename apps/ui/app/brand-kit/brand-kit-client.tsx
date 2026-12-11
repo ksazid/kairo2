@@ -45,7 +45,7 @@ export function BrandKitClient({ brandId, brandName, activation }: { brandId?: s
       const result = await response.json() as BrandBrainRuntimeData & { error?: string };
       if (!response.ok || !Array.isArray(result.brain)) throw new Error(result.error ?? "Kairo could not confirm the change. Reload to check the saved value.");
       setData(result);
-      setNotice({ text: `${edit.label} saved to Brand DNA.` });
+      setNotice({ text: `${edit.label} saved to your brand details.` });
       setEdit(undefined);
     } catch (error) {
       setNotice({ text: error instanceof Error ? error.message : "Kairo could not save this field.", error: true });
@@ -55,7 +55,7 @@ export function BrandKitClient({ brandId, brandName, activation }: { brandId?: s
   }
 
   return <section id="brand-kit" className={ui.page} aria-label="Brand Kit">
-    {(!brandId || !data) ? <p className={ui.runtimeNotice} role="status"><CircleAlert aria-hidden="true"/>{brandId ? "Kairo could not load Brand DNA. Reload before editing." : "Choose a Brand to open its kit."}</p> : <>
+    {(!brandId || !data) ? <p className={ui.runtimeNotice} role="status"><CircleAlert aria-hidden="true"/>{brandId ? "Kairo could not load your brand details. Reload before editing." : "Choose a Brand to open its kit."}</p> : <>
       <nav className={ui.tabs} aria-label="Brand Kit sections">{tabs.map(tab =>
         <button key={tab.id} type="button" aria-current={view === tab.id ? "page" : undefined} data-current={view === tab.id} className={styles.tab} disabled={Boolean(edit)} onClick={() => switchView(tab.id)}>{tab.label}</button>
       )}</nav>
@@ -63,7 +63,7 @@ export function BrandKitClient({ brandId, brandName, activation }: { brandId?: s
       {view === "overview" ? <div className={ui.workspacePanel}>
         <section className={`${ui.summaryBand} ${styles.summary}`}>
           <span><BookOpen aria-hidden="true"/></span>
-          <div><small>Brand guidelines</small><h2>{brandName}</h2><p>Review Brand DNA from onboarding and fill in the missing details.</p></div>
+          <div><small>Brand guidelines</small><h2>{brandName}</h2><p>Review brand details from onboarding and fill in the missing details.</p></div>
           {firstSuggestion ? <button className={ui.primaryButton} onClick={() => { switchView(firstSuggestion.group); startEdit(firstSuggestion); }} type="button">Review suggestions</button> : null}
         </section>
         <div className={ui.twoColumns}>
@@ -78,7 +78,7 @@ export function BrandKitClient({ brandId, brandName, activation }: { brandId?: s
               const field = fields.find(item => item.fieldKey === key)!;
               return <div key={key} className={ui.actionRow}><ShieldCheck aria-hidden="true"/><span><strong>{field.label}</strong><small>{field.status === "Confirmed" ? field.value : "Not confirmed"}</small></span></div>;
             })}
-            <footer className={styles.panelNote}>Changes don’t edit existing posts. Brand Brain still shows sources and discovery readiness.</footer>
+            <footer className={styles.panelNote}>Changes don’t edit existing posts. Brand voice & facts still shows sources and readiness.</footer>
           </section>
         </div>
       </div> : <div className={ui.stackPanel}><section className={ui.formPanel} aria-label={tabs.find(tab => tab.id === view)?.label}>

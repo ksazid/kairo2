@@ -9,13 +9,15 @@ import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { ContentClient } from "./content-client";
 
+export const metadata = { title: "Content · Kairo" };
+
 type SearchParams = Promise<{ brand?: string; authError?: string }>;
 
 export default async function ContentPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const data = await readAuthenticatedPage(getContentData(params.brand), "/content");
   if (!data) return <WorkspaceUnavailable />;
-  const projected = toContentItems(data.details, data.reviews, data.commands, data.mediaPreviews);
+  const projected = toContentItems(data.details, data.reviews, data.commands, data.mediaPreviews, data.channelAccounts);
   const items = projected;
 
   return <KairoShell
@@ -24,9 +26,6 @@ export default async function ContentPage({ searchParams }: { searchParams: Sear
     brandId={data.brandId}
     brandName={data.brandName}
     workspaceClassName="content-workspace"
-    proTip="Use filters to quickly find content by status, format, or campaign."
-    proTipAction="Learn more"
-    proTipHref="#content-list"
   >
     {data.brandId && weeklyBrandVisible(data.brandId)
       ? <section className={weeklyStyles.entry} aria-label="Weekly Instagram planning">
@@ -37,6 +36,6 @@ export default async function ContentPage({ searchParams }: { searchParams: Sear
       </section> : null}
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
     {data.brandId ? <ManualDraftComposer key={data.brandId} brandId={data.brandId}/> : null}
-    <ContentClient initialItems={items} brandId={data.brandId}/>
+    <ContentClient initialItems={items} brandId={data.brandId} loadErrors={data.loadErrors}/>
   </KairoShell>;
 }

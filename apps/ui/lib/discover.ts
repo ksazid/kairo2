@@ -14,7 +14,7 @@ export type DiscoverCard = HomeOpportunity & {
   channel: string;
   trend: "Trending" | "Rising";
   fit: "Great fit" | "Good fit";
-  opportunity: "High opportunity" | "Medium opportunity";
+  opportunity: "High fit" | "Medium fit";
   source: string;
   confidence: number;
 };
@@ -40,8 +40,8 @@ export function discoverPreviewFallback(): HomeOpportunity[] {
     ...item,
     details: {
       ...item.details,
-      source: "Sample Hunter preview",
-      evidenceSource: "Sample Hunter preview",
+      source: "Sample idea preview",
+      evidenceSource: "Sample idea preview",
     },
   }));
 }
@@ -84,8 +84,8 @@ export function toDiscoverCards(opportunities: HomeOpportunity[]): DiscoverCard[
       channel: channelLabel(item.details?.recommendedChannel),
       trend: index % 4 === 3 ? "Rising" : "Trending",
       fit: score >= .8 ? "Great fit" : "Good fit",
-      opportunity: score >= .8 ? "High opportunity" : "Medium opportunity",
-      source: presentAiText(opportunity.details?.source?.trim() || opportunity.details?.evidenceSource?.trim() || "Hunter evidence", "label"),
+      opportunity: score >= .8 ? "High fit" : "Medium fit",
+      source: presentAiText(opportunity.details?.source?.trim() || opportunity.details?.evidenceSource?.trim() || "Evidence", "label"),
       confidence: Math.round(score * 100),
     };
   });

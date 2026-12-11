@@ -9,14 +9,14 @@ test("Brand Kit stands beside Brain and persists voice in the shared Brand DNA",
   await expect(page.getByRole("heading", { name: "Brand identity" })).toHaveCount(0);
 
   const sidebar = page.getByRole("navigation", { name: "Primary navigation" });
-  await expect(sidebar.getByRole("link", { name: "Brain", exact: true })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "Brand voice & facts", exact: true })).toBeVisible();
   await sidebar.getByRole("link", { name: "Brand Kit", exact: true }).click();
   await expect(page).toHaveURL(/\/brand-kit\?brand=brand-1$/);
   await page.getByRole("button", { name: "Open Voice", exact: true }).click();
   await page.getByRole("button", { name: "Add Tone of voice", exact: true }).click();
   await page.getByRole("textbox", { name: "Tone of voice" }).fill("Direct and practical");
   await page.getByRole("button", { name: "Save and confirm" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Tone of voice saved to Brand DNA." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Tone of voice saved to your brand details." })).toBeVisible();
 
   await page.reload();
   await page.getByRole("button", { name: "Open Voice", exact: true }).click();
@@ -28,8 +28,8 @@ test("Brand Kit stands beside Brain and persists voice in the shared Brand DNA",
   expect((await save).request().postDataJSON()).toMatchObject({ brandId: "brand-1", fieldKey: "voice.tone", expectedVersion: 1 });
   await expect(page.getByText("Short and practical", { exact: true })).toBeVisible();
 
-  await sidebar.getByRole("link", { name: "Brain", exact: true }).click();
-  await page.getByRole("tab", { name: "Brand DNA" }).click();
+  await sidebar.getByRole("link", { name: "Brand voice & facts", exact: true }).click();
+  await page.getByRole("tab", { name: "Brand details" }).click();
   await expect(page.getByText("Short and practical", { exact: true })).toBeVisible();
 });
 
@@ -68,7 +68,7 @@ test("two tabs adding the same Brand Kit guidance cannot silently overwrite the 
     await tab.getByRole("textbox", { name: "Tone of voice" }).fill(value);
   }
   await page.getByRole("button", { name: "Save and confirm" }).click();
-  await expect(page.getByText("Tone of voice saved to Brand DNA.")).toBeVisible();
+  await expect(page.getByText("Tone of voice saved to your brand details.")).toBeVisible();
   const pending = second.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/api/brain"));
   await second.getByRole("button", { name: "Save and confirm" }).click();
   expect((await pending).postDataJSON()).toMatchObject({ expectedVersion: 0 });
@@ -90,7 +90,7 @@ test("Brand Kit Cancel discards keyboard edits without changing the saved Brand 
   const field = page.getByRole("textbox", { name: "Tone of voice" });
   await field.fill("Confirmed tone for this brand");
   await page.getByRole("button", { name: "Save and confirm", exact: true }).press("Enter");
-  await expect(page.getByRole("status").filter({ hasText: "Tone of voice saved to Brand DNA." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Tone of voice saved to your brand details." })).toBeVisible();
 
   const writes = [];
   page.on("request", req => {

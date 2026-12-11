@@ -12,7 +12,7 @@ export type PublishingActivityItem = {
 export function publishingActivity(items: ContentItem[], brandId?: string): PublishingActivityItem[] {
   return items.flatMap(item => {
     const command = item.publishCommand;
-    if (!command || command.versionId !== item.versionId || item.status === "draft" || item.status === "in-review") return [];
+    if (!command || command.versionId !== item.versionId || item.status === "draft" || item.status === "in-review" || item.status === "approved") return [];
     return [{
       key: command.id ?? `${item.id}:${item.versionId}`,
       title: item.title,

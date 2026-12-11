@@ -1,10 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const labels = [
-  "All", "Draft", "In review", "Scheduled", "Queued for publishing", "Publishing",
-  "Published", "Publishing failed", "Awaiting confirmation", "Publishing needs attention",
-  "Publishing cancelled",
-];
+const labels = ["All", "Needs you", "Ready", "Scheduled", "Live", "Problem"];
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
   test(`Content status labels and pointer targets agree at ${viewport.width}px`, async ({ page, context, request }) => {
@@ -20,10 +16,21 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     expect(overflow).toEqual([]);
 
     for (const label of labels.slice(1).concat(labels[0])) {
-      const current = statuses.getByRole("button", { name: label, exact: true });
+      const current = statuses.getByRole("button", { name: new RegExp(`^${label} · \\d+$`) });
       await current.click();
       await expect(current).toHaveAttribute("aria-pressed", "true");
       await expect(statuses.locator('button[aria-pressed="true"]')).toHaveCount(1);
     }
   });
 }
+
+test("a partial load failure is honest instead of looking empty", async ({ page, context, request }) => {
+  await request.post("http://127.0.0.1:4189/__e2e/reset");
+  await request.post("http://127.0.0.1:4189/__e2e/content-unavailable");
+  await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
+  await page.goto("/content?brand=brand-1");
+  await expect(page.getByRole("alert")).toContainText("Couldn’t load your content");
+  await expect(page.getByRole("alert")).toContainText("not an empty account");
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No content yet" })).toHaveCount(0);
+});

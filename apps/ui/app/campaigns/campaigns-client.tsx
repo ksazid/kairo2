@@ -54,12 +54,12 @@ export function CampaignsClient({ initialCampaigns, brandId }: { initialCampaign
 
   return <>
     <header className="campaigns-page-header">
-      <div><h1>Campaigns</h1><p>Coordinate content around one clear goal.</p></div>
+      <div><h1>Campaigns</h1><p>Content grouped around one clear goal</p></div>
       <div className="campaigns-header-actions"><ListingViewToggle value={view} onChange={chooseView}/><Link href={brandId ? `/?brand=${encodeURIComponent(brandId)}&format=campaign` : "/?format=campaign"}><Plus aria-hidden="true"/>Create campaign</Link></div>
     </header>
 
     <section className="campaigns-toolbar" aria-label="Campaign filters">
-      <label className="campaigns-search"><Search aria-hidden="true"/><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search campaigns by name or objective" aria-label="Search campaigns"/></label>
+      <label className="campaigns-search"><Search aria-hidden="true"/><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search campaigns…" aria-label="Search campaigns"/></label>
       <div className="campaigns-status-tabs" role="group" aria-label="Campaign status">{statuses.map((item) => <button type="button" key={item.value} aria-pressed={status === item.value} onClick={() => setStatus(item.value)}>{item.label}</button>)}</div>
       <label className="campaigns-date-filter"><CalendarDays aria-hidden="true"/><select aria-label="Campaign date filter" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)}><option value="all">All dates</option><option value="upcoming">Upcoming</option><option value="past">Past</option></select><ChevronDown aria-hidden="true"/></label>
     </section>

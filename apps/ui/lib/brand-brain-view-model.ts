@@ -82,7 +82,7 @@ export interface BrandBrainPageViewModel extends Omit<BrandDnaUiViewModel, "sect
   sections: EditableBrainSection[];
   activation: {
     status: BrainActivationStatus;
-    label: "Ready for Hunter" | "Needs review" | "Needs enrichment";
+    label: "Ready to find ideas" | "Needs review" | "Needs enrichment";
     hunterReady: boolean;
     completenessScore: number;
     knownGroups: number;
@@ -149,7 +149,7 @@ export function buildBrandBrainPageViewModel(input: BrandBrainActivationInput): 
     sections,
     activation: {
       status: input.status,
-      label: input.status === "ready-for-hunter" ? "Ready for Hunter" : input.status === "needs-review" ? "Needs review" : "Needs enrichment",
+      label: input.status === "ready-for-hunter" ? "Ready to find ideas" : input.status === "needs-review" ? "Needs review" : "Needs enrichment",
       hunterReady: input.hunterReady,
       completenessScore: input.completeness.score,
       knownGroups: input.completeness.knownGroups,

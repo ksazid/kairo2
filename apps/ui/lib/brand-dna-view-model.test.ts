@@ -19,7 +19,7 @@ describe("Flow 1A Brand DNA UI formatter", () => {
       field("boundaries.excluded-topics", "No excluded topics identified; confirm before Hunter activation."),
     ], { brandIntelligenceScore: 78 });
 
-    expect(result.title).toBe("Brand Brain");
+    expect(result.title).toBe("Brand voice & facts");
     expect(result.intelligence.status).toBe("Strong");
     expect(result.intelligence.score).toBe(78);
     expect(result.evidence).toMatchObject({ available: true, sourceCount: 1, actionLabel: "View evidence" });

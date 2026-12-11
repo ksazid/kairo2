@@ -17,24 +17,11 @@ import {
   Plus,
   Search,
 } from "lucide-react";
-import { contentPreviewHref, filterContent, type ContentFormat, type ContentItem, type ContentStatus } from "../../lib/content";
+import { contentBucketFor, contentBuckets, contentPreviewHref, filterContent, type ContentBucket, type ContentFormat, type ContentItem } from "../../lib/content";
 import { DEFAULT_LISTING_VIEW, normalizeListingView, type ListingView } from "../../lib/listing-view";
 import { ListingViewToggle } from "../listing-view-toggle";
 
 const listingPreferenceKey = "kairo:list-view";
-const statuses: Array<{ value: "all" | ContentStatus; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "draft", label: "Draft" },
-  { value: "in-review", label: "In review" },
-  { value: "scheduled", label: "Scheduled" },
-  { value: "pending", label: "Queued for publishing" },
-  { value: "dispatching", label: "Publishing" },
-  { value: "published", label: "Published" },
-  { value: "failed", label: "Publishing failed" },
-  { value: "unknown", label: "Awaiting confirmation" },
-  { value: "manual-required", label: "Publishing needs attention" },
-  { value: "cancelled", label: "Publishing cancelled" },
-];
 const formats: Array<{ value: "all" | ContentFormat; label: string; Icon: typeof Grid2X2 }> = [
   { value: "all", label: "All formats", Icon: Grid2X2 },
   { value: "image", label: "Post", Icon: FileImage },
@@ -42,12 +29,17 @@ const formats: Array<{ value: "all" | ContentFormat; label: string; Icon: typeof
   { value: "carousel", label: "Carousel", Icon: Grid2X2 },
 ];
 
-export function ContentClient({ initialItems, brandId }: { initialItems: ContentItem[]; brandId?: string }) {
+export function ContentClient({ initialItems, brandId, loadErrors }: { initialItems: ContentItem[]; brandId?: string; loadErrors?: string[] }) {
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<"all" | ContentStatus>("all");
+  const [bucket, setBucket] = useState<"all" | ContentBucket>("all");
   const [format, setFormat] = useState<"all" | ContentFormat>("all");
   const [view, setView] = useState<ListingView>(DEFAULT_LISTING_VIEW);
-  const visible = useMemo(() => filterContent(initialItems, { query, status, format }), [format, initialItems, query, status]);
+  const visible = useMemo(() => filterContent(initialItems, { query, status: "all", format, bucket }), [bucket, format, initialItems, query]);
+  const bucketCounts = useMemo(() => {
+    const counts = new Map<ContentBucket, number>();
+    for (const item of initialItems) counts.set(contentBucketFor(item.status), (counts.get(contentBucketFor(item.status)) ?? 0) + 1);
+    return counts;
+  }, [initialItems]);
 
   useEffect(() => setView(normalizeListingView(window.localStorage.getItem(listingPreferenceKey))), []);
 
@@ -58,27 +50,29 @@ export function ContentClient({ initialItems, brandId }: { initialItems: Content
 
   function clearFilters() {
     setQuery("");
-    setStatus("all");
+    setBucket("all");
     setFormat("all");
   }
 
   return <>
     <header className="content-page-header">
-      <div><h1>Content</h1><p>Manage every generated asset in one place.</p></div>
+      <div><h1>Content</h1><p>What needs you, what is ready, and what is live</p></div>
       <div className="content-header-actions">
         <ListingViewToggle value={view} onChange={chooseView}/>
         <Link href={brandId ? `/?brand=${encodeURIComponent(brandId)}` : "/"}><Plus aria-hidden="true"/>Create content</Link>
       </div>
     </header>
 
+    {loadErrors?.length ? <section className="content-load-error" role="alert"><h2>Couldn’t load {loadErrors.join(", ")}</h2><p>Your content is safe — this is not an empty account. Some items or statuses below may be missing or out of date.</p><button type="button" onClick={() => window.location.reload()}>Retry</button></section> : null}
+
     <section className="content-toolbar" aria-label="Content filters">
-      <label className="content-search"><Search aria-hidden="true"/><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search content by title or campaign" aria-label="Search Content"/></label>
-      <div className="content-status-tabs" role="group" aria-label="Content status">{statuses.map((item) => <button key={item.value} type="button" aria-pressed={status === item.value} onClick={() => setStatus(item.value)}>{item.label}</button>)}</div>
+      <label className="content-search"><Search aria-hidden="true"/><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search content…" aria-label="Search Content"/></label>
+      <div className="content-status-tabs" role="group" aria-label="Content status"><button type="button" aria-pressed={bucket === "all"} onClick={() => setBucket("all")}>All · {initialItems.length}</button>{contentBuckets.map((item) => <button key={item.value} type="button" aria-pressed={bucket === item.value} onClick={() => setBucket(item.value)}>{item.label} · {bucketCounts.get(item.value) ?? 0}</button>)}</div>
       <div className="content-format-tabs" role="group" aria-label="Content format">{formats.map(({ value, label, Icon }) => <button key={value} type="button" aria-pressed={format === value} onClick={() => setFormat(value)}><Icon aria-hidden="true"/>{label}</button>)}</div>
     </section>
 
     <section id="content-list" aria-label="Content items">
-      {visible.length ? view === "table" ? <ContentTable items={visible} brandId={brandId}/> : <ContentGrid items={visible} brandId={brandId}/> : <div className="content-empty"><Search aria-hidden="true"/><h2>{initialItems.length ? "No content matches these filters" : "No content yet"}</h2><p>{initialItems.length ? "Clear a filter or try a broader search." : "Create content from Home or develop a real Discovery opportunity."}</p>{initialItems.length ? <button type="button" onClick={clearFilters}>Clear filters</button> : null}</div>}
+      {visible.length ? view === "table" ? <ContentTable items={visible} brandId={brandId}/> : <ContentGrid items={visible} brandId={brandId}/> : <div className="content-empty"><Search aria-hidden="true"/><h2>{loadErrors?.length ? "We couldn’t load your content" : initialItems.length ? "No content matches these filters" : "No content yet"}</h2><p>{loadErrors?.length ? "Retry above — your content is safe and this does not mean the account is empty." : initialItems.length ? "Clear a filter or try a broader search." : "Create content from Home or develop a real idea."}</p>{initialItems.length ? <button type="button" onClick={clearFilters}>Clear filters</button> : null}</div>}
     </section>
 
     <footer className="content-pagination">{visible.length ? <><span>Showing 1–{visible.length} of {visible.length} content items</span><nav aria-label="Content pages"><button type="button" disabled aria-label="Previous page"><ChevronLeft aria-hidden="true"/></button><button className="active" type="button" aria-current="page">1</button><button type="button" disabled aria-label="Next page"><ChevronRight aria-hidden="true"/></button></nav></> : <span>0 content items</span>}</footer>
@@ -100,12 +94,17 @@ function ContentTable({ items, brandId }: { items: ContentItem[]; brandId?: stri
 function ContentGrid({ items, brandId }: { items: ContentItem[]; brandId?: string }) {
   return <div className="content-grid" data-testid="content-grid-view">{items.map((item) => <article className="content-grid-card" key={item.id}>
     <Link className="content-grid-media" href={contentPreviewHref(item, brandId)}><img src={item.image} alt={item.title}/><MediaMarker item={item}/></Link>
-    <div className="content-grid-body"><span className={`content-status status-${item.status}`}><i/>{item.statusLabel}</span><h2><Link href={contentPreviewHref(item, brandId)}>{item.title}</Link></h2><p>{item.campaignName}</p><div className="content-grid-meta"><FormatBadge item={item}/><ChannelBadge item={item}/><time dateTime={item.updatedAt}>{formatDate(item.updatedAt)}</time></div><ContentActions item={item} brandId={brandId}/></div>
+    <div className="content-grid-body"><span className={`content-status status-${item.status}`}><i/>{item.statusLabel}</span><h2><Link href={contentPreviewHref(item, brandId)}>{item.title}</Link></h2><p>{captionFirstLine(item.caption)}</p><p>{item.campaignName} · v{item.currentVersion}{item.destinationAccount ? ` · ${item.destinationAccount}` : ""}{item.possibleDuplicate ? " · Possible duplicate" : ""}</p><div className="content-grid-meta"><FormatBadge item={item}/><ChannelBadge item={item}/><time dateTime={item.updatedAt}>{formatDate(item.updatedAt)}</time></div><ContentActions item={item} brandId={brandId}/></div>
   </article>)}</div>;
 }
 
 function ContentIdentity({ item, role }: { item: ContentItem; role?: "cell" }) {
-  return <div className="content-identity" role={role}><div className="content-thumb"><img src={item.image} alt=""/><MediaMarker item={item}/></div><div><strong>{item.title}</strong><span><FormatBadge item={item}/><ChannelBadge item={item}/></span></div></div>;
+  return <div className="content-identity" role={role}><div className="content-thumb"><img src={item.image} alt=""/><MediaMarker item={item}/></div><div><strong>{item.title}</strong><span className="content-fingerprint">{captionFirstLine(item.caption)}</span><span><FormatBadge item={item}/><ChannelBadge item={item}/><small>v{item.currentVersion}{item.destinationAccount ? ` · ${item.destinationAccount}` : ""}</small>{item.possibleDuplicate ? <small className="content-duplicate">Possible duplicate</small> : null}</span></div></div>;
+}
+
+function captionFirstLine(caption: string) {
+  const line = caption.split("\n").find((part) => part.trim())?.trim() ?? "";
+  return line.length > 90 ? `${line.slice(0, 87).trimEnd()}…` : line;
 }
 
 function MediaMarker({ item }: { item: ContentItem }) {
@@ -130,9 +129,9 @@ function ContentActions({ item, brandId, role }: { item: ContentItem; brandId?: 
 }
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(value));
+  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric",  }).format(new Date(value));
 }
 
 function formatTime(value: string) {
-  return new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(new Date(value));
+  return new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit",  }).format(new Date(value));
 }

@@ -9,6 +9,8 @@ import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { DiscoverClient } from "./discover-client";
 
+export const metadata = { title: "Ideas · Kairo" };
+
 type SearchParams = Promise<{ brand?: string; authError?: string }>;
 
 export default async function DiscoverPage({ searchParams }: { searchParams: SearchParams }) {

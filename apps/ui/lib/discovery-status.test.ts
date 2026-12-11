@@ -4,8 +4,8 @@ import { discoveryEmptyState, discoveryRefreshMessage, explainHunterResult } fro
 describe("Discover status", () => {
   it("does not imply discoveries exist before Hunter has run", () => {
     expect(discoveryEmptyState({ authenticated: true, brandId: "brand-1", latestRun: null })).toEqual({
-      title: "Ready to discover",
-      message: expect.stringContaining("no discovery run has completed yet"),
+      title: "Ready to find ideas",
+      message: expect.stringContaining("no search has completed yet"),
     });
   });
 
@@ -24,8 +24,8 @@ describe("Discover status", () => {
         opportunityCount: 0,
       },
     })).toEqual({
-      title: "No new discoveries found",
-      message: expect.stringContaining("will not fill Discover with demo or weak matches"),
+      title: "No new ideas found",
+      message: expect.stringContaining("will not fill this page with demo or weak matches"),
     });
   });
 
@@ -45,7 +45,7 @@ describe("Discover status", () => {
         failureMessage: "could not determine data type of parameter $1",
       },
     });
-    expect(state.title).toBe("Last discovery run failed");
+    expect(state.title).toBe("Last search failed");
     expect(state.message).not.toContain("parameter $1");
   });
 
@@ -56,7 +56,7 @@ describe("Discover status", () => {
     ["no-candidates", "found no supported new angle"],
     ["quality-filter", "did not meet the evidence or Brand-fit bar"],
     ["ranking-filter", "none passed final ranking"],
-    ["record-filter", "none became new opportunities"],
+    ["record-filter", "none became new ideas"],
   ] as const)("gives a specific next step for %s", (stage, expected) => {
     expect(explainHunterResult({
       evidenceCount: 2, candidateCount: 1, opportunityCount: 0,

@@ -28,7 +28,7 @@ export interface BrandBrainRuntimeData extends BrandBrainActivationInput {
     performanceMemory: Array<{ learningId: string; statement: string; interpretation: string; confidence: number; decidedAt: string }>;
   };
   discoveryPlan?: BrandDiscoveryPlanData;
-  /** False only when a user-customized plan intentionally remains pinned to its earlier Brand Intelligence snapshot. */
+  /** False only when a user-customized plan intentionally remains pinned to its earlier brand details snapshot. */
   discoveryPlanCurrent?: boolean;
   discoveryRun?: BrandDiscoveryRunData | null;
   schedule?: { nextRunAt: string } | null;
@@ -54,7 +54,7 @@ export interface BrandLearningUi {
 
 const FIELD_DEFS: Array<{ key: string; label: string; description: string; section: string; candidates: string[] }> = [
   { key: "category", label: "Category", description: "What your Brand does", section: "identity", candidates: ["identity.category", "identity.sector", "identity.description"] },
-  { key: "sector", label: "Brand sector", description: "The subject area Hunter uses to choose sources and check relevance", section: "identity", candidates: ["identity.sector-pack-id"] },
+  { key: "sector", label: "Brand sector", description: "The subject area Kairo uses to choose sources and check relevance", section: "identity", candidates: ["identity.sector-pack-id"] },
   { key: "offerings", label: "Products & services", description: "What you provide", section: "identity", candidates: ["identity.products-services", "identity.offers"] },
   { key: "audience", label: "Primary audience", description: "Who you serve", section: "audience", candidates: ["audience.primary"] },
   { key: "positioning", label: "Positioning", description: "Why you are meaningfully different", section: "positioning", candidates: ["positioning.value-proposition", "positioning.differentiation", "positioning.market-position"] },
@@ -74,7 +74,7 @@ export function projectRuntimeFields(input?: BrandBrainRuntimeData): BrandBrainF
     if (!source) {
       const suggestion = definition.key === "sector" && input.sectorClassification?.candidatePackIds.length === 1
         ? input.sectorClassification.candidatePackIds[0] : undefined;
-      return suggestion ? { ...emptyField(definition), value: suggestion, evidence: ["Suggested from Brand context; confirm before Discovery"] } : emptyField(definition);
+      return suggestion ? { ...emptyField(definition), value: suggestion, evidence: ["Suggested from Brand context; confirm before finding ideas"] } : emptyField(definition);
     }
     const meta = activation.get(source.fieldKey);
     const evidence = source.sourceIds.map((sourceId) => sourceLabel(sources.get(sourceId))).filter(Boolean) as string[];
@@ -157,7 +157,7 @@ export function projectRuntimeLearnings(input?: BrandBrainRuntimeData): BrandLea
     title: learning.statement,
     detail: learning.interpretation,
     evidence: `${Math.round(learning.confidence * 100)}% confidence · accepted ${formatTimestamp(learning.decidedAt)}`,
-    effect: "Used as guidance for future discovery and recommendations",
+    effect: "Used as guidance for future idea search and recommendations",
   }));
 }
 

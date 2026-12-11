@@ -18,10 +18,10 @@ import {
   MousePointerClick,
   PlaySquare,
   RefreshCw,
-  Sparkles,
+  Check,
+  Lightbulb,
   Target,
   Users,
-  WandSparkles,
 } from "lucide-react";
 import { contentPreviewHref, type ContentItem } from "../../lib/content";
 import type { PublishingActivityItem } from "../../lib/publishing-activity";
@@ -104,10 +104,10 @@ export function InsightsClient({
 
   return <>
     <header className="insights-page-header">
-      <div><h1>Insights</h1><p>Understand what is working and what to create next.</p></div>
+      <div><h1>Insights</h1><p>What is working, and what to create next</p></div>
       {createHref
-        ? <Link href={createHref}><WandSparkles aria-hidden="true"/>Create from insight</Link>
-        : <span className="insights-preview-action" aria-disabled="true"><WandSparkles aria-hidden="true"/>{sample ? "Preview only" : "No matching insight"}</span>}
+        ? <Link href={createHref}><Lightbulb aria-hidden="true"/>Create from insight</Link>
+        : <span className="insights-preview-action" aria-disabled="true"><Lightbulb aria-hidden="true"/>{sample ? "Preview only" : "No matching insight"}</span>}
     </header>
 
     {activity.length ? <details className="kairo-data-mode-notice" aria-label="Publishing activity">
@@ -271,14 +271,14 @@ function FocusedView({
 
 function SampleLearningCard() {
   return <article className="insights-learned">
-    <header><h2><Sparkles aria-hidden="true"/>Kairo learned</h2><span>SAMPLE PATTERN</span></header>
+    <header><h2><Lightbulb aria-hidden="true"/>Kairo learned</h2><span>SAMPLE PATTERN</span></header>
     <div className="insights-learned-image"><img src="/malta-harbour.webp" alt="Maltese coast and harbour"/><span>SAMPLE PATTERN</span></div>
     <section>
       <h3>Practical Malta guides earn more saves and site visits.</h3>
       <p>Your audience responds when local advice solves a specific travel problem. This is sample copy showing how an accepted learning can appear.</p>
       <div><span><strong>+42%</strong><small>Saves</small></span><span><strong>+31%</strong><small>Site visits</small></span></div>
     </section>
-    <span className="insights-preview-action" aria-disabled="true"><WandSparkles aria-hidden="true"/>Sample only</span>
+    <span className="insights-preview-action" aria-disabled="true"><Lightbulb aria-hidden="true"/>Sample only</span>
   </article>;
 }
 
@@ -287,7 +287,7 @@ function LiveEvidenceCard({ liveView, items }: { liveView?: LiveInsightsView; it
   const item = top ? items.find((entry) => entry.id === top.assetId && entry.versionId === top.versionId && Boolean(top.versionId)) : undefined;
   const channel = liveView?.channels[0];
   return <article className="insights-learned">
-    <header><h2><Sparkles aria-hidden="true"/>Current evidence</h2><span>LIVE METRICS</span></header>
+    <header><h2><Check aria-hidden="true"/>Current evidence</h2><span>LIVE METRICS</span></header>
     <div className="insights-learned-image"><img src={item?.image ?? "/kairo-media-placeholder.svg"} alt=""/><span>LIVE EVIDENCE</span></div>
     <section>
       <h3>{item ? `${item.title} is the strongest measured content in this view.` : "Live performance evidence is available."}</h3>
@@ -374,7 +374,7 @@ function ChannelContribution({ sample, liveView }: { sample: boolean; liveView?:
         <b>{value}%</b>
       </section>;
     }) : <p className="insights-live-empty">No channel-level metric evidence is available for this filter.</p>}</div>
-    <p><Sparkles aria-hidden="true"/>{sample
+    <p><Check aria-hidden="true"/>{sample
       ? "Sample insight: Instagram is shown as the strongest example channel."
       : channels[0]
         ? `${channels[0].label} currently has the largest measured share in this filter.`

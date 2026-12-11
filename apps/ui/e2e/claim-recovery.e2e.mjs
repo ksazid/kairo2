@@ -29,6 +29,7 @@ test("stale claim shows its source, then a replacement requires an independent r
   const requestSent = page.waitForRequest(r => r.url().endsWith("/api/content/action") && r.postDataJSON()?.action === "review");
   await readiness.click();
   expect((await requestSent).postDataJSON().expectedVersion).toBe(2);
+  await page.getByText(/Suggestions \(\d+\) — optional/).click();
   await expect(page.getByText("Suggestion:", { exact: true })).toBeVisible();
   await expect(approve).toBeEnabled();
   await approve.click();

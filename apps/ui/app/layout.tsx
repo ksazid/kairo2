@@ -5,8 +5,9 @@ import "./shell-fixes.css";
 import "./concept-mockup.css";
 
 export const metadata: Metadata = {
-  title: "Kairo — New UI",
-  description: "Kairo content intelligence workspace",
+  title: "Kairo",
+  description: "Create, approve and publish social content you can trust",
+  icons: { icon: "/kairo-logo.svg" },
 };
 
 export default function Layout({ children }: { children: ReactNode }) {

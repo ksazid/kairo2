@@ -59,10 +59,10 @@ export async function readBrandDiscoveryActivation(authenticated: boolean, brand
 
 export async function getBrandBrainActivation(brandId: string): Promise<BrandBrainRuntimeData> {
   const token = await accessToken();
-  if (!token) throw new Error("Sign in to refresh Brand Brain.");
+  if (!token) throw new Error("Sign in to refresh Brand voice & facts.");
   return bodyOrError<BrandBrainRuntimeData>(
     await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/brain/activation`),
-    "Kairo could not refresh Brand Brain.",
+    "Kairo could not refresh Brand voice & facts.",
   );
 }
 
@@ -74,14 +74,14 @@ export async function saveBrandBrainField(input: {
   expectedVersion?: number;
 }): Promise<BrandBrainRuntimeData> {
   const token = await accessToken();
-  if (!token) throw new Error("Sign in to edit Brand Brain.");
+  if (!token) throw new Error("Sign in to edit Brand voice & facts.");
   const brand = encodeURIComponent(input.brandId);
   const field = encodeURIComponent(input.fieldKey);
   await bodyOrError(await api(token, `/api/v1/brands/${brand}/brain/${field}`, {
     method: "PUT",
     body: JSON.stringify({ section: input.section, value: input.value, ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}) }),
-  }), "Kairo could not save this Brand Brain field.");
-  return bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand Brain.");
+  }), "Kairo could not save this brand detail.");
+  return bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand voice & facts.");
 }
 
 export interface SourceAnalysisResult {
@@ -104,7 +104,7 @@ async function analyzeSavedSource(
     // Saving a source and being able to inspect it are separate outcomes.
   }
   try {
-    const runtime = await bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand Brain.");
+    const runtime = await bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand voice & facts.");
     return { runtime, analysis };
   } catch {
     return { analysis };
@@ -135,7 +135,7 @@ export async function setBrandBrainSourceStatus(input: { brandId: string; source
   const source = encodeURIComponent(input.sourceId);
   const action = input.status === "active" ? "enable" : "disable";
   await bodyOrError(await api(token, `/api/v1/brands/${brand}/sources/${source}/${action}`, { method: "POST" }), "Kairo could not update this source.");
-  return bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand Brain.");
+  return bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand voice & facts.");
 }
 
 export async function saveBrandDiscoveryTopic(input: {
@@ -147,12 +147,12 @@ export async function saveBrandDiscoveryTopic(input: {
   entities: string[];
 }): Promise<BrandBrainRuntimeData> {
   const token = await accessToken();
-  if (!token) throw new Error("Sign in to edit Discovery Intelligence.");
+  if (!token) throw new Error("Sign in to edit Idea search.");
   const brand = encodeURIComponent(input.brandId);
   const topic = encodeURIComponent(input.topicId);
   await bodyOrError(await api(token, `/api/v1/brands/${brand}/discovery-plan/topics/${topic}`, {
     method: "PATCH",
     body: JSON.stringify({ expectedRevision: input.expectedRevision, name: input.name, audience: input.audience, entities: input.entities }),
-  }), "Kairo could not save this Discovery topic.");
-  return bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Discovery Intelligence.");
+  }), "Kairo could not save this search topic.");
+  return bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Idea search.");
 }

@@ -49,6 +49,8 @@ export type HomeData = {
   brandName: string;
   opportunities: HomeOpportunity[];
   continueItems: ContinueItem[];
+  /** Set when part of Home failed to load; the UI must say so instead of showing empty states. */
+  loadError?: string;
   learning?: { statement: string; interpretation?: string };
 };
 
@@ -139,6 +141,8 @@ export type ContentData = HomeData & {
   publishingActivityAvailable?: boolean;
   channelAccounts: ChannelAccountView[];
   mediaPreviews: Record<string, string>;
+  /** Parts that failed to load (e.g. "your content", "publishing status"); empty means complete. */
+  loadErrors?: string[];
 };
 
 export type SimpleCreation = {
@@ -224,12 +228,14 @@ export async function getHomeData(requestedBrandId?: string): Promise<HomeData> 
   const ideas = ideasResponse.ok ? await ideasResponse.json() as IdeaSummary[] : [];
   const learnings = learningsResponse.ok ? await learningsResponse.json() as Array<{ statement: string; interpretation?: string; status: string; createdAt: string }> : [];
   const learning = learnings.filter((item) => item.status === "accepted").sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const homeLoadFailed = !opportunitiesResponse.ok || !campaignsResponse.ok || !ideasResponse.ok;
   return {
     authenticated: true,
     brandId: brand.id,
     brandName: brand.name,
     opportunities,
     continueItems: buildContinueItems(brand.id, campaigns, ideas),
+    ...(homeLoadFailed ? { loadError: "Couldn't load everything on Home. Your content is safe — this is not an empty account." } : {}),
     ...(learning ? { learning: { statement: learning.statement, ...(learning.interpretation ? { interpretation: learning.interpretation } : {}) } } : {}),
   };
 }
@@ -364,17 +370,28 @@ export async function getContentData(requestedBrandId?: string, scope?: { campai
   const channelAccounts = accountsResponse.ok ? await accountsResponse.json() as ChannelAccountView[] : [];
   const mediaAssets = mediaResponse.ok ? await mediaResponse.json() as Array<{ id: string; previewUrl: string }> : [];
   const mediaPreviews = Object.fromEntries(mediaAssets.map((asset) => [asset.id, asset.previewUrl]));
+  const loadErrors: string[] = [];
+  if (!campaignsResponse.ok) loadErrors.push("your content");
+  if (!commandsResponse.ok) loadErrors.push("publishing status");
+  if (!accountsResponse.ok) loadErrors.push("connected accounts");
+  if (!mediaResponse.ok) loadErrors.push("media previews");
+  let detailFailed = false;
   const details = scope ? (campaignPayload && !Array.isArray(campaignPayload) ? [campaignPayload] : []) :
     await Promise.all((Array.isArray(campaignPayload) ? campaignPayload : []).map(async (campaign) => {
       const response = await api(token, `/api/v1/brands/${brand}/campaigns/${encodeURIComponent(campaign.id)}`);
+      if (!response.ok) detailFailed = true;
       return response.ok ? await response.json() as CampaignDetailView : { campaign, assets: [] };
     }));
+  if (detailFailed && !loadErrors.includes("your content")) loadErrors.push("your content");
   const assets = details.flatMap((detail) => detail.assets.map((entry) => entry.asset)).filter((asset) => !scope || asset.id === scope.assetId);
+  let reviewFailed = false;
   const reviews = Object.fromEntries(await Promise.all(assets.map(async (asset) => {
     const response = await api(token, `/api/v1/brands/${brand}/assets/${encodeURIComponent(asset.id)}/review-status`);
+    if (!response.ok) reviewFailed = true;
     return [asset.id, response.ok ? await response.json() as ContentReviewStatusView : null] as const;
   })));
-  return { ...identity, details, reviews, commands, channelAccounts, mediaPreviews, publishingActivityAvailable: campaignsResponse.ok && commandsResponse.ok };
+  if (reviewFailed) loadErrors.push("review status");
+  return { ...identity, details, reviews, commands, channelAccounts, mediaPreviews, publishingActivityAvailable: campaignsResponse.ok && commandsResponse.ok, ...(loadErrors.length ? { loadErrors } : {}) };
 }
 
 export async function generateContentImage(brandId: string, campaignId: string, assetId: string, expectedVersion: number) {
@@ -504,11 +521,11 @@ export async function startHomeCreation(input: {
   let ideaId: string | undefined;
   if (input.opportunityId) {
     const opportunity = encodeURIComponent(input.opportunityId);
-    const opportunities = await bodyOrError<Array<{ id: string; status: string }>>(await api(token, `/api/v1/brands/${brand}/opportunities`), "Unable to load this opportunity.");
+    const opportunities = await bodyOrError<Array<{ id: string; status: string }>>(await api(token, `/api/v1/brands/${brand}/opportunities`), "Unable to load this idea.");
     if (opportunities.find((item) => item.id === input.opportunityId)?.status !== "developing") {
-      await bodyOrError(await api(token, `/api/v1/brands/${brand}/opportunities/${opportunity}/develop`, { method: "POST" }), "Unable to prepare this opportunity.");
+      await bodyOrError(await api(token, `/api/v1/brands/${brand}/opportunities/${opportunity}/develop`, { method: "POST" }), "Unable to prepare this idea.");
     }
-    const development = await bodyOrError<{ ideaId: string }>(await api(token, `/api/v1/brands/${brand}/opportunities/${opportunity}/development`, { method: "POST" }), "Unable to develop this opportunity.");
+    const development = await bodyOrError<{ ideaId: string }>(await api(token, `/api/v1/brands/${brand}/opportunities/${opportunity}/development`, { method: "POST" }), "Unable to develop this idea.");
     ideaId = development.ideaId;
   }
   const body = {
@@ -564,10 +581,10 @@ export async function recordOpportunityFeedback(
 
 export async function actOnHomeOpportunity(brandId: string, opportunityId: string, action: "save" | "ignore"): Promise<HomeOpportunity> {
   const token = await accessToken();
-  if (!token) throw new Error("Sign in to update this opportunity.");
+  if (!token) throw new Error("Sign in to update this idea.");
   const opportunity = await bodyOrError<HomeOpportunity>(
     await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/opportunities/${encodeURIComponent(opportunityId)}/${action}`, { method: "POST" }),
-    action === "save" ? "Kairo could not save this opportunity." : "Kairo could not dismiss this opportunity.",
+    action === "save" ? "Kairo could not save this idea." : "Kairo could not dismiss this idea.",
   );
   const feedbackAction = action === "save" ? "saved" : "dismissed";
   await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/opportunities/${encodeURIComponent(opportunityId)}/feedback/${feedbackAction}`, {
@@ -579,18 +596,18 @@ export async function actOnHomeOpportunity(brandId: string, opportunityId: strin
 
 export async function runManualHunter(brandId: string): Promise<ManualHunterRun> {
   const token = await accessToken();
-  if (!token) throw new Error("Sign in to refresh discovery.");
+  if (!token) throw new Error("Sign in to find new ideas.");
   return bodyOrError<ManualHunterRun>(
     await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/recommendations`, { method: "POST" }),
-    "Kairo could not refresh discovery.",
+    "Kairo could not find new ideas.",
   );
 }
 
 export async function getHomeOpportunities(brandId: string): Promise<HomeOpportunity[]> {
   const token = await accessToken();
-  if (!token) throw new Error("Sign in to load discovery.");
+  if (!token) throw new Error("Sign in to load ideas.");
   return bodyOrError<HomeOpportunity[]>(
     await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/opportunities`),
-    "Kairo could not load discovery.",
+    "Kairo could not load ideas.",
   );
 }

@@ -45,6 +45,8 @@ test("Hunter opportunity can become reviewed, approved, and scheduled content", 
   const schedule = page.getByRole("button", { name: "Schedule" });
   await expect(schedule).toBeEnabled({ timeout: 8_000 });
   await schedule.click();
+  await expect(page.getByRole("region", { name: "Confirm schedule" })).toContainText("Schedule this post to");
+  await page.getByRole("button", { name: "Confirm schedule", exact: true }).click();
 
   await expect(page.getByRole("button", { name: "Scheduled" })).toBeVisible();
   await expect(page.getByText("Kairo has accepted the publishing request. It is not live yet.")).toBeVisible();
@@ -79,6 +81,8 @@ test("Content Preview schedules in the same explicitly selected zone as Calendar
   const posted = page.waitForResponse(response => response.url().endsWith("/api/content/action") &&
     response.request().postDataJSON()?.action === "schedule");
   await page.getByRole("button", { name: "Schedule", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Confirm schedule" })).toContainText("2099-12-10 00:20 (Europe/Malta)");
+  await page.getByRole("button", { name: "Confirm schedule", exact: true }).click();
   const response = await posted;
   expect(response.ok()).toBe(true);
   expect(response.request().postDataJSON()).toMatchObject({ scheduledFor: "2099-12-09T23:20:00.000Z" });
@@ -91,6 +95,7 @@ for (const original of ["scheduled", "cancelled"]) {
     const controls = page.getByRole("region", { name: "Approval actions" });
     await page.getByLabel("Publishing time", { exact: true }).fill("2099-12-10T18:00");
     await controls.getByRole("button", { name: "Schedule", exact: true }).click();
+    await page.getByRole("button", { name: "Confirm schedule", exact: true }).click();
     await expect(controls.getByRole("button", { name: "Scheduled", exact: true })).toBeVisible();
     if (original === "cancelled") {
       expect((await request.post(`${stubUrl}/__e2e/publish-state`, { data: { status: original } })).ok()).toBe(true);

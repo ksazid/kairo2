@@ -33,9 +33,9 @@ export interface BrandDnaUiSection {
 }
 
 export interface BrandDnaUiViewModel {
-  title: "Brand Brain";
+  title: "Brand voice & facts";
   intelligence: {
-    label: "Brand Intelligence";
+    label: "brand details";
     status: "Strong" | "Developing" | "Needs enrichment";
     score: number | null;
     discoveredCount: number;
@@ -87,9 +87,9 @@ export function formatBrandDnaForUi(
   const sections = sectionOrder.map((sectionId) => buildSection(sectionId, byKey)).filter(Boolean) as BrandDnaUiSection[];
 
   return {
-    title: "Brand Brain",
+    title: "Brand voice & facts",
     intelligence: {
-      label: "Brand Intelligence",
+      label: "brand details",
       status: intelligenceStatus(readiness?.brandIntelligenceScore, discoveredCount, trackedCount),
       score: boundedScore(readiness?.brandIntelligenceScore),
       discoveredCount,
