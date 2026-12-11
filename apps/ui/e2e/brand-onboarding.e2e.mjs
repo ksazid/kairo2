@@ -26,11 +26,11 @@ test("a delayed submit creates one Brand and offers a safe return for a ready Br
   expect(state.creates).toBe(1);
   await page.reload();
   await expect(result(page)).toContainText("Studio North was added.");
-  await page.getByRole("tab", { name: "Sources", exact: true }).click();
-  await expect(page.getByRole("tabpanel", { name: "Sources", exact: true }).getByRole("link", { name: /example.com/ })).toHaveAttribute("href", publicUrl);
+  await page.getByRole("tab", { name: "Brand sources", exact: true }).click();
+  await expect(page.getByRole("tabpanel", { name: "Brand sources", exact: true }).getByRole("link", { name: /example.com/ })).toHaveAttribute("href", publicUrl);
   const writes = [];
   page.on("request", req => { if (req.method() === "POST") writes.push(req.url()); });
-  await result(page).getByRole("link", { name: "Find ideas", exact: true }).click();
+  await result(page).getByRole("link", { name: "Go to Ideas", exact: true }).click();
   await expect(page).toHaveURL(/\/discover\?brand=brand-2$/);
   expect(writes).toEqual([]);
 });
@@ -51,8 +51,8 @@ for (const mode of ["partial", "partial-stored"]) {
     await (await fill(page)).click();
     await expect(result(page)).toContainText("Studio North was added.");
     await expect(result(page)).toContainText("could not finish analysing your link");
-    await result(page).getByRole("link", { name: "Review sources", exact: true }).click();
-    const sources = page.getByRole("tabpanel", { name: "Sources", exact: true });
+    await result(page).getByRole("link", { name: "Review brand sources", exact: true }).click();
+    const sources = page.getByRole("tabpanel", { name: "Brand sources", exact: true });
     const input = sources.getByLabel("Public website or profile URL");
     if (mode === "partial") {
       await expect(input).toHaveValue(publicUrl);
@@ -86,8 +86,8 @@ for (const [mode, action, outcome] of [
     await request.post(`${api}/__e2e/onboarding`, { data: { mode } });
     await (await fill(page)).click();
     await expect(result(page)).toContainText("could not finish analysing");
-    await result(page).getByRole("link", { name: "Review sources", exact: true }).click();
-    const sources = page.getByRole("tabpanel", { name: "Sources", exact: true });
+    await result(page).getByRole("link", { name: "Review brand sources", exact: true }).click();
+    const sources = page.getByRole("tabpanel", { name: "Brand sources", exact: true });
     const retry = sources.getByRole("button", { name: action, exact: true });
     if (action.startsWith("Refresh")) {
       const row = sources.getByRole("article", { name: "example.com" });
@@ -111,11 +111,11 @@ for (const [mode, action, outcome] of [
     if (outcome === "ready") {
       const writes = [];
       page.on("request", req => { if (req.method() === "POST") writes.push(req.url()); });
-      await result(page).getByRole("link", { name: "Find ideas", exact: true }).click();
+      await result(page).getByRole("link", { name: "Go to Ideas", exact: true }).click();
       await expect(page).toHaveURL(/\/discover\?brand=brand-2$/);
       expect(writes).toEqual([]);
     } else {
-      await expect(result(page).getByRole("link", { name: "Find ideas", exact: true })).toHaveCount(0);
+      await expect(result(page).getByRole("link", { name: "Go to Ideas", exact: true })).toHaveCount(0);
     }
   });
 }
@@ -134,13 +134,13 @@ for (const viewport of [{ width: 1360, height: 900 }, { width: 390, height: 844 
       await expect(result(page)).toContainText("Studio North was added.");
       await page.reload();
       await expect(result(page)).toContainText("Studio North was added.");
-      await page.getByRole("tab", { name: "Sources", exact: true }).click();
-      await expect(page.getByRole("tabpanel", { name: "Sources", exact: true }).getByRole("link", { name: /example.com/ })).toHaveAttribute("href", publicUrl);
+      await page.getByRole("tab", { name: "Brand sources", exact: true }).click();
+      await expect(page.getByRole("tabpanel", { name: "Brand sources", exact: true }).getByRole("link", { name: /example.com/ })).toHaveAttribute("href", publicUrl);
       expect((await (await request.get(`${api}/__e2e/onboarding`)).json()).creates).toBe(1);
     });
 
     await test.step("Find an idea for this Brand and make a private draft", async () => {
-      await result(page).getByRole("link", { name: "Find ideas", exact: true }).click();
+      await result(page).getByRole("link", { name: "Go to Ideas", exact: true }).click();
       await expect(page).toHaveURL(/\/discover\?brand=brand-2$/);
       await page.getByRole("button", { name: "Find new ideas" }).click();
       const idea = page.getByRole("row").filter({ hasText: topic });

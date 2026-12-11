@@ -14,7 +14,7 @@ test("genuine zero-result run explains filters, stays empty and persists after r
   await expect(latest).toContainText("2026-10-02 00:00 UTC");
   await expect(page.getByRole("heading", { name: "No new ideas found" })).toBeVisible();
   await expect(page.getByText(/Candidates did not meet the evidence or Brand-fit bar/).last()).toBeVisible();
-  await expect(page.getByRole("link", { name: "Review Brand sources and topics" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Review brand sources and search topics" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Find new ideas", exact: true }).first().click();
   await expect(page.getByText(/Search finished with no strong new ideas/)).toBeVisible();

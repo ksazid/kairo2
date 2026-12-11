@@ -42,8 +42,8 @@ export default async function BrandBrainPage({ searchParams }: { searchParams: S
           : readiness.canRun ? "You’re ready to look for ideas."
           : readiness.needsSector ? "Review the suggested sector before looking for ideas."
           : readiness.detail}</p></div>
-      {incomplete ? (params.section !== "sources" ? <Link href={sourcesHref}>Review sources</Link> : null)
-        : readiness.canRun ? <Link href={`/discover?brand=${setupBrand}`}>Find ideas</Link>
+      {incomplete ? (params.section !== "sources" ? <Link href={sourcesHref}>Review brand sources</Link> : null)
+        : readiness.canRun ? <Link href={`/discover?brand=${setupBrand}`}>Go to Ideas</Link>
         : readiness.action?.reload ? <Link href={`/brand?brand=${setupBrand}&setup=created`}>Try again</Link>
         : readiness.action ? <Link href={readiness.action.href}>{readiness.needsSector ? "Review one thing" : readiness.action.label}</Link> : null}
     </section> : null}

@@ -470,3 +470,39 @@ for (const width of [390, 360, 320, 1366]) {
     ], `ideas preview at ${width}px`);
   });
 }
+
+// Guided flow C: Brand facts → Ideas → Draft strip on both pages, renames,
+// single Find ideas landing on Ideas, Using strip and gap/next actions.
+for (const width of [390, 1366]) {
+  test(`guided flow strip and renames at ${width}px`, async ({ page, context, request }) => {
+    await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
+    await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+
+    await seed(request, "/brand?brand=brand-1");
+    await page.goto("/brand?brand=brand-1", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(500);
+    const brandStrip = page.getByRole("navigation", { name: "Guided flow" });
+    await expect(brandStrip.getByRole("link", { name: /Brand facts/ })).toHaveAttribute("aria-current", "step");
+    await expect(brandStrip.getByRole("link", { name: /Ideas/ })).toBeVisible();
+    await expect(brandStrip.getByRole("link", { name: /Draft/ })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Search topics" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Brand sources" })).toBeVisible();
+    await expect(page.getByLabel("Next actions")).toBeVisible();
+    const findIdeas = page.getByRole("button", { name: "Find ideas", exact: true });
+    await expect(findIdeas).toHaveCount(1);
+    await expect(findIdeas).toBeEnabled();
+    await findIdeas.click();
+    await expect(page).toHaveURL(/\/discover\?brand=brand-1$/);
+
+    await page.waitForTimeout(500);
+    const ideasStrip = page.getByRole("navigation", { name: "Guided flow" });
+    await expect(ideasStrip.getByRole("link", { name: /Ideas/ })).toHaveAttribute("aria-current", "step");
+    const using = page.getByLabel("Brand context in use");
+    await expect(using).toContainText("Using");
+    await expect(using.getByRole("link", { name: "Edit" })).toHaveAttribute("href", "/brand?brand=brand-1");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    expect(overflow, `guided flow overflow at ${width}px`).toBeLessThanOrEqual(0);
+    const stripBox = await ideasStrip.boundingBox();
+    expect(stripBox.x + stripBox.width).toBeLessThanOrEqual(width + 1);
+  });
+}

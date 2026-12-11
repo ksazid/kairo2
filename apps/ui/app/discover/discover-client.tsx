@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { DiscoveryReadinessNotice } from "../../components/discovery-readiness-notice";
+import { GapChecklist, GuidedFlowStrip, type BrandContextSummary } from "../../components/guided-flow";
 import type { DiscoveryReadiness } from "../../lib/discovery-readiness";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -62,6 +63,7 @@ export function DiscoverClient({
   readiness,
   readinessScore,
   initialSearch = "",
+  brandContext,
 }: {
   initialCards: DiscoverCard[];
   brandId?: string;
@@ -73,6 +75,7 @@ export function DiscoverClient({
   readiness: DiscoveryReadiness;
   readinessScore?: number;
   initialSearch?: string;
+  brandContext?: BrandContextSummary;
 }) {
   const router = useRouter();
   const [cards, setCards] = useState(initialCards);
@@ -189,12 +192,23 @@ export function DiscoverClient({
     }
   }
 
+  const usingParts = [
+    brandContext?.audience ? `Audience: ${brandContext.audience}` : null,
+    brandContext?.voice ? `Voice: ${brandContext.voice}` : null,
+    brandContext?.topics.length ? `Topics: ${brandContext.topics.slice(0, 3).join(", ")}${brandContext.topics.length > 3 ? ` +${brandContext.topics.length - 3} more` : ""}` : null,
+  ].filter(Boolean) as string[];
   return <>
+    <GuidedFlowStrip current={2} brandId={brandId}/>
     <header className="discover-page-header">
       <div><h1>Ideas</h1><p>Find your next post idea</p></div>
       <div className="discover-header-actions"><ListingViewToggle value={view} onChange={chooseView}/><button type="button" onClick={() => void refreshDiscovery()} disabled={!brandId || !readiness.canRun || pending === "refresh"} title={!readiness.canRun ? readiness.detail : undefined}><RefreshCw aria-hidden="true"/>{pending === "refresh" ? "Refreshing…" : "Find new ideas"}</button></div>
     </header>
 
+    <section className="discover-using" aria-label="Brand context in use">
+      <p><strong>Using</strong> {usingParts.length ? usingParts.join(" · ") : "your Brand facts — add audience, voice and topics to sharpen these ideas."}</p>
+      {brandId ? <Link href={`/brand?brand=${encodeURIComponent(brandId)}`}>Edit</Link> : null}
+    </section>
+    <GapChecklist gaps={brandContext?.gaps ?? []} brandId={brandId}/>
     <DiscoveryReadinessNotice readiness={readiness}/>
     <section className={`kairo-data-mode-notice is-${dataState.mode}`} role="status" aria-label="Ideas data mode">
       <div><strong>{dataState.label}</strong><p>{dataState.message}</p></div>
@@ -220,16 +234,16 @@ export function DiscoverClient({
     {run ? <div className="discover-run-status" role="status" aria-label="Latest search status">
       <strong>Latest search</strong>
       <span>{run.status === "running" ? "Running" : run.status === "failed" ? "Failed" : "Completed"}{completedLabel ? <> · <time dateTime={run.completedAt}>{completedLabel}</time></> : null}</span>
-      {run.status === "succeeded" ? <span>{run.evidenceCount} sources checked · {run.candidateCount} ideas considered · {run.opportunityCount} ideas saved</span> : null}
+      {run.status === "succeeded" ? <span>{run.evidenceCount} evidence checked · {run.candidateCount} ideas considered · {run.opportunityCount} ideas saved</span> : null}
       {run.status === "succeeded" && run.diagnostics ? <>
         <span>{run.diagnostics.fetchedCount} results found · {run.diagnostics.scoredCount} checked for fit · {run.diagnostics.qualityFilteredCount + run.diagnostics.rankingFilteredCount + run.diagnostics.recordFilteredCount} set aside</span>
         {Object.keys(run.diagnostics.qualityExclusions ?? {}).length ? <span>{Object.entries(run.diagnostics.qualityExclusions ?? {}).map(([key, count]) => `${hunterExclusionLabels[key as keyof typeof hunterExclusionLabels]}: ${count}`).join(" · ")}</span> : null}
       </> : run.status === "succeeded" ? <span>Detailed counts were not recorded for this run.</span> : null}
-      <span>Sources: {run.sourcesScanned?.length ? run.sourcesScanned.map(sourceLabel).join(", ") : "not recorded"}</span>
+      <span>Evidence: {run.sourcesScanned?.length ? run.sourcesScanned.map(sourceLabel).join(", ") : "not recorded"}</span>
       {run.degradedSources?.length ? <span>Unavailable: {run.degradedSources.map(sourceLabel).join(", ")}</span> : null}
       {runOutdated ? <span>This run used an earlier Brand voice & facts or search plan. Refresh to use your current settings.</span> : null}
       {run.status === "succeeded" && run.opportunityCount === 0 && cards.length > 0 ? <span>{explainHunterResult(run)} Older ideas below are still available.</span> : null}
-      {run.status === "succeeded" && run.opportunityCount === 0 && brandId ? <Link href={`/brand?brand=${encodeURIComponent(brandId)}`}>Review Brand sources and topics</Link> : null}
+      {run.status === "succeeded" && run.opportunityCount === 0 && brandId ? <Link href={`/brand?brand=${encodeURIComponent(brandId)}`}>Review brand sources and search topics</Link> : null}
     </div> : null}
 
     {visible.length ? view === "table" ? <DiscoverTable cards={pageWindow.items} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : <DiscoverGrid cards={pageWindow.items} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : cards.length === 0 ? <section className="discover-empty" aria-live="polite"><RefreshCw aria-hidden="true"/><h2>{emptyState.title}</h2><p>{emptyState.message}</p>{brandId ? <button type="button" onClick={() => void refreshDiscovery()} disabled={!readiness.canRun || pending === "refresh"}>{pending === "refresh" ? "Refreshing…" : "Find new ideas"}</button> : null}</section> : <section className="discover-empty" aria-live="polite"><Search aria-hidden="true"/><h2>No ideas match these filters</h2><p>Clear a filter or try a broader search. Kairo will not fill this page with weak matches.</p><button type="button" onClick={resetDiscovery}>Clear filters</button></section>}
