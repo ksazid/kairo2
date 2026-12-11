@@ -27,10 +27,14 @@ export function useUrlListState(defaults: ListUrlState, initialSearch = "") {
 
   const update = useCallback((patch: ListUrlState, mode: "push" | "replace" = "push") => {
     const next = { ...stateRef.current, ...patch };
+    // No-op writes must not touch history: Next syncs native history writes
+    // with the router, and a redundant write can race a refresh and restore
+    // stale server props over fresher client state.
+    if (Object.keys(next).every((key) => next[key] === stateRef.current[key])) return;
     stateRef.current = next;
     const url = `${window.location.pathname}${serializeListState(window.location.search, next, defaultsRef.current)}${window.location.hash}`;
-    if (mode === "push") window.history.pushState(null, "", url);
-    else window.history.replaceState(null, "", url);
+    if (mode === "push") window.history.pushState(window.history.state, "", url);
+    else window.history.replaceState(window.history.state, "", url);
     setState(next);
   }, []);
 
