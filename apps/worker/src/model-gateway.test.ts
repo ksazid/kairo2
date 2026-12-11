@@ -310,3 +310,21 @@ it("stops a timed-out model invocation without new provider attempts", async () 
   finally { clearTimeout(guard); }
   expect(fetchImpl).toHaveBeenCalledTimes(1);
 });
+
+it("uses per-role model overrides and falls back to the base model", async () => {
+  const models: string[] = [];
+  const fetchImpl = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+    models.push(JSON.parse(String(init?.body)).model);
+    return successResponse();
+  });
+  const gateway = new OpenAICompatibleModelGateway({
+    provider: "openai", baseUrl: "https://models.example.test/v1",
+    apiKey: "test-key", model: "base-model",
+    modelOverrides: { critic: "review-model", drafter: "draft-model" },
+    pricing, fetchImpl,
+  });
+  await gateway.generate({ ...request, role: "critic" });
+  await gateway.generate({ ...request, role: "drafter" });
+  await gateway.generate({ ...request, role: "hunter" });
+  expect(models).toEqual(["review-model", "draft-model", "base-model"]);
+});

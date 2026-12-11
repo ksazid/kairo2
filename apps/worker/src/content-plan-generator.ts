@@ -8,6 +8,7 @@ import type {
   ReelSceneRole,
   StructuredContentDevelopmentDto,
 } from "@kairo/contracts";
+import { marketingPromptGuidance } from "@kairo/domain/marketing-frameworks";
 
 export interface ContentPlanGeneratorInput {
   workspaceId: string;
@@ -70,7 +71,7 @@ const SLIDE_ROLES: CarouselSlideRole[] = ["hook", "attention", "interest", "desi
 const SCENE_ROLES: ReelSceneRole[] = ["hook", "problem", "insight", "evidence", "solution", "cta", "story-beat"];
 
 function instruction(type: ContentDevelopmentType): string {
-  return `Develop the supplied Idea and selected Angle into one production ${type} project. Use only supplied Claim IDs, keep every factual statement inside that lineage, preserve stable item IDs, and return only the requested structured project. Do not publish, approve, render, or request tools.`;
+  return `Develop the supplied Idea and selected Angle into one production ${type} project. Use only supplied Claim IDs, keep every factual statement inside that lineage, and cite on each ${type === "carousel" ? "slide" : "scene"} exactly the Claims that ${type === "carousel" ? "slide" : "scene"} relies on. Omit any number, specification or superlative no supplied Claim supports. Preserve stable item IDs, and return only the requested structured project. Do not publish, approve, render, or request tools. ${marketingPromptGuidance(type)}`;
 }
 
 function validateInput(input: ContentPlanGeneratorInput): void {

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { prepareAgentInvocation, type AgentRuntimePort } from "@kairo/agent-contracts";
 import type { Angle, ResearchDossier } from "@kairo/domain/research";
+import { strategyPromptGuidance } from "@kairo/domain/marketing-frameworks";
 
 export interface StrategistCandidate {
   title: string;
@@ -43,7 +44,7 @@ export class StrategistOrchestrator {
       approvedContextVersion: input.brandContextVersion,
       capabilities: [],
       task: {
-        instruction: "Generate exactly 2 distinct candidate Angles from validated Research. Cite only supplied Claim IDs. Do not draft final content or invent evidence, results, or first-person experience. Return exactly one JSON object with a candidates array containing exactly 2 entries. Every candidate must contain non-empty title, framing, audience, objective, hookDirection, expectedValue, recommendedFormat and recommendedChannel; effort must be low, medium or high; supportingClaimIds must be a non-empty array containing only Claim IDs supplied in context. Make the candidates meaningfully different from one another so a human can choose a direction.",
+        instruction: "Generate exactly 2 distinct candidate Angles from validated Research. Cite only supplied Claim IDs. Do not draft final content or invent evidence, results, or first-person experience. Return exactly one JSON object with a candidates array containing exactly 2 entries. Every candidate must contain non-empty title, framing, audience, objective, hookDirection, expectedValue, recommendedFormat and recommendedChannel; effort must be low, medium or high; supportingClaimIds must be a non-empty array containing only Claim IDs supplied in context. Make the candidates meaningfully different from one another so a human can choose a direction. " + strategyPromptGuidance(),
         context: {
           idea: input.idea,
           research: {

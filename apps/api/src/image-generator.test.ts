@@ -13,12 +13,25 @@ describe("OpenAIImageGenerator", () => {
     const bytes = jpegBytes();
     const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       expect(init?.method).toBe("POST");
-      expect(JSON.parse(String(init?.body))).toMatchObject({ model: "test-image-model", n: 1, size: "1024x1024", output_format: "jpeg" });
+      expect(JSON.parse(String(init?.body))).toMatchObject({ model: "test-image-model", n: 1, size: "1024x1536", quality: "medium", output_format: "jpeg" });
       return Response.json({ data: [{ b64_json: bytes.toString("base64") }] });
     });
     const generator = new OpenAIImageGenerator("test-key", "test-image-model", fetcher as typeof fetch);
     await expect(generator.generate("A calm coastal scene")).resolves.toMatchObject({ bytes, mimeType: "image/jpeg", model: "test-image-model" });
     expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it("supports configured size and quality, and rejects invalid env values without a provider", async () => {
+    const bytes = jpegBytes();
+    const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      expect(JSON.parse(String(init?.body))).toMatchObject({ size: "1024x1024", quality: "high" });
+      return Response.json({ data: [{ b64_json: bytes.toString("base64") }] });
+    });
+    const generator = new OpenAIImageGenerator("test-key", "test-image-model", fetcher as typeof fetch, { size: "1024x1024", quality: "high" });
+    await generator.generate("A calm coastal scene");
+    expect(imageGeneratorFromEnv({ OPENAI_API_KEY: "k", KAIRO_IMAGE_SIZE: "9999x9999" })).toBeUndefined();
+    expect(imageGeneratorFromEnv({ OPENAI_API_KEY: "k", KAIRO_IMAGE_QUALITY: "ultra" })).toBeUndefined();
+    expect(imageGeneratorFromEnv({ OPENAI_API_KEY: "k", KAIRO_IMAGE_SIZE: "1024x1536", KAIRO_IMAGE_QUALITY: "high" })).toBeInstanceOf(OpenAIImageGenerator);
   });
 
   it("rejects invalid provider output and stays disabled without a key", async () => {

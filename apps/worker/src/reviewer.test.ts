@@ -22,6 +22,7 @@ describe("VS-06 independent Critic and Judge", () => {
     expect(runtime.last?.task.instruction).toContain("not mandatory talking points");
     expect(runtime.last?.task.instruction).toContain("Flag any unsupported assertion that is present");
     expect(runtime.last?.task.instruction).toContain("do not infer brand identity");
+    expect(runtime.last?.task.instruction).toContain("advisory suggestions only");
     expect(result).toMatchObject({ passed: false, score: 72, provenance: { model: "review-1" } });
   });
 

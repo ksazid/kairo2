@@ -1,6 +1,13 @@
 import { automaticPublishingBlock, automaticPublishingMediaBlock, publishingTypeForFormat, readEditorialBriefFromPremise, type EditorialDraftScope } from "@kairo/contracts";
 import { editorialComplianceFindings, seatFitEvidenceFinding } from "./editorial-compliance";
 import { publicCopyFindings } from "./publishable-copy";
+import {
+  buildReviewEvidence,
+  deterministicContentFindings,
+  normalizeCriticResult,
+  type BrandEvidenceField,
+  type ReviewEvidence,
+} from "./content-quality";
 import { randomUUID } from "node:crypto";
 import { ConcurrencyConflictError, DomainValidationError, ResourceNotFoundError } from "./index";
 import type { CampaignRepository } from "./campaign-service";
@@ -56,6 +63,8 @@ export interface CriticEvaluationPort {
     editorial?: EditorialDraftScope;
     carousel?: ApprovedCarouselReviewCopy;
     presentation?: ReviewPresentation;
+    /** Confirmed brand voice/examples, objective and intended CTA. */
+    evidence?: ReviewEvidence;
   }): Promise<CriticResult>;
 }
 
@@ -66,6 +75,7 @@ export class ReviewService {
     private readonly reviews: ReviewRepository,
     private readonly critic: CriticEvaluationPort,
     private readonly now: () => Date = () => new Date(),
+    private readonly brandBrain?: (accountId: string, brandId: string) => Promise<BrandEvidenceField[]>,
   ) {}
 
   async review(
@@ -107,7 +117,32 @@ export class ReviewService {
       versionId: version.id,
       version: version.version,
     };
-    const truth = evaluateTruthGate({ ...scope, claimUses, prohibitedBrandLanguage: [] });
+    // Confirmed brand voice/examples/objective/CTA evidence for the critic.
+    // A brand-brain read failure degrades to "no voice evidence", which the
+    // deterministic post-filter treats as advisory rather than blocking.
+    const brandFields = this.brandBrain
+      ? await this.brandBrain(accountId, brandId).catch(() => [] as BrandEvidenceField[])
+      : [];
+    const evidence = buildReviewEvidence(brandFields, {
+      objective: detail.campaign.objective,
+      topic: entry.asset.topic,
+      audience: entry.asset.audience,
+      cta: entry.asset.cta,
+    });
+    const deterministic = deterministicContentFindings({
+      channel: entry.asset.channel,
+      format: entry.asset.format,
+      content: version.content,
+      evidence,
+      supportingClaimTexts: version.supportingClaimIds.flatMap((id) => {
+        const claim = claims.get(id);
+        return claim ? [claim.text] : [];
+      }),
+    });
+    const prohibitedDetected = deterministic
+      .filter((finding) => finding.code === "prohibited-brand-language")
+      .map((finding) => finding.message.replace(/^Remove the prohibited wording “|” and save a new version\.$/g, ""));
+    const truth = evaluateTruthGate({ ...scope, claimUses, prohibitedBrandLanguage: prohibitedDetected });
     const research = bundle?.research;
     if (research) truth.findings = explainClaimFindings(truth.findings, research);
     const editorial = bundle ? readEditorialBriefFromPremise(bundle.idea.premise) : undefined;
@@ -125,7 +160,9 @@ export class ReviewService {
       });
     }
     const pending = requestContentReview({ id: randomUUID(), ...scope, truth, requestedAt });
-    const copyFindings = [...publicCopyFindings(entry.asset.channel, version.content), ...editorialComplianceFindings(editorial, version.content)];
+    const copyFindings = [...publicCopyFindings(entry.asset.channel, version.content), ...editorialComplianceFindings(editorial, version.content),
+      ...deterministic.filter((finding) => finding.code !== "prohibited-brand-language" &&
+        !publicCopyFindings(entry.asset.channel, version.content).some((existing) => existing.code === finding.code))];
     const supportedFacts = version.supportingClaimIds.flatMap((id) => {
       const claim = claims.get(id);
       return claim?.classification === "fact" && claim.verificationState === "supported" && claim.freshness === "fresh" ? [claim.text] : [];
@@ -148,6 +185,20 @@ export class ReviewService {
       for (const finding of editorialComplianceFindings(editorial, slideText)) {
         if (!copyFindings.some(existing => existing.code === finding.code && existing.message === finding.message)) copyFindings.push(finding);
       }
+      // The CTA may live on the final slide rather than in the caption.
+      const slideFindings = deterministicContentFindings({
+        channel: "manual", format: "carousel", content: slideText,
+        evidence: { ...evidence, intendedCta: carousel.cta, ctaRequired: true },
+      }).filter((finding) => ["prohibited-brand-language", "missing-required-cta"].includes(finding.code));
+      for (const finding of slideFindings) {
+        if (finding.code === "missing-required-cta" &&
+          copyFindings.some((existing) => existing.code === "missing-required-cta")) continue;
+        if (!copyFindings.some(existing => existing.code === finding.code && existing.message === finding.message)) copyFindings.push(finding);
+      }
+      if (!slideFindings.some((finding) => finding.code === "missing-required-cta")) {
+        const captionCta = copyFindings.findIndex((finding) => finding.code === "missing-required-cta");
+        if (captionCta >= 0) copyFindings.splice(captionCta, 1);
+      }
     }
     const missingImage = entry.asset.channel === "instagram" && ["image", "post", "static"].includes(entry.asset.format.toLowerCase()) && !version.libraryAssetRefs?.some(ref => ref.kind === "image");
     if (missingImage) copyFindings.push({code:"missing-production-media",severity:"revision",message:"Add an approved image from the asset library before approving this Instagram post."});
@@ -161,12 +212,10 @@ export class ReviewService {
         (version.libraryAssetRefs ?? []).filter(ref => ref.kind === "image").map(ref => ref.mimeType));
       if (mediaBlock) copyFindings.push({code:"unsupported-publishing-media",severity:"revision",message:mediaBlock});
     }
-    if (copyFindings.length) return this.reviews.saveReview(accountId, completeContentReview({review: pending,critic:{passed:false,score:0,findings:copyFindings},revisionCycle:input.revisionCycle,completedAt:this.now().toISOString()}));
+    if (copyFindings.some((finding) => finding.severity === "revision")) return this.reviews.saveReview(accountId, completeContentReview({review: pending,critic:{passed:false,score:0,findings:copyFindings.filter((finding) => finding.severity === "revision")},revisionCycle:input.revisionCycle,completedAt:this.now().toISOString()}));
     const format = entry.asset.format.trim().toLowerCase();
     const audience = entry.asset.audience?.trim();
-    const presentation: ReviewPresentation | undefined = entry.asset.channel === "instagram" && ["image", "post", "static", "reel"].includes(format)
-      ? { channel: entry.asset.channel, format, ...(audience && audience !== "Not specified" ? { audience } : {}) }
-      : undefined;
+    const presentation: ReviewPresentation = { channel: entry.asset.channel, format, ...(audience && audience !== "Not specified" ? { audience } : {}) };
     const critic = await this.critic.evaluate({
       workspaceId: scope.workspaceId,
       brandId,
@@ -191,13 +240,25 @@ export class ReviewService {
         };
       }),
       brandContextVersion: input.brandContextVersion,
-      ...(presentation ? { presentation } : {}),
+      presentation,
+      evidence,
       ...(carousel ? { carousel } : {}),
       ...(editorial ? { editorial } : {}),
     });
+    const normalized = normalizeCriticResult(critic, {
+      evidence,
+      channel: entry.asset.channel,
+      format,
+      carousel: Boolean(carousel),
+    });
+    const merged = {
+      ...normalized,
+      findings: [...normalized.findings, ...copyFindings.filter(
+        (finding) => !normalized.findings.some((existing) => existing.code === finding.code))],
+    };
     return this.reviews.saveReview(
       accountId,
-      completeContentReview({ review: pending, critic, revisionCycle: input.revisionCycle, completedAt: this.now().toISOString() }),
+      completeContentReview({ review: pending, critic: merged, revisionCycle: input.revisionCycle, completedAt: this.now().toISOString() }),
     );
   }
 

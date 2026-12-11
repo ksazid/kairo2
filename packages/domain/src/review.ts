@@ -44,14 +44,13 @@ export function completeContentReview(input: { review: ContentReview; critic: Cr
   if (input.review.status !== "review") throw new DomainValidationError("Only content in Review can be completed");
   if (!Number.isInteger(input.revisionCycle) || input.revisionCycle < 0 || input.revisionCycle > 2) throw new DomainValidationError("Revision cycles must be between zero and two");
   if (!Number.isFinite(input.critic.score) || input.critic.score < 0 || input.critic.score > 100) throw new DomainValidationError("Critic score must be between zero and 100");
-  const findings = input.critic.findings.map((finding) => {
-    const normalized = { code: text(finding.code, "finding.code", 120), severity: enumValue(finding.severity, ["advisory", "revision"], "finding.severity"), message: text(finding.message, "finding.message", 2_000) };
-    // Brand-voice and call-to-action findings are suggestions, never blockers:
-    // the reviewer is not given brand-voice evidence or the intended CTA, so a
-    // consumer cannot act on them deterministically. Downgrade them here so no
-    // caller can re-block approval on them.
-    return isAdvisoryOnlyFinding(normalized) ? { ...normalized, severity: "advisory" as const } : normalized;
-  });
+  const findings = input.critic.findings.map((finding) => ({ code: text(finding.code, "finding.code", 120), severity: enumValue(finding.severity, ["advisory", "revision"], "finding.severity"), message: text(finding.message, "finding.message", 2_000) }));
+  // Advisory-only findings never block approval, whatever the model's own
+  // passed flag says; a revision finding always does. Brand-voice/CTA
+  // findings are downgraded upstream by normalizeCriticResult only when the
+  // evidence needed to act on them was not supplied, so a revision finding
+  // reaching here (including deterministic missing-required-cta) blocks.
+  // A critic failure with no findings at all still fails closed.
   const blocking = findings.some(finding => finding.severity === "revision");
   const critic = { passed: !blocking && (input.critic.passed || findings.length > 0), score: input.critic.score, findings };
   return { ...input.review, status: critic.passed ? "passed" : "revision-required", revisionCycle: input.revisionCycle, critic, completedAt: timestamp(input.completedAt, "completedAt") };
@@ -77,9 +76,3 @@ function text(value: unknown, field: string, max: number): string { if (typeof v
 function timestamp(value: unknown, field: string): string { const normalized = text(value, field, 80); if (Number.isNaN(Date.parse(normalized))) throw new DomainValidationError(`${field} must be a valid timestamp`); return normalized; }
 function positiveInteger(value: unknown, field: string): number { if (!Number.isInteger(value) || (value as number) < 1) throw new DomainValidationError(`${field} must be a positive integer`); return value as number; }
 function enumValue<const T extends string>(value: unknown, values: readonly T[], field: string): T { if (typeof value !== "string" || !values.includes(value as T)) throw new DomainValidationError(`${field} is not supported`); return value as T; }
-
-/** Findings that must never block approval: brand voice and call to action. */
-export function isAdvisoryOnlyFinding(finding: { code: string; message: string }): boolean {
-  const haystack = `${finding.code} ${finding.message}`.toLowerCase();
-  return /brand[- ]?(voice|fit|tone)|voice evidence|call[- ]to[- ]action|\bcta\b/.test(haystack);
-}

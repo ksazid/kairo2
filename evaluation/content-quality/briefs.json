@@ -1,0 +1,545 @@
+{
+  "version": 1,
+  "briefs": [
+    {
+      "id": "brief-01-post",
+      "format": "post",
+      "channel": "instagram",
+      "brand": {
+        "name": "dukeman",
+        "voice": "Warm, plain-spoken, rider-to-rider. Short sentences.",
+        "approvedExamples": [
+          "A ride note you'll actually use. Save this for your next ride."
+        ],
+        "prohibitedWording": [
+          "synergy",
+          "game-changer"
+        ]
+      },
+      "objective": "Drive saves",
+      "audience": "Weekend riders",
+      "topic": "Pre-ride tyre check",
+      "cta": "Save this checklist",
+      "claims": [
+        {
+          "id": "claim-1",
+          "text": "Check tyre pressure when the tyres are cold."
+        }
+      ],
+      "mustAvoid": [
+        "synergy",
+        "game-changer"
+      ]
+    },
+    {
+      "id": "brief-02-carousel",
+      "format": "carousel",
+      "channel": "instagram",
+      "brand": {
+        "name": "bakery",
+        "voice": "Friendly neighbourhood baker. Concrete and sensory.",
+        "approvedExamples": [
+          "Warm sourdough from 8am. Tell us your favourite loaf."
+        ],
+        "prohibitedWording": [
+          "artisanal synergy",
+          "best ever"
+        ]
+      },
+      "objective": "Drive saves and comments",
+      "audience": "Touring riders",
+      "topic": "Three route-planning mistakes",
+      "cta": "Save this and tell us your route",
+      "claims": [
+        {
+          "id": "claim-2",
+          "text": "Planning fuel stops in advance avoids detours."
+        }
+      ],
+      "mustAvoid": [
+        "artisanal synergy",
+        "best ever"
+      ]
+    },
+    {
+      "id": "brief-03-reel",
+      "format": "reel",
+      "channel": "instagram",
+      "brand": {
+        "name": "saas",
+        "voice": "Clear, evidence-led, no hype.",
+        "approvedExamples": [
+          "See the numbers before you decide. Try the checklist."
+        ],
+        "prohibitedWording": [
+          "revolutionary",
+          "guaranteed"
+        ]
+      },
+      "objective": "Drive follows",
+      "audience": "New riders",
+      "topic": "One-minute chain check",
+      "cta": "Follow for weekly checks",
+      "claims": [
+        {
+          "id": "claim-3",
+          "text": "A dry chain wears faster than a lubricated one."
+        }
+      ],
+      "mustAvoid": [
+        "revolutionary",
+        "guaranteed"
+      ]
+    },
+    {
+      "id": "brief-04-post",
+      "format": "post",
+      "channel": "linkedin",
+      "brand": {
+        "name": "dukeman",
+        "voice": "Warm, plain-spoken, rider-to-rider. Short sentences.",
+        "approvedExamples": [
+          "A ride note you'll actually use. Save this for your next ride."
+        ],
+        "prohibitedWording": [
+          "synergy",
+          "game-changer"
+        ]
+      },
+      "objective": "Drive enquiries",
+      "audience": "Operations managers",
+      "topic": "What our audit found",
+      "cta": "Message us for the summary",
+      "claims": [
+        {
+          "id": "claim-4",
+          "text": "The audit covered 12 sites over four weeks."
+        }
+      ],
+      "mustAvoid": [
+        "synergy",
+        "game-changer"
+      ]
+    },
+    {
+      "id": "brief-05-carousel",
+      "format": "carousel",
+      "channel": "instagram",
+      "brand": {
+        "name": "bakery",
+        "voice": "Friendly neighbourhood baker. Concrete and sensory.",
+        "approvedExamples": [
+          "Warm sourdough from 8am. Tell us your favourite loaf."
+        ],
+        "prohibitedWording": [
+          "artisanal synergy",
+          "best ever"
+        ]
+      },
+      "objective": "Drive saves",
+      "audience": "Home bakers",
+      "topic": "Sourdough starter care",
+      "cta": "Save this starter guide",
+      "claims": [
+        {
+          "id": "claim-5",
+          "text": "Feed a starter with equal weights of flour and water."
+        }
+      ],
+      "mustAvoid": [
+        "artisanal synergy",
+        "best ever"
+      ]
+    },
+    {
+      "id": "brief-06-reel",
+      "format": "reel",
+      "channel": "instagram",
+      "brand": {
+        "name": "saas",
+        "voice": "Clear, evidence-led, no hype.",
+        "approvedExamples": [
+          "See the numbers before you decide. Try the checklist."
+        ],
+        "prohibitedWording": [
+          "revolutionary",
+          "guaranteed"
+        ]
+      },
+      "objective": "Drive comments",
+      "audience": "Home bakers",
+      "topic": "Scoring a loaf",
+      "cta": "Comment with your score",
+      "claims": [
+        {
+          "id": "claim-6",
+          "text": "A shallow score opens more evenly than a deep cut."
+        }
+      ],
+      "mustAvoid": [
+        "revolutionary",
+        "guaranteed"
+      ]
+    },
+    {
+      "id": "brief-07-post",
+      "format": "post",
+      "channel": "instagram",
+      "brand": {
+        "name": "dukeman",
+        "voice": "Warm, plain-spoken, rider-to-rider. Short sentences.",
+        "approvedExamples": [
+          "A ride note you'll actually use. Save this for your next ride."
+        ],
+        "prohibitedWording": [
+          "synergy",
+          "game-changer"
+        ]
+      },
+      "objective": "Drive visits",
+      "audience": "Local customers",
+      "topic": "Saturday bake list",
+      "cta": "Visit us on Saturday",
+      "claims": [
+        {
+          "id": "claim-7",
+          "text": "Saturday bakes start at 8am."
+        }
+      ],
+      "mustAvoid": [
+        "synergy",
+        "game-changer"
+      ]
+    },
+    {
+      "id": "brief-08-carousel",
+      "format": "carousel",
+      "channel": "linkedin",
+      "brand": {
+        "name": "bakery",
+        "voice": "Friendly neighbourhood baker. Concrete and sensory.",
+        "approvedExamples": [
+          "Warm sourdough from 8am. Tell us your favourite loaf."
+        ],
+        "prohibitedWording": [
+          "artisanal synergy",
+          "best ever"
+        ]
+      },
+      "objective": "Drive downloads",
+      "audience": "Finance leads",
+      "topic": "Reducing report time",
+      "cta": "Download the template",
+      "claims": [
+        {
+          "id": "claim-8",
+          "text": "The template separates labour from parts."
+        }
+      ],
+      "mustAvoid": [
+        "artisanal synergy",
+        "best ever"
+      ]
+    },
+    {
+      "id": "brief-09-reel",
+      "format": "reel",
+      "channel": "instagram",
+      "brand": {
+        "name": "saas",
+        "voice": "Clear, evidence-led, no hype.",
+        "approvedExamples": [
+          "See the numbers before you decide. Try the checklist."
+        ],
+        "prohibitedWording": [
+          "revolutionary",
+          "guaranteed"
+        ]
+      },
+      "objective": "Drive sign ups",
+      "audience": "Founders",
+      "topic": "Dashboard in 30 seconds",
+      "cta": "Sign up for the trial",
+      "claims": [
+        {
+          "id": "claim-9",
+          "text": "The dashboard updates every hour."
+        }
+      ],
+      "mustAvoid": [
+        "revolutionary",
+        "guaranteed"
+      ]
+    },
+    {
+      "id": "brief-10-post",
+      "format": "post",
+      "channel": "instagram",
+      "brand": {
+        "name": "dukeman",
+        "voice": "Warm, plain-spoken, rider-to-rider. Short sentences.",
+        "approvedExamples": [
+          "A ride note you'll actually use. Save this for your next ride."
+        ],
+        "prohibitedWording": [
+          "synergy",
+          "game-changer"
+        ]
+      },
+      "objective": "Drive saves",
+      "audience": "Weekend riders",
+      "topic": "Pre-ride tyre check",
+      "cta": "Save this checklist",
+      "claims": [
+        {
+          "id": "claim-10",
+          "text": "Check tyre pressure when the tyres are cold."
+        }
+      ],
+      "mustAvoid": [
+        "synergy",
+        "game-changer"
+      ]
+    },
+    {
+      "id": "brief-11-carousel",
+      "format": "carousel",
+      "channel": "instagram",
+      "brand": {
+        "name": "bakery",
+        "voice": "Friendly neighbourhood baker. Concrete and sensory.",
+        "approvedExamples": [
+          "Warm sourdough from 8am. Tell us your favourite loaf."
+        ],
+        "prohibitedWording": [
+          "artisanal synergy",
+          "best ever"
+        ]
+      },
+      "objective": "Drive saves and comments",
+      "audience": "Touring riders",
+      "topic": "Three route-planning mistakes",
+      "cta": "Save this and tell us your route",
+      "claims": [
+        {
+          "id": "claim-11",
+          "text": "Planning fuel stops in advance avoids detours."
+        }
+      ],
+      "mustAvoid": [
+        "artisanal synergy",
+        "best ever"
+      ]
+    },
+    {
+      "id": "brief-12-reel",
+      "format": "reel",
+      "channel": "instagram",
+      "brand": {
+        "name": "saas",
+        "voice": "Clear, evidence-led, no hype.",
+        "approvedExamples": [
+          "See the numbers before you decide. Try the checklist."
+        ],
+        "prohibitedWording": [
+          "revolutionary",
+          "guaranteed"
+        ]
+      },
+      "objective": "Drive follows",
+      "audience": "New riders",
+      "topic": "One-minute chain check",
+      "cta": "Follow for weekly checks",
+      "claims": [
+        {
+          "id": "claim-12",
+          "text": "A dry chain wears faster than a lubricated one."
+        }
+      ],
+      "mustAvoid": [
+        "revolutionary",
+        "guaranteed"
+      ]
+    },
+    {
+      "id": "brief-13-post",
+      "format": "post",
+      "channel": "linkedin",
+      "brand": {
+        "name": "dukeman",
+        "voice": "Warm, plain-spoken, rider-to-rider. Short sentences.",
+        "approvedExamples": [
+          "A ride note you'll actually use. Save this for your next ride."
+        ],
+        "prohibitedWording": [
+          "synergy",
+          "game-changer"
+        ]
+      },
+      "objective": "Drive enquiries",
+      "audience": "Operations managers",
+      "topic": "What our audit found",
+      "cta": "Message us for the summary",
+      "claims": [
+        {
+          "id": "claim-13",
+          "text": "The audit covered 12 sites over four weeks."
+        }
+      ],
+      "mustAvoid": [
+        "synergy",
+        "game-changer"
+      ]
+    },
+    {
+      "id": "brief-14-carousel",
+      "format": "carousel",
+      "channel": "instagram",
+      "brand": {
+        "name": "bakery",
+        "voice": "Friendly neighbourhood baker. Concrete and sensory.",
+        "approvedExamples": [
+          "Warm sourdough from 8am. Tell us your favourite loaf."
+        ],
+        "prohibitedWording": [
+          "artisanal synergy",
+          "best ever"
+        ]
+      },
+      "objective": "Drive saves",
+      "audience": "Home bakers",
+      "topic": "Sourdough starter care",
+      "cta": "Save this starter guide",
+      "claims": [
+        {
+          "id": "claim-14",
+          "text": "Feed a starter with equal weights of flour and water."
+        }
+      ],
+      "mustAvoid": [
+        "artisanal synergy",
+        "best ever"
+      ]
+    },
+    {
+      "id": "brief-15-reel",
+      "format": "reel",
+      "channel": "instagram",
+      "brand": {
+        "name": "saas",
+        "voice": "Clear, evidence-led, no hype.",
+        "approvedExamples": [
+          "See the numbers before you decide. Try the checklist."
+        ],
+        "prohibitedWording": [
+          "revolutionary",
+          "guaranteed"
+        ]
+      },
+      "objective": "Drive comments",
+      "audience": "Home bakers",
+      "topic": "Scoring a loaf",
+      "cta": "Comment with your score",
+      "claims": [
+        {
+          "id": "claim-15",
+          "text": "A shallow score opens more evenly than a deep cut."
+        }
+      ],
+      "mustAvoid": [
+        "revolutionary",
+        "guaranteed"
+      ]
+    },
+    {
+      "id": "brief-16-post",
+      "format": "post",
+      "channel": "instagram",
+      "brand": {
+        "name": "dukeman",
+        "voice": "Warm, plain-spoken, rider-to-rider. Short sentences.",
+        "approvedExamples": [
+          "A ride note you'll actually use. Save this for your next ride."
+        ],
+        "prohibitedWording": [
+          "synergy",
+          "game-changer"
+        ]
+      },
+      "objective": "Drive visits",
+      "audience": "Local customers",
+      "topic": "Saturday bake list",
+      "cta": "Visit us on Saturday",
+      "claims": [
+        {
+          "id": "claim-16",
+          "text": "Saturday bakes start at 8am."
+        }
+      ],
+      "mustAvoid": [
+        "synergy",
+        "game-changer"
+      ]
+    },
+    {
+      "id": "brief-17-carousel",
+      "format": "carousel",
+      "channel": "linkedin",
+      "brand": {
+        "name": "bakery",
+        "voice": "Friendly neighbourhood baker. Concrete and sensory.",
+        "approvedExamples": [
+          "Warm sourdough from 8am. Tell us your favourite loaf."
+        ],
+        "prohibitedWording": [
+          "artisanal synergy",
+          "best ever"
+        ]
+      },
+      "objective": "Drive downloads",
+      "audience": "Finance leads",
+      "topic": "Reducing report time",
+      "cta": "Download the template",
+      "claims": [
+        {
+          "id": "claim-17",
+          "text": "The template separates labour from parts."
+        }
+      ],
+      "mustAvoid": [
+        "artisanal synergy",
+        "best ever"
+      ]
+    },
+    {
+      "id": "brief-18-reel",
+      "format": "reel",
+      "channel": "instagram",
+      "brand": {
+        "name": "saas",
+        "voice": "Clear, evidence-led, no hype.",
+        "approvedExamples": [
+          "See the numbers before you decide. Try the checklist."
+        ],
+        "prohibitedWording": [
+          "revolutionary",
+          "guaranteed"
+        ]
+      },
+      "objective": "Drive sign ups",
+      "audience": "Founders",
+      "topic": "Dashboard in 30 seconds",
+      "cta": "Sign up for the trial",
+      "claims": [
+        {
+          "id": "claim-18",
+          "text": "The dashboard updates every hour."
+        }
+      ],
+      "mustAvoid": [
+        "revolutionary",
+        "guaranteed"
+      ]
+    }
+  ]
+}
