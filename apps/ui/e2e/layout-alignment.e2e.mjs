@@ -49,7 +49,23 @@ for (const width of [1366, 834, 540, 390, 320]) {
             const rect = el.getBoundingClientRect();
             return { label: el.textContent?.trim(), left: Math.round(rect.left), right: Math.round(rect.right) };
           });
+        const excerpts = [...document.querySelectorAll(".content-fingerprint")]
+          .map((el) => {
+            const style = getComputedStyle(el);
+            const rect = el.getBoundingClientRect();
+            const card = el.closest(".content-table-row, .content-grid-card");
+            const cardRect = card?.getBoundingClientRect();
+            return {
+              display: style.display, overflow: style.overflow,
+              textOverflow: style.textOverflow, whiteSpace: style.whiteSpace,
+              rightGap: cardRect ? Math.round(cardRect.right - rect.right) : null,
+            };
+          });
+        const navLabelGaps = [...document.querySelectorAll(".sidebar nav > a > span, .sidebar nav > details > summary > span")]
+          .filter((el) => getComputedStyle(el).display !== "none" && el.getBoundingClientRect().height > 0)
+          .map((el) => ({ label: el.textContent?.trim(), bottomGap: Math.round(innerHeight - el.getBoundingClientRect().bottom) }));
         return {
+          excerpts, navLabelGaps,
           overflow: document.documentElement.scrollWidth - innerWidth,
           h1Delta: h1Left !== null && gutter !== null ? h1Left - gutter : null,
           cards,
@@ -63,7 +79,19 @@ for (const width of [1366, 834, 540, 390, 320]) {
         expect(card.right, `${route} at ${width}px card right`).toBeLessThanOrEqual(width);
         expect(card.scrollWidth, `${route} at ${width}px card content clipped`).toBeLessThanOrEqual(card.clientWidth + 1);
       }
+      for (const excerpt of measured.excerpts) {
+        expect(excerpt.display, `${route} at ${width}px excerpt block layout`).toBe("block");
+        expect(excerpt.overflow, `${route} at ${width}px excerpt overflow`).toBe("hidden");
+        expect(excerpt.textOverflow, `${route} at ${width}px excerpt ellipsis`).toBe("ellipsis");
+        expect(excerpt.whiteSpace, `${route} at ${width}px excerpt nowrap`).toBe("nowrap");
+        if (excerpt.rightGap !== null) {
+          expect(excerpt.rightGap, `${route} at ${width}px excerpt right padding inside card`).toBeGreaterThanOrEqual(8);
+        }
+      }
       if (width <= 620) {
+        for (const gap of measured.navLabelGaps) {
+          expect(gap.bottomGap, `${gap.label} nav label bottom padding at ${width}px`).toBeGreaterThanOrEqual(8);
+        }
         expect(measured.navItems.map((item) => item.label)).toEqual(["Home", "Ideas", "Content", "Calendar", "Insights", "More"]);
         for (const item of measured.navItems) {
           expect(item.left, `${item.label} nav left at ${width}px`).toBeGreaterThanOrEqual(0);
