@@ -104,6 +104,14 @@ function ContentIdentity({ item, role }: { item: ContentItem; role?: "cell" }) {
 
 function ContentMedia({ item }: { item: ContentItem }) {
   const [failed, setFailed] = useState(false);
+  const [framePainted, setFramePainted] = useState(false);
+  // A video that never paints a frame (stalled/expired URL) must not sit as
+  // a solid black card: fall back to the intentional pending state.
+  useEffect(() => {
+    if (item.mediaKind !== "video" || framePainted || failed) return;
+    const timer = window.setTimeout(() => setFailed(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, [failed, framePainted, item.mediaKind]);
   // Reel previews are video URLs: rendering them in <img> showed broken-image
   // alt text. Carousel rendered slides are not library refs, so those cards
   // (and any failed/expired preview URL) get an intentional fallback instead
@@ -113,7 +121,30 @@ function ContentMedia({ item }: { item: ContentItem }) {
     return <span className="content-media-fallback" role="img" aria-label={`Preview pending for ${item.title}`}><Icon aria-hidden="true"/><span>Preview pending</span></span>;
   }
   if (item.mediaKind === "video") {
-    return <video src={item.image} preload="metadata" muted playsInline aria-label={item.title} onError={() => setFailed(true)}/>;
+    // preload="metadata" alone paints the first frame, which is often black
+    // (fade-in/intro). Seek into the video on metadata (25%, at least 1s,
+    // at most 5s) so a representative frame paints, and overlay a play
+    // affordance so the card never reads as a
+    // blank black box even before the frame arrives. No autoplay.
+    return <span className="content-video-preview">
+      <video
+        src={item.image}
+        preload="metadata"
+        muted
+        playsInline
+        aria-label={item.title}
+        onLoadedMetadata={(event) => {
+          const video = event.currentTarget;
+          if (Number.isFinite(video.duration) && video.duration > 0.2) {
+            video.currentTime = Math.min(Math.max(video.duration * 0.25, 1), 5, video.duration - 0.05);
+          }
+        }}
+        onSeeked={() => setFramePainted(true)}
+        onLoadedData={(event) => { if (event.currentTarget.readyState >= 2 && event.currentTarget.currentTime > 0) setFramePainted(true); }}
+        onError={() => setFailed(true)}
+      />
+      <span className="content-video-play" aria-hidden="true"><Play/></span>
+    </span>;
   }
   return <img src={item.image} alt="" onError={() => setFailed(true)}/>;
 }

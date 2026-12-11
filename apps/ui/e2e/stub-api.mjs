@@ -1,6 +1,8 @@
 import http from "node:http";
 
 const PORT = Number(process.env.KAIRO_E2E_STUB_PORT ?? 4189);
+// 3s 270x480 VP9 WebM (Playwright Chromium has no H.264): 0.6s black, then orange.
+const PREVIEW_REEL_WEBM_BASE64 = "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAULEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggEnTbuMU6uEHFO7a1OsggT17AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjIuMTIuMTAyV0GNTGF2ZjYyLjEyLjEwMkSJiECncAAAAAAAFlSua8quAQAAAAAAAEHXgQFzxYg7v4JiOxq2vpyBACK1nIN1bmSIgQCGhVZfVlA5g4EBI+ODhAX14QDgkrCCAQ66ggHgmoECVbCEVbmBARJUw2dAgHNzoGPAgGfImkWjh0VOQ09ERVJEh41MYXZmNjIuMTIuMTAyc3PaY8CLY8WIO7+CYjsatr5nyKVFo4dFTkNPREVSRIeYTGF2YzYyLjI4LjEwMiBsaWJ2cHgtdnA5Z8ihRaOIRFVSQVRJT05Eh5MwMDowMDowMy4wMDAwMDAwMDAAH0O2dUNC54EAo7WBAACAgkmDQgAQ0B32ADgkHBiCAABwYfYwAo8AAGcJzuJ3HLwKWFbjZPv5YVuNk+/+UOR+AKObgQBkAIYAQJKcAFBAAAYmrCVpAABeKqFvoT6Ao5iBAMgAhgBAkpwAWAAAAyAAAF4qoW+hPoCjmIEBLACGAECSnABPYAADIAAAXiqhb6E+gKOYgQGQAIYAQJKcAE4gAAMgAABeKqFvoT6Ao5iBAfQAhgBAkpwATWAAAyAAAF4qoW+hPoCjq4ECWACGAECSnABMoAAHYQYh17QAAACopAAIMXIOzfHjKPfJhWGrlTd4lACjmIECvACGAECSnABMAAADIAAAXiqhb6E+gKOYgQMgAIYAQJKcAEsAAAMgAABeKqFvoT6Ao5iBA4QAhgBAkpwASeAAAyAAAF4qoW+hPoCjmIED6ACGAMCSnABFYAADIAAAXiqhb6E+gKOYgQRMAIYAQJKcAEjAAAMgAABeKqFvoT6Ao5iBBLAAhgBAkpwAR6AAAyAAAF4qoW+hPoCjmIEFFACGAECSnABHAAADIAAAXiqhb6E+gKOYgQV4AIYAQJKcAEZgAAMgAABeKqFvoT6Ao5iBBdwAhgBAkpwARcAAAyAAAF4qoW+hPoCjmIEGQACGAECSnABFQAADIAAAXiqhb6E+gKOYgQakAIYAQJKcAETgAAMgAABeKqFvoT6Ao5iBBwgAhgBAkpwARGAAAyAAAF4qoW+hPoCjmIEHbACGAECSnABEAAADIAAAXiqhb6E+gKOYgQfQAIYAwJKcAEIAAAMgAABeKqFvoT6Ao5iBCDQAhgBAkpwAQ6AAAyAAAF4qoW+hPoCjmIEImACGAECSnABDQAADIAAAXiqhb6E+gKOYgQj8AIYAQJKcAEMAAAMgAABeKqFvoT6Ao5iBCWAAhgBAkpwAQsAAAyAAAF4qoW+hPoCjmIEJxACGAECSnABCgAADIAAAXiqhb6E+gKOYgQooAIYAQJKcAEJAAAMgAABeKqFvoT6Ao5iBCowAhgBAkpwAQgAAAyAAAF4qoW+hPoCjmIEK8ACGAECSnABB4AADIAAAXiqhb6E+gKOYgQtUAIYAQJKcAEHAAAMgAABeKqFvoT6AHFO7a5G7j7OBALeK94EB8YIBrfCBAw==";
 const workspace = { id: "ws-1", name: "Kairo E2E", role: "owner" };
 const brands = [{ id: "brand-1", name: "Acme" }];
 
@@ -251,7 +253,7 @@ function contentFixtureAssets() {
   ];
   return topics.map(([id, format, topic]) => ({
     asset: { ...asset, id, format, topic, currentVersion: 12, createdAt: "2026-12-10T10:00:00Z" },
-    versions: [{ ...version, id: `${id}-v12`, assetId: id, version: 12, content: "A longer caption first line that should ellipsise cleanly inside the card without pushing anything off-screen. Save this for your next ride.", libraryAssetRefs: format === "reel" ? [{ kind: "video", previewRef: "/preview-reel.mp4" }] : format === "carousel" ? [] : version.libraryAssetRefs }],
+    versions: [{ ...version, id: `${id}-v12`, assetId: id, version: 12, content: "A longer caption first line that should ellipsise cleanly inside the card without pushing anything off-screen. Save this for your next ride.", libraryAssetRefs: format === "reel" ? [{ kind: "video", previewRef: `http://127.0.0.1:${PORT}/preview-reel.webm` }] : format === "carousel" ? [] : version.libraryAssetRefs }],
   }));
 }
 
@@ -424,6 +426,21 @@ const server = http.createServer(async (req, res) => {
     if (input.retry !== true) return send(res, 400, {});
     weeklyRetryCount++;
     return send(res, 200, { state: "preparing-caption" });
+  }
+
+  // Real (tiny) fixture Reel: black intro then colour, so E2E can prove the
+  // card seeks past the black first frame instead of painting a black box.
+  if (path === "/preview-reel.webm" && req.method === "GET") {
+    const data = Buffer.from(PREVIEW_REEL_WEBM_BASE64, "base64");
+    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
+    const headers = { "content-type": "video/webm", "accept-ranges": "bytes", "access-control-allow-origin": "*", "cache-control": "no-store" };
+    if (range) {
+      const start = Number(range[1]); const end = range[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1;
+      res.writeHead(206, { ...headers, "content-range": `bytes ${start}-${end}/${data.length}`, "content-length": end - start + 1 });
+      return res.end(data.subarray(start, end + 1));
+    }
+    res.writeHead(200, { ...headers, "content-length": data.length });
+    return res.end(data);
   }
   if (path === "/health") return send(res, 200, { ok: true });
   if (path === "/__e2e/reset" && req.method === "POST") {
