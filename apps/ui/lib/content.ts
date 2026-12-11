@@ -53,6 +53,8 @@ export type ContentItem = {
   versionId?: string;
   rawChannel: "linkedin" | "instagram" | "facebook" | "manual";
   rawContent: string;
+  /** Author-written image description, saved with the version. Advisory only. */
+  altText?: string;
   publishCommand?: PublishCommandView;
   /** Destination account display name, when an approval names one. */
   destinationAccount?: string;
@@ -139,6 +141,7 @@ export function toContentItems(details: CampaignDetailView[], reviews: Record<st
       ...(current ? { versionId: current.id } : {}),
       rawChannel: asset.channel,
       rawContent: current?.content ?? "",
+      ...(altTextFrom(current?.content ?? "") ? { altText: altTextFrom(current?.content ?? "") } : {}),
       ...(command ? { publishCommand: command } : {}),
       ...destinationAccountFor(review, current?.id, channelAccounts),
     } satisfies ContentItem;
@@ -168,6 +171,45 @@ function destinationAccountFor(review: ContentReviewStatusView | null | undefine
 
 export function captionNeedsSave(rawContent: string, caption: string): boolean {
   return caption.replace(/\r\n?/g, "\n").trim() !== captionFrom(rawContent);
+}
+
+export const ALT_TEXT_LIMIT = 1_000;
+
+/** Alt text lives beside the caption in the versioned content JSON. */
+export function altTextFrom(rawContent: string): string {
+  try {
+    const parsed = JSON.parse(rawContent) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const value = (parsed as Record<string, unknown>).altText;
+      if (typeof value === "string") return value.trim();
+    }
+  } catch {}
+  return "";
+}
+
+export function altTextNeedsSave(rawContent: string, altText: string): boolean {
+  return altText.replace(/\r\n?/g, "\n").trim() !== altTextFrom(rawContent);
+}
+
+/**
+ * Save caption + alt text as one version. Plain-text content stays plain
+ * when there is no alt text; with alt text it becomes the established
+ * {caption, altText} JSON shape publishers already read the caption from.
+ */
+export function contentWithCaptionAndAlt(rawContent: string, caption: string, altText: string): string {
+  const cleanAlt = altText.replace(/\r\n?/g, "\n").trim();
+  if (cleanAlt.length > ALT_TEXT_LIMIT) throw new Error(`Alt text must be ${ALT_TEXT_LIMIT} characters or fewer.`);
+  const withCaption = contentWithCaption(rawContent, caption);
+  try {
+    const parsed = JSON.parse(withCaption) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const record = { ...(parsed as Record<string, unknown>) };
+      if (cleanAlt) record.altText = cleanAlt;
+      else delete record.altText;
+      return JSON.stringify(record);
+    }
+  } catch {}
+  return cleanAlt ? JSON.stringify({ caption: withCaption, altText: cleanAlt }) : withCaption;
 }
 
 export function contentWithCaption(rawContent: string, caption: string): string {

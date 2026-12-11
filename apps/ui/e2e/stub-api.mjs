@@ -71,6 +71,7 @@ let secondCalendarCampaign = false;
 let editorialEvidenceRequested = false;
 let mediaDraft = false;
 let contentItemsFixture = false;
+let contentManyFixture = false;
 let staleClaimDraft = false;
 let uploadComplete = false;
 let uploadReceived = false;
@@ -166,6 +167,7 @@ function resetState() {
   editorialEvidenceRequested = false;
   mediaDraft = false;
   contentItemsFixture = false;
+  contentManyFixture = false;
   staleClaimDraft = false;
   uploadComplete = false;
   uploadReceived = false;
@@ -259,6 +261,12 @@ function contentFixtureAssets() {
     ["asset-reel-landscape", "reel", "Duke 390 rider tip: smooth inputs, steady ride on a landscape clip", "/preview-reel-landscape.webm"],
     ["asset-reel-square", "reel", "Duke 390 rider tip: plan your stops on a square clip", "/preview-reel-square.webm"],
   ];
+  if (contentManyFixture) {
+    for (let index = 1; index <= 24; index += 1) {
+      topics.push([`asset-many-${index}`, index % 3 === 0 ? "reel" : index % 3 === 1 ? "image" : "carousel",
+        `Rider note ${index}: a deliberately long title about steady throttle control on unfamiliar roads`]);
+    }
+  }
   return topics.map(([id, format, topic, previewPath]) => ({
     asset: { ...asset, id, format, topic, currentVersion: 12, createdAt: "2026-12-10T10:00:00Z" },
     versions: [{ ...version, id: `${id}-v12`, assetId: id, version: 12, content: "A longer caption first line that should ellipsise cleanly inside the card without pushing anything off-screen. Save this for your next ride.", libraryAssetRefs: format === "reel" ? [{ kind: "video", previewRef: `http://127.0.0.1:${PORT}${previewPath ?? "/preview-reel.webm"}` }] : format === "carousel" ? [] : version.libraryAssetRefs }],
@@ -477,6 +485,12 @@ const server = http.createServer(async (req, res) => {
   if (path === "/__e2e/content-items" && req.method === "POST") {
     creationStarted = true;
     contentItemsFixture = true;
+    return send(res, 200, { ok: true });
+  }
+  if (path === "/__e2e/content-many" && req.method === "POST") {
+    creationStarted = true;
+    contentItemsFixture = true;
+    contentManyFixture = true;
     return send(res, 200, { ok: true });
   }
   if (path === "/__e2e/content-unavailable" && req.method === "POST") {
@@ -1106,6 +1120,9 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (contentManyFixture && /\/assets\/asset-many-\d+\/review-status$/.test(path) && req.method === "GET") {
+    return send(res, 200, { review: null, approval: null });
+  }
   if (contentItemsFixture && /\/assets\/asset-(?:long|reel)-[^/]+\/review-status$/.test(path) && req.method === "GET") {
     const fixtureAssetId = path.split("/assets/")[1].split("/")[0];
     return send(res, 200, { review: null, approval: { versionId: `${fixtureAssetId}-v12`, destination: { channel: "instagram", accountRef: account.accountRef } } });

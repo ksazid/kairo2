@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captionNeedsSave, contentBucketFor, contentFallback, contentPreviewHref, contentWithCaption, filterContent, publishingStatusLabel, toContentItems } from "./content";
+import { altTextFrom, altTextNeedsSave, captionNeedsSave, contentBucketFor, contentFallback, contentPreviewHref, contentWithCaption, contentWithCaptionAndAlt, filterContent, publishingStatusLabel, toContentItems } from "./content";
 import type { CampaignDetailView, ContentReviewStatusView, PublishCommandView } from "./api";
 
 describe("Kairo UI v2 Content behavior", () => {
@@ -7,6 +7,19 @@ describe("Kairo UI v2 Content behavior", () => {
     expect(contentWithCaption('{"caption":"Old","scenes":[{"id":"one"}]}', "  New caption  ")).toBe('{"caption":"New caption","scenes":[{"id":"one"}]}');
     expect(contentWithCaption("Old caption", "New caption")).toBe("New caption");
     expect(() => contentWithCaption("Old caption", "   ")).toThrow(/empty/i);
+  });
+  it("saves alt text beside the caption without changing plain content", () => {
+    expect(contentWithCaptionAndAlt("Old caption", "New caption", "")).toBe("New caption");
+    const saved = contentWithCaptionAndAlt("Old caption", "New caption", "  A rider checking tyre pressure. ");
+    expect(JSON.parse(saved)).toEqual({ caption: "New caption", altText: "A rider checking tyre pressure." });
+    expect(altTextFrom(saved)).toBe("A rider checking tyre pressure.");
+    expect(captionNeedsSave(saved, "New caption")).toBe(false);
+    expect(altTextNeedsSave(saved, "A rider checking tyre pressure.")).toBe(false);
+    expect(altTextNeedsSave(saved, "")).toBe(true);
+    // Clearing alt text keeps structured generation data intact.
+    expect(contentWithCaptionAndAlt('{"caption":"Old","altText":"x","scenes":[]}', "New", ""))
+      .toBe('{"caption":"New","scenes":[]}');
+    expect(() => contentWithCaptionAndAlt("Old", "New", "x".repeat(1001))).toThrow(/Alt text/);
   });
   it("provides the four approved preview items without sharing mutable media arrays", () => {
     const first = contentFallback();

@@ -7,7 +7,16 @@ import { CampaignsClient } from "./campaigns-client";
 
 export const metadata = { title: "Campaigns · Kairo" };
 
-type SearchParams = Promise<{ brand?: string; authError?: string }>;
+type SearchParams = Promise<{ brand?: string; authError?: string; q?: string; status?: string; date?: string; view?: string; page?: string }>;
+
+function initialSearch(params: Record<string, string | undefined>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value) query.set(key, value);
+  const text = query.toString();
+  return text ? `?${text}` : "";
+}
+
+
 
 export default async function CampaignsPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
@@ -24,6 +33,6 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Se
     workspaceClassName="campaigns-workspace"
   >
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
-    <CampaignsClient initialCampaigns={campaigns} brandId={data.brandId}/>
+    <CampaignsClient initialCampaigns={campaigns} brandId={data.brandId} initialSearch={initialSearch(params)}/>
   </KairoShell>;
 }

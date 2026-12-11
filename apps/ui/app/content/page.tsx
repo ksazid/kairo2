@@ -11,7 +11,16 @@ import { ContentClient } from "./content-client";
 
 export const metadata = { title: "Content · Kairo" };
 
-type SearchParams = Promise<{ brand?: string; authError?: string }>;
+type SearchParams = Promise<{ brand?: string; authError?: string; q?: string; bucket?: string; format?: string; view?: string; page?: string }>;
+
+function initialSearch(params: Record<string, string | undefined>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value) query.set(key, value);
+  const text = query.toString();
+  return text ? `?${text}` : "";
+}
+
+
 
 export default async function ContentPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
@@ -36,6 +45,6 @@ export default async function ContentPage({ searchParams }: { searchParams: Sear
       </section> : null}
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
     {data.brandId ? <ManualDraftComposer key={data.brandId} brandId={data.brandId}/> : null}
-    <ContentClient initialItems={items} brandId={data.brandId} loadErrors={data.loadErrors}/>
+    <ContentClient initialItems={items} brandId={data.brandId} loadErrors={data.loadErrors} initialSearch={initialSearch(params)}/>
   </KairoShell>;
 }
