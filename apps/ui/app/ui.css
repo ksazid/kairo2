@@ -2110,3 +2110,18 @@ button, a { text-wrap: balance; }
   .nav-more-panel { bottom: calc(84px + env(safe-area-inset-bottom)); }
   main { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
 }
+
+/* Content card preview + metadata polish (post PR #253 live check).
+   Reel video previews were rendered in <img> (broken alt), and cards with
+   no library preview showed the placeholder graphic cropped by object-fit.
+   The fallback is a centred, intentional state in both grid and table. */
+.content-thumb > video, .content-grid-media > video { width: 100%; height: 100%; object-fit: cover; display: block; background: #202020; }
+.content-media-fallback { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #f3f0e8; color: #646464; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; text-align: center; padding: 12px; box-sizing: border-box; }
+.content-media-fallback svg { width: 26px; height: 26px; color: #3a3a3a; }
+.content-thumb .content-media-fallback { gap: 4px; font-size: 10px; padding: 6px; }
+.content-thumb .content-media-fallback svg { width: 18px; height: 18px; }
+/* Keep "v1 · @_dukeman390" together: the campaign line may wrap before it,
+   never inside it (previously ended a line with "· v1 ·"). */
+.content-version-account { white-space: nowrap; }
+.content-identity > div:last-child > span > small.content-version-account { overflow-wrap: normal; }
+.content-grid-campaign { line-height: 1.5; overflow-wrap: anywhere; }

@@ -93,13 +93,29 @@ function ContentTable({ items, brandId }: { items: ContentItem[]; brandId?: stri
 
 function ContentGrid({ items, brandId }: { items: ContentItem[]; brandId?: string }) {
   return <div className="content-grid" data-testid="content-grid-view">{items.map((item) => <article className="content-grid-card" key={item.id}>
-    <Link className="content-grid-media" href={contentPreviewHref(item, brandId)}><img src={item.image} alt={item.title}/><MediaMarker item={item}/></Link>
-    <div className="content-grid-body"><span className={`content-status status-${item.status}`}><i/>{item.statusLabel}</span><h2><Link href={contentPreviewHref(item, brandId)}>{item.title}</Link></h2><p>{captionFirstLine(item.caption)}</p><p>{item.campaignName} · v{item.currentVersion}{item.destinationAccount ? ` · ${item.destinationAccount}` : ""}{item.possibleDuplicate ? " · Possible duplicate" : ""}</p><div className="content-grid-meta"><FormatBadge item={item}/><ChannelBadge item={item}/><time dateTime={item.updatedAt}>{formatDate(item.updatedAt)}</time></div><ContentActions item={item} brandId={brandId}/></div>
+    <Link className="content-grid-media" href={contentPreviewHref(item, brandId)}><ContentMedia item={item}/><MediaMarker item={item}/></Link>
+    <div className="content-grid-body"><span className={`content-status status-${item.status}`}><i/>{item.statusLabel}</span><h2><Link href={contentPreviewHref(item, brandId)}>{item.title}</Link></h2><p>{captionFirstLine(item.caption)}</p><p className="content-grid-campaign"><span>{item.campaignName}</span> · <span className="content-version-account">v{item.currentVersion}{item.destinationAccount ? ` · ${item.destinationAccount}` : ""}</span>{item.possibleDuplicate ? <> · <span className="content-version-account">Possible duplicate</span></> : null}</p><div className="content-grid-meta"><FormatBadge item={item}/><ChannelBadge item={item}/><time dateTime={item.updatedAt}>{formatDate(item.updatedAt)}</time></div><ContentActions item={item} brandId={brandId}/></div>
   </article>)}</div>;
 }
 
 function ContentIdentity({ item, role }: { item: ContentItem; role?: "cell" }) {
-  return <div className="content-identity" role={role}><div className="content-thumb"><img src={item.image} alt=""/><MediaMarker item={item}/></div><div><strong>{item.title}</strong><span className="content-fingerprint">{captionFirstLine(item.caption)}</span><span><FormatBadge item={item}/><ChannelBadge item={item}/><small>v{item.currentVersion}{item.destinationAccount ? ` · ${item.destinationAccount}` : ""}</small>{item.possibleDuplicate ? <small className="content-duplicate">Possible duplicate</small> : null}</span></div></div>;
+  return <div className="content-identity" role={role}><div className="content-thumb"><ContentMedia item={item}/><MediaMarker item={item}/></div><div><strong>{item.title}</strong><span className="content-fingerprint">{captionFirstLine(item.caption)}</span><span><FormatBadge item={item}/><ChannelBadge item={item}/><small className="content-version-account">v{item.currentVersion}{item.destinationAccount ? ` · ${item.destinationAccount}` : ""}</small>{item.possibleDuplicate ? <small className="content-duplicate">Possible duplicate</small> : null}</span></div></div>;
+}
+
+function ContentMedia({ item }: { item: ContentItem }) {
+  const [failed, setFailed] = useState(false);
+  // Reel previews are video URLs: rendering them in <img> showed broken-image
+  // alt text. Carousel rendered slides are not library refs, so those cards
+  // (and any failed/expired preview URL) get an intentional fallback instead
+  // of a cropped placeholder graphic or broken alt.
+  if (failed || item.image.includes("kairo-media-placeholder")) {
+    const Icon = item.format === "reel" ? PlaySquare : item.format === "carousel" ? Grid2X2 : FileImage;
+    return <span className="content-media-fallback" role="img" aria-label={`Preview pending for ${item.title}`}><Icon aria-hidden="true"/><span>Preview pending</span></span>;
+  }
+  if (item.mediaKind === "video") {
+    return <video src={item.image} preload="metadata" muted playsInline aria-label={item.title} onError={() => setFailed(true)}/>;
+  }
+  return <img src={item.image} alt="" onError={() => setFailed(true)}/>;
 }
 
 function captionFirstLine(caption: string) {
