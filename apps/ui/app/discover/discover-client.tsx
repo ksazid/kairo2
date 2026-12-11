@@ -33,12 +33,14 @@ import {
   type DiscoverCard,
   type DiscoverFilter,
 } from "../../lib/discover";
-import { discoveryEmptyState, discoveryRefreshMessage, explainHunterResult, formatHunterRunTime, hunterExclusionLabels } from "../../lib/discovery-status";
+import { discoveryEmptyState, discoveryRefreshMessage, explainHunterResult, formatHunterRunTime } from "../../lib/discovery-status";
 import { DEFAULT_LISTING_VIEW, normalizeListingView, type ListingView } from "../../lib/listing-view";
 import type { HomeOpportunity, ManualHunterRun } from "../../lib/api";
 import type { HunterRunStatus } from "../../lib/hunter-run-status";
 import type { DataModeState } from "../../lib/data-mode";
+import { oneOf, pageFromState, paginate } from "../../lib/list-state";
 import { ListingViewToggle } from "../listing-view-toggle";
+import { Pagination, useUrlListState } from "../list-controls";
 
 const filters: Array<{ value: DiscoverFilter; label: string }> = [
   { value: "all", label: "Recommended" },
@@ -59,6 +61,7 @@ export function DiscoverClient({
   initialDataState,
   readiness,
   readinessScore,
+  initialSearch = "",
 }: {
   initialCards: DiscoverCard[];
   brandId?: string;
@@ -69,16 +72,18 @@ export function DiscoverClient({
   initialDataState: DataModeState;
   readiness: DiscoveryReadiness;
   readinessScore?: number;
+  initialSearch?: string;
 }) {
   const router = useRouter();
   const [cards, setCards] = useState(initialCards);
   const [dataState, setDataState] = useState(initialDataState);
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<DiscoverFilter>("all");
-  const [format, setFormat] = useState("all");
-  const [channel, setChannel] = useState("all");
-  const [source, setSource] = useState("all");
-  const [view, setView] = useState<ListingView>(DEFAULT_LISTING_VIEW);
+  const [listState, updateList] = useUrlListState({ q: "", filter: "all", format: "all", channel: "all", source: "all", view: DEFAULT_LISTING_VIEW, page: "1" }, initialSearch);
+  const query = listState.q ?? "";
+  const filter = oneOf(listState.filter, filters.map((item) => item.value), "all");
+  const format = oneOf(listState.format, ["all", "image", "reel", "carousel", "campaign"], "all");
+  const channel = oneOf(listState.channel, ["all", "instagram", "facebook", "linkedin", "youtube"], "all");
+  const source = listState.source ?? "all";
+  const view = normalizeListingView(listState.view);
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
   const [refreshMessage, setRefreshMessage] = useState("");
@@ -92,25 +97,28 @@ export function DiscoverClient({
       || (run?.planVersion && planVersion && run.planVersion !== planVersion)
   ));
   const visible = useMemo(() => filterDiscoverCards(cards, { query, filter, format, channel, source }), [cards, channel, filter, format, query, source]);
+  const pageWindow = paginate(visible, pageFromState(listState));
   const savedCount = cards.filter((card) => card.status === "saved").length;
   const developingCount = cards.filter((card) => card.status === "developing").length;
   const sources = useMemo(() => [...new Set(cards.map((card) => card.source))], [cards]);
   const emptyState = discoveryEmptyState({ authenticated, brandId, latestRun: run });
 
-  useEffect(() => setView(normalizeListingView(window.localStorage.getItem(listingPreferenceKey))), []);
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has("view")) {
+      const stored = normalizeListingView(window.localStorage.getItem(listingPreferenceKey));
+      if (stored !== DEFAULT_LISTING_VIEW) updateList({ view: stored }, "replace");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => { setReturnedRun(undefined); setCards(initialCards); setDataState(initialDataState); }, [brandId]);
 
   function chooseView(next: ListingView) {
-    setView(next);
     window.localStorage.setItem(listingPreferenceKey, next);
+    updateList({ view: next });
   }
 
   function resetDiscovery() {
-    setQuery("");
-    setFilter("all");
-    setFormat("all");
-    setChannel("all");
-    setSource("all");
+    updateList({ q: "", filter: "all", format: "all", channel: "all", source: "all", page: "1" });
     setError("");
     setRefreshMessage("");
   }
@@ -147,11 +155,7 @@ export function DiscoverClient({
         usesSampleData: false,
         isLive: false,
       });
-      setQuery("");
-      setFilter("all");
-      setFormat("all");
-      setChannel("all");
-      setSource("all");
+      updateList({ q: "", filter: "all", format: "all", channel: "all", source: "all", page: "1" }, "replace");
       setRefreshMessage(body.run ? discoveryRefreshMessage(body.run) : "Ideas refreshed.");
       router.refresh();
     } catch (caught) {
@@ -198,15 +202,15 @@ export function DiscoverClient({
     </section>
 
     <section className="discover-toolbar" aria-label="Idea filters">
-      <label className="discover-search"><Search aria-hidden="true"/><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search ideas…" aria-label="Search ideas"/></label>
+      <label className="discover-search"><Search aria-hidden="true"/><input type="search" value={query} onChange={(event) => updateList({ q: event.target.value, page: "1" }, "replace")} placeholder="Search ideas…" aria-label="Search ideas"/></label>
       <div className="discover-filter-row">
         <div className="discover-pills">{filters.map((item) => {
           const count = item.value === "saved" ? savedCount : item.value === "developing" ? developingCount : 0;
-          return <button key={item.value} type="button" aria-pressed={filter === item.value} onClick={() => setFilter(item.value)}>{item.label}{count ? <span>{count}</span> : null}</button>;
+          return <button key={item.value} type="button" aria-pressed={filter === item.value} onClick={() => updateList({ filter: item.value, page: "1" })}>{item.label}{count ? <span>{count}</span> : null}</button>;
         })}</div>
-        <label>Format<select value={format} onChange={(event) => setFormat(event.target.value)}><option value="all">All formats</option><option value="image">Post</option><option value="reel">Reel</option><option value="carousel">Carousel</option><option value="campaign">Campaign</option></select></label>
-        <label>Channel<select value={channel} onChange={(event) => setChannel(event.target.value)}><option value="all">All channels</option><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="linkedin">LinkedIn</option><option value="youtube">YouTube</option></select></label>
-        <label>Source<select value={source} onChange={(event) => setSource(event.target.value)}><option value="all">All sources</option>{sources.map((item) => <option key={item} value={item.toLowerCase().replaceAll(" ", "-")}>{item}</option>)}</select></label>
+        <label>Format<select value={format} onChange={(event) => updateList({ format: event.target.value, page: "1" })}><option value="all">All formats</option><option value="image">Post</option><option value="reel">Reel</option><option value="carousel">Carousel</option><option value="campaign">Campaign</option></select></label>
+        <label>Channel<select value={channel} onChange={(event) => updateList({ channel: event.target.value, page: "1" })}><option value="all">All channels</option><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="linkedin">LinkedIn</option><option value="youtube">YouTube</option></select></label>
+        <label>Source<select value={source} onChange={(event) => updateList({ source: event.target.value, page: "1" })}><option value="all">All sources</option>{sources.map((item) => <option key={item} value={item.toLowerCase().replaceAll(" ", "-")}>{item}</option>)}</select></label>
       </div>
     </section>
 
@@ -217,10 +221,7 @@ export function DiscoverClient({
       <strong>Latest search</strong>
       <span>{run.status === "running" ? "Running" : run.status === "failed" ? "Failed" : "Completed"}{completedLabel ? <> · <time dateTime={run.completedAt}>{completedLabel}</time></> : null}</span>
       {run.status === "succeeded" ? <span>{run.evidenceCount} sources checked · {run.candidateCount} ideas considered · {run.opportunityCount} ideas saved</span> : null}
-      {run.status === "succeeded" && run.diagnostics ? <>
-        <span>{run.diagnostics.fetchedCount} results found · {run.diagnostics.scoredCount} checked for fit · {run.diagnostics.qualityFilteredCount + run.diagnostics.rankingFilteredCount + run.diagnostics.recordFilteredCount} set aside</span>
-        {Object.keys(run.diagnostics.qualityExclusions ?? {}).length ? <span>{Object.entries(run.diagnostics.qualityExclusions ?? {}).map(([key, count]) => `${hunterExclusionLabels[key as keyof typeof hunterExclusionLabels]}: ${count}`).join(" · ")}</span> : null}
-      </> : run.status === "succeeded" ? <span>Detailed counts were not recorded for this run.</span> : null}
+      {run.status === "succeeded" && run.diagnostics ? <span>{run.diagnostics.scoredCount} checked for fit · weaker matches were set aside</span> : null}
       <span>Sources: {run.sourcesScanned?.length ? run.sourcesScanned.map(sourceLabel).join(", ") : "not recorded"}</span>
       {run.degradedSources?.length ? <span>Unavailable: {run.degradedSources.map(sourceLabel).join(", ")}</span> : null}
       {runOutdated ? <span>This run used an earlier Brand voice & facts or search plan. Refresh to use your current settings.</span> : null}
@@ -228,7 +229,8 @@ export function DiscoverClient({
       {run.status === "succeeded" && run.opportunityCount === 0 && brandId ? <Link href={`/brand?brand=${encodeURIComponent(brandId)}`}>Review Brand sources and topics</Link> : null}
     </div> : null}
 
-    {visible.length ? view === "table" ? <DiscoverTable cards={visible} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : <DiscoverGrid cards={visible} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : cards.length === 0 ? <section className="discover-empty" aria-live="polite"><RefreshCw aria-hidden="true"/><h2>{emptyState.title}</h2><p>{emptyState.message}</p>{brandId ? <button type="button" onClick={() => void refreshDiscovery()} disabled={!readiness.canRun || pending === "refresh"}>{pending === "refresh" ? "Refreshing…" : "Find new ideas"}</button> : null}</section> : <section className="discover-empty" aria-live="polite"><Search aria-hidden="true"/><h2>No ideas match these filters</h2><p>Clear a filter or try a broader search. Kairo will not fill this page with weak matches.</p><button type="button" onClick={resetDiscovery}>Clear filters</button></section>}
+    {visible.length ? view === "table" ? <DiscoverTable cards={pageWindow.items} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : <DiscoverGrid cards={pageWindow.items} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : cards.length === 0 ? <section className="discover-empty" aria-live="polite"><RefreshCw aria-hidden="true"/><h2>{emptyState.title}</h2><p>{emptyState.message}</p>{brandId ? <button type="button" onClick={() => void refreshDiscovery()} disabled={!readiness.canRun || pending === "refresh"}>{pending === "refresh" ? "Refreshing…" : "Find new ideas"}</button> : null}</section> : <section className="discover-empty" aria-live="polite"><Search aria-hidden="true"/><h2>No ideas match these filters</h2><p>Clear a filter or try a broader search. Kairo will not fill this page with weak matches.</p><button type="button" onClick={resetDiscovery}>Clear filters</button></section>}
+    <Pagination window={pageWindow} label="Idea pages" noun="ideas" onPage={(page) => updateList({ page: String(page) })}/>
   </>;
 }
 

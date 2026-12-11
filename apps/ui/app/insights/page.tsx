@@ -50,7 +50,7 @@ export default async function InsightsPage({ searchParams }: { searchParams: Sea
         <strong>{check.permalink ? <a href={check.permalink} target="_blank" rel="noopener noreferrer">{check.title}</a> : check.title}</strong>
         <p>{check.windowLabel}: {check.state}{check.freshness ? ` (${check.freshness})` : ""}</p>
         {check.retryEligible && data.brandId ? <RetryMetricCheck brandId={data.brandId} jobId={check.id}/> : null}
-        {check.failureCode ? <p>Collection diagnostic: <code>{check.failureCode}</code></p> : null}
+        {check.failureCode ? <p>Kairo could not collect metrics for this check yet.</p> : null}
         {check.scheduledFor ? <p>Scheduled check: <time dateTime={check.scheduledFor}>{utcText(check.scheduledFor)}</time></p> : null}
         {check.capturedAt ? <p>Metrics captured: <time dateTime={check.capturedAt}>{utcText(check.capturedAt)}</time></p> : null}
         {check.metrics.length ? <ul>{check.metrics.map(metric => <li key={metric.name}>{metric.name}: {metric.value === undefined ? "Unavailable" : metric.value.toLocaleString("en")}</li>)}</ul> : null}

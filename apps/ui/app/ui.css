@@ -2308,3 +2308,54 @@ button, a { text-wrap: balance; }
   .insights-tabs button { font-size: 11px; }
 }
 .content-pagination button.active { border-color: var(--line); background: var(--panel-soft); color: var(--text); box-shadow: inset 0 0 0 1px rgba(32, 32, 32, 0.12); }
+
+/* Consumer polish: pagination, first-post guide, time zone, alt text.
+   Ideas control standard: 48px height, 10px radius, 1px borders,
+   bone (--panel-soft) selected segment, pill chips. */
+.content-pagination { flex-wrap: wrap; padding-block: 10px; }
+.content-pagination nav { align-items: center; flex-wrap: wrap; }
+.content-pagination button { min-width: 48px; width: auto; height: 48px; padding: 0 10px; cursor: pointer; font-size: 13px; }
+.content-pagination button:disabled { opacity: .45; cursor: default; }
+.content-pagination button.active { border-color: var(--line); background: var(--panel-soft); color: var(--text); box-shadow: inset 0 0 0 1px rgba(32, 32, 32, 0.12); }
+.pagination-gap { padding: 0 2px; color: var(--muted); }
+
+.first-post-guide { border: 1px solid var(--line); border-radius: 10px; background: #ffffff; padding: 20px; margin: 18px 0; }
+.first-post-guide > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.first-post-guide h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: -.02em; }
+.first-post-guide header p { margin: 0; color: var(--muted); font-size: 13px; max-width: 560px; }
+.first-post-skip { height: 48px; flex: none; border: 1px solid var(--line); border-radius: 10px; background: #ffffff; color: var(--text); padding: 0 16px; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-size: 13px; }
+.first-post-skip svg { width: 16px; }
+.first-post-progress { height: 8px; border-radius: 999px; background: var(--panel-soft); margin: 16px 0 8px; overflow: hidden; }
+.first-post-progress > span { display: block; height: 100%; border-radius: 999px; background: #202020; transition: width .25s ease; }
+.first-post-count { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+.first-post-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.first-post-steps li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 14px; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.first-post-steps li.is-next { background: var(--panel-soft); }
+.first-post-steps li.is-done { color: var(--muted); }
+.first-post-marker { width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 999px; background: #ffffff; display: grid; place-items: center; font-size: 13px; font-weight: 600; }
+.first-post-marker svg { width: 16px; }
+.first-post-steps strong { font-size: 14px; }
+.first-post-steps p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+.first-post-steps a { min-height: 48px; border: 1px solid #202020; border-radius: 10px; background: #202020; color: #ffffff; padding: 0 16px; display: inline-flex; align-items: center; font-size: 13px; white-space: nowrap; }
+.first-post-steps li.is-done a { background: #ffffff; color: var(--text); border-color: var(--line); }
+
+.timezone-select { display: grid; gap: 6px; font-size: 12px; color: var(--muted); min-width: 0; }
+.timezone-select-control { position: relative; display: block; }
+.timezone-select select { width: 100%; max-width: 340px; height: 48px; border: 1px solid var(--line); border-radius: 10px; background: #ffffff; color: var(--text); padding: 0 38px 0 14px; font-size: 13px; appearance: none; }
+.timezone-select-control > svg { position: absolute; right: 12px; top: 50%; translate: 0 -50%; width: 16px; pointer-events: none; }
+
+.content-alt-text { display: grid; gap: 7px; margin: 14px 0; }
+.content-alt-text label { font-size: 13px; font-weight: 600; }
+.content-alt-text label span { font-weight: 400; color: var(--muted); }
+.content-alt-text textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; background: #ffffff; color: var(--text); padding: 12px 14px; font: inherit; font-size: 14px; resize: vertical; }
+.content-alt-text p { margin: 0; color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+@media (max-width: 620px) {
+  .first-post-guide { padding: 16px; }
+  .first-post-guide > header { flex-direction: column; }
+  .first-post-steps li { grid-template-columns: 36px minmax(0, 1fr); }
+  .first-post-steps a { grid-column: 1 / -1; justify-content: center; width: 100%; box-sizing: border-box; }
+  .content-pagination { justify-content: center; text-align: center; }
+  .content-pagination nav { justify-content: center; }
+  .timezone-select select { max-width: none; }
+}

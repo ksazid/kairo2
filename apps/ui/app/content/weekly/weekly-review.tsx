@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarDays, CheckCircle2, Image as ImageIcon, Instagram, LockKeyhole, RefreshCw } from "lucide-react";
 import styles from "./weekly-review.module.css";
+import { TimezoneSelect } from "../../timezone-select";
 
 type Status = "planned" | "preparing-caption" | "needs-attention" | "caption-ready" | "rendering-slides" | "slides-need-attention" | "media-ready";
 type Slide = { position: number; headline: string; imageUrl: string };
@@ -120,7 +121,7 @@ export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleCha
           {eligibleChannels.length !== 1 ? <option value="">Choose an account</option> : null}
           {eligibleChannels.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}
         </select></label>
-        <label>Time zone<input required readOnly={!!fixedTimeZone} value={timeZone} onChange={event => setZoneOverride(event.target.value)}/></label>
+        {fixedTimeZone ? <p>Time zone: {fixedTimeZone}</p> : <TimezoneSelect brandId={brandId} label="Time zone" value={timeZone || undefined} onChange={setZoneOverride}/>}
         </> : null}
         <button type="submit" className={styles.primary} disabled={!channel || !timeZone.trim() || starting}>
           {starting ? "Saving brief…" : "Prepare private drafts"}

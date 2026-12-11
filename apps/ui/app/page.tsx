@@ -12,11 +12,13 @@ import { creationFormatLabel, normalizeCreationFormat } from "../lib/home";
 import { readAuthenticatedPage } from "../lib/page-auth";
 import { WorkspaceUnavailable } from "../components/workspace-unavailable";
 import { CreateButton, HeroControls } from "./home-controls";
+import { FirstPostGuide } from "./first-post-guide";
+import { firstPostSteps, shouldShowFirstPostGuide } from "../lib/onboarding";
 import { KairoShell } from "./kairo-shell";
 
 export const metadata = { title: "Home · Kairo" };
 
-type SearchParams = Promise<{ brand?: string; format?: string; idea?: string; authError?: string; insightCampaign?: string; insightAsset?: string; insightVersion?: string }>;
+type SearchParams = Promise<{ brand?: string; format?: string; idea?: string; authError?: string; insightCampaign?: string; insightAsset?: string; insightVersion?: string; setup?: string }>;
 type OpportunityWithConcept = { conceptMockup?: ConceptMockupView };
 
 const previewOpportunity = {
@@ -56,12 +58,15 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
   const FormatIcon = selectedFormat === "image" ? FileImage : selectedFormat === "carousel" ? LayoutGrid : selectedFormat === "campaign" ? Megaphone : PlaySquare;
   const formatDescription = selectedFormat === "campaign" ? "A coordinated content set keeps formats and timing connected." : selectedFormat === "carousel" ? "A save-worthy sequence gives each useful point room." : selectedFormat === "image" ? "A focused visual post makes the message quick to understand." : "Short, engaging video performs best for this idea.";
   const continueRows = data.continueItems;
+  const guideInput = { brandId: data.brandId, brandReady: readiness.canRun, ideaCount: data.opportunities.length, hasDraft: continueRows.length > 0 };
+  const showGuide = shouldShowFirstPostGuide({ ...guideInput, authenticated: data.authenticated, loadError: data.loadError, force: params.setup === "1" });
   const nextQuery = new URLSearchParams({ format: selectedFormat, idea: nextFeatured.id });
   if (data.brandId) nextQuery.set("brand", data.brandId);
 
   return <KairoShell active="Home" authenticated={data.authenticated} brandId={data.brandId} brandName={data.brandName} discoveryReadiness={readiness}>
         {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
         {data.loadError ? <section className="content-load-error" role="alert"><h2>Couldn’t load everything</h2><p>{data.loadError}</p><Link href={data.brandId ? `/?brand=${encodeURIComponent(data.brandId)}` : "/"}>Retry</Link></section> : null}
+        {showGuide && data.brandId ? <FirstPostGuide brandId={data.brandId} steps={firstPostSteps(guideInput)} force={params.setup === "1"}/> : null}
         <section className="hero"><h1>What should we create next?</h1><p>{previewMode ? "Explore an example while Kairo gets to know your brand" : `Start with: ${featuredCopy.title}`}</p><HeroControls key={insightTitle && insight ? `insight:${data.brandId}:${insight.campaignId}:${insight.assetId}:${insight.versionId}` : "home"} brandId={data.brandId} selectedFormat={selectedFormat} insightTitle={insightTitle} insightUnavailable={Boolean(insight && !insightTitle)}/></section>
         <DiscoveryReadinessNotice readiness={readiness}/>
         <section className="recommendation">

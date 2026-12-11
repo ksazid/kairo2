@@ -1,12 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import {
   CalendarDays,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Eye,
   FileImage,
   Grid2X2,
@@ -19,7 +17,9 @@ import {
 } from "lucide-react";
 import { campaignHref, campaignReadiness, filterCampaigns, type CampaignItem, type CampaignStatus } from "../../lib/campaigns";
 import { DEFAULT_LISTING_VIEW, normalizeListingView, type ListingView } from "../../lib/listing-view";
+import { oneOf, pageFromState, paginate } from "../../lib/list-state";
 import { ListingViewToggle } from "../listing-view-toggle";
+import { Pagination, useUrlListState } from "../list-controls";
 
 const preferenceKey = "kairo:campaign-view";
 const statuses: Array<{ value: "all" | CampaignStatus; label: string }> = [
@@ -33,23 +33,33 @@ const statuses: Array<{ value: "all" | CampaignStatus; label: string }> = [
   { value: "needs-attention", label: "Needs attention" },
 ];
 
-export function CampaignsClient({ initialCampaigns, brandId }: { initialCampaigns: CampaignItem[]; brandId?: string }) {
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<"all" | CampaignStatus>("all");
-  const [view, setView] = useState<ListingView>(DEFAULT_LISTING_VIEW);
-  const [dateFilter, setDateFilter] = useState("all");
+const listDefaults = { q: "", status: "all", date: "all", view: DEFAULT_LISTING_VIEW, page: "1" };
+
+export function CampaignsClient({ initialCampaigns, brandId, initialSearch = "" }: { initialCampaigns: CampaignItem[]; brandId?: string; initialSearch?: string }) {
+  const [state, update] = useUrlListState(listDefaults, initialSearch);
+  const query = state.q ?? "";
+  const status = oneOf(state.status, statuses.map((item) => item.value), "all");
+  const view = normalizeListingView(state.view);
+  const dateFilter = oneOf(state.date, ["all", "upcoming", "past"], "all");
   const visible = useMemo(() => {
     const filtered = filterCampaigns(initialCampaigns, { query, status });
     if (dateFilter === "all") return filtered;
     const now = Date.now();
     return filtered.filter((item) => item.endsAt !== undefined && (dateFilter === "upcoming" ? Date.parse(item.endsAt) >= now : Date.parse(item.endsAt) < now));
   }, [initialCampaigns, query, status, dateFilter]);
+  const pageWindow = paginate(visible, pageFromState(state));
 
-  useEffect(() => setView(normalizeListingView(window.localStorage.getItem(preferenceKey))), []);
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has("view")) {
+      const stored = normalizeListingView(window.localStorage.getItem(preferenceKey));
+      if (stored !== DEFAULT_LISTING_VIEW) update({ view: stored }, "replace");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function chooseView(next: ListingView) {
-    setView(next);
     window.localStorage.setItem(preferenceKey, next);
+    update({ view: next });
   }
 
   return <>
@@ -59,16 +69,16 @@ export function CampaignsClient({ initialCampaigns, brandId }: { initialCampaign
     </header>
 
     <section className="campaigns-toolbar" aria-label="Campaign filters">
-      <label className="campaigns-search"><Search aria-hidden="true"/><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search campaigns…" aria-label="Search campaigns"/></label>
-      <div className="campaigns-status-tabs" role="group" aria-label="Campaign status">{statuses.map((item) => <button type="button" key={item.value} aria-pressed={status === item.value} onClick={() => setStatus(item.value)}>{item.label}</button>)}</div>
-      <label className="campaigns-date-filter"><CalendarDays aria-hidden="true"/><select aria-label="Campaign date filter" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)}><option value="all">All dates</option><option value="upcoming">Upcoming</option><option value="past">Past</option></select><ChevronDown aria-hidden="true"/></label>
+      <label className="campaigns-search"><Search aria-hidden="true"/><input type="search" value={query} onChange={(event) => update({ q: event.target.value, page: "1" }, "replace")} placeholder="Search campaigns…" aria-label="Search campaigns"/></label>
+      <div className="campaigns-status-tabs" role="group" aria-label="Campaign status">{statuses.map((item) => <button type="button" key={item.value} aria-pressed={status === item.value} onClick={() => update({ status: item.value, page: "1" })}>{item.label}</button>)}</div>
+      <label className="campaigns-date-filter"><CalendarDays aria-hidden="true"/><select aria-label="Campaign date filter" value={dateFilter} onChange={(event) => update({ date: event.target.value, page: "1" })}><option value="all">All dates</option><option value="upcoming">Upcoming</option><option value="past">Past</option></select><ChevronDown aria-hidden="true"/></label>
     </section>
 
     <section id="campaign-list" aria-label="Campaigns">
-      {visible.length ? view === "table" ? <CampaignTable items={visible} brandId={brandId}/> : <CampaignGrid items={visible} brandId={brandId}/> : <div className="content-empty"><Search aria-hidden="true"/><h2>{initialCampaigns.length ? "No campaigns match these filters" : "No campaigns yet"}</h2><p>{initialCampaigns.length ? "Clear the search or choose another status." : "Create a campaign from Home when you are ready."}</p>{initialCampaigns.length ? <button type="button" onClick={() => { setQuery(""); setStatus("all"); setDateFilter("all"); }}>Clear filters</button> : null}</div>}
+      {visible.length ? view === "table" ? <CampaignTable items={pageWindow.items} brandId={brandId}/> : <CampaignGrid items={pageWindow.items} brandId={brandId}/> : <div className="content-empty"><Search aria-hidden="true"/><h2>{initialCampaigns.length ? "No campaigns match these filters" : "No campaigns yet"}</h2><p>{initialCampaigns.length ? "Clear the search or choose another status." : "Create a campaign from Home when you are ready."}</p>{initialCampaigns.length ? <button type="button" onClick={() => update({ q: "", status: "all", date: "all", page: "1" })}>Clear filters</button> : null}</div>}
     </section>
 
-    <footer className="content-pagination"><span>Showing 1–{visible.length} of {visible.length} campaigns</span><nav aria-label="Campaign pages"><button type="button" disabled aria-label="Previous page"><ChevronLeft/></button><button className="active" type="button" aria-current="page">1</button><button type="button" disabled aria-label="Next page"><ChevronRight/></button></nav></footer>
+    <Pagination window={pageWindow} label="Campaign pages" noun="campaigns" onPage={(page) => update({ page: String(page) })}/>
   </>;
 }
 

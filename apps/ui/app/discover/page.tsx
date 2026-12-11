@@ -11,7 +11,16 @@ import { DiscoverClient } from "./discover-client";
 
 export const metadata = { title: "Ideas · Kairo" };
 
-type SearchParams = Promise<{ brand?: string; authError?: string }>;
+type SearchParams = Promise<{ brand?: string; authError?: string; q?: string; filter?: string; format?: string; channel?: string; source?: string; view?: string; page?: string }>;
+
+function initialSearch(params: Record<string, string | undefined>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value) query.set(key, value);
+  const text = query.toString();
+  return text ? `?${text}` : "";
+}
+
+
 
 export default async function DiscoverPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
@@ -45,6 +54,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Sea
       initialDataState={dataState}
       readiness={readiness}
       readinessScore={activation?.readiness?.brandIntelligenceScore}
+      initialSearch={initialSearch(params)}
     />
   </KairoShell>;
 }

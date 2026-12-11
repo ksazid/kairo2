@@ -80,7 +80,7 @@ test("one brief opens the weekly queue without separate research or render click
   const start = page.getByRole("button", { name: "Prepare private drafts" });
   await expect(start).toBeVisible();
   await expect(page.getByLabel("Instagram account")).toHaveValue("weekly-ig");
-  await page.getByLabel("Time zone").fill("Europe/Malta");
+  await page.getByLabel("Time zone").selectOption("Europe/Malta");
   if (proofDir) {
     await page.screenshot({ path: join(proofDir, "Kairo-weekly-brief.png"), fullPage: true, animations: "disabled", style: "nextjs-portal { visibility: hidden; }" });
     await page.setViewportSize({ width: 390, height: 844 });

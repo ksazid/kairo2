@@ -3,8 +3,6 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
-  ChevronLeft,
-  ChevronRight,
   Eye,
   Facebook,
   FileImage,
@@ -19,7 +17,9 @@ import {
 } from "lucide-react";
 import { contentBucketFor, contentBuckets, contentPreviewHref, filterContent, type ContentBucket, type ContentFormat, type ContentItem } from "../../lib/content";
 import { DEFAULT_LISTING_VIEW, normalizeListingView, type ListingView } from "../../lib/listing-view";
+import { oneOf, pageFromState, paginate } from "../../lib/list-state";
 import { ListingViewToggle } from "../listing-view-toggle";
+import { Pagination, useUrlListState } from "../list-controls";
 
 const listingPreferenceKey = "kairo:list-view";
 const formats: Array<{ value: "all" | ContentFormat; label: string; Icon: typeof Grid2X2 }> = [
@@ -29,29 +29,38 @@ const formats: Array<{ value: "all" | ContentFormat; label: string; Icon: typeof
   { value: "carousel", label: "Carousel", Icon: Grid2X2 },
 ];
 
-export function ContentClient({ initialItems, brandId, loadErrors }: { initialItems: ContentItem[]; brandId?: string; loadErrors?: string[] }) {
-  const [query, setQuery] = useState("");
-  const [bucket, setBucket] = useState<"all" | ContentBucket>("all");
-  const [format, setFormat] = useState<"all" | ContentFormat>("all");
-  const [view, setView] = useState<ListingView>(DEFAULT_LISTING_VIEW);
+const listDefaults = { q: "", bucket: "all", format: "all", view: DEFAULT_LISTING_VIEW, page: "1" };
+
+export function ContentClient({ initialItems, brandId, loadErrors, initialSearch = "" }: { initialItems: ContentItem[]; brandId?: string; loadErrors?: string[]; initialSearch?: string }) {
+  const [state, update] = useUrlListState(listDefaults, initialSearch);
+  const query = state.q ?? "";
+  const bucket = oneOf(state.bucket, ["all", ...contentBuckets.map((item) => item.value)], "all");
+  const format = oneOf(state.format, ["all", "image", "reel", "carousel"], "all");
+  const view = normalizeListingView(state.view);
   const visible = useMemo(() => filterContent(initialItems, { query, status: "all", format, bucket }), [bucket, format, initialItems, query]);
+  const pageWindow = paginate(visible, pageFromState(state));
   const bucketCounts = useMemo(() => {
     const counts = new Map<ContentBucket, number>();
     for (const item of initialItems) counts.set(contentBucketFor(item.status), (counts.get(contentBucketFor(item.status)) ?? 0) + 1);
     return counts;
   }, [initialItems]);
 
-  useEffect(() => setView(normalizeListingView(window.localStorage.getItem(listingPreferenceKey))), []);
+  // A stored view preference applies only when the shared link has no view.
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has("view")) {
+      const stored = normalizeListingView(window.localStorage.getItem(listingPreferenceKey));
+      if (stored !== DEFAULT_LISTING_VIEW) update({ view: stored }, "replace");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function chooseView(next: ListingView) {
-    setView(next);
     window.localStorage.setItem(listingPreferenceKey, next);
+    update({ view: next });
   }
 
   function clearFilters() {
-    setQuery("");
-    setBucket("all");
-    setFormat("all");
+    update({ q: "", bucket: "all", format: "all", page: "1" });
   }
 
   return <>
@@ -66,16 +75,16 @@ export function ContentClient({ initialItems, brandId, loadErrors }: { initialIt
     {loadErrors?.length ? <section className="content-load-error" role="alert"><h2>Couldn’t load {loadErrors.join(", ")}</h2><p>Your content is safe — this is not an empty account. Some items or statuses below may be missing or out of date.</p><button type="button" onClick={() => window.location.reload()}>Retry</button></section> : null}
 
     <section className="content-toolbar" aria-label="Content filters">
-      <label className="content-search"><Search aria-hidden="true"/><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search content…" aria-label="Search Content"/></label>
-      <div className="content-status-tabs" role="group" aria-label="Content status"><button type="button" aria-pressed={bucket === "all"} onClick={() => setBucket("all")}>All · {initialItems.length}</button>{contentBuckets.map((item) => <button key={item.value} type="button" aria-pressed={bucket === item.value} onClick={() => setBucket(item.value)}>{item.label} · {bucketCounts.get(item.value) ?? 0}</button>)}</div>
-      <div className="content-format-tabs" role="group" aria-label="Content format">{formats.map(({ value, label, Icon }) => <button key={value} type="button" aria-pressed={format === value} onClick={() => setFormat(value)}><Icon aria-hidden="true"/>{label}</button>)}</div>
+      <label className="content-search"><Search aria-hidden="true"/><input type="search" value={query} onChange={(event) => update({ q: event.target.value, page: "1" }, "replace")} placeholder="Search content…" aria-label="Search Content"/></label>
+      <div className="content-status-tabs" role="group" aria-label="Content status"><button type="button" aria-pressed={bucket === "all"} onClick={() => update({ bucket: "all", page: "1" })}>All · {initialItems.length}</button>{contentBuckets.map((item) => <button key={item.value} type="button" aria-pressed={bucket === item.value} onClick={() => update({ bucket: item.value, page: "1" })}>{item.label} · {bucketCounts.get(item.value) ?? 0}</button>)}</div>
+      <div className="content-format-tabs" role="group" aria-label="Content format">{formats.map(({ value, label, Icon }) => <button key={value} type="button" aria-pressed={format === value} onClick={() => update({ format: value, page: "1" })}><Icon aria-hidden="true"/>{label}</button>)}</div>
     </section>
 
     <section id="content-list" aria-label="Content items">
-      {visible.length ? view === "table" ? <ContentTable items={visible} brandId={brandId}/> : <ContentGrid items={visible} brandId={brandId}/> : <div className="content-empty"><Search aria-hidden="true"/><h2>{loadErrors?.length ? "We couldn’t load your content" : initialItems.length ? "No content matches these filters" : "No content yet"}</h2><p>{loadErrors?.length ? "Retry above — your content is safe and this does not mean the account is empty." : initialItems.length ? "Clear a filter or try a broader search." : "Create content from Home or develop a real idea."}</p>{initialItems.length ? <button type="button" onClick={clearFilters}>Clear filters</button> : null}</div>}
+      {visible.length ? view === "table" ? <ContentTable items={pageWindow.items} brandId={brandId}/> : <ContentGrid items={pageWindow.items} brandId={brandId}/> : <div className="content-empty"><Search aria-hidden="true"/><h2>{loadErrors?.length ? "We couldn’t load your content" : initialItems.length ? "No content matches these filters" : "No content yet"}</h2><p>{loadErrors?.length ? "Retry above — your content is safe and this does not mean the account is empty." : initialItems.length ? "Clear a filter or try a broader search." : "Create content from Home or develop a real idea."}</p>{initialItems.length ? <button type="button" onClick={clearFilters}>Clear filters</button> : null}</div>}
     </section>
 
-    <footer className="content-pagination">{visible.length ? <><span>Showing 1–{visible.length} of {visible.length} content items</span><nav aria-label="Content pages"><button type="button" disabled aria-label="Previous page"><ChevronLeft aria-hidden="true"/></button><button className="active" type="button" aria-current="page">1</button><button type="button" disabled aria-label="Next page"><ChevronRight aria-hidden="true"/></button></nav></> : <span>0 content items</span>}</footer>
+    <Pagination window={pageWindow} label="Content pages" noun="content items" onPage={(page) => update({ page: String(page) })}/>
   </>;
 }
 
