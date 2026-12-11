@@ -22,6 +22,12 @@ import { PgPublishingRepository } from "./publishing-postgres-store";
 import { PgCampaignRepository } from "./campaign-postgres-store";
 import { PgReviewRepository } from "./review-postgres-store";
 import { PublishingService } from "@kairo/domain/publishing-service";
+import { ReviewService } from "@kairo/domain/review-service";
+import { PgResearchRepository } from "./research-postgres-store";
+import { independentInstagramPilotFromEnv } from "./independent-instagram-runtime";
+import { independentInstagramContextDigest } from "./independent-instagram-review";
+import { independentInstagramReviewFingerprint } from "./independent-instagram-review-binding";
+
 
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -236,7 +242,8 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
     });
   });
 
-  it.each(["image", "reel"] as const)("schedules a private Instagram %s tomorrow, moves and cancels, then signs only at dispatch", async format => {
+  it.each([["image", false], ["reel", false], ["image", true], ["reel", true]] as const)(
+    "delivers a private Instagram %s through migrated Postgres (scoped independent review: %s)", async (format, reviewed) => {
     const seeded = await seedCarousel(async () => { throw new Error("Old fixture must not publish"); });
     const { userId, brandId } = seeded;
     await repo.cancelCommand(userId, brandId, "cmd");
@@ -257,6 +264,101 @@ suite("VS-63 Instagram publishing worker end-to-end", () => {
       values('private-asset',$1,$2,'c','instagram',$3,'Audience','Topic','fact','Read','[]',1,'draft',now())`, [ws, brandId, format]);
     await pool.query(`insert into content_versions(id,workspace_id,brand_id,campaign_id,asset_id,version,content,supporting_claim_ids,library_asset_refs,actor,action,created_at)
       values('private-version',$1,$2,'c','private-asset',1,'Locked caption','[]',$3::jsonb,'user','manual-edit',now())`, [ws, brandId, JSON.stringify([{ libraryAssetId: "lib-item", kind, name: "Upload" }])]);
+    if (reviewed) {
+      const now = () => new Date("2026-08-17T03:00:00.000Z");
+      const content = "Locked caption";
+      const bytes = Buffer.from("isolated media fixture");
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const scope = { accountId: userId, workspaceId: ws, brandId, campaignId: "c", assetId: "private-asset" };
+      const binding = { versionId: "private-version", channelAccountId: "ca", accountRef: "123456", libraryAssetId: "lib-item",
+        format, caption: content, sha256, sizeBytes: bytes.length };
+      const criticDraft = { workspaceId: ws, brandId, versionId: binding.versionId, brandContextVersion: "brand:current",
+        content, supportingClaims: [], presentation: { channel: "instagram" as const, format, audience: "Audience" } };
+      const fingerprint = independentInstagramReviewFingerprint({ ...scope, versionId: binding.versionId,
+        brandContextVersion: criticDraft.brandContextVersion, caption: content, format,
+        media: { immutableVersionId: "lib-item:" + sha256, kind, sha256 },
+        reviewContextSha256: independentInstagramContextDigest(criticDraft) });
+      const receipt = JSON.stringify({ method: "independent-editorial-review", fingerprint, reviewedAt: "2026-08-17T02:55:00.000Z",
+        expiresAt: "2026-08-17T04:00:00.000Z",
+        criteria: ["evidence", "brand-fit", "clarity", "visual-media", "format-fit"].map(key => ({ key, verdict: "pass", note: "Fixture observation" })) });
+      const config = { endpoint: "https://objects.example.test", bucket: "fixtures", region: "auto",
+        accessKeyId: "fixture", secretAccessKey: "fixture", provider: "s3-private" };
+      const fetchObject = vi.fn<typeof fetch>(async (url, init) => {
+        expect(String(url)).toContain(sha256);
+        expect(new Headers(init?.headers).get("cookie")).toBeNull();
+        return new Response(bytes, { headers: { "content-type": mime } });
+      });
+      const campaigns = new PgCampaignRepository(pool), reviews = new PgReviewRepository(pool);
+      const raw = JSON.stringify({ scope, binding, reviewReceipt: receipt,
+        reviewReceiptPin: createHash("sha256").update(receipt).digest("hex") });
+      const runtimeEnv = { KAIRO_INDEPENDENT_IG_REGISTRATION: raw,
+        KAIRO_INDEPENDENT_IG_REGISTRATION_SHA256: createHash("sha256").update(raw).digest("hex") };
+      expect(independentInstagramPilotFromEnv({}, pool, null)).toBeUndefined();
+      expect(() => independentInstagramPilotFromEnv(runtimeEnv, pool, null)).toThrow("requires configured private storage");
+      const pilot = independentInstagramPilotFromEnv(runtimeEnv, pool, config, { now, fetch: fetchObject })!;
+      const publisherPilot = independentInstagramPilotFromEnv(runtimeEnv, pool, config, { now, fetch: fetchObject })!;
+      const otherReceipt = receipt.replace("Fixture observation", "Different fixture observation");
+      const otherRaw = JSON.stringify({ scope, binding, reviewReceipt: otherReceipt,
+        reviewReceiptPin: createHash("sha256").update(otherReceipt).digest("hex") });
+      const mismatchedPublisher = independentInstagramPilotFromEnv({
+        KAIRO_INDEPENDENT_IG_REGISTRATION: otherRaw,
+        KAIRO_INDEPENDENT_IG_REGISTRATION_SHA256: createHash("sha256").update(otherRaw).digest("hex"),
+      }, pool, config, { now, fetch: fetchObject })!;
+
+      const fallback = vi.fn(async () => { throw new Error("No model allowed for reviewed fixture"); });
+      const review = new ReviewService(campaigns, new PgResearchRepository(pool), reviews, { evaluate: fallback }, now, pilot.review);
+      expect((await review.review(userId, brandId, "c", scope.assetId,
+        { expectedVersion: 1, brandContextVersion: "brand:current", revisionCycle: 0 })).status).toBe("passed");
+      expect((await pool.query("select id from content_approvals where asset_id=$1", [scope.assetId])).rows).toHaveLength(0);
+      await review.approve(userId, brandId, "c", scope.assetId, { expectedVersion: 1, destination: { channel: "instagram", accountRef: "123456" } });
+      for (const [key, value] of Object.entries({ OBJECT_STORAGE_ENDPOINT: config.endpoint, OBJECT_STORAGE_REGION: config.region,
+        OBJECT_STORAGE_BUCKET: config.bucket, OBJECT_STORAGE_ACCESS_KEY_ID: config.accessKeyId,
+        OBJECT_STORAGE_SECRET_ACCESS_KEY: config.secretAccessKey, OBJECT_STORAGE_PROVIDER: config.provider })) vi.stubEnv(key, value);
+      try {
+        const pub = new PublishingService(core, campaigns, reviews, repo, now, true, pilot.enqueue);
+        const request = { channelAccountId: "ca", contentType: format, expectedVersion: 1 };
+        const first = await pub.schedule(userId, brandId, "c", scope.assetId, request);
+        expect((await pub.schedule(userId, brandId, "c", scope.assetId, request)).id).toBe(first.id);
+        const signer = { sign: vi.fn(async () => { throw new Error("Mutable original may not be signed"); }) };
+        const delivery = new PgApprovedMediaDelivery(pool, signer, 900, now, "s3-private", publisherPilot.delivery);
+        let sent = 0;
+        const adapter = new InstagramProfessionalAdapter(new PgEncryptedChannelCredentialVault(pool, encryptionKey), "v24.0", async (input, init) => {
+          const url = new URL(String(input));
+          if (url.pathname.endsWith("/media_publish")) { sent++; return jsonResponse({ id: "987654" }); }
+          if (url.searchParams.get("fields") === "permalink") return jsonResponse({ permalink: "https://www.instagram.com/p/ReviewedFixture/" });
+          if (url.searchParams.get("fields") === "status_code,status") return jsonResponse({ status_code: "FINISHED" });
+          const body = JSON.parse(String(init?.body));
+          const mediaUrl = body[format === "image" ? "image_url" : "video_url"];
+          expect(body.caption).toBe(content);
+          const withoutKairoSession = await fetchObject(mediaUrl);
+          expect(Buffer.from(await withoutKairoSession.arrayBuffer()).equals(bytes)).toBe(true);
+          return jsonResponse({ id: "456789" });
+        });
+        const publishing = new DeterministicPublishingWorker([adapter]);
+        const withRegistration = new ApprovedMediaPublishingWorker(publishing, delivery, now);
+        const withoutRegistration = new ApprovedMediaPublishingWorker(publishing, new PgApprovedMediaDelivery(pool, signer, 900, now, "s3-private"), now);
+        const withWrongRegistration = new ApprovedMediaPublishingWorker(publishing,
+          new PgApprovedMediaDelivery(pool, signer, 900, now, "s3-private", mismatchedPublisher.delivery), now);
+        const runner = new PublishingJobRunner(new PgPublishingExecutionStore(pool, { channels: ["instagram"] }), {
+          execute: async job => {
+            expect(await withoutRegistration.execute(job)).toMatchObject({ status: "failed", failureCode: "approved-media-unavailable" });
+            expect(await withWrongRegistration.execute(job)).toMatchObject({ status: "failed", failureCode: "approved-media-unavailable" });
+            expect(sent).toBe(0);
+            expect(signer.sign).not.toHaveBeenCalled();
+            return withRegistration.execute(job);
+          },
+        }, "scoped-review", 60, now);
+        expect(await runner.runOnce()).toBe(true);
+        expect(await runner.runOnce()).toBe(false);
+        expect(sent).toBe(1);
+        expect(fallback).not.toHaveBeenCalled();
+        expect(signer.sign).not.toHaveBeenCalled();
+        expect(await repo.getCommand(userId, brandId, first.id)).toMatchObject({
+          status: "published", attemptCount: 1, providerPublishId: "987654", publishedUrl: "https://www.instagram.com/p/ReviewedFixture/",
+        });
+      } finally { vi.unstubAllEnvs(); }
+      return;
+    }
     await pool.query(`insert into content_reviews(id,workspace_id,brand_id,campaign_id,asset_id,version_id,version,status,truth,revision_cycle,requested_at,completed_at)
       values('private-review',$1,$2,'c','private-asset','private-version',1,'passed','{}',0,now(),now())`, [ws, brandId]);
     await pool.query(`insert into content_approvals(id,workspace_id,brand_id,campaign_id,asset_id,version_id,version,review_id,approver_account_id,destination,approved_at)

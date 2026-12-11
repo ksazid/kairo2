@@ -18,7 +18,7 @@ import { DiscoveryService, type DiscoveryRepository } from "@kairo/domain/discov
 import { ResearchService, type ResearchRepository } from "@kairo/domain/research-service";
 import { CampaignService, type CampaignRepository, type ContentGenerationPort, type GenerateContentAction } from "@kairo/domain/campaign-service";
 import type { ContentChannel } from "@kairo/domain/campaign";
-import { ReviewService, type CriticEvaluationPort, type ReviewRepository } from "@kairo/domain/review-service";
+import { ReviewService, type CriticEvaluationPort, type IndependentInstagramReviewPort, type ReviewRepository } from "@kairo/domain/review-service";
 import type { ApprovalDestination } from "@kairo/domain/review";
 import { PublishingGateway, PublishingService, type DistributionDestinationInput, type PublishingRepository } from "@kairo/domain/publishing-service";
 import type { PublishContentType } from "@kairo/domain/publishing";
@@ -46,6 +46,8 @@ export interface BuildAppOptions {
   contentGenerator?: ContentGenerationPort;
   reviewStore?: ReviewRepository;
   criticEvaluator?: CriticEvaluationPort;
+  independentInstagramReview?: IndependentInstagramReviewPort;
+  privateInstagramEnqueue?: import("@kairo/domain/publishing-service").PrivateInstagramEnqueueGuard;
   publishingStore?: PublishingRepository;
   publishingWorkerEnabled?: boolean;
   analyticsStore?: AnalyticsRepository;
@@ -60,8 +62,8 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   const discovery = options.discoveryStore ? new DiscoveryService(options.discoveryStore) : null;
   const research = options.researchStore ? new ResearchService(options.researchStore) : null;
   const campaigns = options.campaignStore && options.researchStore ? new CampaignService(options.campaignStore, options.researchStore, options.contentGenerator, undefined, (accountId, brandId) => service.listBrandBrain(accountId, brandId)) : null;
-  const reviews = options.campaignStore && options.researchStore && options.reviewStore && options.criticEvaluator ? new ReviewService(options.campaignStore, options.researchStore, options.reviewStore, options.criticEvaluator) : null;
-  const publishing = options.campaignStore && options.reviewStore && options.publishingStore ? new PublishingService(options.store, options.campaignStore, options.reviewStore, options.publishingStore, undefined, options.publishingWorkerEnabled) : null;
+  const reviews = options.campaignStore && options.researchStore && options.reviewStore && options.criticEvaluator ? new ReviewService(options.campaignStore, options.researchStore, options.reviewStore, options.criticEvaluator, undefined, options.independentInstagramReview) : null;
+  const publishing = options.campaignStore && options.reviewStore && options.publishingStore ? new PublishingService(options.store, options.campaignStore, options.reviewStore, options.publishingStore, undefined, options.publishingWorkerEnabled, options.privateInstagramEnqueue) : null;
   const publishingGateway = reviews && publishing ? new PublishingGateway(reviews, publishing) : null;
   const analytics = options.analyticsStore ? new AnalyticsService(options.analyticsStore) : null;
   const learning = options.learningStore ? new LearningService(options.learningStore) : null;

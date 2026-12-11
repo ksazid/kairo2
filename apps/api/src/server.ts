@@ -1,3 +1,4 @@
+import { independentInstagramPilotFromEnv } from "./independent-instagram-runtime";
 import { verifiedCarouselCritic } from "./verified-carousel-critic";
 import { PgVerifiedCarouselSource } from "./verified-carousel-source-postgres";
 import { privateVerifiedCarouselSource } from "./verified-carousel-source-registration";
@@ -203,7 +204,9 @@ const identityVerifier=new OidcJwtVerifier({
   audience:requiredEnv("OIDC_AUDIENCE"),
   jwksUri:requiredEnv("OIDC_JWKS_URI"),
 });
+const reviewedInstagram=independentInstagramPilotFromEnv(process.env,pool,privateCarouselStorage);
 const app = buildApp({
+  ...(reviewedInstagram?{independentInstagramReview:reviewedInstagram.review,privateInstagramEnqueue:reviewedInstagram.enqueue}:{}),
   store:coreStore,
   discoveryStore,
   researchStore,
@@ -222,7 +225,7 @@ const app = buildApp({
 const simpleCreationStore=new PgSimpleCreationStore(pool);
 const homeMediaService=homeMediaServiceFromEnv(simpleCreationStore.homeMedia);
 const imageGenerator=imageGeneratorFromEnv();
-const simpleCreationReviewer=criticEvaluator?new ReviewService(campaignStore,researchStore,reviewStore,criticEvaluator):undefined;
+const simpleCreationReviewer=criticEvaluator?new ReviewService(campaignStore,researchStore,reviewStore,criticEvaluator,undefined,reviewedInstagram?.review):undefined;
 registerBrandPresenterRoutes(app,{coreStore,identityVerifier,service:new BrandPresenterService(simpleCreationStore)});
 registerContentImageGenerationRoutes(app,{coreStore,campaignStore,libraryStore:contentAssetLibraryStore,identityVerifier,...(homeMediaService?{homeMedia:homeMediaService}:{}),...(imageGenerator?{imageGenerator}:{})});
 const simpleCreationWorkerId = `api-${randomUUID()}`;

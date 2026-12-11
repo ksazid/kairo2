@@ -1,3 +1,4 @@
+import { independentInstagramPilotFromEnv } from "./independent-instagram-runtime";
 import { META_PUBLISHING_CHANNELS } from "@kairo/contracts";
 import { Pool } from "pg";
 import { ApprovedMediaPublishingWorker, DeterministicPublishingWorker, PublishingJobRunner } from "@kairo/worker/publishing";
@@ -24,7 +25,8 @@ const providerPublishing = new DeterministicPublishingWorker([
 ]);
 const privateObjectStorage=s3PrivateObjectStorageConfigFromEnv(process.env);
 const mediaSigner=privateObjectStorage?new S3TemporaryObjectSigner(privateObjectStorage):config.objectStoragePublicBaseUrl&&config.objectStorageSigningSecret?new HmacObjectStorageTemporarySigner(config.objectStoragePublicBaseUrl,config.objectStorageSigningSecret):undefined;
-const mediaDelivery=mediaSigner?new PgApprovedMediaDelivery(pool,mediaSigner,900,undefined,privateObjectStorage?.provider):undefined;
+const reviewedInstagram=independentInstagramPilotFromEnv(process.env,pool,privateObjectStorage);
+const mediaDelivery=mediaSigner?new PgApprovedMediaDelivery(pool,mediaSigner,900,undefined,privateObjectStorage?.provider,reviewedInstagram?.delivery):undefined;
 const publishing = new ApprovedMediaPublishingWorker(providerPublishing,mediaDelivery);
 const leaseOwner = `instagram-publisher-${process.pid}`;
 const runner = new PublishingJobRunner(store, publishing, leaseOwner, config.leaseSeconds);

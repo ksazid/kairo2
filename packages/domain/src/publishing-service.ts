@@ -48,6 +48,15 @@ export interface PublishingRepository {
   getRenderedMediaApproval?(accountId: string, brandId: string, assetId: string): Promise<RenderedMediaApproval | null>;
 }
 
+export interface PrivateInstagramEnqueueGuard {
+  assertAllowed(input: {
+    accountId: string; workspaceId: string; brandId: string; campaignId: string; assetId: string;
+    versionId: string; caption: string; channel: PublishChannel; accountRef: string; channelAccountId: string;
+    format: PublishContentType; media: readonly { libraryAssetId: string; kind: string; previewRef?: string }[];
+    suppliedMedia: boolean; scheduled: boolean; privateMediaSupported: boolean;
+  }): void;
+}
+
 export class PublishingService {
   constructor(
     private core: KairoRepository,
@@ -56,6 +65,7 @@ export class PublishingService {
     private publishing: PublishingRepository,
     private now: () => Date = () => new Date(),
     private publishingWorkerEnabled?: boolean,
+    private privateInstagramEnqueue?: PrivateInstagramEnqueueGuard,
   ) {}
 
   async connect(
@@ -126,6 +136,12 @@ export class PublishingService {
       accountRef: channel.accountRef,
     });
     if (!approval) throw new ResourceNotFoundError("Content Approval not found for destination");
+    this.privateInstagramEnqueue?.assertAllowed({
+      accountId, workspaceId: channel.workspaceId, brandId, campaignId, assetId, versionId: version.id,
+      caption: version.content, channel: channel.channel, accountRef: channel.accountRef, channelAccountId: channel.id,
+      format: input.contentType, media: version.libraryAssetRefs ?? [], suppliedMedia: Boolean(input.mediaItems?.length),
+      scheduled: input.scheduledFor !== undefined, privateMediaSupported: Boolean(this.publishing.bindPrivateMedia),
+    });
 
     const createdAt = this.now().toISOString();
     const immediate = input.scheduledFor === undefined;
