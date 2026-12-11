@@ -1,4 +1,4 @@
-import { automaticPublishingBlock, publishingTypeForFormat } from "@kairo/contracts";
+import { automaticPublishingBlock, automaticPublishingMediaBlock, publishingTypeForFormat } from "@kairo/contracts";
 import { randomUUID } from "node:crypto";
 import type { KairoRepository } from "./index";
 import { ConcurrencyConflictError, DomainValidationError, ResourceNotFoundError } from "./index";
@@ -155,6 +155,9 @@ export class PublishingService {
     }
     if (this.publishingWorkerEnabled !== undefined && entry.asset.channel !== channel.channel) throw new DomainValidationError("The publishing destination must match the saved content channel.");
     this.assertExecution(channel, request.contentType, entry.asset.format);
+    const mediaBlock = automaticPublishingMediaBlock(channel.channel, request.contentType,
+      (version.libraryAssetRefs ?? []).filter(item => item.kind === "image").map(item => item.mimeType));
+    if (mediaBlock) throw new DomainValidationError(mediaBlock);
     const renderedApproval = request.contentType === "carousel"
       ? await this.publishing.getRenderedMediaApproval?.(accountId, brandId, assetId) ?? null
       : null;

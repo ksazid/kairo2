@@ -284,7 +284,7 @@ describe("VS-62 Instagram retry pacing hints", () => {
     const adapter = new InstagramProfessionalAdapter(secrets, "v24.0", async () => providerError(400, { code: 4, message: "Application request limit reached" }));
     expect(await adapter.publish(imageJob())).toEqual({
       status: "failed",
-      failureCode: "provider-http-400",
+      failureCode: "provider-http-400-meta-4",
       retryable: true,
       retryAfterSeconds: 60,
     });
@@ -294,7 +294,7 @@ describe("VS-62 Instagram retry pacing hints", () => {
     const adapter = new InstagramProfessionalAdapter(secrets, "v24.0", async () => providerError(400, { code: 2, is_transient: true }));
     expect(await adapter.publish(imageJob())).toEqual({
       status: "failed",
-      failureCode: "provider-http-400",
+      failureCode: "provider-http-400-meta-2",
       retryable: true,
       retryAfterSeconds: 30,
     });
@@ -304,7 +304,7 @@ describe("VS-62 Instagram retry pacing hints", () => {
     const adapter = new InstagramProfessionalAdapter(secrets, "v24.0", async () => providerError(429, { code: 4 }, "7"));
     expect(await adapter.publish(imageJob())).toEqual({
       status: "failed",
-      failureCode: "provider-http-429",
+      failureCode: "provider-http-429-meta-4",
       retryable: true,
       retryAfterSeconds: 7,
     });
@@ -314,7 +314,7 @@ describe("VS-62 Instagram retry pacing hints", () => {
     const adapter = new InstagramProfessionalAdapter(secrets, "v24.0", async () => providerError(400, { code: 190, message: "Invalid OAuth access token" }));
     expect(await adapter.publish(imageJob())).toEqual({
       status: "failed",
-      failureCode: "provider-http-400",
+      failureCode: "provider-http-400-meta-190",
       retryable: false,
     });
   });

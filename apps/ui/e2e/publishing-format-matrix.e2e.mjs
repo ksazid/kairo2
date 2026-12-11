@@ -100,3 +100,18 @@ test("Calendar schedules an approved native Reel with publish-reel only", async 
   expect((await write).ok()).toBe(true);
   expect(await (await request.get(fixture)).json()).toEqual(["reel"]);
 });
+
+test("approved Instagram version in an unsupported format offers a corrected copy instead of a dead end", async ({ page, request }) => {
+  await request.post(fixture, { data: { channel: "instagram", format: "text", capabilities: ["publish-image"] } });
+  await page.goto(content);
+  const reason = "Kairo supports images, image carousels, and Reels for Instagram publishing, not this format.";
+  await expect(page.getByLabel("Next step").getByText(reason, { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Publish now" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Schedule", exact: true })).toBeDisabled();
+  const recovery = page.getByLabel("Publishing recovery");
+  await expect(recovery.getByRole("heading", { name: "This version cannot be published as saved" })).toBeVisible();
+  await recovery.getByRole("button", { name: "Create corrected copy" }).click();
+  await expect(page).toHaveURL(/\/content\/campaign-ai\/asset-draft-1\?brand=brand-1/);
+  await expect(page.getByRole("button", { name: "Approve & Lock" })).toBeVisible();
+  expect(await (await request.get(fixture)).json()).toEqual([]);
+});

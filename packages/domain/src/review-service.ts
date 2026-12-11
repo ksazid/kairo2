@@ -1,4 +1,4 @@
-import { readEditorialBriefFromPremise, type EditorialDraftScope } from "@kairo/contracts";
+import { automaticPublishingBlock, automaticPublishingMediaBlock, publishingTypeForFormat, readEditorialBriefFromPremise, type EditorialDraftScope } from "@kairo/contracts";
 import { editorialComplianceFindings, seatFitEvidenceFinding } from "./editorial-compliance";
 import { publicCopyFindings } from "./publishable-copy";
 import { randomUUID } from "node:crypto";
@@ -151,6 +151,16 @@ export class ReviewService {
     }
     const missingImage = entry.asset.channel === "instagram" && ["image", "post", "static"].includes(entry.asset.format.toLowerCase()) && !version.libraryAssetRefs?.some(ref => ref.kind === "image");
     if (missingImage) copyFindings.push({code:"missing-production-media",severity:"revision",message:"Add an approved image from the asset library before approving this Instagram post."});
+    // A format/media combination the destination cannot publish must fail
+    // readiness here, not after Approve & Lock has trapped the version.
+    if (entry.asset.channel === "instagram" || entry.asset.channel === "facebook") {
+      const publishType = publishingTypeForFormat(entry.asset.format);
+      const formatBlock = automaticPublishingBlock(entry.asset.channel, publishType);
+      if (formatBlock) copyFindings.push({code:"unsupported-publishing-format",severity:"revision",message:`${formatBlock} Create a corrected copy in a supported format; approving this version would lock it without a way to publish.`});
+      const mediaBlock = automaticPublishingMediaBlock(entry.asset.channel, publishType,
+        (version.libraryAssetRefs ?? []).filter(ref => ref.kind === "image").map(ref => ref.mimeType));
+      if (mediaBlock) copyFindings.push({code:"unsupported-publishing-media",severity:"revision",message:mediaBlock});
+    }
     if (copyFindings.length) return this.reviews.saveReview(accountId, completeContentReview({review: pending,critic:{passed:false,score:0,findings:copyFindings},revisionCycle:input.revisionCycle,completedAt:this.now().toISOString()}));
     const format = entry.asset.format.trim().toLowerCase();
     const audience = entry.asset.audience?.trim();
@@ -203,6 +213,18 @@ export class ReviewService {
     const entry = detail.assets.find((x) => x.asset.id === assetId);
     if (!entry) throw new ResourceNotFoundError("Content Asset not found");
     if (entry.asset.currentVersion !== input.expectedVersion) throw new ConcurrencyConflictError("Content Version is stale");
+    // Never lock a version into a destination/format that cannot publish it.
+    // LinkedIn/manual approvals stay allowed for manual use.
+    if (input.destination.channel === "instagram" || input.destination.channel === "facebook") {
+      if (entry.asset.channel !== input.destination.channel)
+        throw new DomainValidationError("The publishing destination must match the saved content channel.");
+      const publishType = publishingTypeForFormat(entry.asset.format);
+      const formatBlock = automaticPublishingBlock(input.destination.channel, publishType);
+      if (formatBlock) throw new DomainValidationError(`${formatBlock} Create a corrected copy in a supported format instead of approving this version.`);
+      const mediaBlock = automaticPublishingMediaBlock(input.destination.channel, publishType,
+        (entry.versions.at(-1)?.libraryAssetRefs ?? []).filter(ref => ref.kind === "image").map(ref => ref.mimeType));
+      if (mediaBlock) throw new DomainValidationError(mediaBlock);
+    }
     const currentVersionId = entry.versions.at(-1)?.id ?? "";
     const existing = await this.reviews.getApprovalForDestination(accountId, brandId, assetId, input.destination);
     if (existing && existing.versionId === currentVersionId) return existing;

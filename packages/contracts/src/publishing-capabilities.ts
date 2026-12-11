@@ -33,3 +33,16 @@ export function automaticPublishingBlock(channel: PublishingTransport, type?: Pu
   }
   if (!workerEnabled) return "Automatic publishing is unavailable right now. Your draft has not been queued.";
 }
+
+/**
+ * Instagram's image container endpoint only accepts JPEG files. A PNG/WebP
+ * (for example an AI-generated PNG) is rejected by Meta with an opaque
+ * HTTP 400, so surface that before approval instead of after publishing.
+ * Unknown MIME types are not blocked here: the provider remains the judge.
+ */
+export function automaticPublishingMediaBlock(channel: PublishingTransport, type: PublishingFormat | undefined, mimeTypes: readonly (string | undefined)[]): string | undefined {
+  if (channel !== "instagram" || type !== "image") return undefined;
+  const unsupported = mimeTypes.find((mime) => mime && mime.trim().toLowerCase() !== "image/jpeg");
+  if (!unsupported) return undefined;
+  return "Instagram needs a JPEG image for a single-image post. Remove this image and attach a JPEG version before approving.";
+}

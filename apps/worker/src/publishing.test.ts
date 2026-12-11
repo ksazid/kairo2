@@ -144,7 +144,7 @@ describe("deterministic publishing adapters", () => {
       new Response(JSON.stringify({ error: { code: 2 } }), { status: 503, headers: { "content-type": "application/json" } }));
     expect(await facebook.publish({
       ...base, channel: "facebook", authMethod: "facebook-login", accountRef: "456", credentialRef: "vault://fb", contentType: "text",
-    })).toMatchObject({ status: "unknown", failureCode: "provider-http-503" });
+    })).toMatchObject({ status: "unknown", failureCode: "provider-http-503-meta-2" });
   });
 
   it("fails closed to manual and preserves unknown network outcomes", async () => {
