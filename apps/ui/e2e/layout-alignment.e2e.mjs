@@ -121,3 +121,40 @@ test("mobile bottom nav labels are fully visible and More reaches secondary dest
   await expect(nav.getByRole("link", { name: "Brand voice & facts", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
 });
+
+for (const width of [1366, 390]) {
+  test(`content grid preview fallback and metadata wrap at ${width}px`, async ({ page, context, request }) => {
+    await request.post("http://127.0.0.1:4189/__e2e/reset");
+    await request.post("http://127.0.0.1:4189/__e2e/content-items");
+    await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
+    await page.addInitScript(() => window.localStorage.setItem("kairo:list-view", "grid"));
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/content?brand=brand-1", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(700);
+    const measured = await page.evaluate(() => ({
+      fallbacks: [...document.querySelectorAll(".content-grid-media .content-media-fallback")].map((el) => el.textContent?.trim()),
+      videos: document.querySelectorAll(".content-grid-media > video").length,
+      brokenImages: [...document.querySelectorAll(".content-grid-media > img")].filter((img) => img.complete && img.naturalWidth === 0).length,
+      placeholderImages: [...document.querySelectorAll(".content-grid-media > img")].filter((img) => img.src.includes("kairo-media-placeholder")).length,
+      versionAccounts: [...document.querySelectorAll(".content-grid-campaign .content-version-account")].map((el) => ({
+        text: el.textContent?.trim(),
+        whiteSpace: getComputedStyle(el).whiteSpace,
+        lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight || "18")),
+      })),
+      overflow: document.documentElement.scrollWidth - innerWidth,
+    }));
+    // Carousel fixture has no library preview: intentional fallback, not a
+    // cropped placeholder graphic or broken alt. Reel fixture preview is a
+    // video URL and must render as <video> (or fall back), never <img>.
+    expect(measured.fallbacks.length).toBeGreaterThanOrEqual(1);
+    expect(measured.fallbacks.every((text) => text === "Preview pending")).toBe(true);
+    expect(measured.placeholderImages).toBe(0);
+    expect(measured.brokenImages).toBe(0);
+    expect(measured.overflow).toBeLessThanOrEqual(0);
+    expect(measured.versionAccounts.length).toBeGreaterThan(0);
+    for (const entry of measured.versionAccounts) {
+      expect(entry.whiteSpace).toBe("nowrap");
+      expect(entry.lines).toBeLessThanOrEqual(1);
+    }
+  });
+}

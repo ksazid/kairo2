@@ -251,7 +251,7 @@ function contentFixtureAssets() {
   ];
   return topics.map(([id, format, topic]) => ({
     asset: { ...asset, id, format, topic, currentVersion: 12, createdAt: "2026-12-10T10:00:00Z" },
-    versions: [{ ...version, id: `${id}-v12`, assetId: id, version: 12, content: "A longer caption first line that should ellipsise cleanly inside the card without pushing anything off-screen. Save this for your next ride." }],
+    versions: [{ ...version, id: `${id}-v12`, assetId: id, version: 12, content: "A longer caption first line that should ellipsise cleanly inside the card without pushing anything off-screen. Save this for your next ride.", libraryAssetRefs: format === "reel" ? [{ kind: "video", previewRef: "/preview-reel.mp4" }] : format === "carousel" ? [] : version.libraryAssetRefs }],
   }));
 }
 
