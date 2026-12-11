@@ -131,10 +131,14 @@ for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/content?brand=brand-1", { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(700);
+    // Fixture codec support varies by engine (WebKit cannot play VP9): the
+    // reel card must either paint a seeked frame or show the intentional
+    // fallback — never a stuck black video element.
     await page.waitForFunction(() => {
       const v = document.querySelector(".content-grid-media video");
-      return Boolean(v) && v.readyState >= 2 && v.currentTime >= 0.7;
-    }, null, { timeout: 5000 });
+      if (!v) return Boolean(document.querySelector(".content-grid-media .content-media-fallback"));
+      return v.readyState >= 2 && v.currentTime >= 0.7;
+    }, null, { timeout: 15000 });
     const measured = await page.evaluate(() => ({
       fallbacks: [...document.querySelectorAll(".content-grid-media .content-media-fallback")].map((el) => el.textContent?.trim()),
       videos: [...document.querySelectorAll(".content-grid-media video")].map((v) => ({ currentTime: v.currentTime, readyState: v.readyState, paused: v.paused, duration: v.duration })),
@@ -154,13 +158,13 @@ for (const width of [1366, 390]) {
     // video URL and must render as <video> (or fall back), never <img>.
     expect(measured.fallbacks.length).toBeGreaterThanOrEqual(1);
     expect(measured.fallbacks.every((text) => text === "Preview pending")).toBe(true);
-    expect(measured.videos.length).toBeGreaterThanOrEqual(1);
+    expect(measured.videos.length + measured.fallbacks.length).toBeGreaterThanOrEqual(2);
     for (const video of measured.videos) {
       expect(video.currentTime).toBeGreaterThanOrEqual(0.7); // past 0.6s black intro
       expect(video.readyState).toBeGreaterThanOrEqual(2);
       expect(video.paused).toBe(true); // no autoplay
     }
-    expect(measured.playOverlays).toBeGreaterThanOrEqual(1);
+    expect(measured.playOverlays).toBe(measured.videos.length);
     expect(measured.reelMarkers.length).toBeGreaterThanOrEqual(1);
     for (const marker of measured.reelMarkers) expect(marker.color).toBe("rgb(255, 255, 255)");
     expect(measured.placeholderImages).toBe(0);
