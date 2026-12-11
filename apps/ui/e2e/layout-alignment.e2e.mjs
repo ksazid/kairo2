@@ -67,6 +67,33 @@ for (const width of [1366, 834, 540, 390, 320]) {
         return {
           excerpts, navLabelGaps,
           overflow: document.documentElement.scrollWidth - innerWidth,
+      // Geometry: video/wrapper/overlay/badge must stay inside the fixed
+      // thumbnail whatever the intrinsic aspect (portrait/landscape/square
+      // fixtures). Regression: smooth-inputs card spilled onto card body.
+      mediaGeometry: [...document.querySelectorAll(".content-grid-media")].map((media) => {
+        const box = media.getBoundingClientRect();
+        const inside = (el) => {
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+        };
+        const play = media.querySelector(".content-video-play svg");
+        const playRect = play?.getBoundingClientRect();
+        const video = media.querySelector("video");
+        return {
+          height: box.height,
+          videoInside: inside(video),
+          wrapperInside: inside(media.querySelector(".content-video-preview")),
+          fallbackInside: inside(media.querySelector(".content-media-fallback")),
+          markerInside: inside(media.querySelector(".media-marker")),
+          playInside: inside(play),
+          playCentreDelta: playRect ? Math.max(
+            Math.abs((playRect.left + playRect.right) / 2 - (box.left + box.right) / 2),
+            Math.abs((playRect.top + playRect.bottom) / 2 - (box.top + box.bottom) / 2),
+          ) : null,
+          intrinsic: video ? `${video.videoWidth}x${video.videoHeight}` : null,
+        };
+      }),
           h1Delta: h1Left !== null && gutter !== null ? h1Left - gutter : null,
           cards,
           navItems,
@@ -135,9 +162,12 @@ for (const width of [1366, 390]) {
     // reel card must either paint a seeked frame or show the intentional
     // fallback — never a stuck black video element.
     await page.waitForFunction(() => {
-      const v = document.querySelector(".content-grid-media video");
-      if (!v) return Boolean(document.querySelector(".content-grid-media .content-media-fallback"));
-      return v.readyState >= 2 && v.currentTime >= 0.7;
+      const medias = [...document.querySelectorAll(".content-grid-media")];
+      return medias.length > 0 && medias.every((media) => {
+        const v = media.querySelector("video");
+        if (!v) return true; // image or intentional fallback
+        return v.readyState >= 2 && v.currentTime >= 0.7;
+      });
     }, null, { timeout: 15000 });
     const measured = await page.evaluate(() => ({
       fallbacks: [...document.querySelectorAll(".content-grid-media .content-media-fallback")].map((el) => el.textContent?.trim()),
@@ -152,6 +182,33 @@ for (const width of [1366, 390]) {
         lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight || "18")),
       })),
       overflow: document.documentElement.scrollWidth - innerWidth,
+      // Geometry: video/wrapper/overlay/badge must stay inside the fixed
+      // thumbnail whatever the intrinsic aspect (portrait/landscape/square
+      // fixtures). Regression: smooth-inputs card spilled onto card body.
+      mediaGeometry: [...document.querySelectorAll(".content-grid-media")].map((media) => {
+        const box = media.getBoundingClientRect();
+        const inside = (el) => {
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+        };
+        const play = media.querySelector(".content-video-play svg");
+        const playRect = play?.getBoundingClientRect();
+        const video = media.querySelector("video");
+        return {
+          height: box.height,
+          videoInside: inside(video),
+          wrapperInside: inside(media.querySelector(".content-video-preview")),
+          fallbackInside: inside(media.querySelector(".content-media-fallback")),
+          markerInside: inside(media.querySelector(".media-marker")),
+          playInside: inside(play),
+          playCentreDelta: playRect ? Math.max(
+            Math.abs((playRect.left + playRect.right) / 2 - (box.left + box.right) / 2),
+            Math.abs((playRect.top + playRect.bottom) / 2 - (box.top + box.bottom) / 2),
+          ) : null,
+          intrinsic: video ? `${video.videoWidth}x${video.videoHeight}` : null,
+        };
+      }),
     }));
     // Carousel fixture has no library preview: intentional fallback, not a
     // cropped placeholder graphic or broken alt. Reel fixture preview is a
@@ -170,6 +227,22 @@ for (const width of [1366, 390]) {
     expect(measured.placeholderImages).toBe(0);
     expect(measured.brokenImages).toBe(0);
     expect(measured.overflow).toBeLessThanOrEqual(0);
+    expect(measured.mediaGeometry.length).toBeGreaterThanOrEqual(3);
+    for (const geo of measured.mediaGeometry) {
+      expect(geo.height).toBeGreaterThanOrEqual(200);
+      expect(geo.height).toBeLessThanOrEqual(225);
+      for (const key of ["videoInside", "wrapperInside", "fallbackInside", "markerInside", "playInside"]) {
+        if (geo[key] !== null) expect(geo[key], key).toBe(true);
+      }
+      if (geo.playCentreDelta !== null) expect(geo.playCentreDelta).toBeLessThanOrEqual(2);
+    }
+    // When the engine can play the fixtures, all three aspects are present.
+    if (measured.videos.length >= 3) {
+      const aspects = measured.mediaGeometry.map((g) => g.intrinsic).filter(Boolean);
+      expect(aspects).toContain("270x480"); // portrait
+      expect(aspects).toContain("320x180"); // landscape
+      expect(aspects).toContain("240x240"); // square
+    }
     expect(measured.versionAccounts.length).toBeGreaterThan(0);
     for (const entry of measured.versionAccounts) {
       expect(entry.whiteSpace).toBe("nowrap");
