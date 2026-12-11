@@ -14,12 +14,12 @@ export async function refreshDiscovery(brandId: string, fetchImpl: typeof fetch 
     body: JSON.stringify({ brandId }),
   });
   const body = await response.json() as DiscoveryRefreshResponse & { error?: string };
-  if (!response.ok) throw new Error(body.error ?? "Kairo could not refresh discovery.");
+  if (!response.ok) throw new Error(body.error ?? "Kairo could not find new ideas.");
   return body;
 }
 
 export function discoveryRefreshNotice(run: ManualHunterRun): string {
-  if (run.opportunityCount > 0) return `Discovery complete. ${run.opportunityCount} ${run.opportunityCount === 1 ? "opportunity" : "opportunities"} saved.`;
-  if (run.degradedSources?.length) return `Discovery completed with no strong new opportunities. ${run.degradedSources.length} ${run.degradedSources.length === 1 ? "source was" : "sources were"} unavailable.`;
-  return "Discovery completed with no strong new opportunities.";
+  if (run.opportunityCount > 0) return `Search complete. ${run.opportunityCount} ${run.opportunityCount === 1 ? "idea" : "ideas"} saved.`;
+  if (run.degradedSources?.length) return `Search completed with no strong new ideas. ${run.degradedSources.length} ${run.degradedSources.length === 1 ? "source was" : "sources were"} unavailable.`;
+  return "Search completed with no strong new ideas.";
 }

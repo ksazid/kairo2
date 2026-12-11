@@ -6,6 +6,8 @@ import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { CalendarClient } from "./calendar-client";
 
+export const metadata = { title: "Calendar · Kairo" };
+
 type SearchParams = Promise<{ brand?: string; authError?: string }>;
 
 export default async function CalendarPage({ searchParams }: { searchParams: SearchParams }) {
@@ -26,9 +28,6 @@ export default async function CalendarPage({ searchParams }: { searchParams: Sea
     brandId={data.brandId}
     brandName={data.brandName}
     workspaceClassName="calendar-workspace"
-    proTip="Open an approved item to pick a time and save it to the publishing queue."
-    proTipAction="View scheduling guide"
-    proTipHref="#calendar-board"
   >
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
     <CalendarClient initialItems={items} brandId={data.brandId} initialNow={new Date().toISOString()}/>

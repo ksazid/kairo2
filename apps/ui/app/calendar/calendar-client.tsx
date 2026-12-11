@@ -19,7 +19,7 @@ import {
   PlaySquare,
   Plus,
   Save,
-  Sparkles,
+  Megaphone,
   Trash2,
   X,
 } from "lucide-react";
@@ -200,7 +200,7 @@ export function CalendarClient({ initialItems, brandId, initialNow }: { initialI
 
   return <>
     <header className="calendar-page-header">
-      <div><h1>Calendar</h1><p>Schedule approved content to a connected publishing account.</p></div>
+      <div><h1>Calendar</h1><p>Schedule approved content to a connected account</p></div>
       <button className="calendar-primary" type="button" disabled={zoneSource === "loading" || pending || !brandId} onClick={() => openSlot(today)}><Plus aria-hidden="true"/>Schedule content</button>
     </header>
 
@@ -337,7 +337,7 @@ function CalendarDrawer({ item, zone, drawer, brandId, error, pending, onChange,
       <header><div><small>{item ? "CONTENT QUICK PREVIEW" : "SCHEDULE CONTENT"}</small><h2 id="calendar-drawer-title">{item?.title ?? "Choose content to schedule"}</h2></div><button ref={closeButton} type="button" onClick={onClose} aria-label="Close" disabled={pending}><X aria-hidden="true"/></button></header>
       {item ? <>
         <div className="calendar-drawer-media"><img src={item.image} alt={item.title}/><span><FormatIcon item={item}/>{item.formatLabel}</span></div>
-        <div className="calendar-drawer-meta"><span><ChannelIcon item={item}/><strong>{item.channel}</strong></span><span><Sparkles aria-hidden="true"/><strong>{item.campaignName}</strong></span></div>
+        <div className="calendar-drawer-meta"><span><ChannelIcon item={item}/><strong>{item.channel}</strong></span><span><Megaphone aria-hidden="true"/><strong>{item.campaignName}</strong></span></div>
         <section><h3>Publishing status</h3><p>{item.statusLabel}</p>
           {item.publishCommand && !item.scheduledAt && !isImmediateCommand(item.publishCommand) && Number.isFinite(Date.parse(item.publishCommand.scheduledFor)) ?
             <p>Original scheduled time: {formatLongDate(item.publishCommand.scheduledFor, zone)} at {formatTime(item.publishCommand.scheduledFor, zone)} ({zone})</p> : null}

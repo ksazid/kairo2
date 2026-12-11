@@ -50,7 +50,7 @@ export function presentOpportunityCopy(input: {
   audience?: string | null;
 }) {
   return {
-    title: presentAiText(input.title, "title", "Untitled opportunity"),
+    title: presentAiText(input.title, "title", "Untitled idea"),
     fit: presentAiText(input.rationale, "reason", "Strong Brand and audience fit."),
     timing: presentAiText(input.whyNow, "timing", "Public interest is growing around this topic."),
     action: presentAiText(input.developmentDirection, "action", "Turn the strongest insight into useful content."),

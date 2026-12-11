@@ -52,3 +52,30 @@ it("cannot approve a critic pass that contains mandatory revision findings", () 
   expect(review.status).toBe("revision-required");
   expect(() => approveContentVersion({id:"approval-conflict",review,currentVersionId:scope.versionId,approverAccountId:"account-1",destination:{channel:"linkedin",accountRef:"page"},approvedAt:"2026-09-30T10:02:00Z"})).toThrow();
 });
+
+it("downgrades brand-voice and call-to-action findings to suggestions so they never block approval", () => {
+  const truth = evaluateTruthGate({ ...scope, claimUses: [], prohibitedBrandLanguage: [] });
+  const review = completeContentReview({
+    review: requestContentReview({ id: "review-advisory", ...scope, truth, requestedAt: "2026-12-10T10:00:00Z" }),
+    critic: { passed: false, score: 70, findings: [
+      { code: "brand-voice", severity: "revision", message: "No brand voice evidence provided; cannot assess brand-fit" },
+      { code: "missing-cta", severity: "revision", message: "Copy lacks a clear call-to-action" },
+    ] },
+    revisionCycle: 0, completedAt: "2026-12-10T10:01:00Z",
+  });
+  expect(review.status).toBe("passed");
+  expect(review.critic?.findings.every((finding) => finding.severity === "advisory")).toBe(true);
+});
+
+it("still blocks on a real revision finding alongside advisory ones", () => {
+  const truth = evaluateTruthGate({ ...scope, claimUses: [], prohibitedBrandLanguage: [] });
+  const review = completeContentReview({
+    review: requestContentReview({ id: "review-mixed", ...scope, truth, requestedAt: "2026-12-10T10:00:00Z" }),
+    critic: { passed: false, score: 70, findings: [
+      { code: "missing-cta", severity: "revision", message: "Add a call to action" },
+      { code: "unsupported-spec", severity: "revision", message: "Remove unsupported product specification" },
+    ] },
+    revisionCycle: 0, completedAt: "2026-12-10T10:01:00Z",
+  });
+  expect(review.status).toBe("revision-required");
+});

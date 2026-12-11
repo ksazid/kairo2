@@ -18,7 +18,7 @@ const baseOpportunities = [
       recommendedChannel: "instagram",
       targetAudience: "Operations teams",
       objective: "Educate",
-      source: "Hunter evidence"
+      source: "Evidence"
     }
   },
   {
@@ -34,7 +34,7 @@ const baseOpportunities = [
       recommendedChannel: "linkedin",
       targetAudience: "Prospective customers",
       objective: "Build trust",
-      source: "Hunter evidence"
+      source: "Evidence"
     }
   }
 ];
@@ -91,6 +91,7 @@ let manualDraftRequests = [];
 const teamFixtureCode = "Q".repeat(43);
 let teamMemberOnly = false;
 let directoryUnavailable;
+let contentUnavailable = false;
 let directoryFailuresRemaining;
 let directoryFailuresServed = 0;
 let sandboxBilling = "off";
@@ -114,6 +115,7 @@ function resetState() {
   brands.splice(1);
   teamMemberOnly = false;
   directoryUnavailable = undefined;
+  contentUnavailable = false;
   directoryFailuresRemaining = undefined;
   directoryFailuresServed = 0;
   sandboxBilling = "off";
@@ -284,7 +286,7 @@ function activation(brandId) {
     sources: setupMode ? (onboardingSources.get(brandId).sources ?? []) : brandSources,
     status: ready ? "ready-for-hunter" : "needs-enrichment",
     hunterReady: ready,
-    sectorClassification: { status: sectorMissing ? "needs-confirmation" : "ready", ...(sector ? { sectorPackId: sector } : {}), candidatePackIds: ["ai-technology"], evidenceFieldKeys: ["content.pillars"], sourceIds: ["src-1"], reason: sectorMissing ? "Confirm the suggested Brand sector before running Hunter." : "Owner-confirmed Brand sector." },
+    sectorClassification: { status: sectorMissing ? "needs-confirmation" : "ready", ...(sector ? { sectorPackId: sector } : {}), candidatePackIds: ["ai-technology"], evidenceFieldKeys: ["content.pillars"], sourceIds: ["src-1"], reason: sectorMissing ? "Confirm the suggested brand sector before finding ideas." : "Owner-confirmed Brand sector." },
     readiness: {
       status: ready ? "ready" : "needs-review",
       score: ready ? 96 : 62,
@@ -421,6 +423,10 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
   if (path === "/__e2e/directory-unavailable" && req.method === "GET") return send(res, 200, { failures: directoryFailuresServed });
+  if (path === "/__e2e/content-unavailable" && req.method === "POST") {
+    contentUnavailable = true;
+    return send(res, 200, { ok: true });
+  }
   if (path === "/__e2e/metric-retry" && req.method === "POST") {
     metricRetryState = "failed";
     return send(res, 200, { ok: true });
@@ -934,6 +940,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (/\/campaigns$/.test(path) && req.method === "GET") {
+    if (contentUnavailable) return send(res, 500, { detail: "content unavailable" });
     const campaigns = creationStarted && (!journeyBrandId || brandId === journeyBrandId) ? [{ ...campaign, brandId: campaignBrandId }] : [];
     if (secondCalendarCampaign && brandId === campaignBrandId) campaigns.push({ ...campaign, brandId: campaignBrandId, id: "campaign-photo", name: "Rider Photography" });
     return send(res, 200, campaigns);

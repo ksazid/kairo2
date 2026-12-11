@@ -131,19 +131,19 @@ export function DiscoverClient({
         body: JSON.stringify({ brandId }),
       });
       const body = await response.json().catch(() => ({})) as { run?: ManualHunterRun; latestRun?: HunterRunStatus | null; opportunities?: HomeOpportunity[]; error?: string };
-      if (!response.ok || !body.opportunities) throw new Error(body.error ?? "Kairo could not refresh discovery.");
+      if (!response.ok || !body.opportunities) throw new Error(body.error ?? "Kairo could not find new ideas.");
       setCards(toDiscoverCards(body.opportunities));
       if (body.latestRun) setReturnedRun(body.latestRun);
       setDataState(body.opportunities.length ? {
         mode: "live",
-        label: "Brand opportunities",
-        message: "These are stored opportunities for this Brand. Check Latest Hunter below to see what the most recent run found.",
+        label: "Ideas for your brand",
+        message: "These are saved ideas for this Brand. Check Latest search below to see what the most recent run found.",
         usesSampleData: false,
         isLive: true,
       } : {
         mode: "empty",
-        label: "No strong opportunities yet",
-        message: body.run ? explainHunterResult(body.run) : "This refresh did not return run details. Check the latest Hunter status below.",
+        label: "No strong ideas yet",
+        message: body.run ? explainHunterResult(body.run) : "This refresh did not return run details. Check the latest search status below.",
         usesSampleData: false,
         isLive: false,
       });
@@ -152,10 +152,10 @@ export function DiscoverClient({
       setFormat("all");
       setChannel("all");
       setSource("all");
-      setRefreshMessage(body.run ? discoveryRefreshMessage(body.run) : "Discovery refreshed.");
+      setRefreshMessage(body.run ? discoveryRefreshMessage(body.run) : "Ideas refreshed.");
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Kairo could not refresh discovery.");
+      setError(caught instanceof Error ? caught.message : "Kairo could not find new ideas.");
       router.refresh();
     } finally {
       setPending("");
@@ -187,18 +187,18 @@ export function DiscoverClient({
 
   return <>
     <header className="discover-page-header">
-      <div><h1>Discover</h1><p>Find the next opportunity for your Brand.</p></div>
-      <div className="discover-header-actions"><ListingViewToggle value={view} onChange={chooseView}/><button type="button" onClick={() => void refreshDiscovery()} disabled={!brandId || !readiness.canRun || pending === "refresh"} title={!readiness.canRun ? readiness.detail : undefined}><RefreshCw aria-hidden="true"/>{pending === "refresh" ? "Refreshing…" : "Refresh discovery"}</button></div>
+      <div><h1>Ideas</h1><p>Find your next post idea</p></div>
+      <div className="discover-header-actions"><ListingViewToggle value={view} onChange={chooseView}/><button type="button" onClick={() => void refreshDiscovery()} disabled={!brandId || !readiness.canRun || pending === "refresh"} title={!readiness.canRun ? readiness.detail : undefined}><RefreshCw aria-hidden="true"/>{pending === "refresh" ? "Refreshing…" : "Find new ideas"}</button></div>
     </header>
 
     <DiscoveryReadinessNotice readiness={readiness}/>
-    <section className={`kairo-data-mode-notice is-${dataState.mode}`} role="status" aria-label="Discover data mode">
+    <section className={`kairo-data-mode-notice is-${dataState.mode}`} role="status" aria-label="Ideas data mode">
       <div><strong>{dataState.label}</strong><p>{dataState.message}</p></div>
       {typeof readinessScore === "number" ? <span><small>Brand readiness</small><b>{Math.round(readinessScore)}%</b></span> : null}
     </section>
 
-    <section className="discover-toolbar" aria-label="Discover filters">
-      <label className="discover-search"><Search aria-hidden="true"/><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search opportunities by topic or keyword…" aria-label="Search Discover"/></label>
+    <section className="discover-toolbar" aria-label="Idea filters">
+      <label className="discover-search"><Search aria-hidden="true"/><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search ideas…" aria-label="Search ideas"/></label>
       <div className="discover-filter-row">
         <div className="discover-pills">{filters.map((item) => {
           const count = item.value === "saved" ? savedCount : item.value === "developing" ? developingCount : 0;
@@ -210,31 +210,31 @@ export function DiscoverClient({
       </div>
     </section>
 
-    <div className="discover-result-line"><p>Showing <strong>{visible.length}</strong> of {cards.length} {dataState.usesSampleData ? "sample opportunities" : "opportunities"}</p><span>{view === "table" ? "Detailed view" : "Visual view"} · {dataState.usesSampleData ? "examples only — not Brand evidence" : "grounded in Hunter results and your Brand fit"}</span></div>
+    <div className="discover-result-line"><p>Showing <strong>{visible.length}</strong> of {cards.length} {dataState.usesSampleData ? "sample ideas" : "ideas"}</p><span>{view === "table" ? "Detailed view" : "Visual view"} · {dataState.usesSampleData ? "examples only — not Brand evidence" : "based on search results and your Brand fit"}</span></div>
     {error ? <p className="discover-inline-error" role="alert">{error}</p> : null}
     {refreshMessage ? <p className="discover-inline-status" role="status">{refreshMessage}</p> : null}
-    {run ? <div className="discover-run-status" role="status" aria-label="Latest Hunter run status">
-      <strong>Latest Hunter</strong>
+    {run ? <div className="discover-run-status" role="status" aria-label="Latest search status">
+      <strong>Latest search</strong>
       <span>{run.status === "running" ? "Running" : run.status === "failed" ? "Failed" : "Completed"}{completedLabel ? <> · <time dateTime={run.completedAt}>{completedLabel}</time></> : null}</span>
-      {run.status === "succeeded" ? <span>{run.evidenceCount} evidence shortlisted · {run.candidateCount} candidates proposed · {run.opportunityCount} opportunities saved</span> : null}
+      {run.status === "succeeded" ? <span>{run.evidenceCount} sources checked · {run.candidateCount} ideas considered · {run.opportunityCount} ideas saved</span> : null}
       {run.status === "succeeded" && run.diagnostics ? <>
-        <span>{run.diagnostics.fetchedCount} search hits fetched · {run.diagnostics.scoredCount} candidates scored · {run.diagnostics.qualityFilteredCount + run.diagnostics.rankingFilteredCount + run.diagnostics.recordFilteredCount} candidates filtered</span>
+        <span>{run.diagnostics.fetchedCount} results found · {run.diagnostics.scoredCount} checked for fit · {run.diagnostics.qualityFilteredCount + run.diagnostics.rankingFilteredCount + run.diagnostics.recordFilteredCount} set aside</span>
         {Object.keys(run.diagnostics.qualityExclusions ?? {}).length ? <span>{Object.entries(run.diagnostics.qualityExclusions ?? {}).map(([key, count]) => `${hunterExclusionLabels[key as keyof typeof hunterExclusionLabels]}: ${count}`).join(" · ")}</span> : null}
       </> : run.status === "succeeded" ? <span>Detailed counts were not recorded for this run.</span> : null}
-      <span>Sources: {run.sourcesScanned?.length ? run.sourcesScanned.map(sourceLabel).join(", ") : "no source telemetry recorded"}</span>
+      <span>Sources: {run.sourcesScanned?.length ? run.sourcesScanned.map(sourceLabel).join(", ") : "not recorded"}</span>
       {run.degradedSources?.length ? <span>Unavailable: {run.degradedSources.map(sourceLabel).join(", ")}</span> : null}
-      {runOutdated ? <span>This run used an earlier Brand Brain or Discovery Plan. Refresh to use your current settings.</span> : null}
-      {run.status === "succeeded" && run.opportunityCount === 0 && cards.length > 0 ? <span>{explainHunterResult(run)} Older opportunities below are still available.</span> : null}
+      {runOutdated ? <span>This run used an earlier Brand voice & facts or search plan. Refresh to use your current settings.</span> : null}
+      {run.status === "succeeded" && run.opportunityCount === 0 && cards.length > 0 ? <span>{explainHunterResult(run)} Older ideas below are still available.</span> : null}
       {run.status === "succeeded" && run.opportunityCount === 0 && brandId ? <Link href={`/brand?brand=${encodeURIComponent(brandId)}`}>Review Brand sources and topics</Link> : null}
     </div> : null}
 
-    {visible.length ? view === "table" ? <DiscoverTable cards={visible} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : <DiscoverGrid cards={visible} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : cards.length === 0 ? <section className="discover-empty" aria-live="polite"><RefreshCw aria-hidden="true"/><h2>{emptyState.title}</h2><p>{emptyState.message}</p>{brandId ? <button type="button" onClick={() => void refreshDiscovery()} disabled={!readiness.canRun || pending === "refresh"}>{pending === "refresh" ? "Refreshing…" : "Refresh discovery"}</button> : null}</section> : <section className="discover-empty" aria-live="polite"><Search aria-hidden="true"/><h2>No ideas match these filters</h2><p>Clear a filter or try a broader search. Kairo will not fill Discover with weak matches.</p><button type="button" onClick={resetDiscovery}>Clear filters</button></section>}
+    {visible.length ? view === "table" ? <DiscoverTable cards={visible} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : <DiscoverGrid cards={visible} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : cards.length === 0 ? <section className="discover-empty" aria-live="polite"><RefreshCw aria-hidden="true"/><h2>{emptyState.title}</h2><p>{emptyState.message}</p>{brandId ? <button type="button" onClick={() => void refreshDiscovery()} disabled={!readiness.canRun || pending === "refresh"}>{pending === "refresh" ? "Refreshing…" : "Find new ideas"}</button> : null}</section> : <section className="discover-empty" aria-live="polite"><Search aria-hidden="true"/><h2>No ideas match these filters</h2><p>Clear a filter or try a broader search. Kairo will not fill this page with weak matches.</p><button type="button" onClick={resetDiscovery}>Clear filters</button></section>}
   </>;
 }
 
 function DiscoverTable({ cards, brandId, pending, onAct, sample }: ViewProps) {
-  return <div className="discover-table-scroll" data-testid="discover-table-view"><div className="discover-table" role="table" aria-label="Discovery opportunities">
-    <div className="discover-table-head" role="row"><span role="columnheader">Opportunity</span><span role="columnheader">Why it fits your Brand</span><span role="columnheader">Why it’s trending</span><span role="columnheader">Format</span><span role="columnheader">Source</span><span role="columnheader">BI confidence</span><span role="columnheader">Actions</span></div>
+  return <div className="discover-table-scroll" data-testid="discover-table-view"><div className="discover-table" role="table" aria-label="Ideas">
+    <div className="discover-table-head" role="row"><span role="columnheader">Idea</span><span role="columnheader">Why it fits your Brand</span><span role="columnheader">Why it’s trending</span><span role="columnheader">Format</span><span role="columnheader">Source</span><span role="columnheader">Brand fit</span><span role="columnheader">Actions</span></div>
     <div role="rowgroup">{cards.map((card) => {
       const FormatIcon = formatIcon(card.format);
       const ChannelIcon = channelIcon(card.channel);
@@ -253,12 +253,12 @@ function DiscoverTable({ cards, brandId, pending, onAct, sample }: ViewProps) {
 }
 
 function DiscoverGrid({ cards, brandId, pending, onAct, sample }: ViewProps) {
-  return <section className="discover-card-grid" aria-label="Discovery ideas" data-testid="discover-grid-view">{cards.map((card) => {
+  return <section className="discover-card-grid" aria-label="Ideas ideas" data-testid="discover-grid-view">{cards.map((card) => {
     const FormatIcon = formatIcon(card.format);
     const ChannelIcon = channelIcon(card.channel);
     return <article className="discover-card" key={card.id}>
       <OpportunityLink sample={sample} className={`discover-card-media${card.conceptMockup ? " discover-card-concept" : ""}`} href={discoverPreviewHref(card.id, brandId)} ariaLabel={`Open ${card.title}`}>{card.conceptMockup ? <ConceptMockupPreview mockup={card.conceptMockup} mode="card"/> : <><Image src={card.image} alt={card.title} fill sizes="(max-width: 700px) 100vw, (max-width: 1100px) 50vw, 33vw"/><span className="discover-media-shade"/></>}<span className="discover-badges">{sample ? <i>SAMPLE</i> : null}<i><TrendingUp aria-hidden="true"/>{card.trend}</i><i><ShieldCheck aria-hidden="true"/>{card.fit}</i></span><span className="discover-channel"><ChannelIcon aria-hidden="true"/>{card.channel}</span></OpportunityLink>
-      <div className="discover-card-body"><div className="discover-card-meta"><span><FormatIcon aria-hidden="true"/>{card.formatLabel}</span><span>{sample ? "Sample opportunity" : card.opportunity}</span></div><h2><OpportunityLink sample={sample} href={discoverPreviewHref(card.id, brandId)}>{card.title}</OpportunityLink></h2><p>{card.rationale ?? "A timely, Brand-fit direction ready for your review."}</p><CardActions card={card} brandId={brandId} pending={pending} onAct={onAct} sample={sample}/></div>
+      <div className="discover-card-body"><div className="discover-card-meta"><span><FormatIcon aria-hidden="true"/>{card.formatLabel}</span><span>{sample ? "Sample idea" : card.opportunity}</span></div><h2><OpportunityLink sample={sample} href={discoverPreviewHref(card.id, brandId)}>{card.title}</OpportunityLink></h2><p>{card.rationale ?? "A timely, Brand-fit direction ready for your review."}</p><CardActions card={card} brandId={brandId} pending={pending} onAct={onAct} sample={sample}/></div>
     </article>;
   })}</section>;
 }
@@ -267,7 +267,7 @@ type ViewProps = { cards: DiscoverCard[]; brandId?: string; pending: string; onA
 
 function CardActions({ card, brandId, pending, onAct, inTable = false, sample }: { card: DiscoverCard; brandId?: string; pending: string; onAct: ViewProps["onAct"]; inTable?: boolean; sample: boolean }) {
   const saved = card.status === "saved";
-  if (sample) return <div className="discover-card-actions" role={inTable ? "cell" : undefined}><span className="discover-preview-button" aria-disabled="true"><Eye aria-hidden="true"/>Sample</span><button type="button" disabled aria-label="Sample opportunities cannot be saved"><Bookmark aria-hidden="true"/></button><button type="button" disabled aria-label="Sample opportunities cannot be dismissed"><X aria-hidden="true"/></button></div>;
+  if (sample) return <div className="discover-card-actions" role={inTable ? "cell" : undefined}><span className="discover-preview-button" aria-disabled="true"><Eye aria-hidden="true"/>Sample</span><button type="button" disabled aria-label="Sample ideas cannot be saved"><Bookmark aria-hidden="true"/></button><button type="button" disabled aria-label="Sample ideas cannot be dismissed"><X aria-hidden="true"/></button></div>;
   return <div className="discover-card-actions" role={inTable ? "cell" : undefined}><Link className="discover-preview-button" href={discoverPreviewHref(card.id, brandId)}><Eye aria-hidden="true"/>Preview</Link><button className={saved ? "saved" : ""} type="button" disabled={saved || Boolean(pending)} onClick={() => void onAct(card, "save")} aria-label={saved ? `${card.title} saved` : `Save ${card.title}`} title={saved ? "Saved" : "Save idea"}>{saved ? <Check aria-hidden="true"/> : <Bookmark aria-hidden="true"/>}</button><button type="button" disabled={Boolean(pending)} onClick={() => void onAct(card, "ignore")} aria-label={`Dismiss ${card.title}`} title="Dismiss idea"><X aria-hidden="true"/></button></div>;
 }
 

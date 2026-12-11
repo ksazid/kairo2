@@ -159,3 +159,31 @@
   .actionBar > div { display: grid; grid-template-columns: 1fr; }
   .primaryButton, .secondaryButton { width: 100%; }
 }
+
+/* Alignment pass: tabs wrap, rows stack instead of scrolling sideways */
+.tabs { flex-wrap: wrap; gap: 8px 28px; overflow: visible; }
+.editableRow strong, .actionRow strong, .toggleRow strong, .deliveryRow strong, .inlineField strong { font-size: 13px; }
+.editableRow small, .actionRow small, .toggleRow small, .deliveryRow small, .inlineField small,
+.channelList article > b, .channelList label, .memberList article > b { font-size: 11px; }
+@media (max-width: 900px) {
+  .channelList, .memberList, .permissionGrid { overflow-x: visible; }
+  .channelList article { min-width: 0; grid-template-columns: 42px minmax(0, 1fr) auto; row-gap: 8px; padding: 14px 16px; }
+  .channelList article > label { grid-column: 2; }
+  .channelList article > button { grid-column: 3; }
+  .memberList article { min-width: 0; grid-template-columns: 38px minmax(0, 1fr) auto; row-gap: 6px; padding: 14px 16px; }
+  .memberList article > :nth-child(3) { grid-column: 2; }
+  .permissionGrid, .permissionRow { grid-template-columns: minmax(0, 1fr) repeat(4, minmax(44px, 72px)); min-width: 0; }
+  .compactPermissions, .compactPermissions .permissionRow { grid-template-columns: minmax(0, 1fr) repeat(2, minmax(64px, 110px)); }
+}
+@media (max-width: 620px) {
+  .tabs { gap: 4px 18px; }
+  .tabs button { min-height: 44px; font-size: 13px; }
+  .identityBand, .summaryBand { padding: 16px; gap: 14px; }
+  .editableRow, .actionRow, .toggleRow, .deliveryRow, .inlineField, .selectRow { padding-inline: 16px; }
+  .selectRow { grid-template-columns: 1fr; gap: 8px; padding-block: 12px; }
+  .selectRow select { min-width: 0; width: 100%; }
+}
+@media (max-width: 900px) {
+  .channelList article > small { grid-column: 2; margin-top: 0; align-self: center; }
+  .channelList article > a, .channelList article > button { grid-column: 3; justify-self: end; }
+}

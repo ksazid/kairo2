@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3, FileImage, LayoutGrid, Link2, Megaphone, PlaySquare, Sparkles } from "lucide-react";
+import { BarChart3, Check, FileImage, LayoutGrid, Lightbulb, Link2, Megaphone, PlaySquare, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { ManualDraftComposer } from "./content/manual-draft-composer";
@@ -159,21 +159,21 @@ export function HeroControls({ brandId, selectedFormat, insightTitle, insightUna
     </div>
     <section className="viral-strip">
       <div className="viral-copy"><Link2 aria-hidden="true"/><span><strong>Start from a link</strong><small>Kairo checks for readable public text. It doesn’t watch videos or inspect slides.</small></span></div>
-      <div className="viral-input"><input aria-label="Public content link" type="url" inputMode="url" disabled={!clientReady} value={url} onChange={event => changeLink(event.target.value)} maxLength={2000} placeholder="Paste a public post, video or web page link…"/><button type="button" disabled={!clientReady || !url.trim() || analysing} onClick={() => void analyse()}>{analysing ? "Checking link…" : "Check link"}</button></div>
+      <div className="viral-input"><input aria-label="Public content link" type="url" inputMode="url" disabled={!clientReady} value={url} onChange={event => changeLink(event.target.value)} maxLength={2000} placeholder="Paste a link…"/><button type="button" disabled={!clientReady || !url.trim() || analysing} onClick={() => void analyse()}>{analysing ? "Checking link…" : "Check link"}</button></div>
       {error ? <p className="viral-error" role="alert">{error}</p> : null}
       {linkResult?.status === "unavailable" ? <p className="viral-error" role="status">{linkResult.message}</p> : null}
       {concept ? <div className="viral-concept" role="status"><span>
-        <Sparkles aria-hidden="true"/>
+        <Check aria-hidden="true"/>
         <small>What Kairo read · {evidenceLabel[concept.evidence.kind]} · <a href={concept.source.url} target="_blank" rel="noopener noreferrer">{concept.source.label}</a></small>
         <p>{concept.evidence.excerpt}</p>
         <strong>{concept.suggestion.title}</strong>
         <em>{creationFormatLabel(concept.suggestion.format)} suggested · {concept.suggestion.reason}</em>
-      </span><button type="button" disabled={generating} onClick={() => void createFromConcept()}><Sparkles aria-hidden="true"/>{generating ? "Creating draft…" : "Create draft"}</button></div> : null}
+      </span><button type="button" disabled={generating} onClick={() => void createFromConcept()}><Check aria-hidden="true"/>{generating ? "Creating draft…" : "Create draft"}</button></div> : null}
     </section>
     <section id="create-your-idea" className="viral-strip editorial-creation" aria-label="Create your own idea">
       {insightUnavailable ? <small role="status">That insight no longer matches an available version. You can still start from your own idea.</small> : null}
-      <div className="viral-copy"><Sparkles aria-hidden="true"/><span><strong>Start from your idea</strong><small>Give Kairo a topic for a private draft, or write your own without AI.</small></span></div>
-      <div className="viral-input editorial-main"><input aria-label="Idea title" disabled={!clientReady} value={ownTitle} maxLength={240} onChange={event => setOwnTitle(event.target.value)} placeholder="What should this post explain?"/><input aria-label="Idea direction" disabled={!clientReady} value={ownDirection} maxLength={1000} onChange={event => setOwnDirection(event.target.value)} placeholder={themeEnabled ? "Optional extra direction" : "Audience and evidence boundary"}/><button type="button" disabled={!clientReady || !ownReady || generating || switchingFormat} onClick={() => void createOwnIdea()}>{generating ? "Creating draft…" : selectedFormat === "campaign" ? "Draft a campaign" : "Draft from idea"}</button></div>
+      <div className="viral-copy"><Lightbulb aria-hidden="true"/><span><strong>Start from your idea</strong><small>Give Kairo a topic for a private draft, or write your own without AI.</small></span></div>
+      <div className="viral-input editorial-main"><input aria-label="Idea title" disabled={!clientReady} value={ownTitle} maxLength={240} onChange={event => setOwnTitle(event.target.value)} placeholder="What should this post explain?"/><input aria-label="Idea direction" disabled={!clientReady} value={ownDirection} maxLength={1000} onChange={event => setOwnDirection(event.target.value)} placeholder={themeEnabled ? "Optional extra direction" : "Audience and limits"}/><button type="button" disabled={!clientReady || !ownReady || generating || switchingFormat} onClick={() => void createOwnIdea()}>{generating ? "Creating draft…" : selectedFormat === "campaign" ? "Draft a campaign" : "Draft from idea"}</button></div>
       {selectedFormat === "campaign" ? <div className="viral-input"><label>Planned assets (optional) <input type="number" min={1} max={100} step={1} value={plannedAssets} onChange={event => setPlannedAssets(event.target.value)} /></label>{!validPlan ? <p role="status">Enter a whole number from 1 to 100.</p> : null}</div> : null}
       <button className="editorial-toggle" type="button" aria-expanded={themeEnabled} aria-controls="editorial-brief" onClick={() => setThemeEnabled(value => !value)}>{themeEnabled ? "Hide editorial brief" : "Add an Instagram editorial brief"}</button>
       {themeEnabled ? <fieldset id="editorial-brief" className="editorial-brief">
@@ -191,7 +191,7 @@ export function HeroControls({ brandId, selectedFormat, insightTitle, insightUna
           <label><input type="checkbox" checked={omitAnnouncements} onChange={event => setOmitAnnouncements(event.target.checked)}/> Exclude release and feature announcements</label>
         </div>
         {omitDates ? <small>Dates, clock times, durations, and relative timing are excluded.</small> : null}
-        <div className="viral-input"><input aria-label="Exclude words or phrases" value={excludedTerms} maxLength={970} onChange={event => setExcludedTerms(event.target.value)} placeholder="Exclude words or phrases, separated by commas"/></div>
+        <div className="viral-input"><input aria-label="Exclude words or phrases" value={excludedTerms} maxLength={970} onChange={event => setExcludedTerms(event.target.value)} placeholder="Words to exclude, comma-separated"/></div>
         {!validExclusions ? <p role="status">Enter up to 12 exclusions, each 2–80 characters.</p> : null}
         <div className="viral-input">
           <input aria-label="Evidence link" type="url" inputMode="url" maxLength={2000} placeholder="Public evidence link" value={ownSource} onChange={event => setOwnSource(event.target.value)}/>

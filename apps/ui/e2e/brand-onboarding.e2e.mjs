@@ -142,7 +142,7 @@ for (const viewport of [{ width: 1360, height: 900 }, { width: 390, height: 844 
     await test.step("Find an idea for this Brand and make a private draft", async () => {
       await result(page).getByRole("link", { name: "Find ideas", exact: true }).click();
       await expect(page).toHaveURL(/\/discover\?brand=brand-2$/);
-      await page.getByRole("button", { name: "Refresh discovery" }).click();
+      await page.getByRole("button", { name: "Find new ideas" }).click();
       const idea = page.getByRole("row").filter({ hasText: topic });
       await expect(idea).toBeVisible();
       await idea.getByRole("link", { name: "Preview", exact: true }).click();

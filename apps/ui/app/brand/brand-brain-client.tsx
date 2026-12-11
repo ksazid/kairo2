@@ -30,7 +30,6 @@ import {
   RefreshCw,
   SearchCheck,
   ShieldCheck,
-  Sparkles,
   Target,
   TrendingUp,
   UserRound,
@@ -62,8 +61,8 @@ type TabId = "overview" | "dna" | "discovery" | "sources" | "learning";
 
 const tabs: Array<{ id: TabId; label: string }> = [
   { id: "overview", label: "Overview" },
-  { id: "dna", label: "Brand DNA" },
-  { id: "discovery", label: "Discovery Intelligence" },
+  { id: "dna", label: "Brand details" },
+  { id: "discovery", label: "Idea search" },
   { id: "sources", label: "Sources" },
   { id: "learning", label: "Learning" },
 ];
@@ -82,7 +81,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
   const [fieldDraft, setFieldDraft] = useState(() => openSector ? editableValue(fields.find((field) => field.key === "sector")?.value) : "");
   const [sectorSaved, setSectorSaved] = useState(false);
   const [sectorError, setSectorError] = useState("");
-  const [notice, setNotice] = useState(activation ? "Brand Brain loaded from live Brand intelligence." : "");
+  const [notice, setNotice] = useState(activation ? "Brand voice and facts loaded." : "");
   const [saving, setSaving] = useState(false);
   const pending = reviewCount(fields);
 
@@ -99,7 +98,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
 
   function chooseTab(tab: TabId) {
     setActiveTab(tab);
-    setNotice(`${tabs.find((item) => item.id === tab)?.label ?? "Brand Brain"} opened.`);
+    setNotice(`${tabs.find((item) => item.id === tab)?.label ?? "Brand voice & facts"} opened.`);
   }
 
   function startFieldEdit(field: BrandBrainField) {
@@ -116,7 +115,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
 
   async function saveField(field: BrandBrainField) {
     if (!brandId || !fieldDraft.trim()) {
-      setNotice(!brandId ? "Choose a Brand before editing Brand DNA." : `${field.label} cannot be empty.`);
+      setNotice(!brandId ? "Choose a Brand before editing brand details." : `${field.label} cannot be empty.`);
       return;
     }
     setSaving(true);
@@ -135,7 +134,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
       if (field.key === "sector" && sectorReview) setSectorSaved(body.sectorClassification?.status === "ready");
       setNotice(body.sectorClassification && body.sectorClassification.status !== "ready"
         ? `${field.label} saved. ${body.sectorClassification.reason}`
-        : `${field.label} confirmed. Brand Intelligence and the Discovery Plan were recalculated.`);
+        : `${field.label} confirmed. Brand details and the search plan were recalculated.`);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Kairo could not save this field.";
       if (field.key === "sector") setSectorError(message);
@@ -169,7 +168,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
       applyRuntime(body);
       setEditingField(null);
       setFieldDraft("");
-      setNotice("No excluded topics confirmed. Discovery readiness was recalculated.");
+      setNotice("No excluded topics confirmed. Readiness was recalculated.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Kairo could not confirm Brand boundaries.");
     } finally {
@@ -203,7 +202,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
         setSources(current => current.some(source => source.id === saved.id) ? current : [...current, saved]);
       }
       setNotice(body.analysis === "analyzed"
-        ? "Source saved and analyzed. Confirmed Brand DNA was kept."
+        ? "Source saved and analyzed. Your confirmed brand details were kept."
         : "Source saved, but Kairo could not analyze that page. Check the link or refresh the source later.");
     } catch {
       return "Kairo could not confirm the source was saved. Check the list before trying again.";
@@ -225,7 +224,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
       const body = await response.json() as SourceAnalysisResult & { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Kairo could not refresh this source.");
       updateSourceAnalysis(body);
-      setNotice(body.analysis === "analyzed" ? `${source.title} analyzed. Confirmed Brand DNA was kept.`
+      setNotice(body.analysis === "analyzed" ? `${source.title} analyzed. Your confirmed brand details were kept.`
         : `Kairo could not analyze ${source.title}. The saved source was not changed.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Kairo could not refresh this source.");
@@ -247,7 +246,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
       const body = await response.json() as BrandBrainRuntimeData & { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Kairo could not update this source.");
       applyRuntime(body);
-      setNotice(`${source.title} ${status === "disabled" ? "paused" : "enabled"}. Review Brand DNA and refresh Discovery to use the updated sources.`);
+      setNotice(`${source.title} ${status === "disabled" ? "paused" : "enabled"}. Review brand details and find new ideas to use the updated sources.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Kairo could not update this source.");
     } finally {
@@ -257,10 +256,10 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
 
   async function editTopic(topic: DiscoveryTopic) {
     if (!brandId || !runtime?.discoveryPlan) {
-      setNotice(!brandId ? "Choose a Brand before editing Discovery Intelligence." : "Discovery Plan is not available yet.");
+      setNotice(!brandId ? "Choose a Brand before editing Idea search." : "search plan is not available yet.");
       return;
     }
-    const name = window.prompt("Discovery topic", topic.name)?.trim();
+    const name = window.prompt("search topic", topic.name)?.trim();
     if (!name) return;
     const audience = window.prompt("Target audience", topic.audience)?.trim();
     if (!audience) return;
@@ -277,11 +276,11 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
         body: JSON.stringify({ action: "edit-topic", brandId, topicId: topic.id, expectedRevision: runtime.discoveryPlan.revision, name, audience, entities }),
       });
       const body = await response.json() as BrandBrainRuntimeData & { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Kairo could not save this Discovery topic.");
+      if (!response.ok) throw new Error(body.error ?? "Kairo could not save this search topic.");
       applyRuntime(body);
-      setNotice(`Discovery topic saved in Plan revision ${body.discoveryPlan?.revision ?? runtime.discoveryPlan.revision + 1}.`);
+      setNotice(`search topic saved in Plan revision ${body.discoveryPlan?.revision ?? runtime.discoveryPlan.revision + 1}.`);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Kairo could not save this Discovery topic.");
+      setNotice(error instanceof Error ? error.message : "Kairo could not save this search topic.");
     } finally {
       setSaving(false);
     }
@@ -300,17 +299,17 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
       return;
     }
     if (!brandId) {
-      setNotice("Choose a Brand before refreshing Discovery.");
+      setNotice("Choose a Brand before finding new ideas.");
       return;
     }
     setSaving(true);
-    setNotice("Discovery is running across the configured public sources…");
+    setNotice("Kairo is searching your public sources for ideas…");
     try {
       const result = await refreshDiscovery(brandId);
       applyRuntime(result.activation);
       setNotice(discoveryRefreshNotice(result.run));
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Kairo could not refresh discovery.");
+      setNotice(error instanceof Error ? error.message : "Kairo could not find new ideas.");
     } finally {
       setSaving(false);
     }
@@ -319,21 +318,21 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
   return <section id="brand-brain" className="brand-brain" aria-labelledby="brand-brain-title">
     <header className="brand-brain-header">
       <div>
-        <span><Brain aria-hidden="true"/>Brand intelligence</span>
-        <h1 id="brand-brain-title">Brand Brain</h1>
-        <p>What Kairo knows, what Discovery Intelligence uses, and what needs your confirmation.</p>
+        <span><Brain aria-hidden="true"/>Brand voice & facts</span>
+        <h1 id="brand-brain-title">Brand voice & facts</h1>
+        <p>What Kairo knows about your brand, and what needs your confirmation</p>
       </div>
       <div className="brand-brain-header-actions">
         <button className="brand-secondary-button" type="button" onClick={reviewSuggestions} disabled={!pending || saving}>
           <ListChecks aria-hidden="true"/>Review {pending} suggestion{pending === 1 ? "" : "s"}
         </button>
         <button className="brand-primary-button" type="button" onClick={() => void discoveryAction()} disabled={saving || !readinessState.canRun || !brandId}>
-          {saving ? <RefreshCw aria-hidden="true"/> : <Play aria-hidden="true" fill="currentColor"/>}{saving ? "Refreshing…" : runtime?.discoveryRun ? "Refresh Discovery" : "Run Discovery"}
+          {saving ? <RefreshCw aria-hidden="true"/> : <Play aria-hidden="true" fill="currentColor"/>}{saving ? "Refreshing…" : runtime?.discoveryRun ? "Find new ideas" : "Find ideas"}
         </button>
       </div>
     </header>
 
-    <div className="brand-tab-list" role="tablist" aria-label="Brand Brain sections">
+    <div className="brand-tab-list" role="tablist" aria-label="Brand voice and facts sections">
       {tabs.map((tab) => <button key={tab.id} id={`brand-tab-${tab.id}`} type="button" role="tab" aria-selected={activeTab === tab.id} aria-controls={`brand-panel-${tab.id}`} onClick={() => chooseTab(tab.id)}>
         {tab.label}{tab.id === "dna" && pending ? <span>{pending}</span> : null}
       </button>)}
@@ -359,7 +358,7 @@ function OverviewPanel({ runtime, fields, editingField, fieldDraft, setFieldDraf
   const readiness = [
     ["Business", !gaps.has("business"), BriefcaseBusiness],
     ["Brand sector", !gaps.has("sector"), SearchCheck],
-    ["Offerings", !gaps.has("offerings"), Sparkles],
+    ["Offerings", !gaps.has("offerings"), BriefcaseBusiness],
     ["Audience", !gaps.has("audience") && audience.state !== "review", UsersRound],
     ["Positioning", !gaps.has("positioning"), Target],
     ["Topics", !gaps.has("topics"), Lightbulb],
@@ -367,46 +366,46 @@ function OverviewPanel({ runtime, fields, editingField, fieldDraft, setFieldDraf
   ] as const;
   const confirmed = confirmationScore(runtime);
   const readinessState = describeDiscoveryReadiness({ authenticated: true, brandId, activation: runtime, pathname: "/brand" });
-  const readinessTitle = readinessState.canRun ? "Ready to run Discovery" : readinessState.state === "unavailable"
+  const readinessTitle = readinessState.canRun ? "Ready to find ideas" : readinessState.state === "unavailable"
     ? "Kairo could not check readiness" : readinessState.state === "no-brand"
-      ? "No brand selected" : "Confirm key Brand context before Discovery";
+      ? "No brand selected" : "Confirm key Brand context before finding ideas";
 
   return <div id="brand-panel-overview" role="tabpanel" aria-labelledby="brand-tab-overview" className="brand-overview-panel">
     <div className="brand-readiness-card">
-      <header><div><span><SearchCheck aria-hidden="true"/>Discovery readiness</span><h2>{readinessTitle}</h2></div><span className="brand-ready-pill">{readinessState.canRun ? <CheckCircle2 aria-hidden="true"/> : <CircleAlert aria-hidden="true"/>}{readinessState.canRun ? "Ready" : "Cannot run"}</span></header>
+      <header><div><span><SearchCheck aria-hidden="true"/>Readiness</span><h2>{readinessTitle}</h2></div><span className="brand-ready-pill">{readinessState.canRun ? <CheckCircle2 aria-hidden="true"/> : <CircleAlert aria-hidden="true"/>}{readinessState.canRun ? "Ready" : "Cannot run"}</span></header>
       <DiscoveryReadinessNotice readiness={readinessState}/>
       {runtime && readinessState.state !== "unavailable" ? <><div className="brand-score-row">
-        <div className="brand-score"><strong>{runtime?.readiness.brandIntelligenceScore ?? 0}%</strong><span>Brand Intelligence</span></div>
+        <div className="brand-score"><strong>{runtime?.readiness.brandIntelligenceScore ?? 0}%</strong><span>Brand details</span></div>
         <div className="brand-score-bars">
           <ScoreBar label="Evidence coverage" value={runtime?.readiness.evidenceCoverage ?? 0}/>
           <ScoreBar label="Confirmed" value={confirmed}/>
           <div className="brand-run-times"><span><Clock3 aria-hidden="true"/><small>Last run</small><strong>{runtime?.discoveryRun ? formatTimestamp(runtime.discoveryRun.completedAt) : "Not run yet"}</strong></span><span><CalendarClock aria-hidden="true"/><small>Next run</small><strong>{runtime?.schedule ? formatTimestamp(runtime.schedule.nextRunAt) : "Not scheduled"}</strong></span></div>
         </div>
       </div>
-      <div className="brand-readiness-list" aria-label="Discovery readiness checklist">{readiness.map(([label, ready, Icon]) => <div key={label}><span><Icon aria-hidden="true"/>{label}</span><strong className={ready ? "is-ready" : "needs-review"}>{ready ? <Check aria-hidden="true"/> : <CircleAlert aria-hidden="true"/>}{ready ? "Ready" : "Needs confirmation"}</strong></div>)}</div>
+      <div className="brand-readiness-list" aria-label="Readiness checklist">{readiness.map(([label, ready, Icon]) => <div key={label}><span><Icon aria-hidden="true"/>{label}</span><strong className={ready ? "is-ready" : "needs-review"}>{ready ? <Check aria-hidden="true"/> : <CircleAlert aria-hidden="true"/>}{ready ? "Ready" : "Needs confirmation"}</strong></div>)}</div>
       {runtime?.sectorClassification && runtime.sectorClassification.status !== "ready" ? <p role="status">{runtime.sectorClassification.reason} <button className="brand-text-button" type="button" onClick={reviewSuggestions}>Review Brand sector</button></p> : null}
-      <p className="brand-readiness-truth"><ShieldCheck aria-hidden="true"/>This readiness score always comes from real Brand evidence. Sample previews in Discover or Insights never increase readiness.</p></> : null}
+      <p className="brand-readiness-truth"><ShieldCheck aria-hidden="true"/>This readiness score always comes from real Brand evidence. Sample previews in Ideas or Insights never increase readiness.</p></> : null}
     </div>
 
     {runtime && readinessState.state !== "unavailable" ? <><div className="brand-review-card">
-      <header><div><span><ListChecks aria-hidden="true"/>Human review</span><h2>Needs your confirmation</h2><p>Confirm only the details that materially improve discovery.</p></div><b>{reviewCount(fields)}</b></header>
+      <header><div><span><ListChecks aria-hidden="true"/>Human review</span><h2>Needs your confirmation</h2><p>Confirm only the details that materially improve idea search.</p></div><b>{reviewCount(fields)}</b></header>
       {audience.state !== "confirmed" ? <FieldReviewRow field={audience} expanded={editingField === audience.key} draft={editingField === audience.key ? fieldDraft : audience.value} setDraft={setFieldDraft} onEdit={() => startFieldEdit(audience)} onSave={() => saveField(audience)} onCancel={cancelEdit} saving={saving}/> : null}
       {content.state !== "confirmed" ? <FieldReviewRow field={content} expanded={editingField === content.key} draft={editingField === content.key ? fieldDraft : content.value} setDraft={setFieldDraft} onEdit={() => startFieldEdit(content)} onSave={() => saveField(content)} onCancel={cancelEdit} saving={saving}/> : null}
-      {reviewCount(fields) === 0 ? <div className="brand-review-complete"><CheckCircle2 aria-hidden="true"/><span><strong>Everything important is confirmed.</strong><small>Discovery Intelligence can use this Brand context.</small></span></div> : null}
-      <button className="brand-text-button" type="button" onClick={reviewSuggestions}>Review all Brand DNA <ArrowRight aria-hidden="true"/></button>
+      {reviewCount(fields) === 0 ? <div className="brand-review-complete"><CheckCircle2 aria-hidden="true"/><span><strong>Everything important is confirmed.</strong><small>Kairo can use this Brand context.</small></span></div> : null}
+      <button className="brand-text-button" type="button" onClick={reviewSuggestions}>Review all brand details <ArrowRight aria-hidden="true"/></button>
     </div>
 
     <div className="brand-daily-strip">
-      <div><span><TrendingUp aria-hidden="true"/></span><p><strong>{runtime?.discoveryRun ? "Latest discovery result" : "Discovery has not run yet"}</strong><small>{runtime?.discoveryRun ? formatTimestamp(runtime.discoveryRun.completedAt) : "The first Hunter run will populate this section."}</small></p></div>
-      <dl><div><dt>Valuable discoveries</dt><dd>{runtime?.discoveryRun?.valuableDiscoveries ?? "—"}</dd></div><div><dt>New topic clusters</dt><dd>{runtime?.discoveryRun?.newTopicClusters ?? "—"}</dd></div><div><dt>Weak signals filtered</dt><dd>{runtime?.discoveryRun?.weakSignalsFiltered ?? "—"}</dd></div></dl>
-      <Link href={`/discover${brandId ? `?brand=${encodeURIComponent(brandId)}` : ""}`}>View Discover <ChevronRight aria-hidden="true"/></Link>
+      <div><span><TrendingUp aria-hidden="true"/></span><p><strong>{runtime?.discoveryRun ? "Latest search result" : "Kairo has not searched yet"}</strong><small>{runtime?.discoveryRun ? formatTimestamp(runtime.discoveryRun.completedAt) : "The first search will populate this section."}</small></p></div>
+      <dl><div><dt>Useful ideas</dt><dd>{runtime?.discoveryRun?.valuableDiscoveries ?? "—"}</dd></div><div><dt>New topic clusters</dt><dd>{runtime?.discoveryRun?.newTopicClusters ?? "—"}</dd></div><div><dt>Weak signals filtered</dt><dd>{runtime?.discoveryRun?.weakSignalsFiltered ?? "—"}</dd></div></dl>
+      <Link href={`/discover${brandId ? `?brand=${encodeURIComponent(brandId)}` : ""}`}>View ideas <ChevronRight aria-hidden="true"/></Link>
     </div></> : null}
   </div>;
 }
 
 function DnaPanel({ fields, editingField, fieldDraft, setFieldDraft, startFieldEdit, saveField, confirmNoBoundaries, cancelEdit, saving, sectorError, sectorReview, sectorSaved, discoverHref }: { fields: BrandBrainField[]; editingField: string | null; fieldDraft: string; setFieldDraft: (value: string) => void; startFieldEdit: (field: BrandBrainField) => void; saveField: (field: BrandBrainField) => void; confirmNoBoundaries: (field: BrandBrainField) => void; cancelEdit: () => void; saving: boolean; sectorError: string; sectorReview: boolean; sectorSaved: boolean; discoverHref?: string }) {
   return <div id="brand-panel-dna" role="tabpanel" aria-labelledby="brand-tab-dna" className={`brand-section-panel${sectorReview ? " is-sector-review" : ""}`}>
-    <header className="brand-section-header"><div><span><Brain aria-hidden="true"/>Editable Brand model</span><h2>Brand DNA</h2><p>Click any value to correct or confirm what Kairo uses for recommendations and creation.</p></div><div className="brand-legend"><span><i className="confirmed"/>Confirmed</span><span><i className="suggested"/>AI suggested</span><span><i className="review"/>Needs review</span></div></header>
+    <header className="brand-section-header"><div><span><Brain aria-hidden="true"/>Your brand details</span><h2>Brand details</h2><p>Click any value to correct or confirm what Kairo uses for recommendations and creation.</p></div><div className="brand-legend"><span><i className="confirmed"/>Confirmed</span><span><i className="suggested"/>AI suggested</span><span><i className="review"/>Needs review</span></div></header>
     <div className="brand-field-table" role="list"><div className="brand-field-head" aria-hidden="true"><span>Brand context</span><span>Source / evidence</span><span>Status</span><span>Edit</span></div>{fields.map((field) => <BrandFieldRow key={field.key} field={field} editing={editingField === field.key} draft={editingField === field.key ? fieldDraft : field.value} setDraft={setFieldDraft} onEdit={() => startFieldEdit(field)} onSave={() => saveField(field)} onConfirmNone={field.key === "boundaries" && field.state !== "confirmed" ? () => confirmNoBoundaries(field) : undefined} onCancel={cancelEdit} saving={saving} sectorError={field.key === "sector" ? sectorError : undefined} sectorReview={field.key === "sector" && sectorReview} sectorSaved={field.key === "sector" && sectorSaved} discoverHref={field.key === "sector" ? discoverHref : undefined}/>)}</div>
   </div>;
 }
@@ -415,20 +414,20 @@ function DiscoveryPanel({ runtime, topics, brandId, onEditTopic, saving }: { run
   const excluded = runtime?.discoveryPlan?.excludedTopics ?? [];
   return <div id="brand-panel-discovery" role="tabpanel" aria-labelledby="brand-tab-discovery" className="brand-discovery-panel">
     <section className="brand-search-plan">
-      <header><div><span><SearchCheck aria-hidden="true"/>{runtime?.discoveryRun ? "Current discovery plan" : runtime?.discoveryPlan?.state === "customized" ? "Customized discovery plan" : "Initial discovery plan"}</span><h2>{runtime?.discoveryRun ? "What Kairo is searching" : "What Kairo will search when Discovery starts"}</h2><p>The plan is versioned against Brand Intelligence. User-customized topics stay authoritative until you edit them again.</p></div><div><span><CalendarClock aria-hidden="true"/><small>Plan revision</small><strong>{runtime?.discoveryPlan ? `v${runtime.discoveryPlan.revision}` : "Not created"}</strong></span></div></header>
-      <div className="brand-topic-list">{topics.length ? topics.map((topic, index) => <TopicRow key={topic.id} topic={topic} index={index + 1} onEdit={() => onEditTopic(topic)} saving={saving}/>) : <div className="brand-review-complete"><CircleAlert aria-hidden="true"/><span><strong>No discovery topics yet.</strong><small>Confirm Content focus or add another source to improve the initial plan.</small></span></div>}</div>
+      <header><div><span><SearchCheck aria-hidden="true"/>{runtime?.discoveryRun ? "Current search plan" : runtime?.discoveryPlan?.state === "customized" ? "Customized search plan" : "Initial search plan"}</span><h2>{runtime?.discoveryRun ? "What Kairo is searching" : "What Kairo will search when it starts looking for ideas"}</h2><p>Topics you edit stay as you set them until you change them again.</p></div><div><span><CalendarClock aria-hidden="true"/><small>Plan revision</small><strong>{runtime?.discoveryPlan ? `v${runtime.discoveryPlan.revision}` : "Not created"}</strong></span></div></header>
+      <div className="brand-topic-list">{topics.length ? topics.map((topic, index) => <TopicRow key={topic.id} topic={topic} index={index + 1} onEdit={() => onEditTopic(topic)} saving={saving}/>) : <div className="brand-review-complete"><CircleAlert aria-hidden="true"/><span><strong>No search topics yet.</strong><small>Confirm Content focus or add another source to improve the initial plan.</small></span></div>}</div>
       <footer><ShieldCheck aria-hidden="true"/><span><strong>Excluded topics</strong><small>{excluded.length ? excluded.join(", ") : "No explicit exclusions discovered yet."}</small></span></footer>
     </section>
     <aside className="brand-discovery-rail">
       <section className="brand-hunter-schedule">
-        <header><span><CalendarClock aria-hidden="true"/>Hunter schedule</span><button type="button" disabled title="Automatic Hunter scheduling is reserved for the production scheduling slice."><Pencil aria-hidden="true"/>Unavailable</button></header>
+        <header><span><CalendarClock aria-hidden="true"/>Search schedule</span><button type="button" disabled title="Automatic searching is not available yet."><Pencil aria-hidden="true"/>Unavailable</button></header>
         <dl><div><dt>Frequency</dt><dd>Not scheduled</dd></div><div><dt>Run time</dt><dd>—</dd></div><div><dt>Timezone</dt><dd>—</dd></div><div><dt>Depth</dt><dd>Per manual run</dd></div></dl>
         <p>Automatic background scheduling is not enabled in this release.</p>
         <button className="brand-schedule-toggle" type="button" disabled>Scheduling unavailable</button>
       </section>
-      <section><span><Brain aria-hidden="true"/>Brand Intelligence</span><ScoreBar label="Overall intelligence" value={runtime?.readiness.brandIntelligenceScore ?? 0}/><ScoreBar label="Evidence coverage" value={runtime?.readiness.evidenceCoverage ?? 0}/><ScoreBar label="Confirmed" value={confirmationScore(runtime)}/></section>
-      <section className="brand-discovery-status"><span><SearchCheck aria-hidden="true"/>Discovery status</span><strong>{runtime?.hunterReady ? "Ready" : "Not ready"}</strong><p>{runtime?.hunterReady ? "The persisted plan has enough Brand context for the first Hunter run." : "Confirm or enrich the required Brand context before Hunter relies on this plan."}</p></section>
-      <section><span><TrendingUp aria-hidden="true"/>Previous run</span>{runtime?.discoveryRun ? <dl><div><dt>Valuable discoveries</dt><dd>{runtime.discoveryRun.valuableDiscoveries}</dd></div><div><dt>Weak signals filtered</dt><dd>{runtime.discoveryRun.weakSignalsFiltered}</dd></div></dl> : <p>No Hunter run has been recorded yet.</p>}<Link href={`/discover${brandId ? `?brand=${encodeURIComponent(brandId)}` : ""}`}>View Discover <ArrowRight aria-hidden="true"/></Link></section>
+      <section><span><Brain aria-hidden="true"/>Brand details</span><ScoreBar label="Overall completeness" value={runtime?.readiness.brandIntelligenceScore ?? 0}/><ScoreBar label="Evidence coverage" value={runtime?.readiness.evidenceCoverage ?? 0}/><ScoreBar label="Confirmed" value={confirmationScore(runtime)}/></section>
+      <section className="brand-discovery-status"><span><SearchCheck aria-hidden="true"/>Search status</span><strong>{runtime?.hunterReady ? "Ready" : "Not ready"}</strong><p>{runtime?.hunterReady ? "Kairo has enough brand context for the first search." : "Confirm the missing brand details before Kairo uses this plan."}</p></section>
+      <section><span><TrendingUp aria-hidden="true"/>Previous run</span>{runtime?.discoveryRun ? <dl><div><dt>Useful ideas</dt><dd>{runtime.discoveryRun.valuableDiscoveries}</dd></div><div><dt>Weak signals filtered</dt><dd>{runtime.discoveryRun.weakSignalsFiltered}</dd></div></dl> : <p>No search has been recorded yet.</p>}<Link href={`/discover${brandId ? `?brand=${encodeURIComponent(brandId)}` : ""}`}>View ideas <ArrowRight aria-hidden="true"/></Link></section>
     </aside>
   </div>;
 }
@@ -471,7 +470,7 @@ function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, s
       <div className="brand-editor-actions"><button type="submit" disabled={saving}>{saving ? "Saving and analyzing…" : "Save source"}</button><button type="button" onClick={closeForm} disabled={saving}>Cancel</button></div>
     </form> : null}
     <p className="brand-source-note" role="status" aria-live="polite">{notice}</p>
-    <div className="brand-source-summary"><div><strong>{sources.filter((source) => source.status === "active").length}</strong><span>Active sources</span></div><div><strong>{runtime?.readiness.evidenceCoverage ?? 0}%</strong><span>Evidence coverage</span></div><div><strong>{runtime?.updatedAt ? formatTimestamp(runtime.updatedAt) : "—"}</strong><span>Brand Brain updated</span></div></div>
+    <div className="brand-source-summary"><div><strong>{sources.filter((source) => source.status === "active").length}</strong><span>Active sources</span></div><div><strong>{runtime?.readiness.evidenceCoverage ?? 0}%</strong><span>Evidence coverage</span></div><div><strong>{runtime?.updatedAt ? formatTimestamp(runtime.updatedAt) : "—"}</strong><span>Brand details updated</span></div></div>
     <div className="brand-source-list">{sources.length ? sources.map(source => {
       const Icon = sourceIcon(source);
       const publicLink = Boolean(source.sourceUrl && ["url", "website"].includes(source.type));
@@ -484,7 +483,7 @@ function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, s
           {publicLink && source.status === "active" ? <button type="button" disabled={saving} onClick={() => onRefresh(source)} aria-label={`Refresh ${source.title}`}><RefreshCw aria-hidden="true"/>Refresh</button> : <small>{source.status === "disabled" ? "Enable to refresh" : "Refresh unavailable for this source"}</small>}
           {source.status === "active" || source.status === "disabled" ? <button type="button" disabled={saving} onClick={() => onSetStatus(source)} aria-label={`${source.status === "active" ? "Pause" : "Enable"} ${source.title}`}>{source.status === "active" ? "Pause" : "Enable"}</button> : null}
         </div></article>;
-    }) : <div className="brand-review-complete"><CircleAlert aria-hidden="true"/><span><strong>No sources yet.</strong><small>Add a public website or profile to build Brand Intelligence.</small></span></div>}</div>
+    }) : <div className="brand-review-complete"><CircleAlert aria-hidden="true"/><span><strong>No sources yet.</strong><small>Add a public website or profile to build brand details.</small></span></div>}</div>
     <p className="brand-source-note"><ShieldCheck aria-hidden="true"/>Private notes stay inside this Brand. Credentials and provider details are never exposed here.</p>
   </div>;
 }
@@ -492,7 +491,7 @@ function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, s
 function LearningPanel({ learnings, brandId }: { learnings: BrandLearningUi[]; brandId?: string }) {
   return <div id="brand-panel-learning" role="tabpanel" aria-labelledby="brand-tab-learning" className="brand-section-panel">
     <header className="brand-section-header"><div><span><BookOpenCheck aria-hidden="true"/>Operational memory</span><h2>Learning</h2><p>What Kairo has learned from repeated, evidence-backed content performance and will use next time.</p></div><Link className="brand-secondary-button" href={`/insights${brandId ? `?brand=${encodeURIComponent(brandId)}` : ""}`}>Open Insights <ArrowRight aria-hidden="true"/></Link></header>
-    <div className="brand-learning-guardrail"><ShieldCheck aria-hidden="true"/><span><strong>Your confirmed Brand DNA stays authoritative.</strong><small>Performance learning may adjust ranking and recommendations, but it never silently overwrites confirmed Brand facts.</small></span></div>
+    <div className="brand-learning-guardrail"><ShieldCheck aria-hidden="true"/><span><strong>Your confirmed brand details stay in charge.</strong><small>Performance learning may adjust ranking and recommendations, but it never silently overwrites confirmed Brand facts.</small></span></div>
     {learnings.length ? <div className="brand-learning-list">{learnings.map((learning) => <article key={learning.id}><span><Lightbulb aria-hidden="true"/></span><div><strong>{learning.title}</strong><p>{learning.detail}</p><small>{learning.evidence}</small></div><div><small>How Kairo uses this</small><strong>{learning.effect}</strong></div><span className="brand-learning-accepted"><Check aria-hidden="true"/>Accepted</span></article>)}</div> : <div className="brand-review-complete"><BookOpenCheck aria-hidden="true"/><span><strong>No performance learning yet.</strong><small>Learning appears after content is published, performance metrics are collected, and an evidence-backed pattern is accepted. Insights remains the place to inspect the underlying analytics.</small></span></div>}
   </div>;
 }
@@ -542,7 +541,7 @@ function BrandFieldRow({ field, editing, draft, setDraft, onEdit, onSave, onConf
 }
 
 function TopicRow({ topic, index, onEdit, saving }: { topic: DiscoveryTopic; index: number; onEdit: () => void; saving: boolean }) {
-  return <article><span className="brand-topic-number">{index}</span><div className="brand-topic-main"><small>Topic</small><strong>{topic.name}</strong></div><div><small>Priority</small><strong className={`brand-priority ${topic.priority.toLowerCase()}`}><i/>{topic.priority}</strong></div><div><small>Target audience</small><strong>{topic.audience}</strong></div><button className="brand-topic-edit" type="button" onClick={onEdit} disabled={saving} title="Edit persisted Discovery Plan topic" aria-label={`Edit ${topic.name}`}><Pencil aria-hidden="true"/></button><div className="brand-topic-details"><small>Key search entities</small><span>{topic.entities.map((entity) => <i key={entity}>{entity}</i>)}</span><small>Likely sources</small><span>{topic.sources.map((source) => <i key={source}>{source}</i>)}</span></div></article>;
+  return <article><span className="brand-topic-number">{index}</span><div className="brand-topic-main"><small>Topic</small><strong>{topic.name}</strong></div><div><small>Priority</small><strong className={`brand-priority ${topic.priority.toLowerCase()}`}><i/>{topic.priority}</strong></div><div><small>Target audience</small><strong>{topic.audience}</strong></div><button className="brand-topic-edit" type="button" onClick={onEdit} disabled={saving} title="Edit persisted search plan topic" aria-label={`Edit ${topic.name}`}><Pencil aria-hidden="true"/></button><div className="brand-topic-details"><small>Key search entities</small><span>{topic.entities.map((entity) => <i key={entity}>{entity}</i>)}</span><small>Likely sources</small><span>{topic.sources.map((source) => <i key={source}>{source}</i>)}</span></div></article>;
 }
 
 function ScoreBar({ label, value }: { label: string; value: number }) {

@@ -17,21 +17,21 @@ test("authenticated core journey stays inside Kairo and uses real page routing",
   await expect(page.getByRole("heading", { name: "What should we create next?" })).toBeVisible();
   await expect(page.getByText("Kairo recommends")).toBeVisible();
 
-  await page.getByRole("link", { name: "Discover", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
-  await expect(page.getByText(/Showing\s+2\s+of\s+2\s+opportunities/i)).toBeVisible();
+  await page.getByRole("link", { name: "Ideas", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Ideas", exact: true })).toBeVisible();
+  await expect(page.getByText(/Showing\s+2\s+of\s+2\s+ideas/i)).toBeVisible();
 
-  await page.getByRole("searchbox", { name: "Search Discover" }).fill("AI workflows");
-  await expect(page.getByText(/Showing\s+1\s+of\s+2\s+opportunities/i)).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search ideas" }).fill("AI workflows");
+  await expect(page.getByText(/Showing\s+1\s+of\s+2\s+ideas/i)).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "AI workflows your team can use this week" })).toBeVisible();
 
   await page.getByRole("link", { name: "Content", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Content", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "No content yet" })).toBeVisible();
 
-  await page.getByRole("link", { name: "Brain", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Brand Brain", exact: true })).toBeVisible();
-  await expect(page.getByText("Discovery ready")).toBeVisible();
+  await page.getByRole("link", { name: "Brand voice & facts", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Brand voice & facts", exact: true })).toBeVisible();
+  await expect(page.locator(".topbar .ready-dot")).toHaveText("Ready to find ideas");
 });
 
 test("website onboarding creates a Brand and lands in Brand Brain", async ({ page }) => {
@@ -43,7 +43,7 @@ test("website onboarding creates a Brand and lands in Brand Brain", async ({ pag
   await page.getByRole("button", { name: "Add brand" }).click();
 
   await expect(page).toHaveURL(/\/brand\?brand=brand-\d+&setup=created/);
-  await expect(page.getByRole("heading", { name: "Brand Brain", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Brand voice & facts", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Brand setup result" })).toContainText("Dukeman was added.");
   await expect(page.getByRole("button", { name: /Dukeman/ })).toBeVisible();
 });
@@ -55,14 +55,14 @@ test("not-ready Brand sees non-actionable sample Discover data with real readine
 
   await page.goto("/discover?brand=brand-2");
 
-  const mode = page.getByRole("status", { name: "Discover data mode" });
+  const mode = page.getByRole("status", { name: "Ideas data mode" });
   await expect(mode).toContainText("Brand not ready");
   await expect(mode).toContainText("Sample preview");
   await expect(mode).toContainText("62%");
-  await expect(page.getByText(/Showing\s+6\s+of\s+6\s+sample opportunities/i)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Refresh discovery" })).toBeDisabled();
-  await expect(page.locator(".discover-source-cell").filter({ hasText: "Sample Hunter preview" }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sample opportunities cannot be saved" }).first()).toBeDisabled();
+  await expect(page.getByText(/Showing\s+6\s+of\s+6\s+sample ideas/i)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Find new ideas" })).toBeDisabled();
+  await expect(page.locator(".discover-source-cell").filter({ hasText: "Sample idea preview" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sample ideas cannot be saved" }).first()).toBeDisabled();
 });
 
 test("Insights stays an explicit sample dashboard until live aggregates exist", async ({ page, request }) => {

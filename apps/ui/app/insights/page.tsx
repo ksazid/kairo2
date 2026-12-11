@@ -11,6 +11,8 @@ import { KairoShell } from "../kairo-shell";
 import { InsightsClient } from "./insights-client";
 import { RetryMetricCheck } from "./retry-metric-check";
 
+export const metadata = { title: "Insights · Kairo" };
+
 type SearchParams = Promise<{ brand?: string; authError?: string }>;
 
 export default async function InsightsPage({ searchParams }: { searchParams: SearchParams }) {
@@ -40,9 +42,6 @@ export default async function InsightsPage({ searchParams }: { searchParams: Sea
     brandId={data.brandId}
     brandName={data.brandName}
     workspaceClassName="insights-workspace"
-    proTip={dataState.isLive ? "Compare real channel and content evidence, then repeat patterns that hold up." : "This dashboard is a sample until enough real performance evidence is available."}
-    proTipAction="Review top content"
-    proTipHref="#insights-top-content"
   >
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
     {statuses?.some(job => job.id && job.publishedPostId) ? <section className="insights-top-content" aria-label="Instagram collection evidence">

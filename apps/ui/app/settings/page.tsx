@@ -9,6 +9,8 @@ import { KairoShell } from "../kairo-shell";
 import { SettingsClient } from "./settings-client";
 import styles from "./settings-page-header.module.css";
 
+export const metadata = { title: "Settings · Kairo" };
+
 type SearchParams = Promise<{ brand?: string; workspace?: string; authError?: string; error?: string; notice?: string; tab?: string }>;
 
 export default async function SettingsPage({ searchParams }: { searchParams: SearchParams }) {
@@ -24,9 +26,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
     brandId={data.brand?.id}
     brandName={data.brand?.name ?? data.account.displayName}
     workspaceClassName="settings-avatar-workspace"
-    proTip="Keep account, publishing, and provider access current so Kairo can work reliably in the background."
-    proTipAction="Review settings"
-    proTipHref="#settings-content"
     discoveryReadiness={readiness}
   >
     {params.authError || params.error ? <p className="auth-error" role="alert">{params.authError ?? params.error}</p> : null}
@@ -34,7 +33,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
     <div className={styles.settingsPage}>
       <header className={styles.pageHeader}>
         <h1>Settings</h1>
-        <p>Manage your account, workspace, channels, AI providers, and team access.</p>
+        <p>Account, workspace, channels and team</p>
       </header>
       <DiscoveryReadinessNotice readiness={readiness}/>
       <div className={styles.client}>

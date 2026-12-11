@@ -5,6 +5,8 @@ import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { CampaignsClient } from "./campaigns-client";
 
+export const metadata = { title: "Campaigns · Kairo" };
+
 type SearchParams = Promise<{ brand?: string; authError?: string }>;
 
 export default async function CampaignsPage({ searchParams }: { searchParams: SearchParams }) {
@@ -20,9 +22,6 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Se
     brandId={data.brandId}
     brandName={data.brandName}
     workspaceClassName="campaigns-workspace"
-    proTip="Use filters to quickly find campaigns by status, objective, or date."
-    proTipAction="Learn more"
-    proTipHref="#campaign-list"
   >
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
     <CampaignsClient initialCampaigns={campaigns} brandId={data.brandId}/>

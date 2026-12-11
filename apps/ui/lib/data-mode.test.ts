@@ -25,7 +25,7 @@ describe("Kairo unified data mode", () => {
       latestRunStatus: "succeeded",
     });
     expect(result).toMatchObject({ mode: "live", usesSampleData: false, isLive: true });
-    expect(result.message).toContain("stored opportunities");
+    expect(result.message).toContain("saved ideas");
   });
 
   it("does not show sample cards after Hunter succeeds with no opportunities", () => {

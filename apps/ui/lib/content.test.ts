@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captionNeedsSave, contentFallback, contentPreviewHref, contentWithCaption, filterContent, publishingStatusLabel, toContentItems } from "./content";
+import { captionNeedsSave, contentBucketFor, contentFallback, contentPreviewHref, contentWithCaption, filterContent, publishingStatusLabel, toContentItems } from "./content";
 import type { CampaignDetailView, ContentReviewStatusView, PublishCommandView } from "./api";
 
 describe("Kairo UI v2 Content behavior", () => {
@@ -100,4 +100,37 @@ it("detects sanitized copy edits without false changes from JSON formatting or c
   expect(captionNeedsSave("Road racing 【source:claim-1】", "Road racing")).toBe(true);
   expect(captionNeedsSave("Road racing", "")).toBe(true);
   expect(captionNeedsSave("Line one\n\nLine two", "Line one\n\nLine two")).toBe(false);
+});
+
+describe("consumer triage", () => {
+  it("maps every status to one consumer bucket", () => {
+    expect(contentBucketFor("draft")).toBe("needs-you");
+    expect(contentBucketFor("in-review")).toBe("needs-you");
+    expect(contentBucketFor("approved")).toBe("ready");
+    expect(contentBucketFor("scheduled")).toBe("scheduled");
+    expect(contentBucketFor("pending")).toBe("scheduled");
+    expect(contentBucketFor("published")).toBe("live");
+    expect(contentBucketFor("failed")).toBe("problem");
+    expect(contentBucketFor("unknown")).toBe("problem");
+  });
+
+  it("shows Approved explicitly, names the destination account and flags possible duplicates", () => {
+    const asset = (id: string) => ({
+      asset: { id, currentVersion: 2, campaignId: "campaign", topic: "Safety Gear Guide", format: "image", channel: "instagram", audience: "Riders", cta: "Save this", createdAt: "2026-11-22T17:10:00Z" },
+      versions: [{ id: `${id}-v2`, version: 2, assetId: id, content: "Check your gear before the ride.", createdAt: "2026-11-22T17:19:00Z" }],
+    });
+    const details = [{ campaign: { id: "campaign", ideaId: null, name: "Guides", objective: "Help riders", status: "draft", createdAt: "2026-11-22T17:00:00Z" }, assets: [asset("one"), asset("two")] }] as unknown as CampaignDetailView[];
+    const reviews: Record<string, ContentReviewStatusView> = {
+      one: { review: { versionId: "one-v2", status: "passed" }, approval: { versionId: "one-v2", approvedAt: "2026-11-22T18:00:00Z", destination: { channel: "instagram", accountRef: "acct-1" } } },
+    };
+    const accounts = [{ id: "a1", channel: "instagram", accountRef: "acct-1", displayName: "@_dukeman390", capabilities: ["publish-image"], status: "connected" }] as never[];
+    const items = toContentItems(details, reviews, [], {}, accounts);
+    const approved = items.find((item) => item.id === "one")!;
+    expect(approved.status).toBe("approved");
+    expect(approved.statusLabel).toBe("Approved");
+    expect(approved.destinationAccount).toBe("@_dukeman390");
+    expect(items.every((item) => item.possibleDuplicate)).toBe(true);
+    expect(filterContent(items, { query: "", status: "all", format: "all", bucket: "ready" }).map((item) => item.id)).toEqual(["one"]);
+    expect(filterContent(items, { query: "check your gear", status: "all", format: "all" })).toHaveLength(2);
+  });
 });

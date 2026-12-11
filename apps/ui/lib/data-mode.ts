@@ -37,21 +37,21 @@ export function resolveDiscoveryDataMode(input: {
   if (!input.authenticated) return {
     mode: "preview",
     label: "Sample preview",
-    message: "These example opportunities show how Discover works before you connect and prepare a Brand.",
+    message: "These example ideas show how this page works before you connect and prepare a Brand.",
     usesSampleData: true,
     isLive: false,
   };
   if (!input.brandId) return {
     mode: "empty",
     label: "Choose a Brand",
-    message: "Select a Brand to see readiness, run Hunter, and replace examples with real opportunities.",
+    message: "Select a Brand to see readiness, find ideas, and replace examples with real ideas.",
     usesSampleData: false,
     isLive: false,
   };
   if (input.realItemCount > 0) return {
     mode: "live",
-    label: "Brand opportunities",
-    message: "These are stored opportunities for this Brand. Check Latest Hunter below to see what the most recent run found.",
+    label: "Ideas for your brand",
+    message: "These are saved ideas for this Brand. Check Latest search below to see what the most recent run found.",
     usesSampleData: false,
     isLive: true,
   };
@@ -59,36 +59,36 @@ export function resolveDiscoveryDataMode(input: {
   const score = typeof input.readinessScore === "number" ? ` Brand readiness is ${Math.round(input.readinessScore)}%.` : "";
   if (input.latestRunStatus === "succeeded") return {
     mode: "empty",
-    label: "No strong opportunities yet",
-    message: `The latest Hunter run completed without a strong opportunity.${score} Try a more specific Discovery topic or refresh later.`,
+    label: "No strong ideas yet",
+    message: `The latest search completed without a strong idea.${score} Try a more specific search topic or refresh later.`,
     usesSampleData: false,
     isLive: false,
   };
   if (input.latestRunStatus === "running") return {
     mode: "collecting",
-    label: "Hunter is running · Sample preview",
-    message: `Kairo is collecting real opportunities now.${score} Sample cards remain visible until strong real results arrive.`,
+    label: "Kairo is searching · Sample preview",
+    message: `Kairo is collecting real ideas now.${score} Sample cards remain visible until strong real results arrive.`,
     usesSampleData: true,
     isLive: false,
   };
   if (input.latestRunStatus === "failed") return {
     mode: "unavailable",
-    label: "Hunter unavailable · Sample preview",
-    message: `The latest Hunter run did not complete.${score} Sample cards remain visible and are never treated as Brand evidence.`,
+    label: "Search unavailable · Sample preview",
+    message: `The latest search did not complete.${score} Sample cards remain visible and are never treated as Brand evidence.`,
     usesSampleData: true,
     isLive: false,
   };
   if (input.hunterReady === false) return {
     mode: "preview",
     label: "Brand not ready · Sample preview",
-    message: `Complete the missing Brand context before Hunter runs.${score} These cards are examples only.`,
+    message: `Complete the missing Brand context before Kairo searches.${score} These cards are examples only.`,
     usesSampleData: true,
     isLive: false,
   };
   if (input.hunterReady === true) return {
     mode: "preview",
-    label: "Hunter ready · Sample preview",
-    message: `This Brand is ready for Hunter.${score} Run Discovery to replace these examples with real opportunities.`,
+    label: "Ready to search · Sample preview",
+    message: `This Brand is ready to find ideas.${score} Choose Find ideas to replace these examples with real ideas.`,
     usesSampleData: true,
     isLive: false,
   };

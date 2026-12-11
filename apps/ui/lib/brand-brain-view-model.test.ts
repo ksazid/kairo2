@@ -48,8 +48,8 @@ describe("Kairo v2 Brand Brain view model", () => {
       brainField("boundaries.excluded-topics", "Unsafe travel advice"),
     ]);
     const result = buildBrandBrainPageViewModel(input);
-    expect(result.title).toBe("Brand Brain");
-    expect(result.activation).toMatchObject({ label: "Ready for Hunter", hunterReady: true, completenessScore: 100 });
+    expect(result.title).toBe("Brand voice & facts");
+    expect(result.activation).toMatchObject({ label: "Ready to find ideas", hunterReady: true, completenessScore: 100 });
     expect(result.sections.map((section) => section.id)).toEqual(["identity", "products-services", "audience", "positioning", "voice", "content", "boundaries"]);
     expect(result.sections.flatMap((section) => section.fields).find((field) => field.fieldKey === "identity.description")).toMatchObject({ originLabel: "Source backed", confidenceLabel: "High confidence", needsReview: false });
     expect(result.sections.find((section) => section.id === "products-services")?.chipEditors[0]).toMatchObject({ fieldKey: "identity.products-services", originLabel: "Source backed" });

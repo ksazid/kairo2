@@ -44,11 +44,11 @@ import { AvatarSettingsClient } from "./avatar-settings-client";
 import styles from "./settings-system.module.css";
 
 const tabCopy: Record<Exclude<SettingsTabId, "avatar">, { title: string; description: string }> = {
-  account: { title: "Account & Profile", description: "Manage your personal information, security, notifications, and data preferences." },
-  workspace: { title: "Workspace", description: "Manage workspace defaults, billing, and ownership." },
-  channels: { title: "Channels & Publishing", description: "Control connected destinations, publishing defaults, and approval safeguards." },
-  providers: { title: "AI & Media Providers", description: "Choose the approved services Kairo can use for intelligence and media generation." },
-  team: { title: "Team & Permissions", description: "Invite collaborators and control who can review, publish, and manage the workspace." },
+  account: { title: "Account & Profile", description: "Your details, security and notifications" },
+  workspace: { title: "Workspace", description: "Workspace defaults, billing and ownership" },
+  channels: { title: "Channels & Publishing", description: "Connected accounts and publishing safeguards" },
+  providers: { title: "AI & Media Providers", description: "The services Kairo uses to write and make media" },
+  team: { title: "Team & Permissions", description: "Who can review, publish and manage this workspace" },
 };
 
 type EditableKey = "name" | "email" | "timezone" | "language";
@@ -97,45 +97,45 @@ function SettingsNav({ activeTab, ready, onChange }: { activeTab: SettingsTabId;
 
 function AccountPanel({ data, ready, onNotice, onOpenChannels }: { data: SettingsData; ready: boolean; onNotice: (message: string) => void; onOpenChannels: () => void }) {
   const name = data.account.displayName;
-  const email = data.account.email ?? "Not provided by the identity provider";
+  const email = data.account.email ?? "Not provided";
   const role = data.workspace?.role === "owner" ? "Owner" : data.workspace ? "Member" : "No workspace";
   return <div className={styles.accountPanel} role="tabpanel">
     <section className={styles.identityBand}>
       <div className={styles.accountInitial} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</div>
       <div><h2>{name}</h2><p>{email}</p><span>Role <b>{role}</b></span></div>
-      <button className={styles.outlineButton} type="button" disabled title="Profile photo storage is not enabled for this release."><ImageIcon aria-hidden="true"/>Photo unavailable</button>
+      <button className={styles.outlineButton} type="button" disabled title="Profile photos are not available yet"><ImageIcon aria-hidden="true"/>Photo unavailable</button>
     </section>
 
     <div className={styles.accountColumns}>
       <div>
         <section className={styles.sectionBlock}>
-          <header><h2>Personal information</h2><p>These values come from your authenticated identity.</p></header>
+          <header><h2>Personal information</h2><p>From your sign-in</p></header>
           <ReadOnlyRow icon={UserRound} label="Display name" value={name}/>
           <ReadOnlyRow icon={Mail} label="Email" value={email}/>
           <ReadOnlyRow icon={Globe2} label="Timezone" value="Not configured"/>
           <ReadOnlyRow icon={Languages} label="Language" value="Not configured"/>
         </section>
         <section className={styles.sectionBlock}>
-          <header><h2>Security</h2><p>Protect access to your Kairo account.</p></header>
-          <ActionRow icon={KeyRound} title="Password" detail="Managed by your identity provider" action="Provider managed" disabled onAction={() => onNotice("Password management stays with your identity provider.")}/>
-          <ActionRow icon={ShieldCheck} title="Two-factor authentication" detail="Managed by your identity provider" action="Provider managed" disabled onAction={() => onNotice("Two-factor authentication stays with your identity provider.")}/>
+          <header><h2>Security</h2><p>Protect access to your Kairo account</p></header>
+          <ActionRow icon={KeyRound} title="Password" detail="Handled where you sign in" action="Managed for you" disabled onAction={() => onNotice("Your password is handled where you sign in.")}/>
+          <ActionRow icon={ShieldCheck} title="Two-factor authentication" detail="Handled where you sign in" action="Managed for you" disabled onAction={() => onNotice("Two-factor authentication is handled where you sign in.")}/>
         </section>
       </div>
 
       <div>
         <section className={styles.sectionBlock}>
-          <header><h2>Notifications</h2><p>Manage your personal in-app alerts.</p></header>
+          <header><h2>Notifications</h2><p>Your in-app alerts</p></header>
           {data.authenticated ? <AccountAlertPreferences/> : null}
         </section>
         <section className={styles.sectionBlock}>
-          <header><h2>Privacy & Data</h2><p>Control access to your information.</p></header>
-          <ActionRow icon={Download} title="Personal data export" detail="A workspace owner can download a workspace summary from Workspace; it is not a personal-data export." action="Unavailable" disabled onAction={() => onNotice("Data export is not enabled.")}/>
-          <ActionRow icon={LockKeyhole} title="Connected-source permissions" detail="Manage connections from the Brand Channels surface." action="Open Channels" disabled={!ready} onAction={onOpenChannels}/>
-          <ActionRow icon={Trash2} title="Delete account" detail="No account-deletion command is exposed in this release." tone="danger" action="Unavailable" disabled onAction={() => onNotice("Account deletion is not enabled.")}/>
+          <header><h2>Privacy & Data</h2><p>Control access to your information</p></header>
+          <ActionRow icon={Download} title="Personal data export" detail="A workspace owner can download a workspace summary from Workspace instead." action="Unavailable" disabled onAction={() => onNotice("Data export is not enabled.")}/>
+          <ActionRow icon={LockKeyhole} title="Connected-source permissions" detail="Manage connections under Channels." action="Open Channels" disabled={!ready} onAction={onOpenChannels}/>
+          <ActionRow icon={Trash2} title="Delete account" detail="Account deletion is not available yet." tone="danger" action="Unavailable" disabled onAction={() => onNotice("Account deletion is not enabled.")}/>
         </section>
       </div>
     </div>
-    <footer className={styles.actionBar}><span>Account identity is synchronized from the authenticated session.</span><div><button className={styles.primaryButton} type="button" disabled><Check aria-hidden="true"/>No editable account fields</button></div></footer>
+    <footer className={styles.actionBar}><span>These details come from your sign-in.</span><div><button className={styles.primaryButton} type="button" disabled><Check aria-hidden="true"/>No editable account fields</button></div></footer>
   </div>;
 }
 
@@ -143,15 +143,15 @@ function WorkspacePanel({ data, onNotice }: { data: SettingsData; onNotice: (mes
   const workspaceName = data.workspace?.name ?? "No workspace";
   const owner = data.workspace?.role === "owner";
   return <div className={styles.workspacePanel} role="tabpanel">
-    <section className={styles.summaryBand}><span><Building2 aria-hidden="true"/></span><div><small>Authenticated workspace</small><h2>{workspaceName}</h2><p>{owner ? "Owner access" : data.workspace ? "Member access" : "No active membership"}</p></div><b data-connected={Boolean(data.workspace)}>{data.workspace ? <><CheckCircle2 aria-hidden="true"/>Active</> : "Unavailable"}</b></section>
+    <section className={styles.summaryBand}><span><Building2 aria-hidden="true"/></span><div><small>Workspace</small><h2>{workspaceName}</h2><p>{owner ? "Owner access" : data.workspace ? "Member access" : "No active membership"}</p></div><b data-connected={Boolean(data.workspace)}>{data.workspace ? <><CheckCircle2 aria-hidden="true"/>Active</> : "Unavailable"}</b></section>
     <div className={styles.twoColumns}>
-      <section className={styles.formPanel}><header><h2>Workspace details</h2><p>Administrative details for the selected workspace.</p></header><ReadOnlyRow icon={UsersRound} label="Workspace name" value={workspaceName}/><ReadOnlyRow icon={Globe2} label="Workspace URL" value="No workspace slug contract"/><ReadOnlyRow icon={CloudCog} label="Default timezone" value="Not configured"/><ReadOnlyRow icon={CreditCard} label="Billing currency" value="Not configured"/></section>
+      <section className={styles.formPanel}><header><h2>Workspace details</h2><p>Details for this workspace</p></header><ReadOnlyRow icon={UsersRound} label="Workspace name" value={workspaceName}/><ReadOnlyRow icon={Globe2} label="Workspace URL" value="Not set"/><ReadOnlyRow icon={CloudCog} label="Default timezone" value="Not configured"/><ReadOnlyRow icon={CreditCard} label="Billing currency" value="Not configured"/></section>
       <div>
         <WorkspaceBilling key={data.workspace?.id ?? "none"} workspaceId={data.workspace?.id} owner={owner}/>
         <section className={styles.formPanel}><header><h2>Workspace ownership</h2><p>Your role: {owner ? "Owner" : data.workspace ? "Member" : "No membership"}</p></header><WorkspaceDataActions data={data}/></section>
       </div>
     </div>
-    <ReadOnlyFooter text="Workspace details are loaded from Kairo's authenticated API."/>
+    <ReadOnlyFooter text="Workspace details are read-only here."/>
   </div>;
 }
 
@@ -160,29 +160,29 @@ function ChannelsPanel({ data, onNotice }: { data: SettingsData; onNotice: (mess
   const instagramConnectHref = data.brand && data.workspace?.role === "owner" ? `/channels/instagram/start?brand=${encodeURIComponent(data.brand.id)}` : undefined;
   const channels = data.channels;
   return <div className={styles.stackPanel} role="tabpanel">
-    <section className={styles.formPanel}><header className={styles.panelHeader}><div><h2>Connected channels</h2><p>Connection, health, and publishing capability come from the authenticated channel API.</p></div>{instagramConnectHref ? <a className={styles.primaryButton} href={instagramConnectHref}><Plus aria-hidden="true"/>Connect Instagram</a> : <button className={styles.primaryButton} type="button" disabled><Plus aria-hidden="true"/>{data.brand ? "Owner access required" : "Choose a Brand"}</button>}</header>{channels.length ? <div className={styles.channelList}>{channels.map((channel) => {
+    <section className={styles.formPanel}><header className={styles.panelHeader}><div><h2>Connected channels</h2><p>Accounts Kairo can publish to for this brand</p></div>{instagramConnectHref ? <a className={styles.primaryButton} href={instagramConnectHref}><Plus aria-hidden="true"/>Connect Instagram</a> : <button className={styles.primaryButton} type="button" disabled><Plus aria-hidden="true"/>{data.brand ? "Owner access required" : "Choose a Brand"}</button>}</header>{channels.length ? <div className={styles.channelList}>{channels.map((channel) => {
       const Icon = channel.channel === "instagram" ? Instagram : channel.channel === "linkedin" ? Linkedin : Globe2;
       const status = channel.status === "connected" ? "Connected" : channel.status === "reconnect-required" ? "Reconnect required" : "Disabled";
       return <article key={channel.id}><span><Icon aria-hidden="true"/></span><div><strong>{channel.displayName || channel.channel}</strong><small>{channel.accountRef}</small></div><b data-connected={channel.status === "connected"}>{status}</b><small>{canPublish(channel) ? "Publishing available" : "Publishing unavailable"}</small>{canonicalHref ? <Link className={styles.rowButton} href={canonicalHref}>View</Link> : <button className={styles.rowButton} type="button" disabled>Unavailable</button>}</article>;
-    })}</div> : <p className={styles.emptyState}>No connected channel accounts were returned for this Brand.</p>}</section>
+    })}</div> : <p className={styles.emptyState}>No connected accounts for this brand yet.</p>}</section>
     <div className={styles.twoColumns}>
-      <section className={styles.formPanel}><header><h2>Publishing safeguards</h2><p>Existing immutable approval and destination checks remain enforced.</p></header><ToggleRow icon={ShieldCheck} label="Require approval before publishing" detail="Locked on by Kairo's publishing contract." checked disabled onChange={() => undefined}/><ToggleRow icon={CloudCog} label="Use best-time recommendations" detail="No workspace preference contract exists yet." checked={false} disabled onChange={() => undefined}/><ActionRow icon={CircleAlert} title="Failure handling" detail="Failures remain visible in Kairo's operational notifications." action="System managed" disabled onAction={() => onNotice("Failure handling is system-managed.")}/></section>
-      <section className={styles.formPanel}><header><h2>Content defaults</h2><p>No server-side channel default preferences are configured.</p></header><SelectRow label="Instagram default" value="Human approval required" options={["Human approval required"]} disabled/><SelectRow label="LinkedIn default" value="Human approval required" options={["Human approval required"]} disabled/><SelectRow label="Default link tracking" value="Not configured" options={["Not configured"]} disabled/><SelectRow label="Publishing timezone" value="Explicit per schedule" options={["Explicit per schedule"]} disabled/></section>
-    </div><ReadOnlyFooter text="Publishing authority can only be changed through approved channel connection flows."/>
+      <section className={styles.formPanel}><header><h2>Publishing safeguards</h2><p>Checks that always run before anything is published</p></header><ToggleRow icon={ShieldCheck} label="Require approval before publishing" detail="Always on — nothing publishes without your approval." checked disabled onChange={() => undefined}/><ToggleRow icon={CloudCog} label="Use best-time recommendations" detail="Not available yet." checked={false} disabled onChange={() => undefined}/><ActionRow icon={CircleAlert} title="Failure handling" detail="Problems stay visible in your notifications." action="Managed by Kairo" disabled onAction={() => onNotice("Kairo handles publishing problems and tells you about them.")}/></section>
+      <section className={styles.formPanel}><header><h2>Content defaults</h2><p>Defaults are set when you schedule each post</p></header><SelectRow label="Instagram default" value="Human approval required" options={["Human approval required"]} disabled/><SelectRow label="LinkedIn default" value="Human approval required" options={["Human approval required"]} disabled/><SelectRow label="Default link tracking" value="Not configured" options={["Not configured"]} disabled/><SelectRow label="Publishing timezone" value="Chosen per post" options={["Chosen per post"]} disabled/></section>
+    </div><ReadOnlyFooter text="To change who can publish, reconnect the account above."/>
   </div>;
 }
 
 function ProvidersPanel({ data, onNotice }: { data: SettingsData; onNotice: (message: string) => void }) {
   const avatar = data.presenter?.capabilities;
   return <div className={styles.stackPanel} role="tabpanel">
-    <section className={styles.providerIntro}><span><ShieldCheck aria-hidden="true"/></span><div><h2>Provider access is server-managed</h2><p>Credentials stay outside the browser and domain records. This page reports capabilities without exposing provider secrets.</p></div></section>
+    <section className={styles.providerIntro}><span><ShieldCheck aria-hidden="true"/></span><div><h2>Kairo manages these services</h2><p>Keys and passwords are never shown here or stored in your browser.</p></div></section>
     <div className={styles.providerGrid}>
-      <ProviderCard icon={Bot} title="Intelligence & writing" status="Server managed" description="Discovery analysis, ranking, captions, and content planning." value="Runtime configuration"/>
-      <ProviderCard icon={ImageIcon} title="Avatar rendering" status={avatar?.avatarRendering ? "Available" : "Unavailable"} good={avatar?.avatarRendering} description={avatar?.reason ?? "Capability is reported by Kairo's replaceable Avatar provider boundary."} value={avatar?.providerConfigured ? "Provider configured" : "No provider configured"}/>
-      <ProviderCard icon={Video} title="Avatar test clips" status={avatar?.testClip ? "Available" : "Unavailable"} good={avatar?.testClip} description="Private test generation remains disabled unless the server reports this capability." value={avatar?.testClip ? "Runtime capability" : "Not configured"}/>
+      <ProviderCard icon={Bot} title="Writing & ideas" status="Managed by Kairo" description="Finding ideas, writing captions and planning content." value="Managed by Kairo"/>
+      <ProviderCard icon={ImageIcon} title="Avatar rendering" status={avatar?.avatarRendering ? "Available" : "Unavailable"} good={avatar?.avatarRendering} description={avatar?.reason ?? "Whether Kairo can render a presenter for you."} value={avatar?.providerConfigured ? "Set up" : "Not set up"}/>
+      <ProviderCard icon={Video} title="Avatar test clips" status={avatar?.testClip ? "Available" : "Unavailable"} good={avatar?.testClip} description="Private test clips stay off until Kairo enables them." value={avatar?.testClip ? "Available" : "Not configured"}/>
     </div>
-    <section className={styles.formPanel}><header><h2>Provider rules</h2><p>Security boundaries are enforced in the runtime, not editable browser preferences.</p></header><ToggleRow icon={ShieldCheck} label="Require approved providers" detail="Locked on; unconfigured capabilities fail closed." checked disabled onChange={() => undefined}/><ActionRow icon={CreditCard} title="Monthly provider budget" detail="No workspace budget preference contract exists." action="Unavailable" disabled onAction={() => onNotice("Provider budgets are not enabled.")}/><ActionRow icon={Eye} title="Generation audit log" detail="No Settings projection is approved for provider audit records." action="Unavailable" disabled onAction={() => onNotice("Provider audit projection is not enabled.")}/></section>
-    <ReadOnlyFooter text="Provider credentials and selections remain deployment-managed."/>
+    <section className={styles.formPanel}><header><h2>Provider rules</h2><p>These safeguards cannot be switched off</p></header><ToggleRow icon={ShieldCheck} label="Require approved providers" detail="Always on. Anything not set up stays off." checked disabled onChange={() => undefined}/><ActionRow icon={CreditCard} title="Monthly provider budget" detail="Budgets are not available yet." action="Unavailable" disabled onAction={() => onNotice("Provider budgets are not enabled.")}/><ActionRow icon={Eye} title="Generation history" detail="A history of what Kairo generated is not available here yet." action="Unavailable" disabled onAction={() => onNotice("Generation history is not available yet.")}/></section>
+    <ReadOnlyFooter text="Kairo chooses and manages these services for you."/>
   </div>;
 }
 
@@ -214,7 +214,7 @@ function SelectRow({ label, value, options, disabled = false }: { label: string;
 }
 
 function ProviderCard({ icon: Icon, title, status, good, description, value }: { icon: ComponentType<{ "aria-hidden": "true" }>; title: string; status: string; good?: boolean; description: string; value: string }) {
-  return <section className={styles.providerCard}><header><span><Icon aria-hidden="true"/></span><b data-good={good}>{status}</b></header><h2>{title}</h2><p>{description}</p><label><span>Configuration</span><select value={value} disabled><option>{value}</option></select></label><button className={styles.outlineButton} type="button" disabled><Settings2 aria-hidden="true"/>Server managed</button></section>;
+  return <section className={styles.providerCard}><header><span><Icon aria-hidden="true"/></span><b data-good={good}>{status}</b></header><h2>{title}</h2><p>{description}</p><label><span>Status</span><select value={value} disabled><option>{value}</option></select></label><button className={styles.outlineButton} type="button" disabled><Settings2 aria-hidden="true"/>Managed by Kairo</button></section>;
 }
 
 function ReadOnlyFooter({ text }: { text: string }) {
