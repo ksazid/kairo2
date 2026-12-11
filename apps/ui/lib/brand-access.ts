@@ -34,9 +34,15 @@ export class BrandDirectoryUnavailable extends Error {
   }
 }
 
-const DIRECTORY_DEADLINE_MS = 14_000;
-const READ_ATTEMPT_MS = 8_000;
-const RETRY_DELAY_MS = 300;
+// The API host can sleep when idle, so the first read after a quiet period
+// may wait for a cold start. A 14s budget gave up before the host finished
+// waking, even though an immediate manual retry then succeeded. These reads
+// are idempotent GETs, so allow up to ~30s overall: three attempts with
+// growing per-attempt timeouts and backoff, all inside one shared deadline
+// so a genuinely unavailable API still fails in bounded time.
+const DIRECTORY_DEADLINE_MS = 30_000;
+const READ_ATTEMPT_MS = [8_000, 12_000, 16_000] as const;
+const RETRY_DELAY_MS = [400, 1_600] as const;
 const RETRYABLE_STATUS = new Set([502, 503, 504]);
 
 type ReadStage = "session" | "brands";
@@ -64,9 +70,9 @@ async function readDirectory<T>(
   let firstFailure: ReadFailure | undefined;
   let attempt = 0;
   let failure: ReadFailure = { kind: "timeout" };
-  while (attempt < 2 && !deadline.aborted) {
+  while (attempt < READ_ATTEMPT_MS.length && !deadline.aborted) {
     attempt++;
-    const signal = AbortSignal.any([deadline, AbortSignal.timeout(READ_ATTEMPT_MS)]);
+    const signal = AbortSignal.any([deadline, AbortSignal.timeout(READ_ATTEMPT_MS[attempt - 1]!)]);
     let response: Response | undefined;
     try {
       response = await fetcher(url, { method: "GET", cache: "no-store", headers, signal });
@@ -93,9 +99,9 @@ async function readDirectory<T>(
         }
       }
     }
-    if (attempt === 2 || deadline.aborted) break;
-    firstFailure = failure;
-    await delay(RETRY_DELAY_MS, undefined, { signal: deadline }).catch(() => undefined);
+    if (attempt === READ_ATTEMPT_MS.length || deadline.aborted) break;
+    firstFailure ??= failure;
+    await delay(RETRY_DELAY_MS[attempt - 1]!, undefined, { signal: deadline }).catch(() => undefined);
   }
   reportDirectoryRead("workspace_directory_unavailable", stage, failure, startedAt, attempt);
   throw new BrandDirectoryUnavailable();
@@ -107,12 +113,33 @@ type SessionWorkspace = {
   role?: "owner" | "member";
 };
 
-export async function loadAccessibleBrandDirectory(input: {
-  token: string;
-  apiBase: string;
-  fetcher?: FetchLike;
-}): Promise<AccessibleBrandDirectory> {
+type DirectoryInput = { token: string; apiBase: string; fetcher?: FetchLike };
+
+// A page render and the app shell both read the directory at the same time.
+// Share one in-flight read per token instead of doubling retries against a
+// waking API. This is not a cache: the entry is dropped as soon as the read
+// settles, so the next render always re-checks authentication and access.
+const inFlightDirectories = new WeakMap<FetchLike, Map<string, Promise<AccessibleBrandDirectory>>>();
+
+export function loadAccessibleBrandDirectory(input: DirectoryInput): Promise<AccessibleBrandDirectory> {
   const fetcher = input.fetcher ?? fetch;
+  let byKey = inFlightDirectories.get(fetcher);
+  if (!byKey) {
+    byKey = new Map();
+    inFlightDirectories.set(fetcher, byKey);
+  }
+  const key = `${input.apiBase}\0${input.token}`;
+  const existing = byKey.get(key);
+  if (existing) return existing;
+  const promise = readAccessibleBrandDirectory({ ...input, fetcher });
+  byKey.set(key, promise);
+  const forget = () => { if (byKey.get(key) === promise) byKey.delete(key); };
+  void promise.then(forget, forget);
+  return promise;
+}
+
+async function readAccessibleBrandDirectory(input: DirectoryInput & { fetcher: FetchLike }): Promise<AccessibleBrandDirectory> {
+  const fetcher = input.fetcher;
   const base = input.apiBase.replace(/\/$/, "");
   const headers = { authorization: `Bearer ${input.token}` };
   // Session, directory reads and all retries share one overall deadline.
