@@ -1028,7 +1028,7 @@ const server = http.createServer(async (req, res) => {
     const input = await body(req);
     const mimeType = typeof input.mimeType === "string" ? input.mimeType.trim().toLowerCase() : "";
     const kind = ["image/jpeg", "image/png", "image/webp"].includes(mimeType) ? "image"
-      : ["video/webm", "video/quicktime", "video/webm"].includes(mimeType) ? "video" : null;
+      : ["video/mp4", "video/quicktime", "video/webm"].includes(mimeType) ? "video" : null;
     if (!kind || typeof input.name !== "string" || !input.name.trim() || !Number.isInteger(input.sizeBytes) || input.sizeBytes < 1) {
       return send(res, 400, { detail: "Unsupported media type. Use JPEG, PNG, WebP, MP4, MOV, or WebM." });
     }
