@@ -45,7 +45,7 @@ describe("Kairo UI v2 Brand access", () => {
   it.each([429, 502, 503, 504])("keeps a persistent session failure (%s) distinct from signed out", async (status) => {
     const fetcher = vi.fn(async () => json({ detail: "internal fixture" }, status));
     await expect(loadUsing(fetcher)).rejects.toBeInstanceOf(BrandDirectoryUnavailable);
-    expect(fetcher).toHaveBeenCalledTimes(status === 429 ? 1 : 2);
+    expect(fetcher).toHaveBeenCalledTimes(status === 429 ? 1 : 3);
   });
 
   it("handles a rejected read without leaking the underlying error", async () => {
@@ -68,6 +68,7 @@ describe("Kairo UI v2 Brand access", () => {
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
       "https://api.example/api/v1/session", "https://api.example/api/v1/workspaces/a/brands",
       "https://api.example/api/v1/workspaces/b/brands", "https://api.example/api/v1/workspaces/b/brands",
+      "https://api.example/api/v1/workspaces/b/brands",
     ]);
   });
 
@@ -148,6 +149,67 @@ describe("Kairo UI v2 Brand access", () => {
         attempts: 1, elapsedMs: expect.any(Number),
       }]]);
     } finally { failed.mockRestore(); }
+  });
+
+  it("waits out a cold start across two timed-out attempts within a 30s budget", async () => {
+    const overall = new AbortController();
+    const attemptSignals = [new AbortController(), new AbortController(), new AbortController(), new AbortController()];
+    const timeout = vi.spyOn(AbortSignal, "timeout")
+      .mockReturnValueOnce(overall.signal)
+      .mockReturnValueOnce(attemptSignals[0]!.signal)
+      .mockReturnValueOnce(attemptSignals[1]!.signal)
+      .mockReturnValueOnce(attemptSignals[2]!.signal)
+      .mockReturnValueOnce(attemptSignals[3]!.signal);
+    const recovered = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const timedOut = (index: number) => async () => {
+        attemptSignals[index]!.abort();
+        throw new DOMException("aborted", "TimeoutError");
+      };
+      const fetcher = vi.fn()
+        .mockImplementationOnce(timedOut(0))
+        .mockImplementationOnce(timedOut(1))
+        .mockResolvedValueOnce(json({ workspaces: [{ id: "workspace-a" }] }))
+        .mockResolvedValueOnce(json([{ id: "brand-a", name: "Alpha" }]));
+      await expect(loadUsing(fetcher)).resolves.toMatchObject({ authenticated: true, brands: [{ id: "brand-a" }] });
+      expect(fetcher.mock.calls.map(([path, init]) => [path, init.method])).toEqual([
+        ["https://api.example/api/v1/session", "GET"],
+        ["https://api.example/api/v1/session", "GET"],
+        ["https://api.example/api/v1/session", "GET"],
+        ["https://api.example/api/v1/workspaces/workspace-a/brands", "GET"],
+      ]);
+      // Overall deadline first, then growing per-attempt timeouts.
+      expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([30_000, 8_000, 12_000, 16_000, 8_000]);
+      expect(recovered.mock.calls).toEqual([[{
+        event: "workspace_directory_recovered", stage: "session", kind: "timeout",
+        attempts: 3, elapsedMs: expect.any(Number),
+      }]]);
+    } finally { timeout.mockRestore(); recovered.mockRestore(); }
+  });
+
+  it("shares one in-flight directory read between concurrent callers with the same token", async () => {
+    let release!: (response: Response) => void;
+    const fetcher = vi.fn(() => new Promise<Response>((resolve) => { release = resolve; }));
+    const first = loadUsing(fetcher);
+    const second = loadUsing(fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    release(json({ workspaces: [] }));
+    await expect(first).resolves.toMatchObject({ authenticated: true });
+    await expect(second).resolves.toMatchObject({ authenticated: true });
+    // Settled reads are not cached: a later render re-checks authentication.
+    const third = loadUsing(fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    release(json({}, 401));
+    await expect(third).resolves.toEqual({ authenticated: false, workspaces: [], brands: [] });
+  });
+
+  it("never shares an in-flight directory read across different tokens", async () => {
+    const fetcher = vi.fn(async () => json({ workspaces: [] }));
+    await Promise.all([
+      loadAccessibleBrandDirectory({ token: "token-a", apiBase: "https://api.example", fetcher: fetcher as typeof fetch }),
+      loadAccessibleBrandDirectory({ token: "token-b", apiBase: "https://api.example", fetcher: fetcher as typeof fetch }),
+    ]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
   it("resolves a selected Brand in a non-primary workspace", () => {

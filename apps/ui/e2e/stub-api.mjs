@@ -99,6 +99,8 @@ let directoryUnavailable;
 let contentUnavailable = false;
 let directoryFailuresRemaining;
 let directoryFailuresServed = 0;
+let directoryDelayMs = 0;
+let directoryDelaysRemaining = 0;
 let sandboxBilling = "off";
 let presenterDraftFixture = null;
 let presenterLastWrite = null;
@@ -123,6 +125,8 @@ function resetState() {
   contentUnavailable = false;
   directoryFailuresRemaining = undefined;
   directoryFailuresServed = 0;
+  directoryDelayMs = 0;
+  directoryDelaysRemaining = 0;
   sandboxBilling = "off";
   presenterDraftFixture = null;
   presenterLastWrite = null;
@@ -460,6 +464,13 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
   if (path === "/__e2e/directory-unavailable" && req.method === "GET") return send(res, 200, { failures: directoryFailuresServed });
+  if (path === "/__e2e/directory-delay" && req.method === "POST") {
+    // Simulate an API cold start: hold the next session read(s) before replying.
+    const { delayMs, times } = await body(req);
+    directoryDelayMs = Number.isFinite(delayMs) ? Math.min(Math.max(delayMs, 0), 20_000) : 0;
+    directoryDelaysRemaining = Number.isInteger(times) ? Math.min(Math.max(times, 0), 3) : 0;
+    return send(res, 200, { ok: true });
+  }
   if (path === "/__e2e/content-items" && req.method === "POST") {
     creationStarted = true;
     contentItemsFixture = true;
@@ -728,6 +739,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (path === "/api/v1/session" && req.method === "GET") {
+    if (directoryDelaysRemaining > 0) {
+      directoryDelaysRemaining--;
+      await new Promise(resolve => setTimeout(resolve, directoryDelayMs));
+    }
     if (shouldFailDirectory("session")) return send(res, 503, { detail: "Fixture: session unavailable" });
     return send(res, 200, {
       account: { id: "acct-1", email: "e2e@kairo.local", displayName: "Kairo E2E" },

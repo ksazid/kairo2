@@ -38,3 +38,18 @@ for (const { target, route, restored } of [
     await expect(page).toHaveURL(new URL(route, "http://127.0.0.1:4173").href);
   });
 }
+
+test("waits out an API cold start with an honest loading state, without a click", async ({ page, context, request }) => {
+  expect((await request.post(`${fixtures}/reset`)).ok()).toBe(true);
+  await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
+  // First session read is held past the 8s per-attempt timeout, as when the
+  // API host is waking; the retry must recover inside the overall budget.
+  expect((await request.post(`${fixtures}/directory-delay`, { data: { delayMs: 9_500, times: 1 } })).ok()).toBe(true);
+  const writes = [];
+  page.on("request", req => { if (!["GET", "HEAD"].includes(req.method())) writes.push(req.method()); });
+  await page.goto("/settings?brand=brand-1&tab=workspace", { waitUntil: "commit" });
+  await expect(page.getByRole("heading", { name: "Loading your workspace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Workspace details", exact: true })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByRole("heading", { name: "Workspace temporarily unavailable" })).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
