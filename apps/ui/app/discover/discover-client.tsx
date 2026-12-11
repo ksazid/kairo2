@@ -33,7 +33,7 @@ import {
   type DiscoverCard,
   type DiscoverFilter,
 } from "../../lib/discover";
-import { discoveryEmptyState, discoveryRefreshMessage, explainHunterResult, formatHunterRunTime } from "../../lib/discovery-status";
+import { discoveryEmptyState, discoveryRefreshMessage, explainHunterResult, formatHunterRunTime, hunterExclusionLabels } from "../../lib/discovery-status";
 import { DEFAULT_LISTING_VIEW, normalizeListingView, type ListingView } from "../../lib/listing-view";
 import type { HomeOpportunity, ManualHunterRun } from "../../lib/api";
 import type { HunterRunStatus } from "../../lib/hunter-run-status";
@@ -221,7 +221,10 @@ export function DiscoverClient({
       <strong>Latest search</strong>
       <span>{run.status === "running" ? "Running" : run.status === "failed" ? "Failed" : "Completed"}{completedLabel ? <> · <time dateTime={run.completedAt}>{completedLabel}</time></> : null}</span>
       {run.status === "succeeded" ? <span>{run.evidenceCount} sources checked · {run.candidateCount} ideas considered · {run.opportunityCount} ideas saved</span> : null}
-      {run.status === "succeeded" && run.diagnostics ? <span>{run.diagnostics.scoredCount} checked for fit · weaker matches were set aside</span> : null}
+      {run.status === "succeeded" && run.diagnostics ? <>
+        <span>{run.diagnostics.fetchedCount} results found · {run.diagnostics.scoredCount} checked for fit · {run.diagnostics.qualityFilteredCount + run.diagnostics.rankingFilteredCount + run.diagnostics.recordFilteredCount} set aside</span>
+        {Object.keys(run.diagnostics.qualityExclusions ?? {}).length ? <span>{Object.entries(run.diagnostics.qualityExclusions ?? {}).map(([key, count]) => `${hunterExclusionLabels[key as keyof typeof hunterExclusionLabels]}: ${count}`).join(" · ")}</span> : null}
+      </> : run.status === "succeeded" ? <span>Detailed counts were not recorded for this run.</span> : null}
       <span>Sources: {run.sourcesScanned?.length ? run.sourcesScanned.map(sourceLabel).join(", ") : "not recorded"}</span>
       {run.degradedSources?.length ? <span>Unavailable: {run.degradedSources.map(sourceLabel).join(", ")}</span> : null}
       {runOutdated ? <span>This run used an earlier Brand voice & facts or search plan. Refresh to use your current settings.</span> : null}
