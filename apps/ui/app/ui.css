@@ -2155,3 +2155,156 @@ button, a { text-wrap: balance; }
   object-fit: cover;
 }
 .content-video-play { z-index: 1; }
+
+/* ============================================================
+   Mobile misalignment repair (2026-12-11 production screenshots),
+   using Ideas (/discover) as the control reference standard:
+   --control-h (48px) controls, --radius-control, 1px --line
+   borders, segmented containers padding 4px / gap 3px with a
+   --panel-soft selected segment (same as .listing-view-toggle),
+   pill chips like .discover-pills.
+   Root causes fixed here:
+   - Campaign table rows kept a 2-column auto-placement grid on
+     mobile, so the objective (auto column) squeezed the identity
+     title to one word per line and painted across the preview,
+     while progress/dates and status/actions shared rows and
+     overlapped. Rows now use explicit card areas.
+   - Content "Preview pending" fallback text was centred under
+     the absolute format/count marker. Fallback content now
+     clears the marker.
+   - Insights tabs kept desktop margin-left:auto + fixed 42px
+     height with flex-wrap, orphaning "Audience" below the bar.
+   - Home .actions grid spanned .create-button (inside
+     .create-action) instead of .create-action itself, so the
+     168px-minimum button overflowed its column over
+     "See another".
+   ============================================================ */
+
+/* Segmented controls: one Ideas-style treatment everywhere */
+.content-status-tabs, .content-format-tabs, .campaigns-status-tabs,
+.insights-tabs, .insights-channel-tabs {
+  min-height: var(--control-h); border: 1px solid var(--line);
+  border-radius: var(--radius-control); background: #ffffff;
+  padding: 4px; gap: 3px;
+}
+.content-status-tabs button, .content-format-tabs button,
+.campaigns-status-tabs button, .insights-tabs button,
+.insights-channel-tabs button {
+  height: 38px; border: 0; border-radius: var(--radius-control);
+  background: transparent; color: #646464;
+}
+.content-status-tabs button[aria-pressed="true"],
+.content-format-tabs button[aria-pressed="true"],
+.campaigns-status-tabs button[aria-pressed="true"],
+.insights-channel-tabs button[aria-pressed="true"],
+.insights-tabs button[aria-current="page"] {
+  background: var(--panel-soft); color: var(--text);
+  box-shadow: inset 0 0 0 1px rgba(32, 32, 32, 0.12);
+}
+.insights-range, .insights-compare { height: var(--control-h); border-radius: var(--radius-control); }
+.insights-tabs, .insights-channel-tabs { height: var(--control-h); align-items: center; }
+.insights-tabs button { min-width: 76px; padding: 0 10px; font-size: 12px; }
+
+/* Primary/secondary actions at Ideas control height */
+.actions > a, .actions .create-button { height: var(--control-h); border-radius: var(--radius-control); padding-inline: 18px; }
+.campaign-actions > a, .content-actions > a { height: 44px; border-radius: var(--radius-control); padding-inline: 14px; font-size: 12px; }
+
+/* Chips like Ideas pills */
+.campaign-badges > span { min-height: 30px; height: auto; border-radius: 999px; padding: 0 10px; }
+.campaign-badges .campaign-channel { padding-inline: 2px; }
+.content-format-badge { min-height: 32px; border-radius: 999px; padding: 0 10px; }
+
+/* Campaign preview thumb (fallback must not crop the placeholder) */
+.campaign-thumb {
+  width: 125px; height: 123px; border: 1px solid #cfc6b4;
+  border-radius: var(--radius-control); overflow: hidden;
+  position: relative; background: var(--panel-soft); display: block;
+}
+.campaign-thumb > img, .campaign-thumb > .content-media-fallback,
+.campaign-card-media > .content-media-fallback {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+}
+.campaign-thumb .content-media-fallback { gap: 4px; font-size: 10px; padding: 6px; }
+.campaign-thumb .content-media-fallback svg { width: 18px; height: 18px; }
+.campaign-card-media .campaign-status { z-index: 2; color: #ffffff; }
+.campaign-card .campaign-progress small { text-align: left; }
+.campaign-identity strong, .campaign-objective { overflow-wrap: anywhere; }
+
+/* Desktop campaign table: actions column fits link + menu, and the
+   readiness line wraps inside the progress column instead of
+   painting over the dates column. */
+.campaign-table-head, .campaign-table-row { grid-template-columns: minmax(300px, 2fr) minmax(150px, 1fr) 130px 110px 105px 184px; }
+.campaign-actions > a { flex: 1; min-width: 0; white-space: nowrap; }
+.campaign-progress small { white-space: normal; text-align: center; line-height: 1.4; }
+
+/* Content fallback text clears the absolute format/count marker */
+.content-media-fallback > span { line-height: 1.25; }
+.content-thumb .content-media-fallback { padding: 6px 6px 37px; }
+.content-grid-media .content-media-fallback { padding-bottom: 42px; }
+
+@media (max-width: 900px) {
+  /* Campaign rows: explicit card areas, nothing shares a row
+     unless it fits. Identity and objective span the card;
+     progress/dates and status/actions pair up with minmax(0,*)
+     so long text wraps instead of painting over neighbours. */
+  .campaign-table-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "identity identity"
+      "objective objective"
+      "progress progress"
+      "dates status"
+      "actions actions";
+    column-gap: var(--space-3); row-gap: var(--space-3);
+    align-items: center; padding: var(--space-4);
+  }
+  .campaign-identity { grid-area: identity; grid-template-columns: 120px minmax(0, 1fr); gap: var(--space-3); align-items: start; }
+  .campaign-thumb { width: 120px; height: 96px; }
+  .campaign-objective { grid-area: objective; font-size: 13px; line-height: 1.5; }
+  .campaign-progress {
+    grid-area: progress; grid-template-columns: auto minmax(0, 1fr);
+    justify-items: start; align-items: center; column-gap: var(--space-3);
+  }
+  .campaign-progress > span { width: 54px; height: 54px; }
+  .campaign-progress small { white-space: normal; text-align: left; line-height: 1.4; }
+  .campaign-dates { grid-area: dates; font-size: 12px; line-height: 1.4; }
+  .campaign-table-row > .campaign-status { grid-area: status; justify-self: end; white-space: nowrap; font-size: 12px; }
+  .campaign-actions { grid-area: actions; justify-content: stretch; min-width: 0; }
+  .campaign-actions > a { flex: 1; min-width: 0; }
+
+  /* Insights toolbar: full-gutter rows, tabs never orphan */
+  .insights-toolbar { row-gap: var(--space-3); }
+  .insights-range { flex: 1 1 180px; width: auto; }
+  .insights-channel-tabs { flex: 1 1 100%; }
+  .insights-channel-tabs button { flex: 1; min-width: 0; }
+  .insights-tabs {
+    flex: 1 1 100%; width: 100%; margin-left: 0; height: auto;
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .insights-tabs button { min-width: 0; padding-inline: 4px; }
+  .insights-evidence { flex: 1 1 100%; }
+
+  /* Content card second row: campaign title and date keep a gap */
+  .content-table-row { column-gap: var(--space-3); }
+}
+
+@media (max-width: 620px) {
+  .campaign-identity { grid-template-columns: 96px minmax(0, 1fr); }
+  .campaign-thumb { width: 96px; height: 88px; }
+  .campaign-identity strong { font-size: 16px; }
+  .campaign-progress > span { width: 50px; height: 50px; }
+  .content-thumb { height: 88px; }
+
+  /* Home recommendation actions: the create block spans the row
+     (its button + "Private until you publish." note), then
+     See another / View evidence share an even row. */
+  .actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); }
+  .actions .create-action { grid-column: 1 / -1; min-width: 0; }
+  .actions .create-button { grid-column: auto; width: 100%; min-width: 0; }
+  .actions > a { min-width: 0; padding-inline: 12px; }
+
+  /* Segmented bars that wrap to multiple rows grow with content */
+  .content-status-tabs, .campaigns-status-tabs { height: auto; }
+  .insights-tabs button { font-size: 11px; }
+}
+.content-pagination button.active { border-color: var(--line); background: var(--panel-soft); color: var(--text); box-shadow: inset 0 0 0 1px rgba(32, 32, 32, 0.12); }
