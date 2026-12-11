@@ -15,6 +15,7 @@ export interface CampaignRepository {
   setCampaignSaved?(accountId: string, brandId: string, campaignId: string, saved: boolean): Promise<boolean>;
   saveAssetWithVersion(accountId: string, asset: ContentAsset, version: ContentVersion): Promise<CampaignDetail>;
   appendVersion(accountId: string, brandId: string, campaignId: string, assetId: string, expectedVersion: number, build: (asset: ContentAsset, parent: ContentVersion) => ContentVersion): Promise<CampaignDetail>;
+  archiveDuplicateAssets?(accountId: string, brandId: string, keepAssetId: string, archiveAssetIds: string[]): Promise<{ keptAssetId: string; archivedAssetIds: string[]; skipped: Array<{ assetId: string; reason: string }> }>;
 }
 export type GenerateContentAction = "initial-draft"|"alternative"|"simplify"|"expand"|"adjust-depth"|"strengthen-opening"|"regenerate-section";
 export interface ContentGenerationPort { generate(input:{workspaceId:string;brandId:string;brandContextVersion:string;campaign:Campaign;asset:ContentAsset;parent:ContentVersion;action:GenerateContentAction;section?:string;editorial?:EditorialDraftScope;claims:Array<{id:string;text:string;classification:string;verificationState:string}>;brandBrain?:Array<{fieldKey:string;value:string;state:string}>}):Promise<ContentVersion> }
@@ -24,7 +25,7 @@ export function validateBrandDnaForGeneration(fields: readonly { fieldKey: strin
   const required = ["audience.primary", "voice.tone", "content.pillars", "content.preferred-topics"];
   if (["carousel", "reel", "video"].includes((format ?? "").toLowerCase())) required.push("content.visual-direction");
   const missing = required.filter((key) => !active.has(key));
-  if (missing.length) throw new DomainValidationError("Brand DNA is incomplete. Complete Brand Brain before generating content: " + missing.join(", "));
+  if (missing.length) { const labels: Record<string,string> = {"audience.primary":"Primary audience","voice.tone":"Voice tone","content.pillars":"Content pillars","content.preferred-topics":"Preferred topics","content.visual-direction":"Visual direction"}; throw new DomainValidationError("Brand voice & facts are not ready to generate content yet. Add: " + missing.map(k=>labels[k]?`${labels[k]} (${k})`:k).join(", ") + "."); }
 }
 
 export class CampaignService {
@@ -37,6 +38,14 @@ export class CampaignService {
     return this.campaigns.saveCampaign(accountId, createCampaign({ id: randomUUID(), name: input.name, objective: input.objective, plannedAssetCount: input.plannedAssetCount, createdAt: this.now().toISOString(), lineage: { workspaceId: bundle.idea.workspaceId, brandId, ideaId, researchId: bundle.research.id, angleId: angle.id, angleStatus: angle.status, supportingClaimIds: angle.supportingClaimIds } }));
   }
   list(accountId: string, brandId: string): Promise<Campaign[]> { return this.campaigns.listCampaigns(accountId, brandId); }
+  async keepOneDuplicate(accountId: string, brandId: string, input: { keepAssetId?: unknown; archiveAssetIds?: unknown; confirmed?: unknown }) {
+    if (input?.confirmed !== true) throw new DomainValidationError("Confirm which copy to keep before archiving the others.");
+    const keep = typeof input.keepAssetId === "string" ? input.keepAssetId.trim() : "";
+    const archive = Array.isArray(input.archiveAssetIds) ? [...new Set(input.archiveAssetIds.filter((x): x is string => typeof x === "string" && Boolean(x.trim())).map(x => x.trim()))] : [];
+    if (!keep || !archive.length || archive.length > 20 || archive.includes(keep)) throw new DomainValidationError("Choose one copy to keep and at least one other copy to archive.");
+    if (!this.campaigns.archiveDuplicateAssets) throw new DomainValidationError("Archiving duplicates is not configured.");
+    return this.campaigns.archiveDuplicateAssets(accountId, brandId, keep, archive);
+  }
   get(accountId: string, brandId: string, campaignId: string): Promise<CampaignDetail | null> { return this.campaigns.getCampaign(accountId, brandId, campaignId); }
   async setSaved(accountId: string, brandId: string, campaignId: string, saved: boolean): Promise<boolean> {
     if (!this.campaigns.setCampaignSaved) throw new DomainValidationError("Saving campaigns is not configured.");
@@ -134,7 +143,7 @@ export class CampaignService {
     const entry=detail.assets.find(item=>item.asset.id===assetId);if(!entry)throw new ResourceNotFoundError("Content Asset not found");if(entry.asset.currentVersion!==input.expectedVersion)throw new ConcurrencyConflictError("Content Version is stale");const parent=entry.versions.at(-1);if(!parent)throw new ResourceNotFoundError("Content Version not found");
     const parentProject=videoProjectOrNull(parent.content);if(parentProject){assertProjectForAsset(parentProject,entry.asset);throw new DomainValidationError("Structured Reel Video Projects must be edited through Video Studio; generic AI transformations are not timeline-aware")}
     const brandBrain = this.brandBrain ? await this.brandBrain(accountId, brandId) : undefined;
-    if (brandBrain?.length) validateBrandDnaForGeneration(brandBrain, entry.asset.format);
+    if (brandBrain) validateBrandDnaForGeneration(brandBrain, entry.asset.format);
     const editorial = bundle ? readEditorialBriefFromPremise(bundle.idea.premise) : undefined;
     const generated=await this.generator.generate({workspaceId:detail.campaign.workspaceId,brandId,brandContextVersion:input.brandContextVersion,campaign:detail.campaign,asset:entry.asset,parent,action:input.action,...(input.section?{section:input.section}:{}),...(editorial ? { editorial } : {}),claims:(research?.claims ?? []).map(c=>({id:c.id,text:c.text,classification:c.classification,verificationState:c.verificationState})),...(brandBrain ? {brandBrain} : {})});
     const violations = editorialComplianceFindings(editorial, generated.content);

@@ -175,6 +175,20 @@ export class PublishingService {
         contentType: request.contentType, options: request.options, scheduledFor: request.scheduledFor, createdAt,
       }, binding));
     }
+    // Approved media is locked: client-supplied media must exactly match the
+    // approved version's attached public refs, never swap in other media.
+    if (input.mediaItems !== undefined) {
+      const approvedPublic = (version.libraryAssetRefs ?? [])
+        .filter((item) => (item.kind === "image" || item.kind === "video") && (item.previewRef || item.providerRef))
+        .map((item) => ({ kind: item.kind as "image" | "video", url: (item.previewRef ?? item.providerRef)! }));
+      const carouselRendered = request.contentType === "carousel" && renderedApproval;
+      if (!carouselRendered && !sameMedia(approvedPublic, input.mediaItems)) {
+        throw new DomainValidationError("Publishing media does not match the approved version. Review the attached media before scheduling.");
+      }
+      if (carouselRendered && input.mediaItems.length) {
+        throw new DomainValidationError("Carousel publishing uses the approved rendered slides; other media cannot be substituted.");
+      }
+    }
     const privateMedia = !input.mediaItems && privateRefs.length && this.publishing.resolvePrivateMedia
       ? await this.publishing.resolvePrivateMedia(accountId, brandId, privateRefs.map(item => item.libraryAssetId), request.scheduledFor) : [];
     const mediaItems = input.mediaItems ?? [...privateMedia, ...(version.libraryAssetRefs ?? [])
@@ -218,6 +232,34 @@ export class PublishingService {
     if (!current) throw new ResourceNotFoundError("Publish Attempt not found");
     const attempt = reconcilePublishAttempt({ attempt: current, checkedAt: this.now().toISOString(), ...input });
     const completed = applyPublishAttempt(command, attempt);
+    const post = completed.status === "published" ? createPublishedPost({ id: randomUUID(), command: completed, attempt }) : undefined;
+    return this.publishing.recordOutcome(accountId, completed, attempt, post);
+  }
+
+  /** Safe resolve path for an unknown outcome. Never retries: the user must
+   * confirm they checked the destination. Published records the permalink;
+   * not-published marks failed so a separate, explicit retry becomes possible. */
+  async resolveUnknown(accountId: string, brandId: string, commandId: string,
+    input: { outcome?: unknown; confirmedCheckedDestination?: unknown; publishedUrl?: unknown }) {
+    if (input?.confirmedCheckedDestination !== true)
+      throw new DomainValidationError("Check the destination account first, then confirm what you found. Kairo will not retry an unconfirmed publish.");
+    if (input.outcome !== "published" && input.outcome !== "not-published")
+      throw new DomainValidationError("Choose whether the post is live on the destination or not there.");
+    const command = await this.requireCommand(accountId, brandId, commandId);
+    if (command.status !== "unknown")
+      throw new ConcurrencyConflictError("This publish outcome is no longer unknown. Refresh before continuing.");
+    const current = await this.publishing.getLatestAttempt(accountId, brandId, commandId);
+    if (!current) throw new ResourceNotFoundError("Publish Attempt not found");
+    let publishedUrl: string | undefined;
+    if (input.outcome === "published") {
+      if (typeof input.publishedUrl !== "string") throw new DomainValidationError("Paste the live post link so Kairo can record the correct permalink.");
+      try { const url = new URL(input.publishedUrl.trim()); if (url.protocol !== "https:" || url.username || url.password) throw new Error(); publishedUrl = url.toString(); }
+      catch { throw new DomainValidationError("Paste the live post link as a valid https URL."); }
+    }
+    const attempt = reconcilePublishAttempt({ attempt: current, checkedAt: this.now().toISOString(),
+      outcome: input.outcome === "published" ? "published" : "failed",
+      ...(input.outcome === "published" ? { externalPostId: command.providerPublishId ?? publishedUrl! } : { failureCode: "user-confirmed-not-published" }) });
+    const completed = { ...applyPublishAttempt(command, attempt), ...(publishedUrl ? { publishedUrl } : {}) };
     const post = completed.status === "published" ? createPublishedPost({ id: randomUUID(), command: completed, attempt }) : undefined;
     return this.publishing.recordOutcome(accountId, completed, attempt, post);
   }

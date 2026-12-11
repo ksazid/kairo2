@@ -76,7 +76,7 @@ export type ContentAssetView = {
   hookType: string;
   cta: string;
   currentVersion: number;
-  status: "draft";
+  status: "draft" | "archived";
   createdAt: string;
 };
 
@@ -493,6 +493,18 @@ export async function resumeInstagramPublish(brandId: string, commandId: string,
   }), "Kairo could not safely resume this Instagram post.");
 }
 
+export async function resolveUnknownPublish(brandId: string, commandId: string, input: { outcome: "published" | "not-published"; confirmedCheckedDestination: true; publishedUrl?: string }) {
+  const token = await accessToken();
+  if (!token) throw new Error("Sign in to resolve this publish result.");
+  return bodyOrError<PublishCommandView>(await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/publish-commands/${encodeURIComponent(commandId)}/resolve-unknown`, { method: "POST", body: JSON.stringify(input) }), "Kairo could not record the checked publish result.");
+}
+export async function keepOneDuplicate(brandId: string, keepAssetId: string, archiveAssetIds: string[]) {
+  const token = await accessToken();
+  if (!token) throw new Error("Sign in to archive duplicates.");
+  return bodyOrError<{ keptAssetId: string; archivedAssetIds: string[]; skipped: Array<{ assetId: string; reason: string }> }>(
+    await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/content/duplicates/keep-one`, { method: "POST", body: JSON.stringify({ keepAssetId, archiveAssetIds, confirmed: true }) }),
+    "Kairo could not archive the duplicate copies.");
+}
 export async function changeCalendarCommand(brandId: string, commandId: string, action: "cancel" | "reschedule", input: { expectedScheduledFor: string; scheduledFor?: string; expectedStatus?: unknown }) {
   const token = await accessToken();
   if (!token) throw new Error("Sign in to update this schedule.");

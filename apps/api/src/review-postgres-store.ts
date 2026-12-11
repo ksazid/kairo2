@@ -43,10 +43,12 @@ export class PgReviewRepository implements ReviewRepository {
 
   async saveReview(accountId: string, review: ContentReview) {
     await this.scope(accountId, review.brandId);
-    await this.pool.query(
+    const saved = await this.pool.query(
       `insert into content_reviews(id,workspace_id,brand_id,campaign_id,asset_id,version_id,version,status,truth,critic,revision_cycle,requested_at,completed_at)
        values($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13)
-       on conflict(asset_id,version) do update set status=excluded.status,truth=excluded.truth,critic=excluded.critic,revision_cycle=excluded.revision_cycle,completed_at=excluded.completed_at`,
+       on conflict(asset_id,version) do update set status=excluded.status,truth=excluded.truth,critic=excluded.critic,revision_cycle=excluded.revision_cycle,completed_at=excluded.completed_at
+       where not exists (select 1 from content_approvals a where a.asset_id=excluded.asset_id and a.version_id=excluded.version_id)
+       returning *`,
       [
         review.id,
         review.workspaceId,
@@ -63,6 +65,10 @@ export class PgReviewRepository implements ReviewRepository {
         review.completedAt ?? null,
       ],
     );
+    if (saved.rows[0]) return toReview(saved.rows[0]);
+    // Approved exact version: the stored review is preserved untouched.
+    const existing = await this.getLatestReview(accountId, review.brandId, review.assetId);
+    if (existing?.versionId === review.versionId) return existing;
     return review;
   }
 

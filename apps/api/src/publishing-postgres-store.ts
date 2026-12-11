@@ -148,7 +148,7 @@ export class PgPublishingRepository implements PublishingRepository {
         `insert into publish_commands(id,workspace_id,brand_id,campaign_id,asset_id,version_id,version,approval_id,channel_account_id,channel,account_ref,content_type,media_items,publish_options,scheduled_for,status,attempt_count,created_at,last_attempt_at,approved_asset_version_id,approved_media_fingerprint,lifecycle_status,meta_container_id,provider_publish_id,failure_reason,published_url)
          values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
          on conflict(id) do update set status=excluded.status,last_attempt_at=excluded.last_attempt_at,lifecycle_status=excluded.lifecycle_status,meta_container_id=excluded.meta_container_id,provider_publish_id=excluded.provider_publish_id,failure_reason=excluded.failure_reason,published_url=excluded.published_url
-         where publish_commands.status in ('failed','unknown') and excluded.status='scheduled' and publish_commands.attempt_count=excluded.attempt_count
+         where publish_commands.status='failed' and excluded.status='scheduled' and publish_commands.attempt_count=excluded.attempt_count
          returning *`,
         params(commandValue),
       );
@@ -343,13 +343,13 @@ export class PgPublishingRepository implements PublishingRepository {
       await scope(client, accountId, commandValue.brandId);
       const query = await client.query(
         `update publish_commands set status=$2,last_attempt_at=$3,lifecycle_status=$6,meta_container_id=$7,provider_publish_id=$8,failure_reason=$9,published_url=$10
-         where id=$1 and version_id=$4 and status='dispatching' and attempt_count=$5 returning *`,
+         where id=$1 and version_id=$4 and status in ('dispatching','unknown') and attempt_count=$5 returning *`,
         [commandValue.id, commandValue.status, commandValue.lastAttemptAt, commandValue.versionId, commandValue.attemptCount,commandValue.lifecycleStatus??"publishing",commandValue.metaContainerId??null,commandValue.providerPublishId??null,commandValue.failureReason??null,commandValue.publishedUrl??null],
       );
       if (!query.rows[0]) throw new ConcurrencyConflictError("Publish Attempt changed");
       const attemptQuery = await client.query(
         `update publish_attempts set status=$2,completed_at=$3,external_post_id=$4,provider_correlation_id=$5,failure_code=$6
-         where id=$1 and command_id=$7 and status='dispatching' returning id`,
+         where id=$1 and command_id=$7 and status in ('dispatching','unknown') returning id`,
         [
           attemptValue.id,
           attemptValue.status,

@@ -172,7 +172,25 @@ function ChannelBadge({ item }: { item: ContentItem }) {
 
 function ContentActions({ item, brandId, role }: { item: ContentItem; brandId?: string; role?: "cell" }) {
   const href = contentPreviewHref(item, brandId);
-  return <div className="content-actions" role={role}><Link href={href}><Eye aria-hidden="true"/>Open preview</Link><details className="action-menu"><summary aria-label={`More actions for ${item.title}`} title="More actions"><MoreHorizontal aria-hidden="true"/></summary><div role="menu"><Link href={href} role="menuitem">Open preview</Link><button type="button" role="menuitem" onClick={() => void navigator.clipboard?.writeText(new URL(href, window.location.origin).toString())}>Copy link</button></div></details></div>;
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  async function keepThisOne() {
+    if (!brandId || !item.duplicateIds?.length || busy) return;
+    if (!window.confirm(`Keep this copy of “${item.title}” and archive ${item.duplicateIds.length} possible duplicate${item.duplicateIds.length === 1 ? "" : "s"}? Approved or publishing copies are kept and reported. Nothing is deleted.`)) return;
+    setBusy(true); setNotice("");
+    try {
+      const response = await fetch("/api/content/duplicates", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ brandId, keepAssetId: item.id, archiveAssetIds: item.duplicateIds, confirmed: true }) });
+      const body = await response.json().catch(() => null) as { archivedAssetIds?: string[]; skipped?: Array<{ reason: string }>; error?: string } | null;
+      if (!response.ok) throw new Error(body?.error ?? "Kairo could not archive the duplicates.");
+      if (body?.skipped?.length) { setNotice(`Archived ${body.archivedAssetIds?.length ?? 0}; kept ${body.skipped.length}: ${body.skipped[0]!.reason}`); setBusy(false); return; }
+      window.location.reload();
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Kairo could not archive the duplicates."); setBusy(false); }
+  }
+  return <div className="content-actions" role={role}><Link href={href}><Eye aria-hidden="true"/>Open preview</Link>
+    {item.possibleDuplicate && brandId ? <button type="button" disabled={busy} onClick={() => void keepThisOne()}>{busy ? "Archiving…" : "Keep this one"}</button> : null}
+    {notice ? <span role="status">{notice}</span> : null}
+    <details className="action-menu"><summary aria-label={`More actions for ${item.title}`} title="More actions"><MoreHorizontal aria-hidden="true"/></summary><div role="menu"><Link href={href} role="menuitem">Open preview</Link><button type="button" role="menuitem" onClick={() => void navigator.clipboard?.writeText(new URL(href, window.location.origin).toString())}>Copy link</button></div></details></div>;
 }
 
 function formatDate(value: string) {

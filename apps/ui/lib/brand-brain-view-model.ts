@@ -29,6 +29,8 @@ export interface BrandBrainActivationInput {
     evidenceCoverage: number;
     confidence: number;
     gaps: string[];
+    generationReady?: boolean;
+    generationGaps?: string[];
   };
   completeness: { score: number; knownGroups: number; totalGroups: number };
   fields: Array<{

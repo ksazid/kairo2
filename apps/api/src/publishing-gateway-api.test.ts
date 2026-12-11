@@ -130,7 +130,7 @@ describe("VS-30 multi-channel distribution API", () => {
           expectedVersion: instagramAsset.currentVersion,
           channelAccountId: "ig-account",
           contentType: "image",
-          mediaItems: [{ kind: "image", url: "https://media.example/kairo.png" }],
+          mediaItems: [{ kind: "image", url: "https://example.com/hero.jpg" }],
         },
         {
           assetId: linkedinAsset.id,

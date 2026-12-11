@@ -23,7 +23,7 @@ describe("end-to-end Brand DNA generation contract", () => {
   ])("blocks every format when %s is missing", (missing) => {
     const fields = complete.filter((field) => field.fieldKey !== missing);
     expect(() => validateBrandDnaForGeneration(fields, "post")).toThrow(new RegExp(missing.replace(".", "\\.")));
-    expect(() => validateBrandDnaForGeneration(fields, "carousel")).toThrow(/Brand DNA is incomplete/);
+    expect(() => validateBrandDnaForGeneration(fields, "carousel")).toThrow(/not ready to generate content/);
   });
 
   it("requires visual direction for visual formats but not plain posts", () => {

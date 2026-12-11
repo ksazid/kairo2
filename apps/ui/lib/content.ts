@@ -58,6 +58,7 @@ export type ContentItem = {
   destinationAccount?: string;
   /** True when another item looks like the same post (same title, channel and format). */
   possibleDuplicate?: boolean;
+  duplicateIds?: string[];
 };
 
 const fallbackContent: ContentItem[] = [
@@ -100,7 +101,7 @@ export function contentFallback(): ContentItem[] {
 }
 
 export function toContentItems(details: CampaignDetailView[], reviews: Record<string, ContentReviewStatusView | null>, commands: PublishCommandView[], mediaPreviews: Record<string, string> = {}, channelAccounts: ChannelAccountView[] = [], carouselPreviews: Record<string, { previewUrl: string; slideCount: number }> = {}): ContentItem[] {
-  const items: ContentItem[] = details.flatMap((detail) => detail.assets.map(({ asset, versions }, index) => {
+  const items: ContentItem[] = details.flatMap((detail) => detail.assets.filter(({ asset }) => (asset as { status?: string }).status !== "archived").map(({ asset, versions }, index) => {
     const current = versions.find(version => version.version === asset.currentVersion);
     const command = choosePublishCommand(commands, asset.id, current?.id);
     const review = reviews[asset.id];
@@ -147,7 +148,10 @@ export function toContentItems(details: CampaignDetailView[], reviews: Record<st
     const key = duplicateFingerprint(item);
     fingerprints.set(key, (fingerprints.get(key) ?? 0) + 1);
   }
-  for (const item of items) if ((fingerprints.get(duplicateFingerprint(item)) ?? 0) > 1) item.possibleDuplicate = true;
+  for (const item of items) if ((fingerprints.get(duplicateFingerprint(item)) ?? 0) > 1) {
+    item.possibleDuplicate = true;
+    item.duplicateIds = items.filter(other => other.id !== item.id && duplicateFingerprint(other) === duplicateFingerprint(item)).map(other => other.id);
+  }
   return items;
 }
 

@@ -101,13 +101,32 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
     setNotice(`${tabs.find((item) => item.id === tab)?.label ?? "Brand voice & facts"} opened.`);
   }
 
+  const fieldDraftKey = brandId ? `kairo:brand-field-draft:${brandId}` : undefined;
+  const fieldDirty = Boolean(editingField) && fieldDraft !== editableValue(fields.find((field) => field.key === editingField)?.value);
+  useEffect(() => {
+    if (!fieldDraftKey || !editingField) return;
+    try { if (fieldDirty) window.localStorage.setItem(fieldDraftKey, JSON.stringify({ key: editingField, value: fieldDraft }));
+      else window.localStorage.removeItem(fieldDraftKey); } catch { /* storage unavailable */ }
+  }, [fieldDraft, editingField, fieldDirty, fieldDraftKey]);
+  useEffect(() => {
+    if (!fieldDirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [fieldDirty]);
   function startFieldEdit(field: BrandBrainField) {
     setEditingField(field.key);
-    setFieldDraft(editableValue(field.value));
+    let restored = "";
+    try { const saved = fieldDraftKey ? window.localStorage.getItem(fieldDraftKey) : null;
+      const parsed = saved ? JSON.parse(saved) as { key?: string; value?: string } : null;
+      if (parsed?.key === field.key && typeof parsed.value === "string") restored = parsed.value; } catch { /* ignore */ }
+    setFieldDraft(restored || editableValue(field.value));
+    if (restored) setNotice(`Unsaved ${field.label} edit restored from this device.`);
     if (field.key === "sector") setSectorError("");
   }
 
   function cancelFieldEdit() {
+    try { if (fieldDraftKey) window.localStorage.removeItem(fieldDraftKey); } catch { /* ignore */ }
     setEditingField(null);
     setFieldDraft("");
     setSectorError("");
@@ -129,6 +148,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
       const body = await response.json() as BrandBrainRuntimeData & { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Kairo could not save this field.");
       applyRuntime(body);
+      try { if (fieldDraftKey) window.localStorage.removeItem(fieldDraftKey); } catch { /* ignore */ }
       setEditingField(null);
       setFieldDraft("");
       if (field.key === "sector" && sectorReview) setSectorSaved(body.sectorClassification?.status === "ready");
@@ -166,6 +186,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
       const body = await response.json() as BrandBrainRuntimeData & { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Kairo could not confirm Brand boundaries.");
       applyRuntime(body);
+      try { if (fieldDraftKey) window.localStorage.removeItem(fieldDraftKey); } catch { /* ignore */ }
       setEditingField(null);
       setFieldDraft("");
       setNotice("No excluded topics confirmed. Readiness was recalculated.");
@@ -384,6 +405,9 @@ function OverviewPanel({ runtime, fields, editingField, fieldDraft, setFieldDraf
       </div>
       <div className="brand-readiness-list" aria-label="Readiness checklist">{readiness.map(([label, ready, Icon]) => <div key={label}><span><Icon aria-hidden="true"/>{label}</span><strong className={ready ? "is-ready" : "needs-review"}>{ready ? <Check aria-hidden="true"/> : <CircleAlert aria-hidden="true"/>}{ready ? "Ready" : "Needs confirmation"}</strong></div>)}</div>
       {runtime?.sectorClassification && runtime.sectorClassification.status !== "ready" ? <p role="status">{runtime.sectorClassification.reason} <button className="brand-text-button" type="button" onClick={reviewSuggestions}>Review Brand sector</button></p> : null}
+      <p role="status">{runtime?.readiness.generationReady
+        ? "Ready to generate content: audience, voice tone, content pillars and preferred topics are in place (visual direction is also needed for carousels and Reels)."
+        : `Ready to find ideas is not the same as ready to generate content. Still needed to generate: ${(runtime?.readiness.generationGaps?.length ? runtime.readiness.generationGaps : ["voice tone", "content pillars", "preferred topics"]).join(", ")}.`}</p>
       <p className="brand-readiness-truth"><ShieldCheck aria-hidden="true"/>This readiness score always comes from real Brand evidence. Sample previews in Ideas or Insights never increase readiness.</p></> : null}
     </div>
 

@@ -77,10 +77,32 @@ export class PgCampaignRepository implements CampaignRepository {
     return saved;
   }
   async saveAssetWithVersion(accountId:string,a:ContentAsset,v:ContentVersion):Promise<CampaignDetail>{const client=await this.pool.connect();try{await client.query("begin");const ws=await scope(client,accountId,a.brandId);const campaign=await loadDetail(client,ws,a.brandId,a.campaignId);if(!campaign)throw new ResourceNotFoundError("Campaign not found");await client.query(`insert into content_assets(id,workspace_id,brand_id,campaign_id,channel,format,audience,topic,hook_type,cta,supporting_claim_ids,current_version,status,created_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14)`,[a.id,ws,a.brandId,a.campaignId,a.channel,a.format,a.audience,a.topic,a.hookType,a.cta,JSON.stringify(a.supportingClaimIds),a.currentVersion,a.status,a.createdAt]);await insertVersion(client,v);await client.query("commit");return (await loadDetail(client,ws,a.brandId,a.campaignId))!;}catch(e){await rollback(client);throw e;}finally{client.release();}}
+  async archiveDuplicateAssets(accountId:string,brandId:string,keepAssetId:string,archiveAssetIds:string[]){
+    const client=await this.pool.connect();
+    try{
+      await client.query("begin");
+      const ws=await scope(client,accountId,brandId);
+      const keep=await client.query(`select id from content_assets where workspace_id=$1 and brand_id=$2 and id=$3 and status<>'archived' for update`,[ws,brandId,keepAssetId]);
+      if(!keep.rowCount) throw new ResourceNotFoundError("The copy to keep was not found.");
+      const archived:string[]=[]; const skipped:Array<{assetId:string;reason:string}>=[];
+      for(const assetId of archiveAssetIds){
+        const row=(await client.query(`select id,status from content_assets where workspace_id=$1 and brand_id=$2 and id=$3 for update`,[ws,brandId,assetId])).rows[0];
+        if(!row){skipped.push({assetId,reason:"Not found in this Brand."});continue;}
+        if(row.status==="archived"){archived.push(assetId);continue;}
+        const locked=await client.query(`select 1 from content_approvals where workspace_id=$1 and brand_id=$2 and asset_id=$3
+          union all select 1 from publish_commands where workspace_id=$1 and brand_id=$2 and asset_id=$3 and status<>'cancelled' limit 1`,[ws,brandId,assetId]);
+        if(locked.rowCount){skipped.push({assetId,reason:"Approved or publishing copies are kept. Open it to check before archiving."});continue;}
+        await client.query(`update content_assets set status='archived' where workspace_id=$1 and brand_id=$2 and id=$3`,[ws,brandId,assetId]);
+        archived.push(assetId);
+      }
+      await client.query("commit");
+      return {keptAssetId:keepAssetId,archivedAssetIds:archived,skipped};
+    }catch(e){await rollback(client);throw e;}finally{client.release();}
+  }
   async appendVersion(accountId:string,brandId:string,campaignId:string,assetId:string,expectedVersion:number,build:(a:ContentAsset,p:ContentVersion)=>ContentVersion):Promise<CampaignDetail>{const client=await this.pool.connect();try{await client.query("begin");const ws=await scope(client,accountId,brandId);const ar=await client.query<AssetRow>(assetSelect+` where workspace_id=$1 and brand_id=$2 and campaign_id=$3 and id=$4 for update`,[ws,brandId,campaignId,assetId]);const row=ar.rows[0];if(!row)throw new ResourceNotFoundError("Content Asset not found");if(row.current_version!==expectedVersion)throw new ConcurrencyConflictError("Content Version is stale");const vr=await client.query<VersionRow>(versionSelect+` where asset_id=$1 and version=$2`,[assetId,expectedVersion]);if(!vr.rows[0])throw new ResourceNotFoundError("Content Version not found");const next=build(toAsset(row),toVersion(vr.rows[0]));await insertVersion(client,next);await client.query(`update content_assets set current_version=$1 where id=$2`,[next.version,assetId]);await client.query("commit");return (await loadDetail(client,ws,brandId,campaignId))!;}catch(e){await rollback(client);throw e;}finally{client.release();}}
 }
 type CampaignRow={id:string;workspace_id:string;brand_id:string;idea_id:string|null;research_id:string|null;angle_id:string|null;name:string;objective:string;supporting_claim_ids:string[];status:"draft";created_at:Date|string;planned_asset_count:number|null};
-type AssetRow={id:string;workspace_id:string;brand_id:string;campaign_id:string;channel:ContentAsset["channel"];format:string;audience:string;topic:string;hook_type:string;cta:string;supporting_claim_ids:string[];current_version:number;status:"draft";created_at:Date|string};
+type AssetRow={id:string;workspace_id:string;brand_id:string;campaign_id:string;channel:ContentAsset["channel"];format:string;audience:string;topic:string;hook_type:string;cta:string;supporting_claim_ids:string[];current_version:number;status:"draft"|"archived";created_at:Date|string};
 type VersionRow={id:string;workspace_id:string;brand_id:string;campaign_id:string;asset_id:string;version:number;parent_version_id:string|null;content:string;supporting_claim_ids:string[];actor:ContentVersion["actor"];action:ContentVersion["action"];library_asset_refs:NonNullable<ContentVersion["libraryAssetRefs"]>;provenance:ContentVersion["provenance"]|null;created_at:Date|string};
 const campaignSelect=`select id,workspace_id,brand_id,idea_id,research_id,angle_id,name,objective,supporting_claim_ids,status,created_at,planned_asset_count from campaigns`;
 const assetSelect=`select id,workspace_id,brand_id,campaign_id,channel,format,audience,topic,hook_type,cta,supporting_claim_ids,current_version,status,created_at from content_assets`;

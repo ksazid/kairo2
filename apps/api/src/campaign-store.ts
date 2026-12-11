@@ -20,6 +20,18 @@ export class MemoryCampaignRepository implements CampaignRepository {
   }
   async saveAssetWithVersion(accountId: string, asset: ContentAsset, version: ContentVersion): Promise<CampaignDetail> { const campaign = await this.ownedCampaign(accountId, asset.brandId, asset.campaignId); this.assets.set(asset.id, structuredClone(asset)); this.versions.set(asset.id, [structuredClone(version)]); return this.detail(campaign); }
   async appendVersion(accountId: string, brandId: string, campaignId: string, assetId: string, expectedVersion: number, build: (asset: ContentAsset, parent: ContentVersion) => ContentVersion): Promise<CampaignDetail> { const campaign = await this.ownedCampaign(accountId, brandId, campaignId); const asset = this.assets.get(assetId); const history = this.versions.get(assetId); if (!asset || asset.campaignId !== campaignId || !history?.length) throw new ResourceNotFoundError("Content Asset not found"); if (asset.currentVersion !== expectedVersion) throw new ConcurrencyConflictError("Content Version is stale"); const next = build(structuredClone(asset), structuredClone(history.at(-1)!)); history.push(structuredClone(next)); this.assets.set(assetId, { ...asset, currentVersion: next.version }); return this.detail(campaign); }
+  async archiveDuplicateAssets(accountId: string, brandId: string, keepAssetId: string, archiveAssetIds: string[]) {
+    await this.requireBrand(accountId, brandId);
+    const keep = this.assets.get(keepAssetId);
+    if (!keep || keep.brandId !== brandId || keep.status === "archived") throw new ResourceNotFoundError("The copy to keep was not found.");
+    const archived: string[] = []; const skipped: Array<{ assetId: string; reason: string }> = [];
+    for (const assetId of archiveAssetIds) {
+      const asset = this.assets.get(assetId);
+      if (!asset || asset.brandId !== brandId) { skipped.push({ assetId, reason: "Not found in this Brand." }); continue; }
+      this.assets.set(assetId, { ...asset, status: "archived" }); archived.push(assetId);
+    }
+    return { keptAssetId: keepAssetId, archivedAssetIds: archived, skipped };
+  }
   private detail(campaign: Campaign): CampaignDetail { return { campaign: structuredClone(campaign), assets: [...this.assets.values()].filter((item) => item.campaignId === campaign.id).map((asset) => ({ asset: structuredClone(asset), versions: structuredClone(this.versions.get(asset.id) ?? []) })) }; }
   private async ownedCampaign(accountId: string, brandId: string, campaignId: string): Promise<Campaign> { await this.requireBrand(accountId, brandId); const campaign = this.campaigns.get(campaignId); if (!campaign || campaign.brandId !== brandId) throw new ResourceNotFoundError("Campaign not found"); return campaign; }
   private async requireBrand(accountId: string, brandId: string) { const brand = await this.core.getBrandForAccount(accountId, brandId); if (!brand) throw new ResourceNotFoundError("Brand not found"); return brand; }
