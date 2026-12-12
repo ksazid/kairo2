@@ -130,7 +130,7 @@ export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnap
   ]).filter((topic) => !GENERIC_TOPIC.test(topic)).slice(0, 6);
 
   const fallbackTopics = unique([sector, field("identity.products-services"), field("positioning.value-proposition")]).filter(Boolean).slice(0, 3);
-  const chosen = (topics.length ? topics : fallbackTopics).map((t) => t[0]!.toUpperCase() + t.slice(1));
+  const chosen = topics.length ? topics : fallbackTopics;
   const channelClasses = sourceClasses(splitList(field("content.channels")));
 
   return {
