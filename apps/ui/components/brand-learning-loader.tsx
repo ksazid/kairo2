@@ -72,6 +72,9 @@ export function BrandLearningLoader({ active, label = "Learning your brand", ful
               );
             })}
           </ol>
+          <div className="brand-learning-progress kairo-processing-progress" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={BRAND_LEARNING_STEPS.length} aria-valuenow={step + 1} aria-valuetext={`${current} — step ${step + 1} of ${BRAND_LEARNING_STEPS.length}`}>
+            <i style={{ width: `${((step + 1) / BRAND_LEARNING_STEPS.length) * 100}%` }} aria-hidden="true" />
+          </div>
           <p className="brand-learning-loader-note">Step {step + 1} of {BRAND_LEARNING_STEPS.length} · {current} — keep this tab open.</p>
         </div>
       </div>
