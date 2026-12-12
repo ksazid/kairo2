@@ -60,3 +60,11 @@
   .details { grid-template-areas: "artwork" "copy"; grid-template-columns: minmax(0,1fr); }
   .notice .primary { width: 100%; }
 }
+.loop { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 14px 16px; margin: 0 0 16px; }
+.loopStages { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; list-style: none; margin: 0; padding: 0; }
+.loopStages li { display: grid; gap: 3px; min-width: 0; }
+.loopStages strong { font-size: 13px; }
+.loopStages span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.loopStages li[data-state="attention"] strong { color: #b3261e; }
+.loopNext { margin: 12px 0 0; color: var(--text); }
+@media (max-width: 690px) { .loopStages { grid-template-columns: repeat(2, minmax(0,1fr)); } }

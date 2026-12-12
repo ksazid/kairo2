@@ -67,7 +67,8 @@
     "./quality-rubric": "./src/quality-rubric.ts",
     "./reel-plan": "./src/reel-plan.ts",
     "./brand-grounding": "./src/brand-grounding.ts",
-    "./brand-examples": "./src/brand-examples.ts"
+    "./brand-examples": "./src/brand-examples.ts",
+    "./weekly-loop": "./src/weekly-loop.ts"
   },
   "types": "./src/index.ts",
   "scripts": {
