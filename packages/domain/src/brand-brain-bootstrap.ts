@@ -677,6 +677,7 @@ function deriveWebsiteOfferings(title: string, excerpt: string): string {
     : "Programming language, developer tooling, documentation and software ecosystem resources";
   if (kind === "hospitality") return "Food, dining, menu and restaurant services for customers and guests";
   if (kind === "craft") return "Handmade craft products, including glassware, vases and gift pieces sold online and in outlets";
+  if (kind === "fashion") return "Designer fashion collections, garments and accessories sold online and in stores";
   return "Products or services described on the Brand website — confirm the exact range";
 }
 
@@ -689,6 +690,7 @@ function deriveWebsiteCategory(title: string, excerpt: string): string {
   if (kind === "software") return "Software, developer tools and technology";
   if (kind === "hospitality") return "Restaurant, food and hospitality";
   if (kind === "craft") return "Handmade craft producer and retailer";
+  if (kind === "fashion") return "Designer fashion label and retailer";
   return "Business or organization website";
 }
 
@@ -701,6 +703,7 @@ function deriveWebsitePositioning(title: string, excerpt: string): string {
   if (kind === "software") return `${title} provides software capabilities, documentation and ecosystem resources for developers and technical teams.`;
   if (kind === "hospitality") return `${cleanBrandTitle(title)} provides food, menu and dining experiences for customers and guests.`;
   if (kind === "craft") return `${cleanBrandTitle(title)} makes handmade pieces people keep and gift — each one slightly different.`;
+  if (kind === "fashion") return `${cleanBrandTitle(title)} creates designer collections with a distinct print and heritage identity.`;
   const claim = excerpt.match(/[^.!?]*(?:lowest|best|trusted|quality|value|specialist|expert)[^.!?]*/i)?.[0]?.trim();
   return claim ? `${cleanBrandTitle(title)}: ${claim}` : `${cleanBrandTitle(title)} provides the products and services on its website.`;
 }
@@ -718,6 +721,7 @@ function deriveWebsiteAudience(title: string, excerpt: string): string {
   }
   if (kind === "hospitality") return "Diners, guests and customers looking for food, menus or restaurant experiences";
   if (kind === "craft") return "Gift buyers and homeware shoppers looking for handmade pieces with a story";
+  if (kind === "fashion") return "Shoppers looking for designer fashion, distinctive prints and heritage-inspired collections";
   return "Primary audience to be confirmed from public source evidence";
 }
 
@@ -732,6 +736,7 @@ function deriveWebsitePillars(title: string, excerpt: string): string {
   if (kind === "mobility") return "Vehicles, ownership guidance, driving or riding insights and mobility updates";
   if (kind === "hospitality") return "Menus, food, dining experiences, customer guidance and venue updates";
   if (kind === "craft") return "Maker process, choosing handmade pieces, care guidance and gifting";
+  if (kind === "fashion") return "Collections, prints, heritage inspiration, styling and occasion dressing";
   return "Brand story, products or services, practical guidance and customer value";
 }
 
@@ -746,6 +751,7 @@ function deriveWebsitePreferredTopics(title: string, excerpt: string): string {
   if (kind === "mobility") return "Vehicle features, ownership, maintenance, driving or riding guidance and mobility news";
   if (kind === "hospitality") return "Menus, seasonal food, dining guidance, customer questions and restaurant updates";
   if (kind === "craft") return "Handmade process, choosing and caring for pieces, gifting occasions and new collections";
+  if (kind === "fashion") return "New collections, print stories, styling guidance and heritage inspiration";
   return "Product guidance, customer questions and collection updates";
 }
 
@@ -760,10 +766,11 @@ function isDeveloperSoftwareText(value: string): boolean {
     || /\b(?:programming language|software|saas|developer tools?|developers|database|databases|open[ -]source|web framework|api documentation)\b/i.test(value);
 }
 
-type WebsiteAudienceKind = "outdoor" | "editorial" | "rental" | "mobility" | "software" | "hospitality" | "craft" | "unknown";
+type WebsiteAudienceKind = "outdoor" | "editorial" | "rental" | "mobility" | "software" | "hospitality" | "craft" | "fashion" | "unknown";
 
 function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKind {
   const text = `${title} ${excerpt}`;
+  if (/\b(?:womenswear|menswear|fashion designer|designer fashion|clothing collections?|garments?|resort wear|prints? and heritage)\b/i.test(text)) return "fashion";
   if (/\b(?:handmade|hand-blown|blown glass|glassware|glassblowing|artisan|craft(?:ed|s)?|pottery|ceramics?)\b/i.test(text)) return "craft";
   if (isOutdoorApparelText(text)) return "outdoor";
   // A term such as "driver" or a customer's industry is not what the

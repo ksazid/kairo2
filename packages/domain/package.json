@@ -69,7 +69,8 @@
     "./brand-grounding": "./src/brand-grounding.ts",
     "./brand-examples": "./src/brand-examples.ts",
     "./weekly-loop": "./src/weekly-loop.ts",
-    "./leads-reviews": "./src/leads-reviews.ts"
+    "./leads-reviews": "./src/leads-reviews.ts",
+    "./relevance-margin": "./src/relevance-margin.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

@@ -114,6 +114,126 @@ export const SECTOR_INTELLIGENCE_PACKS = {
       "hospitality {topic} {audience}",
     ],
   },
+  "fashion-retail": {
+    id: "fashion-retail",
+    version: "1",
+    sector: "Fashion / Retail",
+    subsectors: ["Fashion", "Fashion Retail", "Retail", "Clothing", "Apparel", "Fashion Boutique"],
+    topics: ["seasonal collections", "fashion trends", "styling guidance", "retail shopping occasions"],
+    sourceWeights: {
+      "agent-reach": 0.9, rss: 0.85, youtube: 0.85, "hacker-news": 0, bluesky: 0.65, github: 0, openalex: 0.05, crossref: 0.05,
+    },
+    queryTemplates: [
+      "fashion {topic} {geography}",
+      "retail {topic} {audience}",
+      "latest {topic}",
+    ],
+  },
+  clinics: {
+    id: "clinics",
+    version: "1",
+    sector: "Clinics / Healthcare",
+    subsectors: ["Clinic", "Clinics", "Healthcare", "Dental Clinic", "Medical Clinic", "Physiotherapy", "Aesthetic Clinic"],
+    topics: ["preventive care", "treatment guidance", "patient questions", "health screening"],
+    sourceWeights: {
+      "agent-reach": 0.8, rss: 0.95, youtube: 0.8, "hacker-news": 0, bluesky: 0.45, github: 0, openalex: 0.45, crossref: 0.4,
+    },
+    queryTemplates: [
+      "official {topic} {geography}",
+      "clinic {topic} {audience}",
+      "healthcare {topic}",
+    ],
+  },
+  "real-estate": {
+    id: "real-estate",
+    version: "1",
+    sector: "Real Estate / Property",
+    subsectors: ["Real Estate", "Estate Agency", "Property Sales", "Property Lettings", "Property Management", "Realtor"],
+    topics: ["local property market", "buying guidance", "renting guidance", "neighbourhood living"],
+    sourceWeights: {
+      "agent-reach": 0.9, rss: 0.95, youtube: 0.8, "hacker-news": 0, bluesky: 0.5, github: 0, openalex: 0.1, crossref: 0.1,
+    },
+    queryTemplates: [
+      "property {topic} {geography}",
+      "real estate {topic} {audience}",
+      "latest {topic} {geography}",
+    ],
+  },
+  "salons-spas": {
+    id: "salons-spas",
+    version: "1",
+    sector: "Salons / Spas / Beauty",
+    subsectors: ["Salon", "Hair Salon", "Beauty Salon", "Nail Salon", "Spa", "Barbershop", "Beauty"],
+    topics: ["hair and beauty trends", "treatment guidance", "self-care rituals", "seasonal beauty occasions"],
+    sourceWeights: {
+      "agent-reach": 0.9, rss: 0.85, youtube: 0.9, "hacker-news": 0, bluesky: 0.6, github: 0, openalex: 0.05, crossref: 0.05,
+    },
+    queryTemplates: [
+      "salon {topic} {geography}",
+      "beauty {topic} {audience}",
+      "latest {topic}",
+    ],
+  },
+  "hotels-experiences": {
+    id: "hotels-experiences",
+    version: "1",
+    sector: "Hotels / Experiences",
+    subsectors: ["Hotel", "Hotels", "Resort", "Guesthouse", "Accommodation", "Tour Operator", "Visitor Attraction", "Experiences"],
+    topics: ["local visitor experiences", "seasonal travel occasions", "destination guidance", "guest experiences"],
+    sourceWeights: {
+      "agent-reach": 0.9, rss: 0.95, youtube: 0.9, "hacker-news": 0, bluesky: 0.65, github: 0, openalex: 0.05, crossref: 0.05,
+    },
+    queryTemplates: [
+      "hotel {topic} {geography}",
+      "visitor {topic} {audience}",
+      "travel {topic} {geography}",
+    ],
+  },
+  "fitness-coaching": {
+    id: "fitness-coaching",
+    version: "1",
+    sector: "Fitness / Coaching",
+    subsectors: ["Fitness", "Fitness Coaching", "Gym", "Personal Training", "Strength Training", "Yoga Studio", "Pilates Studio"],
+    topics: ["training guidance", "fitness habits", "nutrition basics", "recovery and mobility"],
+    sourceWeights: {
+      "agent-reach": 0.9, rss: 0.85, youtube: 0.95, "hacker-news": 0, bluesky: 0.6, github: 0, openalex: 0.25, crossref: 0.2,
+    },
+    queryTemplates: [
+      "fitness {topic} {geography}",
+      "training {topic} {audience}",
+      "latest {topic}",
+    ],
+  },
+  "home-services": {
+    id: "home-services",
+    version: "1",
+    sector: "Home Services / Trades",
+    subsectors: ["Home Services", "Plumbing", "Electrical Services", "Cleaning Services", "Handyman", "Home Renovation", "HVAC"],
+    topics: ["home maintenance", "seasonal home care", "repair guidance", "energy-saving home upgrades"],
+    sourceWeights: {
+      "agent-reach": 0.9, rss: 0.9, youtube: 0.85, "hacker-news": 0, bluesky: 0.5, github: 0, openalex: 0.1, crossref: 0.1,
+    },
+    queryTemplates: [
+      "home services {topic} {geography}",
+      "local {topic} {audience}",
+      "latest {topic} {geography}",
+    ],
+  },
+  education: {
+    id: "education",
+    version: "1",
+    sector: "Education / Learning",
+    subsectors: ["Education", "School", "College", "Tutoring", "Language School", "Online Learning", "Academy"],
+    topics: ["study guidance", "course and enrolment occasions", "learner questions", "education policy"],
+    sourceWeights: {
+      "agent-reach": 0.8, rss: 0.95, youtube: 0.9, "hacker-news": 0, bluesky: 0.5, github: 0, openalex: 0.35, crossref: 0.3,
+    },
+    queryTemplates: [
+      "education {topic} {geography}",
+      "official {topic} {audience}",
+      "latest {topic}",
+    ],
+  },
 } as const satisfies Record<string, SectorIntelligencePack>;
 
 export function selectSectorIntelligencePack(
