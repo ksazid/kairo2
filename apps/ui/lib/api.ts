@@ -119,6 +119,8 @@ export type ChannelAccountView = {
   displayName: string;
   capabilities: Array<"publish-text" | "publish-image" | "publish-video" | "publish-carousel" | "publish-reel">;
   status: "connected" | "reconnect-required" | "disabled";
+  /** How the account connected; Meta audio needs "facebook-login". */
+  authMethod?: "facebook-login" | "instagram-login" | "provider-native";
 };
 
 export type PublishCommandView = {

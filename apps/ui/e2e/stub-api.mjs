@@ -284,6 +284,7 @@ function contentFixtureAssets() {
     ["asset-long-carousel", "carousel", "2026 KTM 390 Duke seat height: a dealer-visit checklist for shorter riders"],
     ["asset-reel-landscape", "reel", "Duke 390 rider tip: smooth inputs, steady ride on a landscape clip", "/preview-reel-landscape.webm"],
     ["asset-reel-square", "reel", "Duke 390 rider tip: plan your stops on a square clip", "/preview-reel-square.webm"],
+    ["asset-draft-reel", "reel", "Duke 390 rider tip: check before you roll on a cold morning"],
   ];
   if (contentManyFixture) {
     for (let index = 1; index <= 24; index += 1) {
@@ -1080,7 +1081,7 @@ const server = http.createServer(async (req, res) => {
   if (/\/ideas$/.test(path) && req.method === "GET") return send(res, 200, []);
   if (/\/learnings$/.test(path) && req.method === "GET") return send(res, 200, []);
   if (/\/calendar$/.test(path) && req.method === "GET") return send(res, 200, !journeyBrandId || brandId === journeyBrandId ? commands : []);
-  if (/\/channel-accounts$/.test(path) && req.method === "GET") return send(res, 200, [matrixFixture ? { ...account, channel:matrixFixture.channel, capabilities:matrixFixture.capabilities } : staleClaimDraft ? { ...account, channel: "linkedin", displayName: "Acme LinkedIn", accountRef: "li-acme", capabilities: ["publish-text"] } : contentItemsFixture ? { ...account, displayName: "@_dukeman390" } : brandId === campaignBrandId || !journeyBrandId ? activeChannelAccount : account]);
+  if (/\/channel-accounts$/.test(path) && req.method === "GET") return send(res, 200, [matrixFixture ? { ...account, channel:matrixFixture.channel, capabilities:matrixFixture.capabilities } : staleClaimDraft ? { ...account, channel: "linkedin", displayName: "Acme LinkedIn", accountRef: "li-acme", capabilities: ["publish-text"] } : contentItemsFixture ? { ...account, displayName: "@_dukeman390", authMethod: "instagram-login" } : brandId === campaignBrandId || !journeyBrandId ? activeChannelAccount : account]);
 
   if (path.endsWith("/content-asset-libraries") && req.method === "GET") return send(res, 200, []);
   if (path.endsWith("/content-assets") && req.method === "GET") return send(res, 200, uploadComplete ? [currentUploadedMedia()] : []);
@@ -1145,6 +1146,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (contentManyFixture && /\/assets\/asset-many-\d+\/review-status$/.test(path) && req.method === "GET") {
+    return send(res, 200, { review: null, approval: null });
+  }
+  if (contentItemsFixture && path.includes("/assets/asset-draft-reel/review-status") && req.method === "GET") {
     return send(res, 200, { review: null, approval: null });
   }
   if (contentItemsFixture && /\/assets\/asset-(?:long|reel)-[^/]+\/review-status$/.test(path) && req.method === "GET") {

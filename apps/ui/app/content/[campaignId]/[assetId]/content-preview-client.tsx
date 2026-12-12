@@ -25,7 +25,8 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import type { ClaimRecoveryOptionsView, ContentReviewStatusView, ExternalInstagramPostLink, PublishCommandView } from "../../../../lib/api";
 import type { ContentItem } from "../../../../lib/content";
 import { contentReviewFindings, evidenceLink, type ContentPreviewActionContext, type ContentPreviewSnapshot } from "../../../../lib/content-preview";
-import { ALT_TEXT_LIMIT, altTextNeedsSave, captionNeedsSave, contentWithCaptionAndAlt, publishingStatusLabel } from "../../../../lib/content";
+import { ALT_TEXT_LIMIT, altTextNeedsSave, captionNeedsSave, contentWithCaptionAltAndReelPlan, publishingStatusLabel, reelPlanFrom, reelPlanNeedsSave } from "../../../../lib/content";
+import { captionPhrases } from "@kairo/domain/reel-plan";
 import { TimezoneSelect } from "../../../timezone-select";
 import { activePublishNotice, isImmediateCommand, providerFailureExplanation, reconcilePublishCommand, type PublishNotice } from "../../../../lib/publishing-state";
 import { fromWallTime, publishingTimeError, readPublishingZone, zonedWallTime } from "../../../../lib/publishing-time";
@@ -34,6 +35,7 @@ import { nextStepFor, scheduleConfirmation } from "../../../../lib/consumer-next
 import { CarouselStudio, type CarouselReadiness } from "./carousel-studio";
 import { InstagramEditorialPanel } from "./instagram-editorial-panel";
 import { QualityRubricPanel } from "./quality-rubric-panel";
+import { ReelPlanPanel } from "../../reel-plan-panel";
 
 type LibraryAsset = { id: string; name: string; kind: string; mimeType: string; previewRef?: string; libraryId: string };
 type MediaLibraryResponse = { libraries: Array<{ id: string; name: string; status: string; provider: string }>; assets: LibraryAsset[]; uploadsAvailable?: boolean };
@@ -60,6 +62,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
   const [slide, setSlide] = useState(0);
   const [caption, setCaption] = useState(item.caption);
   const [altText, setAltText] = useState(item.altText ?? "");
+  const [reelPlan, setReelPlan] = useState(() => reelPlanFrom(item.rawContent));
   const [restoredDraft, setRestoredDraft] = useState(false);
   const [confirmingSchedule, setConfirmingSchedule] = useState(false);
   const [generalNotice, setNotice] = useState("");
@@ -220,7 +223,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
               : publishStatus === "published" ? `${item.channel} confirmed this post.` : null;
   const safeFailureCode = failureCode && /^[a-z][a-z0-9_-]{1,79}$/u.test(failureCode) ? failureCode : undefined;
   const liveLink = publishStatus === "published" && publishCommand?.publishedUrl && /^https:\/\/(?:www\.)?instagram\.com\//u.test(publishCommand.publishedUrl) ? publishCommand.publishedUrl : undefined;
-  const copyChanged = captionNeedsSave(item.rawContent, caption) || altTextNeedsSave(item.rawContent, altText);
+  const copyChanged = captionNeedsSave(item.rawContent, caption) || altTextNeedsSave(item.rawContent, altText) || (item.format === "reel" && reelPlanNeedsSave(item.rawContent, reelPlan));
   const captionDraftKey = actionContext ? `kairo:caption-draft:${actionContext.brandId}:${item.id}:v${item.currentVersion}` : undefined;
   useEffect(() => {
     if (!captionDraftKey || approved) return;
@@ -315,7 +318,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     const nextItem = next.item;
     const context = next.actionContext;
     setSnapshot(next);
-    if (!preserveCaption) { setCaption(nextItem.caption); setAltText(nextItem.altText ?? ""); }
+    if (!preserveCaption) { setCaption(nextItem.caption); setAltText(nextItem.altText ?? ""); setReelPlan(reelPlanFrom(nextItem.rawContent)); }
     setReviewStatus(context?.reviewStatus ?? null);
     setReviewFindings(context?.findings ?? []);
     setEditorialClaims(context?.editorialClaims);
@@ -646,6 +649,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
             <header><span className="social-brand-avatar">{identity.charAt(0)}</span><strong>{identity}</strong><MoreHorizontal aria-hidden="true"/></header>
             <div className={`social-media-stage format-${item.format}`}>
               {missingMedia ? <div className="social-media-concept" aria-label={lockedPreviewMessage ?? "Text concept preview; production media is missing"}><span>{lockedPreviewMessage ? "APPROVED CAROUSEL" : "TEXT CONCEPT"}</span><strong>{item.title}</strong><p>{caption}</p><small>{lockedPreviewMessage ?? "Attach approved media to complete this preview."}</small></div> : <>{reelMedia ? <video src={currentMedia} controls preload="metadata" aria-label={`${item.title} Reel preview`}/> : <img src={currentMedia} alt={altText.trim() || `${item.title}${media.length > 1 ? ` card ${slide + 1}` : ""}`}/>}</>}
+              {item.format === "reel" && (reelPlan.hookText.trim() || captionPhrases(reelPlan.overlayCaptions).length) ? <div className="reel-overlay" aria-hidden="true">{reelPlan.hookText.trim() ? <span className="reel-overlay-hook">{reelPlan.hookText.trim()}</span> : null}{captionPhrases(reelPlan.overlayCaptions)[0] ? <span className="reel-overlay-caption">{captionPhrases(reelPlan.overlayCaptions)[0]}</span> : null}</div> : null}
               {media.length > 1 ? <><button className="media-previous" type="button" disabled={slide === 0} onClick={() => setSlide((value) => Math.max(0, value - 1))} aria-label="Previous card"><ChevronLeft aria-hidden="true"/></button><button className="media-next" type="button" disabled={slide === media.length - 1} onClick={() => setSlide((value) => Math.min(media.length - 1, value + 1))} aria-label="Next card"><ChevronRight aria-hidden="true"/></button><span className="media-count">{slide + 1}/{media.length}</span></> : null}
             </div>
             <div className="social-actions" aria-hidden="true"><Heart/><MessageCircle/><Send/><Bookmark className="push-right"/></div>
@@ -665,7 +669,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
           <label htmlFor="alt-text-editor">Alt text <span>(image description for people who cannot see it)</span></label>
           <textarea id="alt-text-editor" aria-label="Alt text" aria-describedby="alt-text-hint" value={altText} disabled={!editorReady || busy || transitionPending || approved} maxLength={ALT_TEXT_LIMIT} rows={2} placeholder="Describe the image in a sentence or two…" onChange={(event) => { setAltText(event.target.value); setNotice(""); setError(""); }}/>
           <p id="alt-text-hint">{altText.trim() ? "Saved with this version when you save. It does not block approval." : "Recommended for accessibility — it never blocks approval. Saved with this version when you save."} <span aria-live="polite">{altText.length}/{ALT_TEXT_LIMIT}</span></p>
-        </div> : null}<div>{authenticated && actionContext && !approved && !publishingLocked ? <><button type="button" disabled={pending} onClick={() => refine("add-cta")}><Check aria-hidden="true"/>Add call to action</button><button type="button" disabled={pending} onClick={() => refine("first-sentence")}><Check aria-hidden="true"/>Keep first sentence</button></> : null}{authenticated && actionContext ? <Link href={`/discover?brand=${encodeURIComponent(actionContext.brandId)}`} target="_blank" rel="noopener noreferrer" aria-label="Explore more ideas (opens in a new tab)"><Lightbulb aria-hidden="true"/>Explore more ideas</Link> : null}{authenticated && copyChanged ? <button className="save-content-version" type="button" disabled={pending} onClick={() => run("save", { content: contentWithCaptionAndAlt(item.rawContent, caption, altText) })}><Check/>Save version</button> : null}{authenticated && actionContext && missingMedia && !item.hasLibraryImage && item.format === "image" && !approved && !publishingLocked ? <button className="save-content-version" type="button" disabled={pending || copyChanged} onClick={() => run("generate-image")}><ImagePlus aria-hidden="true"/>Generate image</button> : null}{authenticated && actionContext && item.format === "image" && item.hasLibraryImage && !approved && !publishingLocked && ["instagram", "facebook"].includes(item.rawChannel) ? <button className="save-content-version" type="button" disabled={pending} onClick={() => run("remove-draft-image")}><ImageMinus aria-hidden="true"/>Remove image from draft</button> : null}</div>{authenticated && missingMedia && !item.hasLibraryImage && item.format === "image" ? <p>Generated images are saved to Brand media and need your review before approval.</p> : null}{copyChanged ? <p role="status" className="content-unsaved">Unsaved changes — kept on this device{restoredDraft ? " (restored from your last visit)" : ""}. Save version to keep them.</p> : null}{notice ? <p role="status">{notice}</p> : null}{error && !showErrorByPublish ? <p className="content-action-error" role="alert">{error}</p> : null}{!showErrorByPublish && (needsLatest || serverAdvanced) ? <button type="button" disabled={busy || transitionPending} onClick={() => void recoverVersion()}>Load latest version</button> : null}</section>
+        </div> : null}<div>{authenticated && actionContext && !approved && !publishingLocked ? <><button type="button" disabled={pending} onClick={() => refine("add-cta")}><Check aria-hidden="true"/>Add call to action</button><button type="button" disabled={pending} onClick={() => refine("first-sentence")}><Check aria-hidden="true"/>Keep first sentence</button></> : null}{authenticated && actionContext ? <Link href={`/discover?brand=${encodeURIComponent(actionContext.brandId)}`} target="_blank" rel="noopener noreferrer" aria-label="Explore more ideas (opens in a new tab)"><Lightbulb aria-hidden="true"/>Explore more ideas</Link> : null}{authenticated && copyChanged ? <button className="save-content-version" type="button" disabled={pending} onClick={() => run("save", { content: contentWithCaptionAltAndReelPlan(item.rawContent, caption, altText, reelPlan) })}><Check/>Save version</button> : null}{authenticated && actionContext && missingMedia && !item.hasLibraryImage && item.format === "image" && !approved && !publishingLocked ? <button className="save-content-version" type="button" disabled={pending || copyChanged} onClick={() => run("generate-image")}><ImagePlus aria-hidden="true"/>Generate image</button> : null}{authenticated && actionContext && item.format === "image" && item.hasLibraryImage && !approved && !publishingLocked && ["instagram", "facebook"].includes(item.rawChannel) ? <button className="save-content-version" type="button" disabled={pending} onClick={() => run("remove-draft-image")}><ImageMinus aria-hidden="true"/>Remove image from draft</button> : null}</div>{authenticated && missingMedia && !item.hasLibraryImage && item.format === "image" ? <p>Generated images are saved to Brand media and need your review before approval.</p> : null}{copyChanged ? <p role="status" className="content-unsaved">Unsaved changes — kept on this device{restoredDraft ? " (restored from your last visit)" : ""}. Save version to keep them.</p> : null}{notice ? <p role="status">{notice}</p> : null}{error && !showErrorByPublish ? <p className="content-action-error" role="alert">{error}</p> : null}{!showErrorByPublish && (needsLatest || serverAdvanced) ? <button type="button" disabled={busy || transitionPending} onClick={() => void recoverVersion()}>Load latest version</button> : null}</section>
       </section>
 
       <aside className="content-preview-rail" aria-label="Content context">
@@ -679,6 +683,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
           reviewStatus={copyChanged ? null : reviewStatus}
           findings={copyChanged ? [] : reviewFindings}
           editorialClaimCount={copyChanged ? undefined : editorialClaims?.length} />
+        {authenticated && item.format === "reel" ? <section aria-label="Native Reel plan"><ReelPlanPanel plan={reelPlan} onChange={(next) => { setReelPlan(next); setNotice(""); setError(""); }} caption={caption} authMethod={actionContext?.eligibleAccounts.find((account) => account.id === accountId)?.authMethod} disabled={!editorReady || busy || transitionPending || approved || publishingLocked} />{copyChanged ? <p role="status">Unsaved Reel plan changes — use Save version in Draft tools to lock them into this version.</p> : null}</section> : null}
         {media.length > 1 ? <section className="preview-cards-list"><h2>Cards ({media.length})</h2><ol>{media.map((image, index) => <li key={`${image}-${index}`}><button type="button" aria-pressed={slide === index} onClick={() => setSlide(index)}><img src={image} alt=""/><span><b>Card {index + 1}</b>{index === 0 ? item.title : `Supporting point ${index + 1}`}</span></button></li>)}</ol></section> : null}
       </aside>
     </div>
