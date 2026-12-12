@@ -311,6 +311,7 @@ export async function getSettingsData(requestedBrandId?: string, requestedWorksp
       workspace,
       workspaces: directory.workspaces,
       brand: null,
+      brands: subset,
       channels: [],
       presenter: null,
     };
@@ -327,6 +328,7 @@ export async function getSettingsData(requestedBrandId?: string, requestedWorksp
     workspace,
     workspaces: directory.workspaces,
     brand,
+    brands: subset.filter(item => !workspace || item.workspaceId === workspace.id),
     channels: channelsResponse.ok ? await channelsResponse.json() as SettingsChannel[] : [],
     presenter: presenterResponse.ok ? await presenterResponse.json() as PresenterResponse : null,
   };

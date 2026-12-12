@@ -83,18 +83,35 @@ export class MemoryKairoRepository implements KairoRepository {
 
   async listBrandsForAccount(accountId: string, workspaceId: string): Promise<BrandDto[]> {
     if (!(await this.hasWorkspaceAccess(accountId, workspaceId))) return [];
-    return [...this.brands.values()].filter((brand) => brand.workspaceId === workspaceId);
+    return [...this.brands.values()].filter((brand) => brand.workspaceId === workspaceId && !brand.archivedAt);
   }
 
   async getBrandForAccount(accountId: string, brandId: string): Promise<BrandDto | null> {
     const brand = this.brands.get(brandId);
-    if (!brand || !(await this.hasWorkspaceAccess(accountId, brand.workspaceId))) return null;
+    if (!brand || brand.archivedAt || !(await this.hasWorkspaceAccess(accountId, brand.workspaceId))) return null;
     return brand;
   }
 
-  async deleteBrand(accountId: string, brandId: string): Promise<void> {
-    const brand = await this.getBrandForAccount(accountId, brandId);
+  private requireOwner(accountId: string, workspaceId: string): void {
+    const membership = this.memberships.find((item) => item.accountId === accountId && item.workspaceId === workspaceId && item.active);
+    if (!membership) throw new ResourceNotFoundError("Brand not found");
+    if (membership.role !== "owner") throw new DomainValidationError("Brand changes require owner access");
+  }
+
+  async archiveBrand(accountId: string, brandId: string): Promise<BrandDto> {
+    const brand = this.brands.get(brandId);
     if (!brand) throw new ResourceNotFoundError("Brand not found");
+    this.requireOwner(accountId, brand.workspaceId);
+    const archived = { ...brand, archivedAt: brand.archivedAt ?? new Date().toISOString() };
+    this.brands.set(brandId, archived);
+    return { ...archived };
+  }
+
+  async deleteBrand(accountId: string, brandId: string, confirmation?: unknown): Promise<void> {
+    const brand = this.brands.get(brandId);
+    if (!brand) throw new ResourceNotFoundError("Brand not found");
+    this.requireOwner(accountId, brand.workspaceId);
+    if (confirmation !== undefined && confirmation !== brand.name) throw new DomainValidationError("Type the Brand name to confirm deletion");
     this.brands.delete(brandId);
     for (const [key, field] of this.brainFields) if (field.brandId === brandId) this.brainFields.delete(key);
     for (const [key, source] of this.sources) if (source.brandId === brandId) this.sources.delete(key);

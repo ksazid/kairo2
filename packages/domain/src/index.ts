@@ -67,7 +67,8 @@ export interface KairoRepository {
   hasWorkspaceAccess(accountId: string, workspaceId: string): Promise<boolean>;
   listBrandsForAccount(accountId: string, workspaceId: string): Promise<BrandDto[]>;
   getBrandForAccount(accountId: string, brandId: string): Promise<BrandDto | null>;
-  deleteBrand?(accountId: string, brandId: string): Promise<void>;
+  deleteBrand?(accountId: string, brandId: string, confirmation?: unknown): Promise<void>;
+  archiveBrand?(accountId: string, brandId: string): Promise<BrandDto>;
 
   listBrandBrainFields(accountId: string, brandId: string): Promise<BrandBrainFieldDto[]>;
   putConfirmedBrandBrainField(
@@ -292,10 +293,20 @@ export class KairoService {
     return brand;
   }
 
-  async deleteBrand(accountId: string, brandId: string): Promise<void> {
-    await this.getBrand(accountId, brandId);
+  async archiveBrand(accountId: string, brandId: string, confirmation?: unknown): Promise<BrandDto> {
+    const brand = await this.getBrand(accountId, brandId);
+    if (confirmation !== brand.name) throw new DomainValidationError("Type the Brand name to confirm archiving");
+    if (!this.repository.archiveBrand) throw new DomainValidationError("Brand archiving is not configured");
+    return this.repository.archiveBrand(accountId, brandId);
+  }
+
+  async deleteBrand(accountId: string, brandId: string, confirmation?: unknown): Promise<void> {
+    // Archived Brands are hidden from getBrand, so confirmation is checked
+    // against the stored name inside the repository owner gate when needed.
+    const brand = await this.repository.getBrandForAccount(accountId, brandId);
+    if (brand && confirmation !== undefined && confirmation !== brand.name) throw new DomainValidationError("Type the Brand name to confirm deletion");
     if (!this.repository.deleteBrand) throw new DomainValidationError("Brand deletion is not configured");
-    return this.repository.deleteBrand(accountId, brandId);
+    return this.repository.deleteBrand(accountId, brandId, confirmation);
   }
 
   async listBrandBrain(accountId: string, brandId: string): Promise<BrandBrainFieldDto[]> {

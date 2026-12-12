@@ -116,10 +116,16 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     return service.getBrand(account.id, request.params.brandId);
   });
 
-  app.delete<{ Params: { brandId: string } }>("/api/v1/brands/:brandId", async (request, reply) => {
+  app.post<{ Params: { brandId: string }; Body: { confirmation?: unknown } }>("/api/v1/brands/:brandId/archive", async (request, reply) => {
     const account = await authenticate(request, reply, service, options.identityVerifier);
     if (!account) return;
-    await service.deleteBrand(account.id, request.params.brandId);
+    return service.archiveBrand(account.id, request.params.brandId, request.body?.confirmation);
+  });
+
+  app.delete<{ Params: { brandId: string }; Body: { confirmation?: unknown } }>("/api/v1/brands/:brandId", async (request, reply) => {
+    const account = await authenticate(request, reply, service, options.identityVerifier);
+    if (!account) return;
+    await service.deleteBrand(account.id, request.params.brandId, request.body?.confirmation ?? "");
     return reply.status(204).send();
   });
 

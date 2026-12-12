@@ -98,7 +98,7 @@ export function rankAndFilterHunterCandidates<TCandidate extends HunterQualityCa
   for (const candidate of candidates.slice(0, 36)) {
     const source = context.evidenceByUrl.get(candidate.sourceUrl);
     if (!source) { count("missing-evidence"); continue; }
-    if (matchesExcludedTopic(candidate, context.intelligenceProfile) || isMotorcycleCyclingMismatch(source, context)) {
+    if (matchesExcludedTopic(candidate, context.intelligenceProfile) || isMotorcycleCyclingMismatch(source, context) || hasUnsupportedClaim(candidate, source, context)) {
       count("brand-boundary"); continue;
     }
 
@@ -532,3 +532,42 @@ const TRACKING_PARAMS = new Set(["fbclid", "gclid", "dclid", "msclkid"]);
 const STOP_WORDS = new Set([
   "about", "after", "again", "against", "also", "and", "are", "because", "been", "before", "being", "between", "from", "have", "into", "more", "most", "over", "that", "the", "their", "them", "then", "there", "these", "this", "those", "through", "using", "what", "when", "where", "which", "with", "would", "your",
 ]);
+
+
+const COMPETITOR_CLAIM = /\b(competitors?|rivals?|better than|cheaper than|faster than|switch(?:ing)? from|versus|vs\.?|outperform\w*|beat(?:s|ing)? (?:the )?competition)\b/i;
+const AWARD_CLAIM = /\b(award(?:ed|-winning)?|won|winner|best|top-rated|number one|#1|leading|first|only|guaranteed|certified|accredited)\b/i;
+const NEGATIVE_CLAIM = /\b(disappointed|complaints?|terrible|worst|avoid|scam|fraud|boycott|poor quality|bad reviews?|overpriced|rip-?off)\b/i;
+const PRICE_CLAIM = /(?:€|£|\$|EUR|GBP|USD)\s?\d|\d+(?:\.\d+)?\s?%\s?off\b/i;
+
+/**
+ * Unsupported-claim gate: competitor, award/superlative, negative and
+ * price claims must appear in owner-confirmed Brand facts (or, for
+ * awards/prices, in the cited source itself). When a confirmed-facts
+ * list is supplied, every idea must also share vocabulary with it, so
+ * inferred/unconfirmed fields alone cannot ground an idea.
+ */
+export function hasUnsupportedClaim(
+  candidate: HunterQualityCandidate,
+  source: DiscoveryEvidence,
+  context: HunterQualityContext,
+): boolean {
+  const profile = context.intelligenceProfile;
+  if (!profile || profile.confirmedFacts === undefined) return false;
+  const facts = profile.confirmedFacts.join(" ");
+  const factTokens = new Set(meaningfulTokens(facts));
+  const candidateText = `${candidate.title} ${candidate.rationale} ${candidate.whyNow} ${candidate.developmentDirection} ${candidate.proposedAngle ?? ""}`;
+  const sourceText = `${source.title} ${source.summary ?? ""}`;
+  // Grounding is enforced once the owner has confirmed facts (the normal
+  // confirm-all path). With none confirmed yet, unsupported-claim checks
+  // below still apply against the cited source.
+  if (factTokens.size && !meaningfulTokens(`${candidate.title} ${candidate.proposedAngle ?? ""}`).some((token) => factTokens.has(token))) return true;
+  if (COMPETITOR_CLAIM.test(candidateText) && !COMPETITOR_CLAIM.test(facts)) return true;
+  if (NEGATIVE_CLAIM.test(candidateText)) return true;
+  if (AWARD_CLAIM.test(candidateText) && !AWARD_CLAIM.test(facts) && !AWARD_CLAIM.test(sourceText)) return true;
+  if (PRICE_CLAIM.test(candidateText)) {
+    const amounts = candidateText.match(/\d+(?:\.\d+)?/g) ?? [];
+    const supported = `${facts} ${sourceText}`;
+    if (amounts.some((amount) => !supported.includes(amount))) return true;
+  }
+  return false;
+}

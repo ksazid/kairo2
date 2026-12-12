@@ -45,6 +45,9 @@ export async function POST(request: Request) {
   const targetId = id(input.targetId);
   if (input.action === "revoke" && targetId) return proxy(`${workspace}/invitations/${targetId}`, "DELETE");
   if (input.action === "access" && targetId) return proxy(`${workspace}/members/${targetId}`, "PATCH", { change: input.change });
+  const brandId = id(input.brandId);
+  if (input.action === "archive-brand" && brandId) return proxy(`/brands/${brandId}/archive`, "POST", { confirmation: input.confirmation });
+  if (input.action === "delete-brand" && brandId) return proxy(`/brands/${brandId}`, "DELETE", { confirmation: input.confirmation });
   if (input.action === "delete-empty") return proxy(`${workspace}/empty`, "DELETE", { confirmation: input.confirmation });
   return problem("Unknown workspace action.");
 }
