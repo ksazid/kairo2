@@ -556,7 +556,8 @@ export function deepExtractionProposals(
       ...evidence.products,
     ]).filter((name) => !isCodeLikeText(name));
     const categories = uniqueText([...(extraction?.categories ?? []), ...evidence.categories])
-      .filter((name) => !isCodeLikeText(name) && !/^(?:home|contact|about|shop|cart|menu|search|account)$/i.test(name));
+      .filter((name) => !isCodeLikeText(name) && !/^(?:home|contact|about|shop|cart|menu|search|account|log ?in|sign ?in|book(?: an)? appointment|find a doctor|doctors?'? login|patient portal|locations?|contact us|our team|careers?)$/i.test(name)
+        && !/@|https?:|www\./i.test(name));
     const kindForProducts = websiteAudienceKind(title, raw);
     const productTerms = presentPhrases(all, [
       ...PRODUCT_PHRASES,
@@ -567,7 +568,8 @@ export function deepExtractionProposals(
     const navLike = /^(?:new in|new arrivals|shop.*|sale|bestsellers?|men'?s|women'?s|collections?|gift cards?|autumn.*|spring.*)$/i;
     const usableName = (name: string) => stripOfferNamePrefix(name);
     const concreteProducts = uniqueText([...namedProducts, ...categories, ...productTerms.filter((term) => term !== "handmade")].map(usableName))
-      .filter((name) => name && !navLike.test(name) && !/[…]$|'\d$/.test(name)).slice(0, 12);
+      .filter((name) => name && !navLike.test(name) && !/[…]$|'\d$/.test(name)
+        && !/\b(?:log ?in|sign ?in|appointment|portal)\b|@/i.test(name)).slice(0, 12);
     if (concreteProducts.length) {
       // Collections vs categories vs named products, split and deduped:
       // a category already named as a collection/product is not repeated.
@@ -590,13 +592,20 @@ export function deepExtractionProposals(
     } else if (kind === "craft") {
       const craftTerms = presentPhrases(all, CRAFT_PHRASES);
       if (craftTerms.length) {
-        add("identity", "identity.category", `Handmade craft — ${craftTerms.slice(0, 4).join(", ")}`, reference.sourceId);
+        add("identity", "identity.category", `Handmade craft producer and retailer — ${craftTerms.slice(0, 4).join(", ")}`, reference.sourceId);
+        add("identity", "identity.sector", "Retail / Craft", reference.sourceId);
         add("identity", "identity.subsector", titleCase(craftTerms[0]!), reference.sourceId);
       }
     }
+    if (kind === "clinic" || kind === "realestate" || kind === "hospitality") {
+      add("identity", "identity.category", deriveWebsiteCategory(title, raw), reference.sourceId);
+      add("identity", "identity.sector", kind === "clinic" ? "Clinics / Healthcare" : kind === "realestate" ? "Real Estate" : "Restaurants / Hospitality", reference.sourceId);
+    }
     // Geography: structured/evidence location, then explicit place quotes.
+    const textLocation = extractLocation(all);
     add("identity", "identity.geography",
-      extraction?.location ?? evidence.location ?? extractLocation(all), reference.sourceId);
+      textLocation?.includes("multiple locations") ? textLocation
+        : extraction?.location ?? evidence.location ?? textLocation, reference.sourceId);
     // Offers: structured/evidence offers first, then priced/discount quotes.
     // Every offer carries currency (for prices), source channel, observed
     // date and a clean URL — a price without channel+date is not quotable.
@@ -648,8 +657,12 @@ export function deepExtractionProposals(
         : /spicy/i.test(painQuote) ? "Dishes can be too spicy, even when milder is requested"
         : /fragile|break/i.test(painQuote) ? "Fragile pieces need careful handling"
         : undefined;
-      if (inferredPain && /size guide|care for|fits?/i.test(painQuote)) addInferred("audience", "audience.pains", inferredPain, painQuote, reference.sourceId);
-      else add("audience", "audience.pains", painQuote, reference.sourceId);
+      const menuDescription = /\b(?:served with|cooked in|garnished|ingredients?|sauce|rice|curry dish)\b/i.test(painQuote)
+        && !/\b(?:too spicy|complaint|disappointed|problem|worried)\b/i.test(painQuote);
+      if (!menuDescription) {
+        if (inferredPain) addInferred("audience", "audience.pains", inferredPain, painQuote, reference.sourceId);
+        else if (!isReviewOrCollabText(painQuote)) add("audience", "audience.pains", painQuote, reference.sourceId);
+      }
     }
     // Competitors: named in an explicit comparison/list only. A generic
     // "unlike mass-produced bags" is differentiation, not a competitor.
@@ -658,12 +671,14 @@ export function deepExtractionProposals(
     if (competitorSentence) {
       add("content-strategy", "content.competitors-watchlist", parseCompetitorNames(competitorSentence).join(", "), reference.sourceId);
     }
-    if (offers.length && /\b(?:shop|collections?|book|order|menu|GBP|EUR|£|€)\b/i.test(all)) {
+    if ((offers.length || kind === "clinic" || kind === "realestate") && /\b(?:shop|collections?|book|order|menu|appointments?|properties|listings?|GBP|EUR|£|€)\b/i.test(all)) {
       const repeatEvidence = /\b(?:repeat|returning|loyalty|members?|subscri(?:be|ption))\b/i.test(all);
       const objectiveQuote = sentences.find((x) => /\b(?:shop|collections?|book|order online|online store|reserve)\b/i.test(x)) ?? offers[0]!;
       addInferred("goals", "goals.objectives",
         kind === "hospitality"
           ? `Fill tables${repeatEvidence ? " and grow repeat local customers" : ""}`
+          : kind === "clinic" ? "Fill appointments and help patients choose care with confidence"
+          : kind === "realestate" ? "Generate buyer, seller, landlord and tenant enquiries"
           : `Sell products online${repeatEvidence ? " and grow repeat customers" : ""}`,
         objectiveQuote, reference.sourceId);
     }
@@ -691,6 +706,15 @@ export function deepExtractionProposals(
     const visualQuote = visualCandidate && /\b(?:close[- ]up|process|workshop|furnace|interior|booths?|glassblowing|photograph|imagery)\b/i.test(visualCandidate)
       ? visualCandidate : undefined;
     if (visualQuote) { usedSentences.add(visualQuote.toLowerCase()); add("content-strategy", "content.visual-direction", visualQuote, reference.sourceId); }
+    else if (kind === "clinic" || kind === "realestate") {
+      const quote = sentences.find((x) => kind === "clinic"
+        ? /\b(?:hospital|clinic|healthcare|patients?|treatments?)\b/i.test(x)
+        : /\b(?:properties|property|lettings?|sales)\b/i.test(x)) ?? title;
+      addInferred("content-strategy", "content.visual-direction",
+        kind === "clinic" ? "Calm clinic spaces, care teams at work and clear treatment explainers"
+          : "Bright property walkthroughs, neighbourhood scenes and detail close-ups",
+        quote, reference.sourceId);
+    }
     else if (/\b(?:handcrafted|handmade|hand-stitched|full-grain|glassblowing|lampwork)\b/i.test(all)) {
       const quote = sentences.find((x) => /\b(?:handcrafted|handmade|hand-stitched|full-grain|glassblowing|lampwork)\b/i.test(x)) ?? title;
       addInferred("content-strategy", "content.visual-direction",
@@ -732,6 +756,9 @@ const PRODUCT_PHRASES = [
   "developer tooling", "documentation", "database system", "open source", "software teams",
   "local news", "culture", "lifestyle", "entertainment", "community stories",
   "leather wallets", "purses", "belts", "scarves", "shoes", "footwear",
+  "healthcare", "medical care", "dental care", "physiotherapy", "health screening", "treatments", "patient care",
+  "residential sales", "lettings", "commercial property", "property management", "properties for sale", "properties to let",
+  "apartments", "penthouses", "villas", "maisonettes", "townhouses",
 ];
 const TERMINOLOGY_PHRASES = [
   "full-grain leather", "vegetable-tanned leather", "bridle leather", "leather",
@@ -800,7 +827,8 @@ export function isSignaturePhrase(value: string): boolean {
   const text = value.replace(/\s+/g, " ").trim();
   if (text.length < 4 || text.length > 80 || isCodeLikeText(text)) return false;
   // A shop CTA / review line is not a signature phrase.
-  if (/^(?:shop|buy|discover|explore|welcome to|official (?:site|store))\b/i.test(text)
+  if (/^(?:shop|buy|discover|explore|welcome to|official (?:site|store)|explore areas|ladies only|gentlemen only)\b/i.test(text)
+    || /\b(?:most[- ]stylish|entrepreneur of the year|award winner \d{4})\b/i.test(text)
     || /\bverified\s+(?:buyer|review|purchase)\b/i.test(text) || isReviewOrCollabText(text)) return false;
   if (/https?:|www\.|@|\/|\.(?:com|net|org|io|co|mt|uk)\b/i.test(text)) return false;
   const words = text.split(" ");
@@ -836,13 +864,29 @@ function parseEvidenceLines(raw: string): EvidenceLines {
 const MALTA_LOCALITIES = [
   "Mdina", "Valletta", "Birkirkara", "Sliema", "St Julian's", "Mellieha", "Marsaxlokk",
   "Rabat", "Mosta", "Qormi", "Paola", "Fgura", "Zabbar", "Attard", "Balzan", "Lija",
-  "Naxxar", "Swieqi", "Pembroke", "Bugibba", "Qawra", "Gozo",
+"Naxxar", "Swieqi", "Pembroke", "Bugibba", "Qawra", "Gozo", "San Gwann", "San Ġwann",
+  "Ta' Qali", "Birkirkara", "Santa Venera", "Hamrun", "Ħamrun", "Gzira", "Msida", "Zebbug", "Victoria",
 ];
 
 function extractLocation(text: string): string | undefined {
-  const locality = MALTA_LOCALITIES.find((place) =>
-    new RegExp(`\\b${escapeRegExp(place)}\\b[^.]{0,60}\\bMalta\\b|\\bMalta\\b[^.]{0,60}\\b${escapeRegExp(place)}\\b`, "i").test(text));
-  if (locality) return locality === "Gozo" ? "Gozo, Malta" : `${locality}, Malta`;
+  // Score localities by address context; a listing page mentioning Valletta
+  // in passing must not beat the street address in San Gwann, and a brand
+  // with sites in 3+ localities is multi-site, not single-site.
+  const scored = [...new Set(MALTA_LOCALITIES)].map((place) => {
+    let score = 0;
+    for (const m of text.matchAll(new RegExp(`\\b${escapeRegExp(place)}\\b`, "gi"))) {
+      const ctx = text.slice(Math.max(0, (m.index ?? 0) - 45), (m.index ?? 0) + place.length + 45);
+      score += 1;
+      if (/\b(?:triq|street|road|avenue|address|visit us)\b/i.test(ctx)) score += 5;
+      else if (/\b(?:located|situated|based|clinic|hospital|restaurant|shop|store|outlet|branch)\b/i.test(ctx)) score += 3;
+      if (/\b(?:Malta|MT)\b/.test(ctx)) score += 2;
+      if (/\b(?:delivery|deliver to|areas? served|near|close to)\b/i.test(ctx)) score -= 4;
+    }
+    return { place, score };
+  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+  const strong = scored.filter((x) => x.score >= 4);
+  if (strong.length >= 3) return `Malta (multiple locations: ${strong.slice(0, 4).map((x) => x.place).join(", ")})`;
+  if (scored[0] && scored[0].score >= 3) return scored[0].place === "Gozo" ? "Gozo, Malta" : `${scored[0].place}, Malta`;
   const explicit = text.match(/\b(?:based|located|situated|studio|workshop|atelier|flagship|shop|store|made|handmade|designed)\s+in\s+([A-Z][a-z]+(?:\s[A-Z][a-z]+){0,2}(?:,\s*[A-Z][a-z]+(?:\s[A-Z][a-z]+)?)?)/);
   if (explicit?.[1] && !/^(?:our|the|a|an)\b/i.test(explicit[1])) return explicit[1].trim();
   const cityCountry = text.match(/\b([A-Z][a-z]+(?:\s[A-Z][a-z]+)?,\s*(?:Malta|Gozo|England|Scotland|Wales|United Kingdom|UK|India|Italy|France|Spain|Germany|Ireland))\b/);
@@ -921,7 +965,7 @@ function textOffers(
         const currencyRaw = (priced[1] ?? priced[4] ?? "").toUpperCase();
         const amount = Number((priced[2] ?? priced[3] ?? "").replace(/,/g, ""));
         const currency = CURRENCY_BY_SYMBOL[currencyRaw] ?? currencyRaw;
-        if (!Number.isFinite(amount) || amount <= 0 || !/^[A-Z]{3}$/.test(currency)) continue;
+        if (!Number.isFinite(amount) || amount <= 0 || (amount >= 1900 && amount <= 2099 && Number.isInteger(amount)) || !/^[A-Z]{3}$/.test(currency)) continue;
         const before = sentence.slice(0, priced.index ?? 0);
         const name = namedProductBeforePrice(sentence)
           ?? presentPhrases(before, PRODUCT_PHRASES).filter((term) => !/^(?:bags?|collections?)$/i.test(term)).at(-1);
@@ -1075,6 +1119,8 @@ function deriveWebsiteOfferings(title: string, excerpt: string): string {
     ? "Product planning, work tracking and software delivery tools"
     : "Programming language, developer tooling, documentation and software ecosystem resources";
   if (kind === "hospitality") return "Food, dining, menu and restaurant services for customers and guests";
+  if (kind === "clinic") return "Medical, clinic and healthcare services, treatments and patient care";
+  if (kind === "realestate") return "Residential sales, lettings, commercial property and property management";
   if (kind === "craft") { const terms = presentPhrases(`${title} ${excerpt}`, [...CRAFT_PHRASES, "vases", "candleholders", "tumblers", "jewellery"]); return terms.length ? titleCase(terms.slice(0, 5).join(", ")) : "Handmade craft products, including glassware, vases and gift pieces sold online and in outlets"; }
   if (kind === "fashion") { const terms = presentPhrases(`${title} ${excerpt}`, FASHION_PHRASES); return terms.length ? titleCase(terms.slice(0, 5).join(", ")) : "Designer fashion collections, garments and accessories sold online and in stores"; }
   return "Products or services described on the Brand website — confirm the exact range";
@@ -1088,6 +1134,8 @@ function deriveWebsiteCategory(title: string, excerpt: string): string {
   if (kind === "mobility") return "Automotive, vehicles and mobility";
   if (kind === "software") return "Software, developer tools and technology";
   if (kind === "hospitality") return "Restaurant, food and hospitality";
+  if (kind === "clinic") return /hospital/i.test(`${title} ${excerpt}`) ? "Private hospital and healthcare" : "Clinic and healthcare";
+  if (kind === "realestate") return /malta/i.test(`${title} ${excerpt}`) ? "Real estate agency in Malta" : "Real estate agency";
   if (kind === "craft") return "Handmade craft producer and retailer";
   if (kind === "fashion") { const terms = presentPhrases(`${title} ${excerpt}`, FASHION_PHRASES); return terms.length ? `Fashion / retail — ${terms.slice(0, 4).join(", ")}` : "Designer fashion label and retailer"; }
   return "Business or organization website";
@@ -1101,6 +1149,8 @@ function deriveWebsitePositioning(title: string, excerpt: string): string {
   if (kind === "mobility") return `${title} provides vehicle, mobility or ownership value for drivers and riders.`;
   if (kind === "software") return `${title} provides software capabilities, documentation and ecosystem resources for developers and technical teams.`;
   if (kind === "hospitality") return `${cleanBrandTitle(title)} provides food, menu and dining experiences for customers and guests.`;
+  if (kind === "clinic") return `${cleanBrandTitle(title)} provides healthcare, treatments and patient care.`;
+  if (kind === "realestate") return `${cleanBrandTitle(title)} helps buyers, sellers, landlords and tenants with property in its market.`;
   if (kind === "craft") return `${cleanBrandTitle(title)} makes handmade pieces people keep and gift — each one slightly different.`;
   if (kind === "fashion") { const terms = presentPhrases(`${title} ${excerpt}`, FASHION_PHRASES).map((term) => term === "crossbody" ? "crossbody bags" : term); const list = terms.slice(0, 4); const joined = list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0]; return terms.length ? `${cleanBrandTitle(title)} makes ${joined}.` : `${cleanBrandTitle(title)} creates designer collections with a distinct print and heritage identity.`; }
   const claim = excerpt.match(/[^.!?]*(?:lowest|best|trusted|quality|value|specialist|expert)[^.!?]*/i)?.[0]?.trim();
@@ -1119,6 +1169,8 @@ function deriveWebsiteAudience(title: string, excerpt: string): string {
     return "Software developers, learners and technical teams using the language, tools or platform";
   }
   if (kind === "hospitality") return "Diners, guests and customers looking for food, menus or restaurant experiences";
+  if (kind === "clinic") return "Patients and families looking for trusted healthcare, treatments and clear guidance";
+  if (kind === "realestate") return "Buyers, sellers, landlords and tenants looking for property guidance and listings";
   if (kind === "craft") return "Gift buyers and homeware shoppers looking for handmade pieces with a story";
   if (kind === "fashion") { const terms = presentPhrases(`${title} ${excerpt}`, FASHION_PHRASES); return terms.length ? `Shoppers looking for ${terms.slice(0, 4).join(", ")}` : "Shoppers looking for designer fashion, distinctive prints and heritage-inspired collections"; }
   return "Primary audience to be confirmed from public source evidence";
@@ -1134,6 +1186,8 @@ function deriveWebsitePillars(title: string, excerpt: string): string {
   if (kind === "rental") return "Vehicle selection, rental booking guidance, mobility and fleet updates";
   if (kind === "mobility") return "Vehicles, ownership guidance, driving or riding insights and mobility updates";
   if (kind === "hospitality") return "Menus, food, dining experiences, customer guidance and venue updates";
+  if (kind === "clinic") return "Preventive care, treatment guidance, patient questions and clinic updates";
+  if (kind === "realestate") return "New listings, buying and renting guidance, neighbourhood living and market updates";
   if (kind === "craft") return "Maker process, choosing handmade pieces, care guidance and gifting";
   if (kind === "fashion") return /prints?|heritage/i.test(`${title} ${excerpt}`) ? "Collections, prints, heritage inspiration, styling and occasion dressing" : "Collections, styling, materials and care guidance";
   return "Brand story, products or services, practical guidance and customer value";
@@ -1149,6 +1203,8 @@ function deriveWebsitePreferredTopics(title: string, excerpt: string): string {
   if (kind === "rental") return "Vehicle availability, rental booking, trip planning, mobility guidance and fleet updates";
   if (kind === "mobility") return "Vehicle features, ownership, maintenance, driving or riding guidance and mobility news";
   if (kind === "hospitality") return "Menus, seasonal food, dining guidance, customer questions and restaurant updates";
+  if (kind === "clinic") return "Health screening, treatment explainers, patient questions and appointment guidance";
+  if (kind === "realestate") return "Properties for sale and to let, area guides, buying and renting guidance";
   if (kind === "craft") return "Handmade process, choosing and caring for pieces, gifting occasions and new collections";
   if (kind === "fashion") return /prints?|heritage/i.test(`${title} ${excerpt}`) ? "New collections, print stories, styling guidance and heritage inspiration" : "New collections, styling guidance, materials and care";
   return "Product guidance, customer questions and collection updates";
@@ -1165,10 +1221,13 @@ function isDeveloperSoftwareText(value: string): boolean {
     || /\b(?:programming language|software|saas|developer tools?|developers|database|databases|open[ -]source|web framework|api documentation)\b/i.test(value);
 }
 
-type WebsiteAudienceKind = "outdoor" | "editorial" | "rental" | "mobility" | "software" | "hospitality" | "craft" | "fashion" | "unknown";
+type WebsiteAudienceKind = "outdoor" | "editorial" | "rental" | "mobility" | "software" | "hospitality" | "craft" | "fashion" | "clinic" | "realestate" | "unknown";
 
 function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKind {
   const text = `${title} ${excerpt}`;
+  if (/\b(?:hospitals?|clinics?|healthcare|medical cent(?:er|re)|dental|dentists?|physiotherap\w*|patients?|doctors?)\b/i.test(text)
+    && /\b(?:hospitals?|clinics?|healthcare|medical|dental|patients?|treatments?|appointments?)\b/i.test(text)) return "clinic";
+  if (/\b(?:real estate|estate agents?|estate agency|properties (?:for sale|to let)|property (?:sales|lettings?|management)|lettings?|penthouses?|maisonettes?)\b/i.test(text)) return "realestate";
   if (/\b(?:womenswear|menswear|fashion designer|designer fashion|clothing collections?|garments?|resort wear|prints? and heritage|satchels?|handbags?|leather (?:bags?|goods)|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|dresses)\b/i.test(text)) return "fashion";
   if (/\b(?:handmade|hand-blown|blown glass|glassware|glassblowing|artisan|craft(?:ed|s)?|pottery|ceramics?)\b/i.test(text)) return "craft";
   if (isOutdoorApparelText(text)) return "outdoor";

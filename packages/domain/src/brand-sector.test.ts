@@ -84,7 +84,7 @@ describe("canonical Brand sector", () => {
   it.each([
     ["Satchels, handbags and leather bags", "fashion-retail"],
     ["Womenswear, dresses and resort wear with Maltese tile prints", "fashion-retail"],
-    ["Handmade blown glassware, vases and candleholders", undefined],
+    ["Handmade blown glassware, vases and candleholders", "fashion-retail"],
   ])("classifies concrete product signals: %s", (text, id) => {
     const result = resolveBrandSectorClassification([
       field("identity.products-services", text),

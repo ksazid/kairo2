@@ -30,6 +30,9 @@ const NOISE_PATTERNS: RegExp[] = [
   /^(?:type|root|children|props|paragraph|heading|text|span|div)(?:\s*;\s*(?:type|root|children|props|paragraph|heading|text|span|div))+$/i,
   /\b(?:leave in a safe place|safe place|delivery instructions|track (?:your )?order|returns? (?:&|and) exchanges?|shipping (?:&|and) returns?|free (?:uk )?delivery|checkout|add to (?:cart|bag|basket)|buy now|shop now|read more|learn more|sign up|subscribe|cookie|privacy policy|terms (?:&|and) conditions|please (?:carefully )?return|return your|dust bag|refund|exchange (?:your|within)|warranty claim)\b/i,
   /\bSocial:\s*https?:/i,
+  /\b(?:log ?in|sign ?in|book (?:an )?appointment|find a doctor|patient portal|doctors?'? login)\b/i,
+  /[\w.+-]+@[\w-]+\.[\w.]+/,
+  /\b(?:unfortunately|highly disappointed|very disappointed|worst|terrible service|best of tiktok)\b/i,
 ];
 
 export function isNoiseText(value: string): boolean {
@@ -533,7 +536,7 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
 }
 
 export function isReviewOrCollabText(value: string): boolean {
-  return /\b(?:customer review|verified (?:buyer|review|purchase|customer)|reviewer|rated|stars?|collaboration|collab|in partnership with|\bi (?:love|bought|ordered|received|wear|use)\b|my (?:bag|order|purchase)|gifted|unboxing)\b/i.test(value)
+  return /\b(?:unfortunately|highly disappointed|very disappointed|worst experience|terrible service|best of tiktok|customer review|verified (?:buyer|review|purchase|customer)|reviewer|rated|stars?|collaboration|collab|in partnership with|\bi (?:love|bought|ordered|received|wear|use)\b|my (?:bag|order|purchase)|gifted|unboxing)\b/i.test(value)
     || /^[“"']/.test(value.trim());
 }
 
@@ -663,6 +666,13 @@ export function cleanBrandFieldProposals(
       default: value = stripNoise(rawValue);
     }
     if (!value) continue; // unknown stays unknown
+    // Generic retail template must not describe a clinic / agency / service.
+    if (TOPIC_FIELDS.has(proposal.fieldKey)
+      && /\b(?:show the store|featured products|shop the collection|new arrivals)\b/i.test(value)
+      && /\b(?:hospital|clinic|healthcare|real estate|estate agency|properties|patients?)\b/i.test(signalText)) continue;
+    // Raw page title is not a category.
+    if (proposal.fieldKey === "identity.category" && context.pageTitle
+      && (value === context.pageTitle || value.includes("|"))) continue;
     if (TOPIC_FIELDS.has(proposal.fieldKey)) value = dedupeTopics(value);
     value = correctNearMissSpellings(value, vocabulary, brandName);
     if (brandName && context.pageTitle && value.includes(context.pageTitle)) {
