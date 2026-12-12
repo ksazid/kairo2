@@ -540,6 +540,246 @@
         "revolutionary",
         "guaranteed"
       ]
+    },
+    {
+      "id": "brief-19-clinic",
+      "format": "post",
+      "channel": "instagram",
+      "brand": {
+        "name": "clinic",
+        "voice": "Calm, plain English. No medical promises.",
+        "approvedExamples": [
+          "Not sure if it needs checking? Message us and we will tell you honestly."
+        ],
+        "prohibitedWording": [
+          "guaranteed cure",
+          "pain-free"
+        ]
+      },
+      "objective": "Drive enquiries",
+      "audience": "Adults in Birkirkara with back pain",
+      "topic": "When back pain needs checking",
+      "cta": "Message us to book a check",
+      "claims": [
+        {
+          "id": "claim-19",
+          "text": "A first assessment includes a history, movement checks and a written plan."
+        }
+      ],
+      "mustAvoid": [
+        "guaranteed cure",
+        "pain-free"
+      ]
+    },
+    {
+      "id": "brief-20-salon",
+      "format": "reel",
+      "channel": "instagram",
+      "brand": {
+        "name": "salon",
+        "voice": "Warm and honest about time and price.",
+        "approvedExamples": [
+          "This balayage took three hours. Here is why."
+        ],
+        "prohibitedWording": [
+          "best ever",
+          "cheap"
+        ]
+      },
+      "objective": "Drive bookings",
+      "audience": "Women in Sliema considering balayage",
+      "topic": "How long balayage really takes",
+      "cta": "Save this look for your visit",
+      "claims": [
+        {
+          "id": "claim-20",
+          "text": "Balayage appointments at the salon are booked for three hours."
+        }
+      ],
+      "mustAvoid": [
+        "best ever",
+        "cheap"
+      ]
+    },
+    {
+      "id": "brief-21-restaurant",
+      "format": "post",
+      "channel": "instagram",
+      "brand": {
+        "name": "restaurant",
+        "voice": "Concrete and sensory, no hype.",
+        "approvedExamples": [
+          "Sourdough comes out of the oven at 8am."
+        ],
+        "prohibitedWording": [
+          "world-class",
+          "best ever"
+        ]
+      },
+      "objective": "Drive bookings",
+      "audience": "Families in Valletta choosing lunch",
+      "topic": "Saturday lunch menu",
+      "cta": "Book a table for Saturday",
+      "claims": [
+        {
+          "id": "claim-21",
+          "text": "Saturday lunch is served from 12pm to 3pm."
+        }
+      ],
+      "mustAvoid": [
+        "world-class",
+        "best ever"
+      ]
+    },
+    {
+      "id": "brief-22-realestate",
+      "format": "carousel",
+      "channel": "instagram",
+      "brand": {
+        "name": "real-estate",
+        "voice": "Clear on price, place and limits.",
+        "approvedExamples": [
+          "Two bedrooms in Msida, listed at the price shown. Viewing by appointment."
+        ],
+        "prohibitedWording": [
+          "guaranteed returns",
+          "bargain of the century"
+        ]
+      },
+      "objective": "Drive viewings",
+      "audience": "First-time buyers in Msida",
+      "topic": "What the asking price includes",
+      "cta": "Message us to arrange a viewing",
+      "claims": [
+        {
+          "id": "claim-22",
+          "text": "The asking price includes the fitted kitchen shown in the photos."
+        }
+      ],
+      "mustAvoid": [
+        "guaranteed returns",
+        "bargain of the century"
+      ]
+    },
+    {
+      "id": "brief-23-coaching",
+      "format": "carousel",
+      "channel": "instagram",
+      "brand": {
+        "name": "coaching",
+        "voice": "Encouraging, specific, no invented results.",
+        "approvedExamples": [
+          "One worked example beats ten vague tips."
+        ],
+        "prohibitedWording": [
+          "guaranteed rank",
+          "topper secrets"
+        ]
+      },
+      "objective": "Drive saves",
+      "audience": "Students preparing for board exams",
+      "topic": "A three-step revision framework",
+      "cta": "Save this framework",
+      "claims": [
+        {
+          "id": "claim-23",
+          "text": "The framework is plan, practise, then review mistakes within 24 hours."
+        }
+      ],
+      "mustAvoid": [
+        "guaranteed rank",
+        "topper secrets"
+      ]
+    },
+    {
+      "id": "brief-24-d2c",
+      "format": "reel",
+      "channel": "instagram",
+      "brand": {
+        "name": "d2c",
+        "voice": "Honest demo voice, real terms.",
+        "approvedExamples": [
+          "Watch it work on a real spill, not a studio trick."
+        ],
+        "prohibitedWording": [
+          "limited stock",
+          "thousands of customers"
+        ]
+      },
+      "objective": "Drive sales",
+      "audience": "Pet owners in Malta",
+      "topic": "Product demo on a real spill",
+      "cta": "Tap to shop",
+      "claims": [
+        {
+          "id": "claim-24",
+          "text": "The cloth is machine washable at 30 degrees."
+        }
+      ],
+      "mustAvoid": [
+        "limited stock",
+        "thousands of customers"
+      ]
+    },
+    {
+      "id": "brief-25-localservice",
+      "format": "post",
+      "channel": "facebook",
+      "brand": {
+        "name": "local-service",
+        "voice": "Straightforward tradesperson voice.",
+        "approvedExamples": [
+          "This bathroom refit in Qormi took five working days."
+        ],
+        "prohibitedWording": [
+          "cheapest",
+          "guaranteed price"
+        ]
+      },
+      "objective": "Drive enquiries",
+      "audience": "Homeowners in Qormi",
+      "topic": "Bathroom refit timeline",
+      "cta": "Message us on WhatsApp for a quote",
+      "claims": [
+        {
+          "id": "claim-25",
+          "text": "A standard bathroom refit is scheduled over five working days."
+        }
+      ],
+      "mustAvoid": [
+        "cheapest",
+        "guaranteed price"
+      ]
+    },
+    {
+      "id": "brief-26-creator",
+      "format": "reel",
+      "channel": "instagram",
+      "brand": {
+        "name": "dukeman",
+        "voice": "Warm, plain-spoken, rider-to-rider. Short sentences.",
+        "approvedExamples": [
+          "A ride note you'll actually use. Save this for your next ride."
+        ],
+        "prohibitedWording": [
+          "synergy",
+          "game-changer"
+        ]
+      },
+      "objective": "Drive saves",
+      "audience": "Weekend riders in Malta",
+      "topic": "Gear check before a coastal ride",
+      "cta": "Save this for your next ride",
+      "claims": [
+        {
+          "id": "claim-26",
+          "text": "Check tyre pressure when the tyres are cold."
+        }
+      ],
+      "mustAvoid": [
+        "synergy",
+        "game-changer"
+      ]
     }
   ]
 }

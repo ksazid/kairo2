@@ -1,6 +1,8 @@
 # Content-quality eval
 
-Golden briefs (`briefs.json`, 18 briefs across post/carousel/reel) scored by a
+Golden briefs (`briefs.json`, 26 briefs across post/carousel/reel and the pilot
+niches: clinic, salon, restaurant, real estate, coaching, D2C, local service,
+creator) scored by a
 deterministic rubric: non-empty, channel length, CTA present, no prohibited
 wording, cited claims exist, no unsupported numbers, no Markdown/claim IDs in
 public copy, and no invented persuasion (social proof, testimonials, scarcity
@@ -22,7 +24,11 @@ node scripts/content-quality-eval.mjs
 ```
 
 Uses a deterministic fake generator. This verifies the harness only; it says
-nothing about live model quality.
+nothing about live model quality. Each draft also gets the visible quality
+rubric (`packages/domain/src/quality-rubric.ts`): seven dimensions 0–2, ship
+bar ≥11/14 with Truth 2 and Hook ≥1, reported as `rubricAverageTotal` and
+`rubricShipBar`. Truth/Voice are only scored from cited-claim / voice
+evidence — never invented. See `docs/CONTENT-QUALITY-RUBRIC.md`.
 
 ## Live A/B (paid — explicit opt-in)
 
@@ -33,7 +39,7 @@ KAIRO_LLM_API_KEY=... \
 node scripts/content-quality-eval.mjs --models model-a,model-b
 ```
 
-Sends each brief once per model (18 calls per model) and prints average
+Sends each brief once per model (26 calls per model) and prints average
 score, marketing average and deterministic perfect count per model. To A/B
 the marketing guidance itself, run the same model twice, once normally and
 once with `--marketing=off`, and compare `marketingAverageScore` alongside
