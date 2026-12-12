@@ -8,6 +8,7 @@ import { readAuthenticatedPage } from "../../lib/page-auth";
 import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { DiscoverClient } from "./discover-client";
+import { projectRuntimeFields, projectRuntimeTopics } from "../../lib/brand-brain-runtime";
 
 export const metadata = { title: "Ideas · Kairo" };
 
@@ -39,6 +40,14 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Sea
     readinessScore: activation?.readiness?.brandIntelligenceScore,
     latestRunStatus: latestRun?.status,
   });
+  const brandFields = projectRuntimeFields(activation);
+  const fieldValue = (key: string) => brandFields.find((field) => field.key === key && field.value && field.state !== "review")?.value;
+  const brandContext = {
+    audience: fieldValue("audience"),
+    voice: fieldValue("voice"),
+    topics: projectRuntimeTopics(activation).map((topic) => topic.name),
+    gaps: [...(activation?.readiness.gaps ?? []), ...(activation?.readiness.generationGaps ?? [])],
+  };
   const opportunities = dataState.usesSampleData ? discoverPreviewFallback() : data.opportunities;
   const cards = toDiscoverCards(opportunities);
 
@@ -55,6 +64,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Sea
       readiness={readiness}
       readinessScore={activation?.readiness?.brandIntelligenceScore}
       initialSearch={initialSearch(params)}
+      brandContext={brandContext}
     />
   </KairoShell>;
 }

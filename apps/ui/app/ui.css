@@ -2367,3 +2367,38 @@ button, a { text-wrap: balance; }
   .content-pagination nav { justify-content: center; }
   .timezone-select select { max-width: none; }
 }
+
+/* Guided flow C: Brand facts → Ideas → Draft, same on Brand and Ideas. */
+.guided-flow { margin: 4px 0 6px; }
+.guided-flow ol { margin: 0; padding: 6px; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; border: 1px solid var(--line); border-radius: 10px; background: #ffffff; }
+.guided-flow li { min-width: 0; display: flex; align-items: center; gap: 4px; }
+.guided-flow li > a { flex: 1; min-width: 0; min-height: 48px; border-radius: 10px; padding: 6px 10px; display: flex; align-items: center; gap: 9px; color: #3a3a3a; text-decoration: none; }
+.guided-flow li.is-current > a { background: var(--panel-soft, #f3f0e8); color: #202020; box-shadow: inset 0 0 0 1px var(--line); }
+.guided-flow li > a:hover { background: var(--panel-soft, #f3f0e8); }
+.guided-flow-number { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); background: #ffffff; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.guided-flow-number svg { width: 14px; height: 14px; }
+.guided-flow li.is-current .guided-flow-number { background: #202020; border-color: #202020; color: #ffffff; }
+.guided-flow-copy { min-width: 0; display: grid; }
+.guided-flow-copy strong { font-size: 13px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.guided-flow-copy small { color: var(--muted); font-size: 11px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.guided-flow-arrow { flex: 0 0 auto; width: 15px; height: 15px; color: var(--muted); }
+.discover-using { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 10px; background: #ffffff; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.discover-using p { min-width: 0; margin: 0; color: #3a3a3a; font-size: 13px; line-height: 1.5; overflow-wrap: break-word; }
+.discover-using a { flex: 0 0 auto; min-height: 44px; border: 1px solid #cfc6b4; border-radius: 10px; padding: 0 16px; display: inline-flex; align-items: center; color: #202020; font-size: 13px; font-weight: 600; text-decoration: none; }
+.guided-gaps { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 10px; background: #ffffff; padding: 12px 14px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.guided-gaps > strong { font-size: 13px; }
+.guided-gaps ul { margin: 0; padding: 0; list-style: none; display: flex; gap: 8px; flex-wrap: wrap; }
+.guided-gaps li a { min-height: 36px; border: 1px solid #cfc6b4; border-radius: 999px; padding: 0 12px; display: inline-flex; align-items: center; color: #202020; font-size: 12px; font-weight: 600; text-decoration: none; }
+.brand-next-actions { margin-top: 14px; display: grid; gap: 9px; }
+.brand-next-actions > strong { font-size: 13px; }
+.brand-next-actions > div { display: flex; gap: 8px; flex-wrap: wrap; }
+.brand-next-actions button, .brand-next-actions a { min-height: 44px; border: 1px solid #cfc6b4; border-radius: 10px; background: transparent; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; color: #202020; font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.brand-next-actions button:hover, .brand-next-actions a:hover { border-color: #202020; background: #ffffff; }
+@media (max-width: 620px) {
+  .guided-flow-copy small { display: none; }
+  .guided-flow-arrow { display: none; }
+  .guided-flow li > a { padding: 6px 6px; gap: 6px; }
+  .guided-flow-number { width: 24px; height: 24px; font-size: 11px; }
+  .guided-flow-copy strong { font-size: 12px; white-space: normal; }
+  .discover-using { align-items: flex-start; }
+}

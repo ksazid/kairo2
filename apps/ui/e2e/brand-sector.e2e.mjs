@@ -61,7 +61,7 @@ for (const [origin, mobile] of [["/", false], ["/discover", true]]) {
     const edit = page.getByRole("button", { name: "Edit Brand sector" });
     await expect(edit).toBeFocused();
     await expect(selector).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Find ideas", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Go to Ideas", exact: true })).toHaveCount(0);
     await edit.click();
     await expect(selector).toHaveValue("ai-technology");
     await selector.selectOption("motorcycles");
@@ -84,7 +84,7 @@ test("explicit sector confirmation saves only the current Brand and returns to D
   const saved = page.waitForResponse((response) => response.url().endsWith("/api/brain") && response.request().method() === "POST");
   await page.getByRole("button", { name: "Confirm sector" }).click();
   expect((await saved).request().postDataJSON()).toMatchObject({ brandId: "brand-1", fieldKey: "identity.sector-pack-id", expectedVersion: 0, value: "ai-technology" });
-  const next = page.getByRole("link", { name: "Find ideas", exact: true });
+  const next = page.getByRole("link", { name: "Go to Ideas", exact: true });
   await expect(next).toBeFocused();
   await expect(next).toHaveAttribute("href", "/discover?brand=brand-1");
   await page.keyboard.press("Enter");
@@ -114,6 +114,6 @@ test("sector confirmation keeps other requirements gated and shows a recoverable
   await page.getByRole("button", { name: "Confirm sector" }).click();
   await expect(page.getByText("Sector confirmed. Review the remaining requirements before finding ideas.")).toBeVisible();
   await expect(notice(page)).toContainText("audience");
-  await expect(page.getByRole("link", { name: "Find ideas", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Go to Ideas", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Find ideas" })).toBeDisabled();
 });

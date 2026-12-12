@@ -7,8 +7,8 @@ test("Brand Sources uses an accessible intake form and truthfully manages scoped
   await request.post(stub + "/__e2e/reset");
   await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: app }]);
   await page.goto("/brand?brand=brand-1");
-  await page.getByRole("tab", { name: "Sources", exact: true }).click();
-  const panel = page.getByRole("tabpanel", { name: "Sources", exact: true });
+  await page.getByRole("tab", { name: "Brand sources", exact: true }).click();
+  const panel = page.getByRole("tabpanel", { name: "Brand sources", exact: true });
   const button = panel.getByRole("button", { name: "Add source", exact: true });
   await button.click();
   const input = panel.getByRole("textbox", { name: "Public website or profile URL" });
@@ -29,7 +29,7 @@ test("Brand Sources uses an accessible intake form and truthfully manages scoped
   await expect(inaccessible.getByText("Enable to refresh", { exact: true })).toBeVisible();
   await expect(inaccessible.getByRole("button", { name: "Refresh unavailable.example" })).toHaveCount(0);
   await page.reload();
-  await page.getByRole("tab", { name: "Sources", exact: true }).click();
+  await page.getByRole("tab", { name: "Brand sources", exact: true }).click();
   await expect(inaccessible.getByText("Paused", { exact: true })).toBeVisible();
   await inaccessible.getByRole("button", { name: "Enable unavailable.example" }).click();
   await inaccessible.getByRole("button", { name: "Refresh unavailable.example" }).click();
