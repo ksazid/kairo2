@@ -4,6 +4,7 @@ import Link from "next/link";
 import { CalendarDays, CheckCircle2, Image as ImageIcon, Instagram, LockKeyhole, RefreshCw } from "lucide-react";
 import styles from "./weekly-review.module.css";
 import { TimezoneSelect } from "../../timezone-select";
+import { weeklyLoopSummary } from "@kairo/domain/weekly-loop";
 
 type Status = "planned" | "preparing-caption" | "needs-attention" | "caption-ready" | "rendering-slides" | "slides-need-attention" | "media-ready";
 type Slide = { position: number; headline: string; imageUrl: string };
@@ -141,6 +142,11 @@ export function WeeklyReview({ brandId, week, fixture, accountNames, eligibleCha
         <span role="status" className={styles.summaryCount}>{readyCount} of {data.items.length} ready to review</span>
       </div>
       <p className={styles.queuePrivacy}><LockKeyhole size={15} aria-hidden="true"/>Private drafts. Suggested times are not scheduled.</p>
+      {(() => { const loop = weeklyLoopSummary(data.items); return <div className={styles.loop} aria-label="Weekly loop">
+        <ol className={styles.loopStages}>{loop.stages.map(stage => <li key={stage.id} data-state={stage.state}>
+          <strong>{stage.label}</strong><span>{stage.detail}</span></li>)}</ol>
+        <p className={styles.loopNext}><strong>Next:</strong> {loop.nextAction}</p>
+      </div>; })()}
       {data.degradedSourceCount > 0 ? <p className={styles.notice}>Some sources couldn’t be read. Only supported items are shown.</p> : null}
       <ol className={styles.list} aria-label="Weekly drafts">{data.items.map((item, index) => <li key={item.opportunityId} className={styles.card}>
         <div className={styles.cardHeader}>
