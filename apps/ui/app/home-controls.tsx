@@ -4,6 +4,7 @@ import { BarChart3, Check, FileImage, LayoutGrid, Lightbulb, Link2, Megaphone, P
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { ManualDraftComposer } from "./content/manual-draft-composer";
+import { ProcessingSpark } from "../components/kairo-spark";
 import type { HomeLinkAnalysis } from "@kairo/contracts";
 import type { EditorialBrief } from "../../../packages/contracts/src/editorial-brief";
 import { creationFormatLabel, normalizeCreationFormat, type CreationFormat } from "../lib/home";
@@ -168,12 +169,12 @@ export function HeroControls({ brandId, selectedFormat, insightTitle, insightUna
         <p>{concept.evidence.excerpt}</p>
         <strong>{concept.suggestion.title}</strong>
         <em>{creationFormatLabel(concept.suggestion.format)} suggested · {concept.suggestion.reason}</em>
-      </span><button type="button" disabled={generating} onClick={() => void createFromConcept()}><Check aria-hidden="true"/>{generating ? "Creating draft…" : "Create draft"}</button></div> : null}
+      </span><button type="button" disabled={generating} aria-busy={generating} onClick={() => void createFromConcept()}>{generating ? <ProcessingSpark/> : <Check aria-hidden="true"/>}{generating ? "Creating draft…" : "Create draft"}</button></div> : null}
     </section>
     <section id="create-your-idea" className="viral-strip editorial-creation" aria-label="Create your own idea">
       {insightUnavailable ? <small role="status">That insight no longer matches an available version. You can still start from your own idea.</small> : null}
       <div className="viral-copy"><Lightbulb aria-hidden="true"/><span><strong>Start from your idea</strong><small>Give Kairo a topic for a private draft, or write your own without AI.</small></span></div>
-      <div className="viral-input editorial-main"><input aria-label="Idea title" disabled={!clientReady} value={ownTitle} maxLength={240} onChange={event => setOwnTitle(event.target.value)} placeholder="What should this post explain?"/><input aria-label="Idea direction" disabled={!clientReady} value={ownDirection} maxLength={1000} onChange={event => setOwnDirection(event.target.value)} placeholder={themeEnabled ? "Optional extra direction" : "Audience and limits"}/><button type="button" disabled={!clientReady || !ownReady || generating || switchingFormat} onClick={() => void createOwnIdea()}>{generating ? "Creating draft…" : selectedFormat === "campaign" ? "Draft a campaign" : "Draft from idea"}</button></div>
+      <div className="viral-input editorial-main"><input aria-label="Idea title" disabled={!clientReady} value={ownTitle} maxLength={240} onChange={event => setOwnTitle(event.target.value)} placeholder="What should this post explain?"/><input aria-label="Idea direction" disabled={!clientReady} value={ownDirection} maxLength={1000} onChange={event => setOwnDirection(event.target.value)} placeholder={themeEnabled ? "Optional extra direction" : "Audience and limits"}/><button type="button" disabled={!clientReady || !ownReady || generating || switchingFormat} aria-busy={generating} onClick={() => void createOwnIdea()}>{generating ? <><ProcessingSpark/>Creating draft…</> : selectedFormat === "campaign" ? "Draft a campaign" : "Draft from idea"}</button></div>
       {selectedFormat === "campaign" ? <div className="viral-input"><label>Planned assets (optional) <input type="number" min={1} max={100} step={1} value={plannedAssets} onChange={event => setPlannedAssets(event.target.value)} /></label>{!validPlan ? <p role="status">Enter a whole number from 1 to 100.</p> : null}</div> : null}
       <button className="editorial-toggle" type="button" aria-expanded={themeEnabled} aria-controls="editorial-brief" onClick={() => setThemeEnabled(value => !value)}>{themeEnabled ? "Hide editorial brief" : "Add an Instagram editorial brief"}</button>
       {themeEnabled ? <fieldset id="editorial-brief" className="editorial-brief">

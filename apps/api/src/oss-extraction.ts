@@ -1,4 +1,5 @@
 import { load } from "cheerio";
+import { detectLanguageFranc, htmlToCleanText, parsePriceAmount } from "./oss-clean-fields";
 
 /**
  * Tier-1 OSS extraction primitives for brand onboarding.
@@ -187,6 +188,8 @@ function stripTrackingParams(url: string): string {
 const SYMBOL_CURRENCY: Record<string, string> = { "€": "EUR", $: "USD", "£": "GBP" };
 
 function parseAmount(raw: string): number | undefined {
+  const viaOss = parsePriceAmount(raw);
+  if (viaOss !== undefined && /,\d{2}$/.test(raw.trim())) return viaOss;
   let value = raw.replace(/[\s\u00a0]/g, "");
   if (/^\d{1,3}(?:\.\d{3})+,\d{2}$/.test(value)) value = value.replace(/\./g, "").replace(",", ".");
   else if (/^\d+,\d{2}$/.test(value)) value = value.replace(",", ".");
@@ -759,7 +762,10 @@ export function extractHtmlPage(
   $("p, div, li, h1, h2, h3, h4, h5, h6, tr, td, th, section, article, blockquote, figcaption").append(" ");
   const mainText = cleanText($("main, article, [role='main']").first().text());
   const bodyText = cleanText($("body").text());
-  const text = truncate(mainText.length >= 200 ? mainText : bodyText, maxText);
+  const ossText = htmlToCleanText($("body").html() ?? "");
+  const bestText = [mainText.length >= 200 ? mainText : "", ossText, bodyText]
+    .sort((a, b) => b.length - a.length)[0] ?? bodyText;
+  const text = truncate(bestText, maxText);
 
   const structuredPrices: OssPrice[] = entities.flatMap((entity) =>
     entity.price !== undefined && entity.name
@@ -797,7 +803,12 @@ export function extractHtmlPage(
     ...(title ? { title: truncate(title, 300) } : {}),
     ...(description ? { description: truncate(description, 1_000) } : {}),
     ...(siteName ? { siteName } : {}),
-    ...($("html").attr("lang")?.trim() ? { language: $("html").attr("lang")!.trim() } : {}),
+    ...(() => {
+      const declared = $("html").attr("lang")?.trim();
+      const detected = declared ? undefined : detectLanguageFranc(text);
+      const language = declared || detected;
+      return language ? { language } : {};
+    })(),
     ...(heroImage ? { heroImage } : {}),
     meta,
     openGraph,

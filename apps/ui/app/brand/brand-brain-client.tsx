@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DiscoveryReadinessNotice } from "../../components/discovery-readiness-notice";
+import { ProcessingSpark } from "../../components/kairo-spark";
 import { describeDiscoveryReadiness } from "../../lib/discovery-readiness";
 import { useEffect, useRef, useState } from "react";
 import type { SourceAnalysisResult } from "../../lib/brand-brain-api";
@@ -471,7 +472,7 @@ function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, s
   }
 
   return <div id="brand-panel-sources" role="tabpanel" aria-labelledby="brand-tab-sources" className={`brand-section-panel${onboardingSources ? " is-onboarding-sources" : ""}`}>
-    <header className="brand-section-header"><div><span><Globe2 aria-hidden="true"/>Evidence</span><h2>Brand sources</h2><p>Manage where Kairo learns this Brand. Publishing destinations remain separate.</p></div><button ref={addButton} className="brand-primary-button" type="button" aria-expanded={adding} aria-controls="brand-add-source" onClick={() => adding ? closeForm() : setAdding(true)} disabled={saving || !brandId} aria-busy={submitting || refreshingId !== null}><Plus aria-hidden="true"/>Add source</button></header>
+    <header className="brand-section-header"><div><span><Globe2 aria-hidden="true"/>Evidence</span><h2>Brand sources</h2><p>Manage where Kairo learns this Brand. Publishing destinations remain separate.</p></div><button ref={addButton} className="brand-primary-button" type="button" aria-expanded={adding} aria-controls="brand-add-source" onClick={() => adding ? closeForm() : setAdding(true)} disabled={saving || !brandId} aria-busy={submitting || refreshingId !== null}>{saving ? <ProcessingSpark/> : <Plus aria-hidden="true"/>}Add source</button></header>
     {adding ? <form id="brand-add-source" className="brand-inline-editor" onSubmit={async event => {
       event.preventDefault();
       if (saving) return;
@@ -491,7 +492,7 @@ function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, s
         onChange={event => { setUrl(event.target.value); setError(""); }}/>
       <p id="brand-source-help">Use a public HTTP(S) page that opens without signing in. Manage connected accounts in <Link href={`/settings?tab=channels&brand=${encodeURIComponent(brandId ?? "")}`}>Channels &amp; Publishing</Link>.</p>
       {error ? <p id="brand-source-error" role="alert">{error}</p> : null}
-      <div className="brand-editor-actions"><button type="submit" disabled={saving} aria-busy={submitting}>{saving ? "Saving and analyzing…" : "Save source"}</button><button type="button" onClick={closeForm} disabled={saving}>Cancel</button></div>
+      <div className="brand-editor-actions"><button type="submit" disabled={saving} aria-busy={submitting}>{saving ? <><ProcessingSpark/>Saving and analyzing…</> : "Save source"}</button><button type="button" onClick={closeForm} disabled={saving}>Cancel</button></div>
       <BrandLearningLoader active={submitting} />
     </form> : null}
     <p className="brand-source-note" role="status" aria-live="polite">{notice}</p>
@@ -506,7 +507,7 @@ function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, s
         <span className="brand-source-sync"><small>Source record updated</small><strong>{source.synced}</strong></span>
         <span className="brand-source-health">{source.status === "active" ? <CheckCircle2 aria-hidden="true"/> : null}{source.status === "disabled" ? "Paused" : source.status}</span>
         <div className="brand-source-actions">
-          {publicLink && source.status === "active" ? <button type="button" disabled={saving} aria-busy={refreshingId === source.id} onClick={async () => { setRefreshingId(source.id); try { await onRefresh(source); } finally { setRefreshingId(null); } }} aria-label={`Refresh ${source.title}`}><RefreshCw aria-hidden="true"/>{refreshingId === source.id ? "Analyzing…" : "Refresh"}</button> : <small>{source.status === "disabled" ? "Enable to refresh" : "Refresh unavailable for this source"}</small>}
+          {publicLink && source.status === "active" ? <button type="button" disabled={saving} aria-busy={refreshingId === source.id} onClick={async () => { setRefreshingId(source.id); try { await onRefresh(source); } finally { setRefreshingId(null); } }} aria-label={`Refresh ${source.title}`}>{refreshingId === source.id ? <ProcessingSpark/> : <RefreshCw aria-hidden="true"/>}{refreshingId === source.id ? "Analyzing…" : "Refresh"}</button> : <small>{source.status === "disabled" ? "Enable to refresh" : "Refresh unavailable for this source"}</small>}
           {source.status === "active" || source.status === "disabled" ? <button type="button" disabled={saving} onClick={() => onSetStatus(source)} aria-label={`${source.status === "active" ? "Pause" : "Enable"} ${source.title}`}>{source.status === "active" ? "Pause" : "Enable"}</button> : null}
         </div></article>;
     }) : <div className="brand-review-complete"><CircleAlert aria-hidden="true"/><span><strong>No sources yet.</strong><small>Add a public website or profile to build brand details.</small></span></div>}</div>

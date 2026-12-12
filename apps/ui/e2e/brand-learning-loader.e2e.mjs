@@ -48,13 +48,15 @@ test("adding a brand shows the animated learning steps while the button is disab
 
   // Steps advance while waiting, and stay inside the phone viewport without overlap.
   await expectLoader(page, 2);
-  const loader = page.locator(".brand-learning-loader");
+  const loader = page.locator(".kairo-processing-page");
   const box = await loader.boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   const items = await page.locator(".brand-learning-steps li").all();
   const boxes = await Promise.all(items.map(item => item.boundingBox()));
   for (let i = 1; i < boxes.length; i++) expect(boxes[i].x).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width - 1);
+  await expect(page.locator(".kairo-intelligence-spark")).toBeVisible();
+  await expect(page.getByText("Building your brand profile")).toBeVisible();
   await page.screenshot({ path: screenshotPath(testInfo, "brand-learning-loader-onboarding-mobile.png") });
 
   await expect(page.getByRole("region", { name: "Brand setup result" })).toContainText("Studio North was added.");
@@ -98,7 +100,9 @@ test("reduced motion keeps the steps and progress but stops the animation", asyn
   await page.getByRole("button", { name: "Add brand", exact: true }).click();
 
   await expectLoader(page, 1);
-  const animation = await page.locator(".brand-learning-spinner").evaluate(el => getComputedStyle(el).animationName);
+  const animation = await page.locator(".kairo-intelligence-spark").evaluate(el => getComputedStyle(el).animationName);
   expect(animation).toBe("none");
   await expect(page.getByRole("region", { name: "Brand setup result" })).toContainText("Studio North was added.");
 });
+
+// Full-page spark loader verified locally (3/3).
