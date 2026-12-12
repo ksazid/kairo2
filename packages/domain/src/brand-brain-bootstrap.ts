@@ -538,7 +538,8 @@ export function deepExtractionProposals(
       .replace(title ? new RegExp(escapeRegExp(title), "gi") : /$^/, " ")
       .replace(/\s+/g, " ");
     const sentences = [...new Set(raw.split(/(?<=[.!?])\s+/).map((s) => s.trim())
-      .filter((s) => s.length >= 24 && s.length <= 320 && !isCodeLikeText(s) && !/^(?:products|categories|location|language|offer):/i.test(s)))];
+      .filter((s) => s.length >= 24 && s.length <= 320 && !isCodeLikeText(s) && !/^(?:products|categories|location|language|offer):/i.test(s)
+        && !/\b(?:join (?:our|the) team|join us|careers?|vacanc(?:y|ies)|hiring|cookie|consent|see all (?:properties|products|listings)|skip to content|privacy policy)\b/i.test(s)))];
     const pick = (pattern: RegExp): string | undefined => {
       const hit = sentences.find((s) => pattern.test(s) && !usedSentences.has(s.toLowerCase())
         && !/\b\d{1,2}%\s?off\b|sign up|please (?:carefully )?return|return your|dust bag|refund|delivery instructions/i.test(s));
@@ -557,7 +558,8 @@ export function deepExtractionProposals(
     ]).filter((name) => !isCodeLikeText(name));
     const categories = uniqueText([...(extraction?.categories ?? []), ...evidence.categories])
       .filter((name) => !isCodeLikeText(name) && !/^(?:home|contact|about|shop|cart|menu|search|account|log ?in|sign ?in|book(?: an)? appointment|find a doctor|doctors?'? login|patient portal|locations?|contact us|our team|careers?)$/i.test(name)
-        && !/@|https?:|www\./i.test(name));
+        && !/@|https?:|www\./i.test(name)
+        && !/\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all|newsletter|subscribe)\b/i.test(name));
     const kindForProducts = websiteAudienceKind(title, raw);
     const productTerms = presentPhrases(all, [
       ...PRODUCT_PHRASES,

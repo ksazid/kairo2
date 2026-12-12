@@ -1,5 +1,5 @@
 import { load } from "cheerio";
-import { detectLanguageFranc, htmlToCleanText, parsePriceAmount } from "./oss-clean-fields";
+import { detectLanguageFranc, htmlToCleanText, isJunkSegment, parsePriceAmount, stripJunkSegments } from "./oss-clean-fields";
 
 /**
  * Tier-1 OSS extraction primitives for brand onboarding.
@@ -675,7 +675,7 @@ export function extractHtmlPage(
     if (node.parents("nav, header, footer").length > 0) return;
     const text = cleanText(node.text());
     const level = Number((node.prop("tagName") as string | undefined)?.slice(1));
-    if (text && level >= 1 && level <= 3) headings.push({ level, text: truncate(text, 300) });
+    if (text && level >= 1 && level <= 3 && !isJunkSegment(text)) headings.push({ level, text: truncate(text, 300) });
   });
 
   const linksByUrl = new Map<string, OssLink>();
@@ -732,7 +732,7 @@ export function extractHtmlPage(
   const seenCategories = new Set<string>();
   for (const label of [...navLinks.map((link) => link.text), ...breadcrumbNames]) {
     const key = label.toLowerCase();
-    if (!label || label.length > 80 || GENERIC_NAV_LABELS.has(key) || seenCategories.has(key)) {
+    if (!label || label.length > 80 || GENERIC_NAV_LABELS.has(key) || seenCategories.has(key) || isJunkSegment(label)) {
       continue;
     }
     seenCategories.add(key);
@@ -758,6 +758,13 @@ export function extractHtmlPage(
   $(
     "script, style, noscript, svg, iframe, form, button, nav, header, footer, aside, select, input, textarea, [hidden], [aria-hidden='true']",
   ).remove();
+  // Cookie-consent / recruitment / utility blocks are never brand facts,
+  // wherever they sit in the DOM (Frank Salt Test8 dirty fields).
+  $("[id], [class], [aria-label]").each((_, element) => {
+    const node = $(element);
+    const marker = `${node.attr("id") ?? ""} ${node.attr("class") ?? ""} ${node.attr("aria-label") ?? ""}`;
+    if (/cookie|consent|gdpr|recruit|careers?|vacanc|join[-_ ]?(?:our[-_ ]?)?team|newsletter|subscribe/i.test(marker)) node.remove();
+  });
   $("br").replaceWith(" ");
   $("p, div, li, h1, h2, h3, h4, h5, h6, tr, td, th, section, article, blockquote, figcaption").append(" ");
   const mainText = cleanText($("main, article, [role='main']").first().text());
@@ -765,7 +772,7 @@ export function extractHtmlPage(
   const ossText = htmlToCleanText($("body").html() ?? "");
   const bestText = [mainText.length >= 200 ? mainText : "", ossText, bodyText]
     .sort((a, b) => b.length - a.length)[0] ?? bodyText;
-  const text = truncate(bestText, maxText);
+  const text = truncate(stripJunkSegments(bestText), maxText);
 
   const structuredPrices: OssPrice[] = entities.flatMap((entity) =>
     entity.price !== undefined && entity.name

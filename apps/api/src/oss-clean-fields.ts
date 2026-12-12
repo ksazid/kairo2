@@ -124,6 +124,8 @@ export interface DefuddleShadow {
   textLength: number;
   priceRetention: number;
   usableAsFallback: boolean;
+  /** Cleaned Defuddle text, only for thin-page fallback (never prices). */
+  text?: string;
 }
 
 /**
@@ -140,12 +142,63 @@ export async function defuddleShadow(html: string, url: string, mainText: string
     const text = (result?.content ?? "").replace(/<[^>]+>/g, " ");
     const prices = (text.match(/[€$£]\s?\d|\d\s?(€|EUR|GBP|USD)/g) ?? []).length;
     const priceRetention = mainPriceCount > 0 ? Math.min(1, prices / mainPriceCount) : 1;
+    const cleaned = stripJunkSegments(text.replace(/\s+/g, " ").trim());
     return {
-      textLength: text.trim().length,
+      textLength: cleaned.length,
       priceRetention,
-      usableAsFallback: mainText.trim().length < 200 && text.trim().length > mainText.trim().length && priceRetention >= 0.8,
+      usableAsFallback: mainText.trim().length < 200 && cleaned.length > mainText.trim().length && priceRetention >= 0.8,
+      ...(cleaned ? { text: cleaned } : {}),
     };
   } catch {
     return { textLength: 0, priceRetention: 0, usableAsFallback: false };
   }
+}
+
+/**
+ * Nav / cookie-consent / recruitment segments are never brand facts.
+ * Sentence-level gate applied to extracted body text before it can write
+ * any Brand field (Frank Salt Test8: "JOIN OUR TEAM", cookie-consent
+ * why-choose, recruitment voice).
+ */
+export const JUNK_SEGMENT = /\b(?:join (?:our|the) team|join us|careers?|vacanc(?:y|ies)|we(?:'re| are) hiring|work with us|cookie(?:s| consent| settings| preferences| policy)?|accept (?:all )?cookies|consent (?:to|preferences)|privacy (?:policy|notice)|terms (?:and|&) conditions|see all (?:properties|products|listings)|skip to (?:main )?content|log ?in|sign ?in|sign ?up|my account|shopping (?:cart|bag)|add to (?:cart|bag|wishlist)|subscribe to (?:our )?newsletter)\b/i;
+
+export function isJunkSegment(value: string): boolean {
+  return JUNK_SEGMENT.test(value);
+}
+
+/** Drop junk sentences/clauses, keep the rest verbatim. */
+export function stripJunkSegments(text: string): string {
+  const segments = text.split(/(?<=[.!?])\s+|\s*[|·]\s*/);
+  return segments.filter((segment) => segment.trim() && !isJunkSegment(segment))
+    .join(" ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Synchronous Malta gazetteer (diacritic-folded), ranked by address-context
+ * score so a passing mention (Valletta in a menu) loses to the locality
+ * next to an address. Wired into location/language field writing; the
+ * async wink-nlp variant above remains for token-level checks.
+ */
+export function findLocalitiesSync(text: string): string[] {
+  const folded = ` ${fold(text)} `;
+  const scored: Array<{ locality: string; score: number; first: number }> = [];
+  const seen = new Set<string>();
+  for (const locality of MALTA_LOCALITIES) {
+    const key = fold(locality);
+    if (seen.has(key)) continue;
+    let score = 0; let first = -1; let from = 0;
+    for (;;) {
+      const index = folded.indexOf(` ${key}`, from);
+      if (index < 0) break;
+      if (first < 0) first = index;
+      const before = folded.slice(Math.max(0, index - 45), index);
+      const after = folded.slice(index + key.length, index + key.length + 18);
+      score += /\b(?:road|street|triq|avenue|address|located|visit us|based in|office in)\b[^.]*$/.test(before)
+        || /^\s*,\s*malta\b/.test(after) ? 3 : 1;
+      from = index + key.length;
+      if (score > 30) break;
+    }
+    if (score > 0) { seen.add(key); scored.push({ locality, score, first }); }
+  }
+  return scored.sort((a, b) => b.score - a.score || a.first - b.first).map((x) => x.locality);
 }

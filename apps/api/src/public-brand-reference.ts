@@ -5,7 +5,7 @@ import { isIP } from "node:net";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import type { PublicBrandReference, PublicBrandReferenceReader } from "@kairo/domain/brand-brain-bootstrap";
 import { extractHtmlPage } from "./oss-extraction";
-import { validateOffers } from "./oss-clean-fields";
+import { defuddleShadow, detectLanguageVote, findLocalitiesSync, stripJunkSegments, validateOffers } from "./oss-clean-fields";
 
 export type PublicBrandReferenceFailureKind =
   | "unsafe-target"
@@ -139,7 +139,7 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
       ? extractJsonContext(text)
       : contentType && contentType.startsWith("text/") && contentType !== "text/html"
         ? { excerpt: normalizeWhitespace(text).slice(0, MAX_EXCERPT) }
-        : extractHtmlContext(text, url, this.now().toISOString());
+        : await extractHtmlContext(text, url, this.now().toISOString());
     const publicPageMetadata = this.includePublicPageMetadata && (!contentType || contentType === "text/html" || contentType === "application/xhtml+xml")
       ? readOpenGraphMetadata(text) : undefined;
     const links = "links" in context && Array.isArray(context.links) ? context.links as string[] : undefined;
@@ -333,7 +333,7 @@ function readOpenGraphMetadata(html: string): NonNullable<PublicBrandReference["
   return url || title || description ? { ...(url ? { url } : {}), ...(title ? { title } : {}), ...(description ? { description } : {}) } : undefined;
 }
 
-function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: string): { title?: string; summary?: string; excerpt: string; links?: string[]; extraction?: PublicBrandReference["extraction"] } {
+async function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: string): Promise<{ title?: string; summary?: string; excerpt: string; links?: string[]; extraction?: PublicBrandReference["extraction"] }> {
   // Tier-1 OSS: Cheerio + meta/JSON-LD/microdata. Blocked/parked pages are
   // unknown evidence, never generic high-confidence brand facts.
   try {
@@ -342,6 +342,18 @@ function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: string): { 
       throw new PublicBrandReferenceError("unavailable", `Public Brand reference is ${page.health.state}: ${page.health.reasons.join("; ") || "owner-supplied facts required"}`);
     }
     const extraction = buildExtraction(page, pageUrl, retrievedAt);
+    // OSS ensemble writes fields, not shadow: franc+cld3 language vote
+    // fills a missing language; Defuddle text only rescues a thin page
+    // (price-retention gated, junk-stripped) and never replaces prices.
+    let ensembleText = page.text;
+    if (!extraction?.language) {
+      const voted = await detectLanguageVote(page.text);
+      if (voted && extraction) extraction.language = voted;
+    }
+    if (page.text.trim().length < 200) {
+      const shadow = await defuddleShadow(html, pageUrl.toString(), page.text, page.prices.length);
+      if (shadow.usableAsFallback && shadow.text) ensembleText = shadow.text;
+    }
     const structured = page.structured.entities.map((e) => [e.type, e.name, e.description].filter(Boolean).join(": ")).join(". ");
     // Structured evidence lines ride in the excerpt as well as the typed
     // extraction field: downstream normalized documents keep only text, and
@@ -356,7 +368,7 @@ function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: string): { 
         `Offer: ${offer.name ? `${offer.name} — ` : ""}${offer.currency} ${offer.amount.toFixed(2)} (source channel: ${offer.channel}; observed ${offer.observedAt.slice(0, 10)}; ${offer.url ?? cleanUrl(pageUrl.toString())}).`),
       structured || undefined,
       page.socialLinks.length ? `Social: ${page.socialLinks.map((x) => cleanUrl(x.url)).join(", ")}` : undefined,
-      cleanOssText(html, page.text),
+      stripJunkSegments(ensembleText !== page.text ? ensembleText : cleanOssText(html, page.text)),
     ]).slice(0, MAX_EXCERPT).replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
     if (excerpt) return { ...(page.title ? { title: page.title } : {}), ...(page.description ? { summary: page.description } : {}), excerpt, links: page.links.map((l) => cleanUrl(l.url)).slice(0, 100), ...(extraction ? { extraction } : {}) };
   } catch (error) {
@@ -420,10 +432,19 @@ function buildExtraction(page: OssPage, pageUrl: URL, retrievedAt: string): Publ
       observedAt: retrievedAt,
     }];
   }).slice(0, 30);
-  const location = [...page.structured.localBusinesses, ...page.structured.organizations]
+  const structuredAddress = [...page.structured.localBusinesses, ...page.structured.organizations]
     .find((entity) => entity.address)?.address;
+  // Wink gazetteer localities write location when structured data has no
+  // address: 3+ sites -> multi-location, else top-scored locality, Malta.
+  const localities = findLocalitiesSync(page.text);
+  const location = structuredAddress
+    ?? (localities.length >= 3 ? `Malta (multiple locations: ${localities.slice(0, 4).join(", ")})`
+      : localities.length ? `${localities[0]}, Malta` : undefined);
+  // A Malta brand declaring en-US is English (Malta), not US English.
+  const language = page.language && localities.length && /^en(?:-|$)/i.test(page.language)
+    ? "en-MT" : page.language;
   const extraction: NonNullable<PublicBrandReference["extraction"]> = {
-    ...(page.language ? { language: page.language } : {}),
+    ...(language ? { language } : {}),
     ...(location ? { location } : {}),
     ...(page.categories.length ? { categories: page.categories } : {}),
     ...(products.length ? { products } : {}),
