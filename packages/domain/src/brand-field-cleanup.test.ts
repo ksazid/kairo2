@@ -93,7 +93,7 @@ describe("golden brands", () => {
       "each piece unique. Made in Malta by lampwork and glassblowing. Gift buyers and homeware shoppers choose handmade pieces. " +
       "Vases from EUR 25.50 in our online shop.",
       "https://www.mdinaglass.com/"),
-      { present: ["glassware", "vases", "Malta", "handmade"], absent: ["ListItem", "safe place", "car rental"] }, 80);
+      { present: ["glassware", "vases", "Malta", "handmade", "Retail / Craft"], absent: ["ListItem", "safe place", "car rental"] }, 80);
   });
 
   it("Charles & Ron blocked: no invented fashion facts from nothing", () => {
@@ -112,6 +112,43 @@ describe("golden brands", () => {
       "Customers love the authentic flavour; some reviews say dishes can be too spicy. Halal kitchen, open daily.",
       "https://example.com/spicee"),
       { present: ["biryani", "nihari", "Birkirkara", "EUR 10.00"], absent: ["ListItem", "safe place", "satchels"] }, 80);
+  });
+});
+
+describe("other-brand golden", () => {
+  const golden2 = (brandName: string, reference: PublicBrandReference & { sourceId: string },
+    expected: { present: string[]; absent: string[] }) => {
+    const cleaned = cleanBrandFieldProposals(deepExtractionProposals([reference]),
+      { brandName, pageTitle: reference.title, vocabulary: [reference.title ?? "", reference.excerpt] });
+    const result = scoreBrandFields(cleaned, expected);
+    expect(result.noise, `${brandName} noise`).toEqual([]);
+    expect(result.score, `${brandName} misses: ${result.misses.join(", ")}`).toBeGreaterThanOrEqual(80);
+    return cleaned;
+  };
+  it("Saint James: clinic sector, multi-site, no nav/email junk", () => {
+    golden2("Saint James Hospital Test", ref(
+      "Saint James Hospital Malta | Private Hospital in Malta",
+      "Saint James Hospital provides healthcare and treatments for patients in Malta. Doctors' Login info@stjames.example Book appointment. " +
+      "Our hospital in Birkirkara, Malta and clinics in Sliema, Malta and Valletta, Malta offer dental care, physiotherapy and health screening. " +
+      "We aim to provide the highest quality of healthcare. Ladies only. Most-Stylish Entrepreneur 2011.",
+      "https://stjameshospital.com/"),
+      { present: ["Clinics / Healthcare", "multiple locations", "healthcare"], absent: ["Doctors' Login", "info@", "ladies only", "Most-Stylish", "show the store", "Target audience to be confirmed"] });
+  });
+  it("Frank Salt: real estate sector/audience topics, no generic retail", () => {
+    golden2("Frank Salt Test", ref(
+      "Frank Salt Real Estate Malta",
+      "Frank Salt is a real estate agency in St Julian's, Malta. Residential sales, lettings, commercial property and property management. " +
+      "Properties for sale and properties to let: apartments, penthouses, villas, maisonettes and townhouses. Rentals from EUR 375 per month. Buy or rent, with confidence. Explore areas.",
+      "https://franksalt.com.mt/"),
+      { present: ["Real Estate", "lettings", "penthouses", "EUR 375"], absent: ["show the store", "featured products", "Explore areas", "Target audience to be confirmed"] });
+  });
+  it("Spicee listing: address locality beats passing mention, review junk rejected", () => {
+    golden2("Spicee Hutt Test", ref(
+      "Spicee Hutt Menu",
+      "Indian and Goan restaurant. Delivery areas include Valletta. Visit us at Triq il-Kbira, San Gwann, Malta. " +
+      "Butter chicken EUR 9.95 served with rice and sauce. Unfortunately I am highly disappointed. Best of tiktok. Set menus from EUR 15.00.",
+      "https://dine.mt/spicee-hutt/menu"),
+      { present: ["San Gwann, Malta", "butter chicken"], absent: ["highly disappointed", "best of tiktok", "Valletta, Malta"] });
   });
 });
 
