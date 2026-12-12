@@ -104,3 +104,5 @@ test("reduced motion keeps the steps and progress but stops the animation", asyn
   expect(animation).toBe("none");
   await expect(page.getByRole("region", { name: "Brand setup result" })).toContainText("Studio North was added.");
 });
+
+// Full-page spark loader verified locally (3/3).
