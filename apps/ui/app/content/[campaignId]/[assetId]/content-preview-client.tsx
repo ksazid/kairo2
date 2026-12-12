@@ -33,6 +33,7 @@ import { ManualDraftComposer } from "../../manual-draft-composer";
 import { nextStepFor, scheduleConfirmation } from "../../../../lib/consumer-next-step";
 import { CarouselStudio, type CarouselReadiness } from "./carousel-studio";
 import { InstagramEditorialPanel } from "./instagram-editorial-panel";
+import { QualityRubricPanel } from "./quality-rubric-panel";
 
 type LibraryAsset = { id: string; name: string; kind: string; mimeType: string; previewRef?: string; libraryId: string };
 type MediaLibraryResponse = { libraries: Array<{ id: string; name: string; status: string; provider: string }>; assets: LibraryAsset[]; uploadsAvailable?: boolean };
@@ -669,7 +670,15 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
 
       <aside className="content-preview-rail" aria-label="Content context">
         <section><h2>Content details</h2><dl><div><dt>Type</dt><dd>{item.formatLabel}</dd></div><div><dt>Campaign</dt><dd>{item.campaignName}</dd></div><div><dt>Goal</dt><dd>{item.objective}</dd></div><div><dt>Audience</dt><dd>{item.audience}</dd></div><div><dt>Channel</dt><dd><ChannelIcon aria-hidden="true"/>{item.channel}</dd></div><div><dt>CTA</dt><dd>{item.cta}</dd></div></dl></section>
-        <section><h2>Performance potential</h2><div className="potential-row"><span>Brand fit</span><strong>Not available</strong></div><div className="potential-row"><span>Engagement</span><strong>Not available</strong></div><p>Scores appear only when supported by real Brand and performance evidence.</p></section>
+        <QualityRubricPanel caption={caption} format={item.format} channel={item.channel} title={item.title}
+          audience={item.audience} objective={item.objective} cta={item.cta} hasMedia={!missingMedia}
+          slideCount={item.format === "carousel"
+            ? (editorialSlides && editorialSlides.versionId === item.versionId ? editorialSlides.slides.length
+              : media.length > 1 ? media.length : undefined)
+            : undefined} altText={altText}
+          reviewStatus={copyChanged ? null : reviewStatus}
+          findings={copyChanged ? [] : reviewFindings}
+          editorialClaimCount={copyChanged ? undefined : editorialClaims?.length} />
         {media.length > 1 ? <section className="preview-cards-list"><h2>Cards ({media.length})</h2><ol>{media.map((image, index) => <li key={`${image}-${index}`}><button type="button" aria-pressed={slide === index} onClick={() => setSlide(index)}><img src={image} alt=""/><span><b>Card {index + 1}</b>{index === 0 ? item.title : `Supporting point ${index + 1}`}</span></button></li>)}</ol></section> : null}
       </aside>
     </div>

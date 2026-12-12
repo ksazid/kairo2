@@ -15,6 +15,7 @@
 */
 import { readFile} from "node:fs/promises";
 import { marketingGuardrailFindings, marketingPromptGuidance, scoreMarketing} from "../packages/domain/src/marketing-frameworks.ts";
+import { scoreQualityRubric} from "../packages/domain/src/quality-rubric.ts";
 import { fileURLToPath} from "node:url";
 
 const LIMITS = { instagram: 2200, linkedin: 3000, facebook: 5000};
@@ -38,11 +39,27 @@ noInventedPersuasion: marketingGuardrailFindings(content,
 [...brief.claims.map((claim) => claim.text), brief.topic, brief.objective, brief.cta].join("\n")).length === 0,
 };
 const marketing = scoreMarketing(content);
+// Visible rubric (§7.2): Truth is only scored from cited-claim evidence and
+// Voice only from supplied voice evidence — never invented. Media is not
+// part of a text brief, so Native judges caption/format fit only here.
+const rubric = scoreQualityRubric({
+caption: content, format: brief.format, channel: brief.channel,
+audience: brief.audience, objective: brief.objective, cta: brief.cta,
+hasMedia: true, slideCount: brief.format === "carousel" ? 4 : undefined,
+altText: "Eval fixture image description.",
+editorialClaimCount: checks.claimsCited && checks.noUnsupportedNumbers && checks.noInventedPersuasion ? claimIds.length : 0,
+hasVoiceEvidence: Boolean(brief.brand?.voice || brief.brand?.approvedExamples?.length),
+findings: [
+...(checks.noProhibitedWording ? [] : [{ code: "prohibited-brand-language", severity: "revision", message: "Prohibited wording present." }]),
+...(checks.noUnsupportedNumbers ? [] : [{ code: "unsupported-numeric-claim", severity: "advisory", message: "Unsupported number present." }]),
+...(checks.noInventedPersuasion ? [] : [{ code: "invented-persuasion", severity: "advisory", message: "Invented persuasion present." }]),
+],
+});
 const passed = Object.values(checks).filter(Boolean).length;
 const deterministicScore = Math.round((passed / Object.keys(checks).length) * 100);
 // Marketing dimensions (STEPPS shareability + SUCCESs memorability) are
 // advisory quality signals: 30% of the eval score, never a hard gate.
-return { checks, deterministicScore, marketing,
+return { checks, deterministicScore, marketing, rubric,
 score: Math.round(deterministicScore * 0.7 + marketing.score * 0.3)};
 }
 
@@ -64,6 +81,8 @@ briefs: briefs.length,
 averageScore: Math.round(results.reduce((a, r) => a + r.score, 0) / results.length),
 marketingAverageScore: Math.round(results.reduce((a, r) => a + r.marketing.score, 0) / results.length),
 perfect: results.filter((r) => r.deterministicScore === 100).length,
+rubricAverageTotal: Math.round((results.reduce((a, r) => a + r.rubric.total, 0) / results.length) * 10) / 10,
+rubricShipBar: results.filter((r) => r.rubric.meetsShipBar).length,
 };
 });
 }

@@ -533,6 +533,38 @@ main { min-width: 0; margin-left: 218px; }
 .potential-row { min-height: 39px; border-top: 1px solid #ddd5c6; display: flex; align-items: center; justify-content: space-between; color: #646464; font-size: 11px; }
 .potential-row strong { color: #646464; font-size: 11px; }
 .content-preview-rail > section > p { margin: 8px 0 0; color: #646464; font-size: 11px; line-height: 1.45; }
+
+/* Content quality rubric (backlog §7.2): off-white, Ideas control standard. */
+.quality-rubric-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.quality-rubric-head h2 { margin: 0; }
+.quality-rubric-total { min-height: 30px; border: 1px solid #ddd5c6; border-radius: 999px; background: var(--panel-soft, #faf7f0); color: #202020; padding: 0 11px; display: inline-flex; align-items: center; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.quality-rubric-total.verdict-meets-ship-bar { border-color: #202020; background: #202020; color: #ffffff; }
+.content-preview-rail > section > p.quality-rubric-verdict { margin: 8px 0 4px; color: #3a3a3a; font-size: 12px; line-height: 1.5; }
+.quality-rubric-list { margin: 6px 0 0; padding: 0; list-style: none; }
+.quality-rubric-row { border-top: 1px solid #eee6d8; padding: 9px 0; min-width: 0; }
+.quality-rubric-row-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.quality-rubric-row-head strong { color: #202020; font-size: 12px; }
+.quality-score { display: inline-flex; align-items: center; gap: 6px; color: #3a3a3a; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.quality-score.needs-qa { border: 1px dashed #cfc6b4; border-radius: 999px; background: #faf7f0; color: #646464; padding: 3px 8px; font-weight: 600; }
+.quality-dots { display: inline-flex; gap: 3px; }
+.quality-dots i { width: 8px; height: 8px; border: 1px solid #cfc6b4; border-radius: 50%; background: #ffffff; }
+.quality-dots i.on { border-color: #202020; background: #202020; }
+.quality-score.score-0 .quality-dots i { border-color: #b42318; }
+.quality-rubric-row p { margin: 4px 0 0; color: #646464; font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+.quality-rubric-row p.quality-rubric-fix { color: #3a3a3a; }
+.content-preview-rail > section > p.quality-rubric-note { margin-top: 10px; font-size: 11px; }
+.quality-rubric-questions { margin-top: 12px; border: 1px solid #ddd5c6; border-radius: 10px; background: #faf7f0; padding: 11px 12px; }
+.quality-rubric-questions h3, .quality-rubric-guidance h3 { margin: 0 0 6px; color: #202020; font-size: 12px; }
+.quality-rubric-questions ul, .quality-rubric-guidance ul { margin: 0; padding-left: 17px; color: #3a3a3a; font-size: 11px; line-height: 1.55; }
+.quality-rubric-guidance { margin-top: 12px; }
+.quality-rubric-guidance summary { min-height: 36px; border: 1px solid #cfc6b4; border-radius: 10px; background: #ffffff; color: #202020; padding: 0 12px; display: flex; align-items: center; cursor: pointer; font-size: 12px; font-weight: 600; list-style: none; }
+.quality-rubric-guidance summary::-webkit-details-marker { display: none; }
+.quality-rubric-guidance summary:hover { border-color: #202020; }
+.quality-rubric-guidance[open] summary { margin-bottom: 10px; background: var(--panel-soft, #faf7f0); }
+.quality-rubric-guidance p { margin: 8px 0 0; color: #646464; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.quality-rubric-guidance p strong { color: #202020; }
+.quality-rubric-niche { margin: 12px 0 8px; display: grid; gap: 6px; color: #646464; font-size: 11px; font-weight: 600; }
+.quality-rubric-niche select { height: 36px; width: 100%; min-width: 0; border: 1px solid #cfc6b4; border-radius: 10px; background: #ffffff; color: #202020; padding: 0 10px; font: inherit; font-size: 12px; color-scheme: light; }
 .preview-cards-list ol { max-height: 338px; overflow-y: auto; margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; scrollbar-width: thin; }
 .preview-cards-list button { width: 100%; min-height: 57px; border: 1px solid #ddd5c6; border-radius: 10px; background: #ffffff; color: #3a3a3a; padding: 5px; display: grid; grid-template-columns: 56px 1fr; gap: 9px; text-align: left; cursor: pointer; }
 .preview-cards-list button[aria-pressed="true"] { border-color: #202020; background: var(--panel-soft); }

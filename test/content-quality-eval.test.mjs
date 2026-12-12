@@ -52,3 +52,32 @@ test("rubric penalises prohibited wording, missing CTA and invented numbers", ()
   assert.equal(bad.checks.noProhibitedWording, false);
   assert.equal(bad.checks.claimsCited, false);
 });
+
+test("golden set covers pilot niches and rubric scoring is honest", () => {
+  assert.ok(briefs.length >= 26);
+  const ids = briefs.map((brief) => brief.id).join(" ");
+  for (const niche of ["clinic", "salon", "restaurant", "realestate", "coaching", "d2c", "localservice", "creator"]) {
+    assert.ok(ids.includes(niche), `missing niche brief: ${niche}`);
+  }
+  const [summary] = summarise(briefs, { stub: briefs.map(stubDraft) });
+  assert.ok(summary.rubricAverageTotal >= 0 && summary.rubricAverageTotal <= 14);
+  assert.ok(summary.rubricShipBar >= 0 && summary.rubricShipBar <= briefs.length);
+  // A draft with invented numbers cannot score Truth 2 or meet the ship bar.
+  const brief = briefs.find((item) => item.id.includes("clinic"));
+  const invented = scoreDraft(brief, {
+    content: "Guaranteed cure in 3 days for 500 patients. Message us to book a check.",
+    supportingClaimIds: [brief.claims[0].id],
+  });
+  const truth = invented.rubric.dimensions.find((d) => d.key === "truth");
+  assert.ok(truth.score < 2);
+  assert.equal(invented.rubric.meetsShipBar, false);
+  // Strong, grounded copy can meet the bar: total >=11, Truth 2, Hook >=1.
+  const strong = scoreDraft(briefs[0], {
+    content: "Most weekend riders miss this before every ride.\n" +
+      "Check tyre pressure when the tyres are cold, because heat changes the reading.\n" +
+      "Save this checklist for your next ride.",
+    supportingClaimIds: [briefs[0].claims[0].id],
+  });
+  assert.equal(strong.rubric.dimensions.find((d) => d.key === "truth").score, 2);
+  assert.ok(strong.rubric.dimensions.find((d) => d.key === "hook").score >= 1);
+});

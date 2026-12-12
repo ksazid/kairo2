@@ -63,7 +63,8 @@
     "./publishable-copy": "./src/publishable-copy.ts",
     "./weekly-instagram-topics": "./src/weekly-instagram-topics.ts",
     "./content-quality": "./src/content-quality.ts",
-    "./marketing-frameworks": "./src/marketing-frameworks.ts"
+    "./marketing-frameworks": "./src/marketing-frameworks.ts",
+    "./quality-rubric": "./src/quality-rubric.ts"
   },
   "types": "./src/index.ts",
   "scripts": {
