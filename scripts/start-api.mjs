@@ -26,6 +26,7 @@ const approvedMigrations = new Set([
   "0056_instagram_carousel_prepublish_recovery.sql",
   "0057_campaign_bookmarks.sql",
   "0063_brand_brain_field_evidence.sql",
+  "0064_brand_archived.sql",
 ]);
 const approvedRanges = new Set([
   "0023_meta_multichannel_connections.sql..0028_performance_pattern_memory.sql",

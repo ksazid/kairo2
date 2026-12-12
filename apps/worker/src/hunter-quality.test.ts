@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DiscoveryEvidence, NormalizedSourceDocument, SourcePlatform } from "@kairo/agent-contracts";
 import type { BrandIntelligenceProfile } from "@kairo/domain/source-policy";
-import { HUNTER_QUALITY_VERSION, rankAndFilterHunterCandidates, type HunterQualityCandidate } from "./hunter-quality";
+import { HUNTER_QUALITY_VERSION, hasUnsupportedClaim, rankAndFilterHunterCandidates, type HunterQualityCandidate } from "./hunter-quality";
 
 const referenceTime = "2026-09-01T12:00:00.000Z";
 const profile: BrandIntelligenceProfile = {
@@ -80,6 +80,29 @@ function context(items: DiscoveryEvidence[], extras: Partial<Parameters<typeof r
     ...extras,
   };
 }
+
+describe("Hunter unsupported claims", () => {
+  const grounded = { ...profile, confirmedFacts: ["Handmade naan and curry dishes in Malta", "Chicken biryani"] };
+  const src = evidence("naan", "Naan and curry lunch guide Malta", "Handmade naan and curry dishes for lunch in Malta.");
+  const base = candidate(src, "Handmade naan and curry lunch", "Show naan and curry dishes", { rationale: "Handmade naan and curry in Malta", topic: "naan curry", targetAudience: "diners" });
+  const ctx = context([src], { intelligenceProfile: grounded });
+  it("keeps ideas grounded in confirmed facts", () => {
+    expect(hasUnsupportedClaim(base, src, ctx)).toBe(false);
+  });
+  it.each([
+    ["competitor", "Better than competitors for naan"],
+    ["award", "Award-winning best naan in Malta"],
+    ["negative", "Customers disappointed by naan queues"],
+    ["price", "Chicken biryani only €7.99 today"],
+    ["ungrounded", "Sushi tasting menu launch"],
+  ])("rejects %s claims", (_label, title) => {
+    expect(hasUnsupportedClaim({ ...base, title }, src, ctx)).toBe(true);
+  });
+  it("allows a price present in confirmed facts", () => {
+    const withPrice = { ...grounded, confirmedFacts: [...grounded.confirmedFacts, "Chicken biryani €10"] };
+    expect(hasUnsupportedClaim({ ...base, title: "Chicken biryani €10 lunch" }, src, context([src], { intelligenceProfile: withPrice }))).toBe(false);
+  });
+});
 
 describe("Hunter deterministic candidate quality", () => {
   it("uses a versioned deterministic quality boundary", () => {

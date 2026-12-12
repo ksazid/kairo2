@@ -55,6 +55,7 @@ describe("VS-12A sector-aware source policy", () => {
       topics: ["AI agents", "software architecture"],
       excludedTopics: ["political endorsements", "medical advice"],
       goals: ["Educate founders"],
+      confirmedFacts: expect.arrayContaining(["Developer Technology", "Educate founders"]),
     });
 
     expect(projectBrandIntelligenceProfile([])).toEqual({
@@ -64,6 +65,7 @@ describe("VS-12A sector-aware source policy", () => {
       topics: [],
       excludedTopics: [],
       goals: [],
+      confirmedFacts: [],
     });
   });
 

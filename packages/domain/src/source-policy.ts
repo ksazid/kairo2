@@ -15,6 +15,8 @@ export interface BrandIntelligenceProfile {
   topics: string[];
   excludedTopics: string[];
   goals: string[];
+  /** Owner-confirmed Brand facts only; Hunter ideas must ground in these. */
+  confirmedFacts?: string[];
   /** Persisted Discovery Plan source classes/preferences. Sector packs remain the safe default. */
   sourceClasses?: string[];
 }
@@ -100,6 +102,7 @@ const SOURCE_CLASS_PREFERENCES: Readonly<Record<string, readonly DiscoverySource
 export function projectBrandIntelligenceProfile(fields: readonly BrandBrainFieldDto[]): BrandIntelligenceProfile {
   const classification = resolveBrandSectorClassification(fields);
   const active = fields.filter((field) => field.state !== "stale");
+  const confirmedFacts = active.filter((field) => field.state === "confirmed").map((field) => field.value.trim()).filter(Boolean);
   const identity = active.filter((field) => field.section === "identity");
   const sector = firstValue(identity, (field) => SECTOR_KEYS.has(fieldKeyLeaf(field.fieldKey)));
   const subsector = firstValue(identity, (field) => SUBSECTOR_KEYS.has(fieldKeyLeaf(field.fieldKey)));
@@ -123,6 +126,7 @@ export function projectBrandIntelligenceProfile(fields: readonly BrandBrainField
     topics,
     excludedTopics,
     goals,
+    confirmedFacts,
   };
 }
 

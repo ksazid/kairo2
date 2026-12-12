@@ -26,6 +26,7 @@ export interface BrandDto {
   name: string;
   publicSourceUrl?: string;
   publicProfileUrl?: string;
+  archivedAt?: string;
 }
 
 export interface CreateWorkspaceWithBrandRequest {

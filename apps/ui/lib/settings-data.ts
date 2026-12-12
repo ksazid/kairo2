@@ -56,6 +56,7 @@ export type SettingsData = {
   workspace: SettingsWorkspace | null;
   workspaces?: SettingsWorkspace[];
   brand: SettingsBrand | null;
+  brands?: SettingsBrand[];
   channels: SettingsChannel[];
   presenter: PresenterResponse | null;
 };

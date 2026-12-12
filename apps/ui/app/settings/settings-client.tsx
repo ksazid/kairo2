@@ -30,6 +30,7 @@ import { SETTINGS_TABS, type SettingsTabId } from "../../lib/settings";
 import { canPublish, channelSettingsHref, type SettingsData } from "../../lib/settings-data";
 import { WorkspaceTeam, WorkspaceDataActions, AccountAlertPreferences } from "./workspace-team";
 import { WorkspaceBilling } from "./workspace-billing";
+import { BrandControls } from "./brand-controls";
 import { AvatarSettingsClient } from "./avatar-settings-client";
 import styles from "./settings-system.module.css";
 import { TimezoneSelect } from "../timezone-select";
@@ -138,6 +139,7 @@ function WorkspacePanel({ data, onNotice }: { data: SettingsData; onNotice: (mes
         <section className={styles.formPanel}><header><h2>Workspace ownership</h2><p>Your role: {owner ? "Owner" : data.workspace ? "Member" : "No membership"}</p></header><WorkspaceDataActions data={data}/></section>
       </div>
     </div>
+    <BrandControls data={data} onNotice={onNotice}/>
     <ReadOnlyFooter text="Workspace details are read-only here."/>
   </div>;
 }

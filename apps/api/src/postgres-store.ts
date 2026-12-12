@@ -28,12 +28,31 @@ import {
 export class PgKairoRepository implements KairoRepository {
   constructor(private readonly pool: Pool) {}
 
-  async deleteBrand(accountId: string, brandId: string): Promise<void> {
+  async archiveBrand(accountId: string, brandId: string): Promise<BrandDto> {
     const client = await this.pool.connect();
     try {
       await client.query("begin");
       const workspaceId = await requireBrandWorkspace(client, accountId, brandId);
       await requireWorkspace(client, accountId, workspaceId, true);
+      const result = await client.query<BrandRow & { archived_at: Date | string }>(`update brands set archived_at=coalesce(archived_at, now()) where id=$1 and workspace_id=$2 returning id, workspace_id, name, public_source_url, public_profile_url, archived_at`, [brandId, workspaceId]);
+      if (!result.rows[0]) throw new ResourceNotFoundError("Brand not found");
+      await audit(client, workspaceId, accountId, "brand.archived", brandId);
+      await client.query("commit");
+      return { ...toBrand(result.rows[0]), archivedAt: new Date(result.rows[0].archived_at).toISOString() };
+    } catch (error) { await safeRollback(client); throw error; } finally { client.release(); }
+  }
+
+  async deleteBrand(accountId: string, brandId: string, confirmation?: unknown): Promise<void> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("begin");
+      const workspaceId = await requireBrandWorkspace(client, accountId, brandId);
+      await requireWorkspace(client, accountId, workspaceId, true);
+      if (confirmation !== undefined) {
+        const named = await client.query<{ name: string }>(`select name from brands where id=$1 and workspace_id=$2`, [brandId, workspaceId]);
+        if (!named.rows[0]) throw new ResourceNotFoundError("Brand not found");
+        if (confirmation !== named.rows[0].name) throw new DomainValidationError("Type the Brand name to confirm deletion");
+      }
       const result = await client.query(`delete from brands where id=$1 and workspace_id=$2`, [brandId, workspaceId]);
       if (!result.rowCount) throw new ResourceNotFoundError("Brand not found");
       await client.query("commit");
@@ -87,12 +106,12 @@ export class PgKairoRepository implements KairoRepository {
   }
 
   async listBrandsForAccount(accountId: string, workspaceId: string): Promise<BrandDto[]> {
-    const result = await this.pool.query<BrandRow>(`select b.id, b.workspace_id, b.name, b.public_source_url, b.public_profile_url from brands b join workspace_memberships m on m.workspace_id = b.workspace_id where m.account_id = $1 and m.active = true and b.workspace_id = $2 order by b.created_at, b.id`, [accountId, workspaceId]);
+    const result = await this.pool.query<BrandRow>(`select b.id, b.workspace_id, b.name, b.public_source_url, b.public_profile_url from brands b join workspace_memberships m on m.workspace_id = b.workspace_id where m.account_id = $1 and m.active = true and b.workspace_id = $2 and b.archived_at is null order by b.created_at, b.id`, [accountId, workspaceId]);
     return result.rows.map(toBrand);
   }
 
   async getBrandForAccount(accountId: string, brandId: string): Promise<BrandDto | null> {
-    const result = await this.pool.query<BrandRow>(`select b.id, b.workspace_id, b.name, b.public_source_url, b.public_profile_url from brands b join workspace_memberships m on m.workspace_id = b.workspace_id where m.account_id = $1 and m.active = true and b.id = $2`, [accountId, brandId]);
+    const result = await this.pool.query<BrandRow>(`select b.id, b.workspace_id, b.name, b.public_source_url, b.public_profile_url from brands b join workspace_memberships m on m.workspace_id = b.workspace_id where m.account_id = $1 and m.active = true and b.id = $2 and b.archived_at is null`, [accountId, brandId]);
     return result.rows[0] ? toBrand(result.rows[0]) : null;
   }
 
