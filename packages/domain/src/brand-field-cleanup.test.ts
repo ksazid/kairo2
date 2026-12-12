@@ -38,7 +38,7 @@ describe("field clean-up layer", () => {
       proposal("identity.products-services", "Cambridge Satchell, New In, The Meadow Collection, satchels"),
     ], { brandName: "Cambridge Satchel Test 2", pageTitle: "Leather Satchels & Handbags Handcrafted in the UK", vocabulary: ["satchels handbags crossbody tote bags"] });
     expect(cleaned[0]?.value).toContain("Cambridge Satchel makes");
-    expect(cleaned[1]?.value).toContain("Cambridge Satchel,");
+    expect(cleaned[1]?.value).toContain("The Meadow Collection");
     expect(cleaned[1]?.value).not.toContain("Satchell");
   });
 
@@ -112,5 +112,45 @@ describe("golden brands", () => {
       "Customers love the authentic flavour; some reviews say dishes can be too spicy. Halal kitchen, open daily.",
       "https://example.com/spicee"),
       { present: ["biryani", "nihari", "Birkirkara", "EUR 10.00"], absent: ["ListItem", "safe place", "satchels"] }, 80);
+  });
+});
+
+describe("Test 3 regressions", () => {
+  it("Satchell corrected everywhere even when source nav contains it; products clean", () => {
+    const vocab = ["Leather Satchels & Handbags Handcrafted in the UK satchel satchels handbags Cambridge Satchel satchel"];
+    const cleaned = cleanBrandFieldProposals([
+      proposal("identity.products-services", "Cambridge Satchell, New In, Men's, Shop by collection, The Meadow Collection, Autumn | Winter '2…, satchels, handbags"),
+      proposal("content.terminology", "leather, cambridge satchell, new in, men's, satchels", "content-strategy"),
+      proposal("positioning.value-proposition", "Cambridge Satchel makes satchels, crossbody bags, handbags and backpacks", "positioning"),
+      proposal("audience.motivations", "please carefully return your bag in its dust bag for a refund", "audience"),
+      proposal("identity.offers", "GBP 250.00 (source channel: website; observed 2026-12-12; https://www.cambridgesatchel.com/)"),
+      proposal("identity.geography", "The Cambridge Satchel Company, 1A Avery Row, London, London, W1K 4AJ, UK"),
+      proposal("voice.tone", "Warm, clear and helpful, focused on collections, styling, materials and care guidance", "voice"),
+    ], { brandName: "Cambridge Satchel Test 3", pageTitle: "Leather Satchels & Handbags Handcrafted in the UK", vocabulary: vocab });
+    const all = cleaned.map((x) => `${x.value} ${x.evidenceQuote ?? ""}`).join("\n");
+    expect(all).not.toContain("Satchell");
+    expect(all).not.toContain("New In");
+    expect(cleaned.find((x) => x.fieldKey === "positioning.value-proposition")?.value).toContain("handcrafted in the UK");
+    expect(cleaned.find((x) => x.fieldKey === "audience.motivations")).toBeUndefined();
+    expect(cleaned.find((x) => x.fieldKey === "identity.offers")?.value).toMatch(/— GBP 250/);
+    expect(cleaned.find((x) => x.fieldKey === "identity.geography")?.value).toBe("London, UK");
+    expect(cleaned.find((x) => x.fieldKey === "voice.tone")?.value).toContain("craft-led");
+  });
+
+  it("deep extraction captures visual/objective/boundaries/signature, competitors only if named", () => {
+    const cleaned = cleanBrandFieldProposals(deepExtractionProposals([ref(
+      "Leather Satchels & Handbags Handcrafted in the UK",
+      "Crafted to last, designed to stand out. Shop leather satchels and handbags. Our bags are handcrafted in England from full-grain leather, versatile and unique in quality. " +
+      "GBP 250.00 for the classic satchel. Designed with the discerning carrier in mind. Please return your bag in its dust bag.",
+      "https://www.cambridgesatchel.com/")]),
+      { brandName: "Cambridge Satchel Test 3", pageTitle: "Leather Satchels & Handbags Handcrafted in the UK" });
+    const byKey = (k: string) => cleaned.find((x) => x.fieldKey === k);
+    expect(byKey("content.visual-direction")?.value).toContain("Close-ups");
+    expect(byKey("goals.objectives")?.confidence).toBe("medium");
+    expect(byKey("boundaries.claims-to-avoid")?.value).toContain("Verify before repeating");
+    expect(byKey("voice.vocabulary")?.value).toContain("Crafted to last");
+    expect(byKey("content.competitors-watchlist")).toBeUndefined();
+    expect(byKey("audience.motivations")?.value ?? "").not.toContain("dust bag");
+    expect(byKey("identity.offers")?.value).toMatch(/Satchel.*GBP 250/);
   });
 });

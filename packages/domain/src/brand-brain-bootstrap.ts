@@ -524,6 +524,11 @@ export function deepExtractionProposals(
     seenValues.add(key);
     proposals.push({ section, fieldKey, value: clean, sourceIds: [sourceId], evidence: "quote-derived", evidenceQuote: clean.slice(0, 320) });
   };
+  const addInferred = (section: BrandBrainSection, fieldKey: string, value: string, quote: string, sourceId: string) => {
+    const key = value.toLowerCase();
+    if (seenValues.has(key)) return; seenValues.add(key);
+    proposals.push({ section, fieldKey, value, sourceIds: [sourceId], evidence: "inferred", evidenceQuote: quote.slice(0, 320), confidence: "medium" });
+  };
   for (const reference of references) {
     const title = reference.title ?? "";
     const raw = `${reference.summary ?? ""}. ${reference.excerpt}`
@@ -533,7 +538,7 @@ export function deepExtractionProposals(
       .filter((s) => s.length >= 24 && s.length <= 320 && !isCodeLikeText(s) && !/^(?:products|categories|location|language|offer):/i.test(s)))];
     const pick = (pattern: RegExp): string | undefined => {
       const hit = sentences.find((s) => pattern.test(s) && !usedSentences.has(s.toLowerCase())
-        && !/\b\d{1,2}%\s?off\b|sign up/i.test(s));
+        && !/\b\d{1,2}%\s?off\b|sign up|please (?:carefully )?return|return your|dust bag|refund|delivery instructions/i.test(s));
       if (hit) usedSentences.add(hit.toLowerCase());
       return hit;
     };
@@ -556,7 +561,9 @@ export function deepExtractionProposals(
       ...(kindForProducts === "mobility" || kindForProducts === "rental"
         ? ["motorcycle rides", "ownership notes", "maintenance advice", "motorcycle maintenance"] : []),
     ]);
-    const concreteProducts = uniqueText([...namedProducts, ...categories, ...productTerms.filter((term) => term !== "handmade")]).slice(0, 10);
+    const navLike = /^(?:new in|new arrivals|shop.*|sale|bestsellers?|men'?s|women'?s|collections?|gift cards?|autumn.*|spring.*)$/i;
+    const concreteProducts = uniqueText([...namedProducts, ...categories, ...productTerms.filter((term) => term !== "handmade")])
+      .filter((name) => !navLike.test(name) && !/[…]$|'\d$/.test(name)).slice(0, 10);
     if (concreteProducts.length) {
       add("identity", "identity.products-services", concreteProducts.join(", "), reference.sourceId);
     }
@@ -581,7 +588,10 @@ export function deepExtractionProposals(
     // Every offer carries currency (for prices), source channel, observed
     // date and a clean URL — a price without channel+date is not quotable.
     const offers = uniqueText([
-      ...(extraction?.offers ?? []).map((offer) => formatOffer(offer.name, offer.amount, offer.currency, offer.channel, offer.observedAt, offer.url ?? reference.url)),
+      ...(extraction?.offers ?? []).map((offer) => formatOffer(
+        offer.name ?? presentPhrases(sentences.find((x) => x.includes(String(offer.amount))) ?? "", PRODUCT_PHRASES)[0]
+          ?? (productTerms[0] ? titleCase(productTerms[0]) : undefined),
+        offer.amount, offer.currency, offer.channel, offer.observedAt, offer.url ?? reference.url)),
       ...evidence.offers.map((offer) => cleanUrlsInText(offer)),
       ...textOffers(sentences, reference),
     ]).slice(0, 4);
@@ -601,24 +611,41 @@ export function deepExtractionProposals(
     const quoted = [...new Set([...all.matchAll(/[“"]([^“”"]{4,80})[”"]/g)].map((m) => m[1]!.trim()))]
       .filter(isSignaturePhrase).slice(0, 4);
     if (quoted.length) add("voice", "voice.vocabulary", quoted.join("; "), reference.sourceId);
+    else {
+      const slogan = sentences.find((x) => x.split(" ").length <= 9 && x.length >= 12
+        && /\b(?:crafted|designed|made|built|drink|taste|wear|carry)\b/i.test(x)
+        && !/\b(?:shop|buy|delivery|return|sign up|free|off)\b/i.test(x));
+      if (slogan && isSignaturePhrase(slogan.replace(/[.!]+$/, ""))) add("voice", "voice.vocabulary", slogan.replace(/[.!]+$/, ""), reference.sourceId);
+    }
     // Language: page-language metadata, explicit language terms, or the
     // language the quoted text itself is written in.
     add("identity", "identity.language",
       languageValue(extraction?.language ?? evidence.language, all), reference.sourceId);
     // Pains / motivations from review-like sentences (verbatim quotes).
-    add("audience", "audience.pains", pick(/\b(?:too spicy|fragile|break|difficult|hard to choose|expensive|slow|queue|bland|worried|afraid|problem|complaint|scratches?|stains?)\b/i), reference.sourceId);
+    add("audience", "audience.pains", pick(/\b(?:too spicy|fragile|break|difficult|hard to choose|expensive|slow|queue|bland|worried|afraid|problem|complaint|scratches?|stains?|which size|size guide|care for)\b/i), reference.sourceId);
+    const competitorSentence = sentences.find((x) => /\b(?:competitors? (?:include|such as)|alternatives? to|compared (?:with|to)|rival brands?)\b/i.test(x));
+    if (competitorSentence) add("content-strategy", "content.competitors-watchlist", competitorSentence, reference.sourceId);
+    if (offers.length && /\b(?:shop|collections?|book|order|menu|GBP|EUR|£|€)\b/i.test(all)) {
+      addInferred("goals", "goals.objectives",
+        kind === "hospitality" ? "Fill tables and grow repeat local customers" : "Sell products online and grow repeat customers",
+        offers[0]!, reference.sourceId);
+    }
     add("audience", "audience.motivations", pick(/\b(?:customers? (?:love|say|choose|praise)|reviews? praise|known for|famous for|best[- ]selling|handmade|unique|original|leading producer|since \d{4}|made in (?:england|malta|italy))\b/i), reference.sourceId);
     // Differentiation / market position (verbatim quotes).
     add("positioning", "positioning.differentiation", pick(/\b(?:only|first|original|leading|unique|each (?:one|piece)|no two|handmade|hand-stitched|family[- ]run|since \d{4}|made in (?:england|malta|italy)|full-grain|vegetable-tanned)\b/i), reference.sourceId);
     add("positioning", "positioning.market-position", pick(/\b(?:premium|affordable|budget|luxury|mid[- ]range|value for money|investment piece)\b/i), reference.sourceId);
     // Visual direction: the source sentence itself, not an invented brief.
-    add("content-strategy", "content.visual-direction",
-      pick(/\b(?:colours?|colors?|light|close[- ]up|process|workshop|furnace|plating|interior|booths?|prints?|leather|glassblowing)\b/i),
-      reference.sourceId);
+    const visualQuote = pick(/\b(?:colours?|colors?|light|close[- ]up|process|workshop|furnace|plating|interior|booths?|prints?|glassblowing)\b/i);
+    if (visualQuote) add("content-strategy", "content.visual-direction", visualQuote, reference.sourceId);
+    else if (/\b(?:handcrafted|handmade|hand-stitched|full-grain|glassblowing|lampwork)\b/i.test(all)) {
+      const quote = sentences.find((x) => /\b(?:handcrafted|handmade|hand-stitched|full-grain|glassblowing|lampwork)\b/i.test(x)) ?? title;
+      addInferred("content-strategy", "content.visual-direction",
+        "Close-ups of materials and maker process, finished pieces in real use", quote, reference.sourceId);
+    }
     // Audience hint (verbatim quote).
     add("audience", "audience.primary", pick(/\b(?:for (?:gift|home|families|visitors|tourists|locals|businesses|weddings|women|men)|gift buyers|homeware shoppers|collectors)\b/i), reference.sourceId);
     // Claims to avoid: quote the superlative that needs owner proof.
-    const superlative = sentences.find((s) => /\b(?:best|leading|original|number one|#1|guaranteed)\b/i.test(s));
+    const superlative = sentences.find((s) => /\b(?:best|leading|original|number one|#1|guaranteed|handcrafted in|handmade in|since \d{4})\b/i.test(s)) ?? (/\bhandcrafted in (?:the )?UK\b/i.test(title) ? title : undefined);
     if (superlative) {
       add("boundaries", "boundaries.claims-to-avoid", `Verify before repeating: ${superlative}`, reference.sourceId);
     }

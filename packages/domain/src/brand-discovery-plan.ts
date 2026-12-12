@@ -109,8 +109,18 @@ const GENERIC_TOPIC = /^(?:what the brand offers|customer questions|useful advic
 export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnapshot, revision = 1): BrandDiscoveryPlan {
   const field = (key: string) => snapshot.fields.find((item) => item.fieldKey === key && item.state !== "stale")?.value.trim() ?? "";
   const audience = discoveryAudienceText(field("audience.primary")) ?? "Audience not yet confirmed";
-  const geography = field("identity.geography").split(/[;(]/)[0]!.trim().slice(0, 80);
-  const sector = field("identity.sector") || field("identity.category");
+  const geographyRaw = field("identity.geography").split(/[;(]/)[0]!.trim();
+  // Service area only (city, country) — never a full postal address entity.
+  const geography = geographyRaw.length > 40
+    ? geographyRaw.split(",").map((x) => x.trim()).filter((x) => /^[A-Z][a-z]+(?:\s[A-Z][a-z]+)?$/.test(x) || /^(?:UK|Malta|Gozo)$/.test(x)).slice(-2).join(", ")
+    : geographyRaw.replace(/\s*—\s*online store$/i, "");
+  const sector = (field("identity.sector") || field("identity.category")).split("—")[0]!.trim();
+  const brandEntities = unique([
+    snapshot.brandName.replace(/\s+Test(?:\s*\d+)?$/i, ""),
+    ...splitList(field("identity.products-services")).slice(0, 3),
+    ...splitList(field("content.terminology")).slice(0, 2),
+    field("positioning.differentiation").match(/\b(?:handcrafted|handmade) in (?:the )?(?:UK|England|Malta)\b/i)?.[0] ?? "",
+  ]).filter(Boolean);
   const topics = unique([
     ...splitList(field("content.preferred-topics")),
     ...splitList(field("content.core-topics")),
@@ -120,7 +130,7 @@ export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnap
   ]).filter((topic) => !GENERIC_TOPIC.test(topic)).slice(0, 6);
 
   const fallbackTopics = unique([sector, field("identity.products-services"), field("positioning.value-proposition")]).filter(Boolean).slice(0, 3);
-  const chosen = topics.length ? topics : fallbackTopics;
+  const chosen = (topics.length ? topics : fallbackTopics).map((t) => t[0]!.toUpperCase() + t.slice(1));
   const channelClasses = sourceClasses(splitList(field("content.channels")));
 
   return {
@@ -137,7 +147,7 @@ export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnap
       priority: index < 3 ? "High" : "Medium",
       audience,
       audienceOrigin: "brand",
-      entities: unique([name, geography ? `${name} ${geography}` : "", sector ? `${name} ${sector}` : ""]).filter(Boolean).slice(0, 5),
+      entities: unique([name, ...brandEntities, geography ? `${name} ${geography}` : ""]).filter(Boolean).slice(0, 6),
       sourceClasses: channelClasses,
     })),
     excludedTopics: unique([

@@ -670,7 +670,7 @@ describe("BrandBrainBootstrapService", () => {
     expect(byKey("identity.offers")?.value).toContain("EUR 10.50");
     expect(byKey("identity.offers")?.value).not.toMatch(/utm_|gclid/);
     expect(byKey("content.terminology")?.value).toMatch(/blown glass/);
-    expect(proposals.every((proposal) => proposal.evidence === "quote-derived")).toBe(true);
+    expect(proposals.filter((proposal) => !["goals.objectives","content.visual-direction"].includes(proposal.fieldKey)).every((proposal) => proposal.evidence === "quote-derived")).toBe(true);
   });
 
   it("rejects AST/code fragments as signature phrases", () => {

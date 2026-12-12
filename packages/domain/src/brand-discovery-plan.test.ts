@@ -43,7 +43,7 @@ describe("Brand Discovery Plan", () => {
     expect(plan.snapshotVersion).toBe(snapshot.snapshotVersion);
     expect(plan.planVersion).toContain(snapshot.snapshotVersion);
     expect(plan.state).toBe("initial");
-    expect(plan.topics.map((topic) => topic.name)).toEqual(["AI automation", "software architecture"]);
+    expect(plan.topics.map((topic) => topic.name)).toEqual(["AI automation", "Software architecture"]);
     expect(plan.topics[0]?.audience).toBe("Malta founders");
     expect(plan.topics[0]?.entities).toContain("AI automation Malta");
     expect(plan.topics[0]?.sourceClasses).toEqual(expect.arrayContaining(["Official sources", "Industry news", "LinkedIn", "YouTube"]));
