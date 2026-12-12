@@ -142,6 +142,15 @@ describe("other-brand golden", () => {
       "https://franksalt.com.mt/"),
       { present: ["Real Estate", "lettings", "penthouses", "EUR 375"], absent: ["show the store", "featured products", "Explore areas", "Target audience to be confirmed"] });
   });
+  it("Frank Salt Test8 dirty: JOIN TEAM/cookie/recruitment rejected", () => {
+    golden2("Frank Salt Test8", ref(
+      "Frank Salt Real Estate Malta",
+      "JOIN OUR TEAM, See All Properties, Residential sales, lettings and property management in St Julian's, Malta. " +
+      "We use cookies to improve your experience and analyse traffic. Join our team since 1969. " +
+      "Apartments, penthouses, villas and maisonettes for sale and to let in Malta. Rentals from EUR 375 per month.",
+      "https://franksalt.com.mt/"),
+      { present: ["Real Estate", "lettings", "penthouses"], absent: ["JOIN OUR TEAM", "join our team", "cookie", "See All Properties"] });
+  });
   it("Spicee listing: address locality beats passing mention, review junk rejected", () => {
     golden2("Spicee Hutt Test", ref(
       "Spicee Hutt Menu",

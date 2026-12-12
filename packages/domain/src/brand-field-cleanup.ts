@@ -33,6 +33,7 @@ const NOISE_PATTERNS: RegExp[] = [
   /\b(?:log ?in|sign ?in|book (?:an )?appointment|find a doctor|patient portal|doctors?'? login)\b/i,
   /[\w.+-]+@[\w-]+\.[\w.]+/,
   /\b(?:unfortunately|highly disappointed|very disappointed|worst|terrible service|best of tiktok)\b/i,
+  /\b(?:join (?:our|the) team|join us|careers?|vacanc(?:y|ies)|we(?:'re| are) hiring|work with us|cookie consent|accept (?:all )?cookies|consent preferences|see all (?:properties|products|listings)|skip to (?:main )?content)\b/i,
 ];
 
 export function isNoiseText(value: string): boolean {
@@ -177,6 +178,7 @@ function cleanProductItems(value: string, brandName?: string): string[] {
     .map((i) => stripOfferNamePrefix(i.trim().replace(/^(?:collections?|categories|products?|services?)\s*:\s*/i, "")).replace(/\s+/g, " "))
     .filter(Boolean)
     .filter((i) => !NAV_ITEM.test(i) && !/[…]$|\.\.\.$|'\d$/.test(i) && i.length <= 60)
+    .filter((i) => !/\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all|log ?in|sign ?in|my account|newsletter|subscribe)\b/i.test(i))
     .filter((i) => i.toLowerCase() !== brand && !/^(?:the\s+)?(?:shop|buy|discover|explore)\b/i.test(i));
   const seen = new Map<string, string>();
   for (const item of items) {
@@ -522,6 +524,7 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
   const text = stripNoise(stripOfferNamePrefix(value));
   if (!text) return undefined;
   const generic = /^(?:shop|buy|discover|explore)\b/i.test(value.trim()) || GENERIC_VOICE.test(text)
+    || /\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent)\b/i.test(text)
     || /^(?:clear|warm)[^.]*(?:audience-focused|focused on (?:collections|styling|materials|care guidance)|helpful)/i.test(text)
     || /^(?:shop|buy|discover|explore)\b/i.test(text);
   if (!generic) return text;

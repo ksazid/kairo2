@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defuddleShadow, detectLanguageFranc, detectLanguageVote, findLocalities, htmlToCleanText, parsePriceAmount, validateOffers } from "./oss-clean-fields";
+import { defuddleShadow, detectLanguageFranc, detectLanguageVote, findLocalities, findLocalitiesSync, htmlToCleanText, parsePriceAmount, stripJunkSegments, validateOffers } from "./oss-clean-fields";
 
 describe("oss clean fields", () => {
   it("html-to-text keeps menu prices, drops hrefs", () => {
@@ -32,6 +32,21 @@ describe("oss clean fields", () => {
     const found = await findLocalities("Our studio in Birkirkara near Sliema and Mellieha, deliveries to Zejtun");
     expect(found).toContain("Birkirkara");
     expect(found).toContain("Sliema");
+  });
+  it("junk segments: nav/cookie/recruitment never write fields", () => {
+    const cleaned = stripJunkSegments(
+      "JOIN OUR TEAM. We use cookies to improve your experience, accept all cookies. " +
+      "Frank Salt sells and lets apartments and penthouses in Malta. See all properties. Join us since 1969.");
+    expect(cleaned).toContain("apartments and penthouses");
+    expect(cleaned.toLowerCase()).not.toContain("join");
+    expect(cleaned.toLowerCase()).not.toContain("cookie");
+    expect(cleaned.toLowerCase()).not.toContain("see all");
+  });
+  it("gazetteer sync ranks address locality over passing mention", () => {
+    const found = findLocalitiesSync("Delivery areas include Valletta. Visit us at Triq il-Kbira, San Gwann, Malta for butter chicken.");
+    expect(found[0]).toBe("San Gwann");
+    expect(findLocalitiesSync("Clinics in Sliema, Zejtun and Burmarrad, Malta")).toEqual(
+      expect.arrayContaining(["Sliema", "Burmarrad"]));
   });
   it("defuddle shadow never usable when main text is rich", async () => {
     const shadow = await defuddleShadow("<html><body><article><h1>Glass</h1><p>Handmade glass vases €30 in Ta Qali Malta for gifts</p></article></body></html>", "https://example.com", "x".repeat(500), 1);

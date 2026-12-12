@@ -5,6 +5,29 @@ import { deriveOfferNameFromContext, PublicBrandReferenceError, PublicBrandRefer
 const publicHost = async () => [{ address: "93.184.216.34", family: 4 as const }];
 
 describe("PublicBrandReferenceHttpReader", () => {
+  it("OSS ensemble writes fields: gazetteer location, Malta English, junk stripped", async () => {
+    const html = `<html lang="en-US"><head><title>Frank Salt Real Estate Malta</title></head><body>
+      <nav><a href="/careers">JOIN OUR TEAM</a><a href="/properties">See All Properties</a><a href="/lettings">Lettings</a></nav>
+      <div class="cookie-consent">We use cookies, accept all cookies to continue.</div>
+      <main><h1>Frank Salt Real Estate</h1>
+      <p>Frank Salt is a real estate agency in St Julian's, Malta offering residential sales, lettings,
+      commercial property and property management for buyers, sellers, landlords and tenants across Malta.</p>
+      <p>Apartments, penthouses, villas and maisonettes for sale and to let. Rentals from EUR 375 per month.</p>
+      <p>Join our team since 1969 and grow your career with us in real estate sales across the island.</p></main>
+      </body></html>`;
+    const reader = new PublicBrandReferenceHttpReader({
+      resolveHost: publicHost,
+      transport: async () => ({ status: 200, headers: { "content-type": "text/html" }, body: html }),
+    });
+    const reference = await reader.read("https://franksalt.com.mt/");
+    expect(reference.excerpt.toLowerCase()).not.toContain("join our team");
+    expect(reference.excerpt.toLowerCase()).not.toContain("cookie");
+    expect(reference.excerpt).toContain("lettings");
+    expect(reference.extraction?.location).toContain("Malta");
+    expect(reference.extraction?.language).toBe("en-MT");
+    expect(reference.extraction?.categories?.join(" ").toLowerCase()).not.toContain("join");
+  });
+
   it("requests a stable English representation from public websites", async () => {
     let requestHeaders: Record<string, string> | undefined;
     const reader = new PublicBrandReferenceHttpReader({
