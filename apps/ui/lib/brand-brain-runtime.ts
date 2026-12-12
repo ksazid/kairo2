@@ -63,6 +63,17 @@ const FIELD_DEFS: Array<{ key: string; label: string; description: string; secti
   { key: "visual-direction", label: "Visual direction", description: "How content should look and feel", section: "content-strategy", candidates: ["content.visual-direction"] },
   { key: "goals", label: "Primary objective", description: "What content should accomplish", section: "goals", candidates: ["goals.objectives"] },
   { key: "boundaries", label: "Boundaries", description: "Topics and claims Kairo must avoid", section: "boundaries", candidates: ["boundaries.excluded-topics", "boundaries.claims-to-avoid", "boundaries.prohibited-subjects", "boundaries.owner-directive"] },
+  // Deep grounding fields: what makes generation sound like this business.
+  { key: "language", label: "Language & dialect", description: "Language posts should use, including dialect", section: "identity", candidates: ["identity.language"] },
+  { key: "signature", label: "Signature phrases", description: "Phrases customers recognise as you", section: "voice", candidates: ["voice.vocabulary"] },
+  { key: "never-say", label: "Never-say words", description: "Words and claims Kairo must never use", section: "voice", candidates: ["voice.prohibited-wording"] },
+  { key: "examples", label: "Approved examples", description: "Your best past captions, for voice only", section: "voice", candidates: ["voice.examples"] },
+  { key: "offers", label: "Offers & prices", description: "Only confirmed offers may be published", section: "identity", candidates: ["identity.offers"] },
+  { key: "geography", label: "Location & service area", description: "Where you are and who you serve locally", section: "identity", candidates: ["identity.geography"] },
+  { key: "pains", label: "Customer pains", description: "Problems and objections customers raise", section: "audience", candidates: ["audience.pains"] },
+  { key: "motivations", label: "Why customers choose you", description: "Review themes in customers' words", section: "audience", candidates: ["audience.motivations"] },
+  { key: "terminology", label: "Menu / product terminology", description: "Exact names, spelled your way", section: "content-strategy", candidates: ["content.terminology"] },
+  { key: "competitors", label: "Competitors to watch", description: "Format awareness, never copying", section: "content-strategy", candidates: ["content.competitors-watchlist"] },
 ];
 
 export function projectRuntimeFields(input?: BrandBrainRuntimeData): BrandBrainField[] {

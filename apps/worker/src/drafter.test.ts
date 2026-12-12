@@ -90,6 +90,21 @@ describe("Drafter", () => {
     });
   });
 
+  it("passes deep brand grounding lines to the drafter, unconfirmed labelled", async () => {
+    const runtime = new Runtime({ content: "Simpler", supportingClaimIds: ["claim-1"] });
+    await new DrafterOrchestrator(runtime).run({
+      ...input,
+      brandBrain: [
+        { fieldKey: "identity.language", value: "Hinglish, dish names in Hindi", state: "confirmed" },
+        { fieldKey: "identity.offers", value: "Maybe 20% off", state: "inferred" },
+      ],
+    });
+    const context = runtime.last?.task.context as { brandGrounding?: string[] };
+    expect(context.brandGrounding?.[0]).toContain("Language & dialect");
+    expect(context.brandGrounding?.[1]).toContain("unconfirmed suggestion");
+    expect(runtime.last?.task.instruction).toContain("brandGrounding");
+  });
+
   it("injects an Instagram carousel profile for an Instagram execution", async () => {
     const runtime = new Runtime({ content: "Save this checklist.", supportingClaimIds: ["claim-1"] });
     await new DrafterOrchestrator(runtime).run({

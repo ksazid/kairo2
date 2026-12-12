@@ -1131,6 +1131,44 @@ main { min-width: 0; margin-left: 218px; }
 .brand-sr-status { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .brand-overview-panel { padding-top: 14px; display: grid; grid-template-columns: minmax(510px, 1.05fr) minmax(420px, .95fr); gap: 14px; }
+/* Deep brand grounding + example posts: off-white, Ideas control standard. */
+.brand-grounding { grid-column: 1 / -1; border: 1px solid #ddd5c6; border-radius: 10px; background: #ffffff; padding: 20px 22px; min-width: 0; }
+.brand-grounding-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.brand-grounding-head span { color: #646464; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.brand-grounding-head h2 { margin: 5px 0 0; font-size: 19px; line-height: 1.25; color: #202020; }
+.brand-grounding-head p { margin: 8px 0 0; max-width: 720px; color: #646464; font-size: 12px; line-height: 1.55; }
+.brand-grounding-score { min-height: 30px; border: 1px solid #202020; border-radius: 999px; background: #202020; color: #ffffff !important; padding: 0 12px; display: inline-flex; align-items: center; font-size: 12px !important; text-transform: none !important; white-space: nowrap; }
+.brand-grounding-sources { margin: 16px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.brand-grounding-sources li { border: 1px solid #ddd5c6; border-radius: 10px; background: var(--panel-soft, #faf7f0); padding: 11px 12px; display: grid; gap: 8px; align-content: space-between; min-width: 0; }
+.brand-grounding-sources strong { display: block; color: #202020; font-size: 12px; }
+.brand-grounding-sources small { display: block; margin-top: 4px; color: #646464; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.brand-grounding-never { color: #3a3a3a !important; font-weight: 600; }
+.brand-grounding-status { justify-self: start; border: 1px solid #cfc6b4; border-radius: 999px; background: #ffffff; color: #202020; padding: 3px 9px; font-size: 11px; font-weight: 700; }
+.brand-grounding-actions { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+.brand-grounding-actions button, .brand-examples-tabs button { height: 36px; border: 1px solid #cfc6b4; border-radius: 10px; background: #ffffff; color: #202020; padding: 0 14px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.brand-grounding-actions button:first-child { border-color: #202020; background: #202020; color: #ffffff; }
+.brand-grounding-fields { margin: 16px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.brand-grounding-fields li { border: 1px solid #eee6d8; border-radius: 10px; background: #ffffff; padding: 10px 11px; display: grid; gap: 3px; min-width: 0; }
+.brand-grounding-fields li.state-confirmed { border-color: #202020; background: var(--panel-soft, #faf7f0); }
+.brand-grounding-fields strong { color: #202020; font-size: 12px; }
+.brand-grounding-fields span { color: #3a3a3a; font-size: 11px; font-weight: 700; }
+.brand-grounding-fields small { color: #646464; font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+.brand-grounding-questions { margin-top: 14px; border: 1px solid #ddd5c6; border-radius: 10px; background: var(--panel-soft, #faf7f0); padding: 12px 14px; }
+.brand-grounding-questions h3, .brand-examples h3 { margin: 0; color: #202020; font-size: 13px; }
+.brand-grounding-questions ul { margin: 8px 0 0; padding-left: 18px; color: #3a3a3a; font-size: 12px; line-height: 1.6; }
+.brand-examples { margin-top: 18px; border-top: 1px solid #eee6d8; padding-top: 16px; }
+.brand-examples header { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.brand-examples header p { margin: 6px 0 0; color: #646464; font-size: 11px; line-height: 1.5; }
+.brand-examples-tabs { display: flex; gap: 7px; flex-wrap: wrap; }
+.brand-examples-tabs button.selected { border-color: #202020; background: #202020; color: #ffffff; }
+.brand-example { margin-top: 12px; border: 1px solid #ddd5c6; border-radius: 10px; background: var(--panel-soft, #faf7f0); padding: 16px; max-width: 640px; min-width: 0; }
+.brand-example.format-reel { max-width: 420px; }
+.brand-example-kicker { color: #646464; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.brand-example-hook { display: block; margin-top: 8px; color: #202020; font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; }
+.brand-example ul { margin: 12px 0 0; padding-left: 18px; color: #3a3a3a; font-size: 12px; line-height: 1.65; }
+.brand-example-caption { margin: 14px 0 0; border-top: 1px solid #eee6d8; padding-top: 12px; color: #202020; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.brand-example-cta { margin: 8px 0 0; color: #3a3a3a; font-size: 12px; font-weight: 600; }
+.brand-example small { display: block; margin-top: 10px; color: #646464; font-size: 11px; line-height: 1.5; }
 .brand-readiness-card, .brand-review-card, .brand-daily-strip, .brand-search-plan, .brand-discovery-rail > section, .brand-field-table, .brand-source-summary, .brand-source-list, .brand-learning-guardrail, .brand-learning-list { border: 1px solid var(--line); border-radius: 10px; background: #ffffff; }
 .brand-readiness-card, .brand-review-card { min-height: 520px; padding: 23px 25px; }
 .brand-readiness-card > header, .brand-review-card > header, .brand-search-plan > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
