@@ -24,6 +24,21 @@ describe("example posts from Brand DNA", () => {
     expect(examples[0]!.usedFields).toContain("identity.offers");
   });
 
+  it("never leaks owner guardrails or placeholder brand name into examples", () => {
+    const examples = brandExamplePosts([
+      { fieldKey: "audience.primary", value: "Gift buyers in Malta", state: "confirmed" },
+      { fieldKey: "identity.offers", value: "No confirmed offers or prices in this test; do not publish offers/prices", state: "confirmed" },
+      { fieldKey: "identity.geography", value: "Malta; online store (exact outlet address not confirmed)", state: "confirmed" },
+      { fieldKey: "content.terminology", value: "blown glass", state: "confirmed" },
+    ], "Mdina Glass Test");
+    const text = JSON.stringify(examples);
+    expect(text).toContain("Mdina Glass Test");
+    expect(text).not.toContain("Your brand");
+    expect(text).not.toContain("No confirmed offers");
+    expect(text).not.toContain("do not publish");
+    expect(text).toContain("[confirm: offers & prices]");
+  });
+
   it("unconfirmed offers become visible placeholders, never invented prices", () => {
     const examples = brandExamplePosts([
       { fieldKey: "identity.offers", value: "Maybe 50% off everything", state: "inferred" },

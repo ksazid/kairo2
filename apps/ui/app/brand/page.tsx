@@ -47,7 +47,7 @@ export default async function BrandBrainPage({ searchParams }: { searchParams: S
         : readiness.action?.reload ? <Link href={`/brand?brand=${setupBrand}&setup=created`}>Try again</Link>
         : readiness.action ? <Link href={readiness.action.href}>{readiness.needsSector ? "Review one thing" : readiness.action.label}</Link> : null}
     </section> : null}
-    <BrandBrainClient key={`${data.brandId ?? "none"}:${params.section ?? "overview"}:${sectorReview}`} brandId={data.brandId} activation={data.activation} openSector={openSector} sectorReview={sectorReview} sourceRecovery={sourceRecovery} onboardingSources={setupResult && params.section === "sources"} recoveringSource={Boolean(incomplete && params.section === "sources")} initialTab={params.section === "dna" ? "dna" : params.section === "sources" ? "sources" : "overview"}/>
+    <BrandBrainClient brandName={data.brandName} key={`${data.brandId ?? "none"}:${params.section ?? "overview"}:${sectorReview}`} brandId={data.brandId} activation={data.activation} openSector={openSector} sectorReview={sectorReview} sourceRecovery={sourceRecovery} onboardingSources={setupResult && params.section === "sources"} recoveringSource={Boolean(incomplete && params.section === "sources")} initialTab={params.section === "dna" ? "dna" : params.section === "sources" ? "sources" : "overview"}/>
   </KairoShell>;
 }
 

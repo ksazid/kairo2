@@ -2051,8 +2051,12 @@ button, a { text-wrap: balance; }
   .campaign-table-row > * { min-width: 0; }
   .brand-field-table, .brand-source-list, .brand-learning-list { overflow-x: visible; }
   .brand-field-head { display: none; }
-  .brand-field-row { min-width: 0; }
-  .brand-source-list article, .brand-learning-list article { min-width: 0; }
+  .brand-field-row { min-width: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 14px 16px; }
+  .brand-field-row > * { min-width: 0; overflow-wrap: anywhere; }
+  .brand-field-evidence { grid-column: 1 / -1; flex-wrap: wrap; }
+  .brand-field-actions { flex-wrap: wrap; justify-content: flex-end; }
+  .brand-source-list article, .brand-learning-list article { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+  .brand-source-list article > *, .brand-learning-list article > * { min-width: 0; overflow-wrap: anywhere; }
   .insights-top-content { overflow-x: visible; }
   .insights-top-content > header, .insights-top-head, .insights-top-row { min-width: 0; }
   .insights-top-head, .insights-top-row { grid-template-columns: minmax(0, 1.5fr) 64px 70px 74px 76px; }

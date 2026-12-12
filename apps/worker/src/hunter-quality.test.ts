@@ -83,7 +83,7 @@ function context(items: DiscoveryEvidence[], extras: Partial<Parameters<typeof r
 
 describe("Hunter deterministic candidate quality", () => {
   it("uses a versioned deterministic quality boundary", () => {
-    expect(HUNTER_QUALITY_VERSION).toBe("hunter-quality-v3");
+    expect(HUNTER_QUALITY_VERSION).toBe("hunter-quality-v4");
   });
 
   it("ignores model ordering and ranks stronger evidence-adjusted candidates first", () => {
@@ -113,6 +113,23 @@ describe("Hunter deterministic candidate quality", () => {
     });
 
     expect(rankAndFilterHunterCandidates([inflated], context([unrelated]))).toEqual([]);
+  });
+
+  it("rejects tangential local events rescued only by model rationale (Mdina Glass)", () => {
+    const expo = evidence("expo", "Weddings and Events Expo Malta announces exhibitors", "A Malta wedding expo lists venues, planners and early-bird tickets for couples.");
+    const glassProfile = { ...profile, sector: "Handmade craft", topics: ["handmade glassblowing craft in Malta", "choosing handmade glass gifts"], audiences: ["gift buyers"], goals: ["build awareness"] };
+    const proposed = candidate(expo, "Wedding glass gifts at the Malta expo", "Show handmade glassblowing gifts for gift buyers", {
+      topic: "handmade glass gifts", targetAudience: "gift buyers",
+      rationale: "Handmade glassblowing craft in Malta fits choosing handmade glass gifts for gift buyers.",
+      scores: { relevance: 0.95, evidence: 0.9, novelty: 0.9, timeliness: 0.9, brandAuthority: 0.9, audienceFit: 0.95 },
+    });
+    expect(rankAndFilterHunterCandidates([proposed], context([expo], { intelligenceProfile: glassProfile }))).toEqual([]);
+    const direct = evidence("glass", "Handmade glassblowing in Malta: choosing glass gifts", "Makers explain handmade glassblowing craft and choosing glass gifts in Malta.");
+    const kept = candidate(direct, "Choosing handmade glass gifts", "Explain glassblowing craft for gift buyers", {
+      topic: "handmade glass gifts", targetAudience: "gift buyers",
+      rationale: "Handmade glassblowing craft in Malta for gift buyers.", scores: strongScores,
+    });
+    expect(rankAndFilterHunterCandidates([kept], context([direct], { intelligenceProfile: glassProfile }))).toHaveLength(1);
   });
 
   it("rejects mountain-bike parts proposed as Duke 390 motorcycle gear", () => {

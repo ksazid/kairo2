@@ -42,8 +42,13 @@ export function evaluateBrandDnaReadiness(fields: readonly BrandBrainFieldDto[],
 
   const total = options.geographyRequired ? 8 : 7;
   const score = Math.round(((total - gaps.length) / total) * 100);
-  const relevant = [...usable.values()].filter((field) => FIELD_KEYS[gapForField(field.fieldKey)] !== undefined);
-  const evidenceCoverage = relevant.length ? Math.round((relevant.filter((field) => field.sourceIds.length > 0).length / relevant.length) * 100) : 0;
+  // Only readiness fields count. Previously every field mapped to a gap
+  // (unknown keys defaulted to "business"), so confirming many manual
+  // fields collapsed coverage from 100% to ~10%. Owner-confirmed fields
+  // are evidence too: confirming must never punish the score.
+  const readinessKeys = new Set<string>(Object.values(FIELD_KEYS).flat());
+  const relevant = [...usable.values()].filter((field) => readinessKeys.has(field.fieldKey));
+  const evidenceCoverage = relevant.length ? Math.round((relevant.filter((field) => field.sourceIds.length > 0 || field.state === "confirmed").length / relevant.length) * 100) : 0;
   const confidence = relevant.length ? Math.round((relevant.filter((field) => field.state === "confirmed").length / relevant.length) * 100) : 0;
   const brandIntelligenceScore = Math.round(score * 0.6 + evidenceCoverage * 0.25 + confidence * 0.15);
   const nextAction = nextReadinessAction(gaps, usable);

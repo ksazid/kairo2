@@ -44,6 +44,21 @@ describe("Brand DNA readiness", () => {
     expect(result).toMatchObject({ status: "ready", score: 100, gaps: [] });
   });
 
+  it("confirming manual fields never collapses evidence coverage", () => {
+    const manual = (key: string, value: string) => ({ ...field(key, value, "confirmed"), sourceIds: [] });
+    const result = evaluateBrandDnaReadiness([
+      field("identity.description", "Handmade glassware from Malta"),
+      manual("identity.products-services", "Blown glass vases and sets"),
+      manual("audience.primary", "Gift buyers in Malta"),
+      manual("positioning.value-proposition", "Handmade pieces people keep"),
+      manual("content.core-topics", "Glassblowing, gifting, care"),
+      manual("boundaries.excluded-topics", "Unverified prices"),
+      manual("voice.vocabulary", "Handmade glassware from Malta"),
+      manual("audience.pains", "Choosing a distinctive gift"),
+    ]);
+    expect(result.evidenceCoverage).toBe(100);
+  });
+
   it("asks for geography only for location-dependent brands", () => {
     const base = [field("identity.sector-pack-id", "ai-technology"), field("identity.description", "A software company"), field("identity.products-services", "Developer tools"), field("audience.primary", "Developers"), field("positioning.value-proposition", "Faster builds"), field("content.core-topics", "Software engineering"), field("boundaries.excluded-topics", "None")];
     expect(evaluateBrandDnaReadiness(base).status).toBe("ready");

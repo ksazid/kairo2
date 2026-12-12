@@ -9,7 +9,7 @@ import {
 import type { BrandIntelligenceProfile } from "@kairo/domain/source-policy";
 import { selectSectorIntelligencePack } from "@kairo/domain/sector-packs";
 
-export const HUNTER_QUALITY_VERSION = "hunter-quality-v3" as const;
+export const HUNTER_QUALITY_VERSION = "hunter-quality-v4" as const;
 export const HUNTER_SCORE_CALIBRATION_VERSION = "hunter-score-calibration-v1" as const;
 
 export type HunterScoreDimension = keyof OpportunityEvaluationInput;
@@ -109,7 +109,7 @@ export function rankAndFilterHunterCandidates<TCandidate extends HunterQualityCa
     const scores = adjustScores(candidate.scores, signals, previousSimilarity, Boolean(context.intelligenceProfile));
     const evaluation = evaluateOpportunity(scores);
     if (context.qualityDiagnostics) context.qualityDiagnostics.scoredCount++;
-    if (!passesHunterQualityFloor(evaluation, signals.brandFit, Boolean(context.intelligenceProfile))) {
+    if (!passesHunterQualityFloor(evaluation, signals.brandFit, Boolean(context.intelligenceProfile), signals.sourceFit)) {
       count("below-quality-floor"); continue;
     }
 
@@ -283,6 +283,8 @@ function roundMetric(value: number): number {
 
 interface DeterministicSignals {
   brandFit: number;
+  /** Fit of the evidence itself, before model rationale can inject Brand terms. */
+  sourceFit: number;
   audienceFit: number;
   graphFit: number;
   evidenceQuality: number;
@@ -306,6 +308,15 @@ function deterministicSignals<TCandidate extends HunterQualityCandidate>(
     profile.subsector,
   ].filter((value): value is string => Boolean(value)) : [];
   const brandFit = profile ? bestTermFit(text, brandTargets) : candidate.scores.relevance;
+  const document = context.documentsByUrl.get(source.sourceUrl);
+  const sourceText = `${source.title} ${source.summary ?? ""} ${document?.title ?? ""} ${(document?.body ?? document?.description ?? "").slice(0, 2000)}`;
+  // Geography alone (e.g. "Malta") is not relevance: strip location tokens
+  // from targets so a local-but-tangential event cannot pass on place only.
+  const geoTokens = new Set((profile?.geographies ?? []).flatMap((value) => meaningfulTokens(value)));
+  const topicalTargets = brandTargets
+    .map((target) => meaningfulTokens(target).filter((token) => !geoTokens.has(token)).join(" "))
+    .filter((target) => target.length >= 3);
+  const sourceFit = profile ? bestTermFit(sourceText, topicalTargets.length ? topicalTargets : brandTargets) : candidate.scores.relevance;
   const audienceText = `${candidate.targetAudience ?? ""} ${text}`;
   const audienceFit = profile
     ? Math.max(bestTermFit(audienceText, profile.audiences), brandFit * 0.5)
@@ -313,6 +324,7 @@ function deterministicSignals<TCandidate extends HunterQualityCandidate>(
 
   return {
     brandFit,
+    sourceFit,
     audienceFit,
     graphFit: graphFitScore(text, context.intelligenceGraph),
     evidenceQuality: evidenceQualityScore(source, context.documentsByUrl.get(source.sourceUrl)),
@@ -328,7 +340,10 @@ function adjustScores(
   hasProfile: boolean,
 ): OpportunityEvaluationInput {
   const relevance = hasProfile
-    ? model.relevance * 0.62 + signals.brandFit * 0.23 + signals.graphFit * 0.15
+    ? Math.min(
+        model.relevance * 0.50 + signals.brandFit * 0.20 + signals.sourceFit * 0.20 + signals.graphFit * 0.10,
+        0.45 + 0.55 * signals.sourceFit,
+      )
     : model.relevance;
   const evidence = model.evidence * 0.65 + signals.evidenceQuality * 0.20 + signals.sourceAuthority * 0.15;
   const audienceFit = hasProfile
@@ -354,12 +369,17 @@ function passesHunterQualityFloor(
   evaluation: ReturnType<typeof evaluateOpportunity>,
   brandFit: number,
   hasProfile: boolean,
+  sourceFit = 1,
 ): boolean {
   if (!evaluation.qualifies) return false;
   if (evaluation.overall < 0.70) return false;
   if (evaluation.relevance < 0.62 || evaluation.evidence < 0.52) return false;
   if (evaluation.audienceFit < 0.58 || evaluation.novelty < 0.45 || evaluation.brandAuthority < 0.50) return false;
   if (hasProfile && brandFit < 0.20) return false;
+  // Tangential guard: the evidence itself must mention the Brand's topical
+  // world. Model rationale mentioning the Brand cannot rescue a source
+  // that is only local/adjacent (Mdina Glass wedding-expo failure).
+  if (hasProfile && sourceFit < 0.25) return false;
   return true;
 }
 
