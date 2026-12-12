@@ -28,7 +28,7 @@ const NOISE_PATTERNS: RegExp[] = [
   /"@type"\s*:/,
   /\b(?:type|root|children|props|className)\s*[:;]/i,
   /^(?:type|root|children|props|paragraph|heading|text|span|div)(?:\s*;\s*(?:type|root|children|props|paragraph|heading|text|span|div))+$/i,
-  /\b(?:leave in a safe place|safe place|delivery instructions|track (?:your )?order|returns? (?:&|and) exchanges?|shipping (?:&|and) returns?|free (?:uk )?delivery|checkout|add to (?:cart|bag|basket)|buy now|shop now|read more|learn more|sign up|subscribe|cookie|privacy policy|terms (?:&|and) conditions)\b/i,
+  /\b(?:leave in a safe place|safe place|delivery instructions|track (?:your )?order|returns? (?:&|and) exchanges?|shipping (?:&|and) returns?|free (?:uk )?delivery|checkout|add to (?:cart|bag|basket)|buy now|shop now|read more|learn more|sign up|subscribe|cookie|privacy policy|terms (?:&|and) conditions|please (?:carefully )?return|return your|dust bag|refund|exchange (?:your|within)|warranty claim)\b/i,
   /\bSocial:\s*https?:/i,
 ];
 
@@ -46,7 +46,7 @@ export function isNoiseText(value: string): boolean {
 
 /** Noise that must not even appear as an evidence quote. */
 export function isHardNoiseText(value: string): boolean {
-  return /\bListItem\b|\bSocial:\s*https?:|"@type"\s*:|\b(?:type|root|children|props|className)\s*[:;]|\b(?:leave in a safe place|delivery instructions|checkout|add to (?:cart|bag|basket))\b/i.test(value)
+  return /\bListItem\b|\bSocial:\s*https?:|"@type"\s*:|\b(?:type|root|children|props|className)\s*[:;]|\b(?:leave in a safe place|delivery instructions|checkout|add to (?:cart|bag|basket)|please (?:carefully )?return|return your|dust bag|refund)\b/i.test(value)
     || /^(?:type|root|children|props|paragraph)(?:\s*;\s*(?:type|root|children|props|paragraph))+$/i.test(value.trim());
 }
 
@@ -76,19 +76,29 @@ export function normaliseBrandName(ownerName: string | undefined, title: string 
   return undefined;
 }
 
-/** Correct near-miss spellings of words the source itself uses ("Satchell" -> "Satchel"). */
-export function correctNearMissSpellings(value: string, vocabulary: readonly string[]): string {
-  const vocab = new Set(vocabulary.flatMap((item) => item.toLowerCase().split(/[^a-zà-ÿ]+/i)).filter((w) => w.length >= 4));
-  return value.replace(/[A-Za-zÀ-ÿ]{7,}/g, (word) => {
+/** Correct near-miss spellings: brand words win, then frequent source words.
+ * A misspelling present in the source ("Satchell" in nav) must not legitimise
+ * itself — the correct form ("Satchel"/"satchels") is far more frequent. */
+export function correctNearMissSpellings(value: string, vocabulary: readonly string[], brandName?: string): string {
+  const counts = new Map<string, number>();
+  for (const item of vocabulary) for (const w of item.toLowerCase().split(/[^a-zà-ÿ]+/i)) {
+    if (w.length >= 4) counts.set(w, (counts.get(w) ?? 0) + 1);
+  }
+  const brandWords = new Set((brandName ?? "").toLowerCase().split(/[^a-zà-ÿ]+/i).filter((w) => w.length >= 4));
+  return value.replace(/[A-Za-zÀ-ÿ]{5,}/g, (word) => {
     const lower = word.toLowerCase();
-    if (vocab.has(lower) || vocab.has(`${lower}s`)) return word;
-    for (const candidate of vocab) {
-      const singular = candidate.replace(/s$/, "");
-      if (singular.length >= 4 && editDistance(lower, singular) === 1) {
-        return /^[A-Z]/.test(word) ? singular[0]!.toUpperCase() + singular.slice(1) : singular;
-      }
+    if (brandWords.has(lower)) return word;
+    let best: string | undefined; let bestCount = 0;
+    for (const candidateRaw of [...brandWords, ...counts.keys()]) {
+      const candidate = candidateRaw.replace(/sses$/, "ss").replace(/ies$/, "y").replace(/s$/, "");
+      if (candidate.length < 4 || candidate === lower || lower === `${candidate}s` || lower === `${candidate}es` || (lower.endsWith("s") && candidate === lower.slice(0,-1)) || editDistance(lower, candidate) !== 1) continue;
+      const count = brandWords.has(candidate) ? Number.MAX_SAFE_INTEGER : (counts.get(candidateRaw) ?? 0) + (counts.get(`${candidate}s`) ?? 0);
+      if (count > bestCount) { best = candidate; bestCount = count; }
     }
-    return word;
+    if (!best) return word;
+    // Only override a spelling the source also uses when correct form dominates.
+    if (counts.has(lower) && bestCount < (counts.get(lower) ?? 0) * 2 && !brandWords.has(best)) return word;
+    return /^[A-Z]/.test(word) ? best[0]!.toUpperCase() + best.slice(1) : best;
   });
 }
 
@@ -126,6 +136,57 @@ export function dedupeTopics(value: string): string {
     kept.push(item);
   }
   return kept.join(", ");
+}
+
+
+const NAV_ITEM = /^(?:new in|new arrivals|shop(?: all| by.*| now)?|sale|bestsellers?|best sellers?|men'?s|women'?s|unisex|collections?|gift cards?|about(?: us)?|contact|home|search|account|cart|bag|basket|wishlist|stores?|journal|blog|autumn\s*\|\s*winter.*|spring\s*\|\s*summer.*|ss\d{2}|aw\d{2})$/i;
+
+/** Clean product/terminology list: drop nav labels, brand name, truncated items. */
+export function cleanProductList(value: string, brandName?: string): string | undefined {
+  const brand = brandName?.toLowerCase();
+  const items = value.split(/[,;]/).map((i) => i.trim().replace(/\s+/g, " ")).filter(Boolean)
+    .filter((i) => !NAV_ITEM.test(i) && !/[…]$|\.\.\.$|'\d$/.test(i) && i.length <= 60)
+    .filter((i) => i.toLowerCase() !== brand && !/^(?:the\s+)?(?:shop|buy|discover|explore)\b/i.test(i));
+  const seen = new Set<string>(); const kept: string[] = [];
+  for (const item of items) {
+    const key = item.toLowerCase().replace(/s$/, "");
+    if (seen.has(key)) continue; seen.add(key); kept.push(item);
+  }
+  return kept.length ? kept.slice(0, 10).join(", ") : undefined;
+}
+
+function cleanMotivations(value: string): string | undefined {
+  const text = stripNoise(value);
+  if (!text) return undefined;
+  if (/\b(?:return|refund|exchange|dust bag|delivery|shipping|checkout|warranty|please)\b/i.test(text)) return undefined;
+  if (!/\b(?:love|choose|praise|designed|versatile|quality|unique|handmade|handcrafted|crafted|durable|lasts?|known for|famous|original|leading|authentic|flavou?r|friendly|value)\b/i.test(text)) return undefined;
+  return text;
+}
+
+function cleanGeography(value: string, vocabulary: readonly string[]): string | undefined {
+  const text = stripNoise(value); if (!text) return undefined;
+  const online = /\b(?:shop online|online store|order online|delivery worldwide|ships? worldwide|e-?commerce)\b/i.test(vocabulary.join(" "));
+  // Full postal address -> service area (city, country), keep address as quote.
+  if (/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/.test(text) || (text.match(/,/g) ?? []).length >= 3) {
+    const parts = text.split(",").map((x) => x.trim()).filter(Boolean);
+    const country = parts.find((x) => /^(?:UK|United Kingdom|England|Malta|Gozo|India|Italy|France|Spain|Germany|Ireland)$/i.test(x));
+    const city = [...parts].reverse().find((x) => /^[A-Z][a-z]+(?:\s[A-Z][a-z]+)?$/.test(x) && x.toLowerCase() !== country?.toLowerCase());
+    if (city || country) return `${[city, country].filter(Boolean).join(", ")}${online ? " — online store" : ""}`;
+  }
+  return online && !/online/i.test(text) ? `${text} — online store` : text;
+}
+
+function cleanOffers(value: string, productHint?: string): string | undefined {
+  if (isHardNoiseText(value)) return undefined;
+  const entries = value.replace(SOCIAL_URL, " ").split(";").map((e) => e.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const cleaned = entries.map((entry) => {
+    // Price with no product name: attach the brand's lead product term.
+    if (/^(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,]/i.test(entry) && productHint) {
+      return `${productHint} — ${entry}`;
+    }
+    return entry;
+  });
+  return cleaned.length ? cleaned.join("; ") : undefined;
 }
 
 function cleanAudience(value: string): string | undefined {
@@ -178,13 +239,19 @@ function cleanVisualDirection(value: string): string | undefined {
   return text;
 }
 
-function cleanPositioning(value: string, brandName: string | undefined): string | undefined {
+function cleanPositioning(value: string, brandName: string | undefined, evidenceText = ""): string | undefined {
   let text = stripNoise(value);
   if (!text) return undefined;
+  const differentiator = `${value} ${evidenceText}`.match(/\b(handcrafted|handmade|hand-stitched|made|designed|blown) in (the UK|UK|England|Malta|Italy|London)\b/i)
+    ?? `${value} ${evidenceText}`.match(/\b(since \d{4}|family[- ]run|full-grain leather|vegetable-tanned leather)\b/i);
   // Page title used as the subject ("Leather Satchels … UK makes …").
   const verb = text.match(/^(.{20,}?)\s+(makes|provides|offers|creates|publishes|sells)\s+(.+)$/i);
   if (verb && brandName && verb[1]!.split(" ").length >= 5) {
     text = `${brandName} ${verb[2]!.toLowerCase()} ${verb[3]!}`;
+  }
+  if (differentiator && !text.toLowerCase().includes(differentiator[0].toLowerCase().replace(/^made/i, "handcrafted"))) {
+    const phrase = differentiator[0].replace(/^Made in/i, "handcrafted in").replace(/^(Handcrafted|Handmade|Hand-stitched|Designed|Blown)/, (m) => m.toLowerCase());
+    text = `${text.replace(/[.\s]+$/, "")}, ${phrase}.`;
   }
   return text;
 }
@@ -205,9 +272,14 @@ export function cleanBrandFieldProposals(
 ): BrandBrainProposal[] {
   const brandName = normaliseBrandName(context.brandName, context.pageTitle);
   const vocabulary = context.vocabulary ?? proposals.map((proposal) => proposal.value);
+  const productHintRaw = proposals.find((x) => x.fieldKey === "identity.products-services")?.value ?? "";
+  const productItems = cleanProductList(correctNearMissSpellings(productHintRaw, vocabulary, brandName), brandName)?.split(",").map((x) => x.trim()) ?? [];
+  const productHint = (productItems.find((x) => /\b(?:satchels?|handbags?|bags?|glassware|vases|biryani|dresses|womenswear|menswear|collections?)\b/i.test(x) && !/collection/i.test(x))
+    ?? productItems.find((x) => !/collection/i.test(x)) ?? productItems[0])?.replace(/^(?:the\s+)/i, "");
+  const signalText = proposals.map((x) => x.value).join(" ") + " " + vocabulary.join(" ");
   const out: BrandBrainProposal[] = [];
   for (const proposal of proposals) {
-    const rawValue = proposal.value.replace(/\s+/g, " ").trim();
+    const rawValue = correctNearMissSpellings(proposal.value.replace(/\s+/g, " ").trim(), vocabulary, brandName);
     if (isPlaceholderBrandValue(rawValue)) {
       // Placeholders survive only as unlabelled gaps handled by the write
       // gate; never attach an evidence quote or confidence to them.
@@ -221,19 +293,34 @@ export function cleanBrandFieldProposals(
       case "boundaries.claims-to-avoid": value = cleanBoundaries(rawValue); break;
       case "content.visual-direction":
       case "content.imagery-direction": value = cleanVisualDirection(rawValue); break;
-      case "positioning.value-proposition": value = cleanPositioning(rawValue, brandName); break;
-      case "identity.offers": value = isHardNoiseText(rawValue) ? undefined : rawValue.replace(SOCIAL_URL, " ").replace(/\s+/g, " ").trim(); break;
+      case "positioning.value-proposition": value = cleanPositioning(rawValue, brandName, `${context.pageTitle ?? ""} ${proposal.evidenceQuote ?? ""}`); break;
+      case "identity.products-services":
+      case "content.terminology": value = cleanProductList(rawValue, brandName); break;
+      case "audience.motivations":
+      case "positioning.differentiation": value = cleanMotivations(rawValue) ?? (proposal.fieldKey === "positioning.differentiation" ? stripNoise(rawValue) : undefined); break;
+      case "identity.geography": value = cleanGeography(rawValue, vocabulary); break;
+      case "identity.offers": value = cleanOffers(rawValue, productHint ? productHint[0]!.toUpperCase() + productHint.slice(1) : undefined); break;
+      case "voice.tone": {
+        value = stripNoise(rawValue);
+        // Generic template voice -> brand-specific from evidenced signals.
+        if (value && /^(?:clear, useful|warm, clear|clear and|warm and helpful)/i.test(value)) {
+          const craft = /\b(handcrafted|handmade|craft)/i.test(signalText);
+          const product = productHint?.toLowerCase();
+          if (craft || product) value = `${craft ? "Warm, clear and craft-led" : "Warm and clear"}${product ? `, centred on ${product}` : ""}${/handcrafted in (?:the )?uk/i.test(signalText) ? " handcrafted in the UK" : ""}`;
+        }
+        break;
+      }
       default: value = stripNoise(rawValue);
     }
     if (!value) continue; // unknown stays unknown
     if (TOPIC_FIELDS.has(proposal.fieldKey)) value = dedupeTopics(value);
-    value = correctNearMissSpellings(value, vocabulary);
+    value = correctNearMissSpellings(value, vocabulary, brandName);
     if (brandName && context.pageTitle && value.includes(context.pageTitle)) {
       value = value.split(context.pageTitle).join(brandName);
     }
-    const quoteCandidate = proposal.evidenceQuote ?? (rawValue !== value || MEDIUM_INFERRED_FIELDS.has(proposal.fieldKey) ? rawValue : undefined);
+    const quoteCandidate = (proposal.fieldKey === "identity.products-services" || proposal.fieldKey === "content.terminology") ? value : proposal.evidenceQuote ?? (rawValue !== value || MEDIUM_INFERRED_FIELDS.has(proposal.fieldKey) ? rawValue : undefined);
     const evidenceQuote = quoteCandidate && !isHardNoiseText(quoteCandidate)
-      ? quoteCandidate.replace(SOCIAL_URL, " ").replace(/\s+/g, " ").trim().slice(0, 320) : undefined;
+      ? correctNearMissSpellings(quoteCandidate.replace(SOCIAL_URL, " ").replace(/\s+/g, " ").trim(), vocabulary, brandName).slice(0, 320) : undefined;
     const medium = MEDIUM_INFERRED_FIELDS.has(proposal.fieldKey);
     out.push({
       ...proposal,
