@@ -35,7 +35,7 @@ export function weeklyLoopSummary(items: Array<{ state: WeeklyLoopItemState }>):
     total, ready, preparing, attention, nextAction,
     stages: [
       { id: "brief", label: "1 · Brief", detail: total ? `${total} source-backed draft${total === 1 ? "" : "s"} planned` : "No drafts yet", state: total ? "done" : "current" },
-      { id: "approve", label: "2 · Approve", detail: `${ready} of ${total} ready to review`, state: attention ? "attention" : ready === total && total ? "current" : total ? "current" : "waiting" },
+      { id: "approve", label: "2 · Approve", detail: `${ready}/${total} drafts ready`, state: attention ? "attention" : ready === total && total ? "current" : total ? "current" : "waiting" },
       { id: "publish", label: "3 · Publish", detail: "Nothing scheduled or published from this page", state: "waiting" },
       { id: "report", label: "4 · Report", detail: "Reach, saves and enquiries after publishing", state: "waiting" },
     ],
