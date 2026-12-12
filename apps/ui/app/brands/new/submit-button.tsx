@@ -2,6 +2,7 @@
 
 import { useFormStatus } from "react-dom";
 import { BrandLearningLoader } from "../../../components/brand-learning-loader";
+import { ProcessingSpark } from "../../../components/kairo-spark";
 
 export function SubmitButton() {
   const { pending } = useFormStatus();
@@ -9,9 +10,9 @@ export function SubmitButton() {
   return (
     <>
       <button type="submit" disabled={pending} aria-busy={pending}>
-        {pending ? "Adding your brand…" : "Add brand"}
+        {pending ? <><ProcessingSpark/>Adding your brand…</> : "Add brand"}
       </button>
-      <BrandLearningLoader active={pending} />
+      <BrandLearningLoader active={pending} fullPage />
     </>
   );
 }

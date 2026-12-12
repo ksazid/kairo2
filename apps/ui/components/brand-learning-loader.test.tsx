@@ -33,3 +33,21 @@ describe("brand learning loader steps", () => {
     expect(renderToStaticMarkup(createElement(BrandLearningLoader, { active: false }))).toBe("");
   });
 });
+
+describe("content-intelligence spark loader", () => {
+  it("full page shows spark, assembling words, format cards and C chips", async () => {
+    const { BrandLearningLoader: Loader } = await import("./brand-learning-loader");
+    const html = renderToStaticMarkup(createElement(Loader, { active: true, fullPage: true }));
+    expect(html).toContain("kairo-processing-page");
+    expect(html).toContain("kairo-spark");
+    for (const word of ["Audience", "Offer", "Voice", "Post", "Carousel", "Reel", "Building your brand profile"]) {
+      expect(html).toContain(word);
+    }
+  });
+  it("processing spark is a small aria-hidden animated mark", async () => {
+    const { ProcessingSpark } = await import("./kairo-spark");
+    const html = renderToStaticMarkup(createElement(ProcessingSpark));
+    expect(html).toContain("kairo-spark-button");
+    expect(html).toContain('aria-hidden="true"');
+  });
+});

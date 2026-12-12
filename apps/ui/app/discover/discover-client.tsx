@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { DiscoveryReadinessNotice } from "../../components/discovery-readiness-notice";
+import { ProcessingSpark } from "../../components/kairo-spark";
 import { GapChecklist, GuidedFlowStrip, type BrandContextSummary } from "../../components/guided-flow";
 import type { DiscoveryReadiness } from "../../lib/discovery-readiness";
 import Link from "next/link";
@@ -201,7 +202,7 @@ export function DiscoverClient({
     <GuidedFlowStrip current={2} brandId={brandId}/>
     <header className="discover-page-header">
       <div><h1>Ideas</h1><p>Find your next post idea</p></div>
-      <div className="discover-header-actions"><ListingViewToggle value={view} onChange={chooseView}/><button type="button" onClick={() => void refreshDiscovery()} disabled={!brandId || !readiness.canRun || pending === "refresh"} title={!readiness.canRun ? readiness.detail : undefined}><RefreshCw aria-hidden="true"/>{pending === "refresh" ? "Refreshing…" : "Find new ideas"}</button></div>
+      <div className="discover-header-actions"><ListingViewToggle value={view} onChange={chooseView}/><button type="button" onClick={() => void refreshDiscovery()} disabled={!brandId || !readiness.canRun || pending === "refresh"} aria-busy={pending === "refresh"} title={!readiness.canRun ? readiness.detail : undefined}>{pending === "refresh" ? <ProcessingSpark/> : <RefreshCw aria-hidden="true"/>}{pending === "refresh" ? "Finding ideas…" : "Find new ideas"}</button></div>
     </header>
 
     <section className="discover-using" aria-label="Brand context in use">
@@ -246,7 +247,7 @@ export function DiscoverClient({
       {run.status === "succeeded" && run.opportunityCount === 0 && brandId ? <Link href={`/brand?brand=${encodeURIComponent(brandId)}`}>Review brand sources and search topics</Link> : null}
     </div> : null}
 
-    {visible.length ? view === "table" ? <DiscoverTable cards={pageWindow.items} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : <DiscoverGrid cards={pageWindow.items} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : cards.length === 0 ? <section className="discover-empty" aria-live="polite"><RefreshCw aria-hidden="true"/><h2>{emptyState.title}</h2><p>{emptyState.message}</p>{brandId ? <button type="button" onClick={() => void refreshDiscovery()} disabled={!readiness.canRun || pending === "refresh"}>{pending === "refresh" ? "Refreshing…" : "Find new ideas"}</button> : null}</section> : <section className="discover-empty" aria-live="polite"><Search aria-hidden="true"/><h2>No ideas match these filters</h2><p>Clear a filter or try a broader search. Kairo will not fill this page with weak matches.</p><button type="button" onClick={resetDiscovery}>Clear filters</button></section>}
+    {visible.length ? view === "table" ? <DiscoverTable cards={pageWindow.items} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : <DiscoverGrid cards={pageWindow.items} brandId={brandId} pending={pending} onAct={act} sample={dataState.usesSampleData}/> : cards.length === 0 ? <section className="discover-empty" aria-live="polite"><RefreshCw aria-hidden="true"/><h2>{emptyState.title}</h2><p>{emptyState.message}</p>{brandId ? <button type="button" onClick={() => void refreshDiscovery()} disabled={!readiness.canRun || pending === "refresh"} aria-busy={pending === "refresh"}>{pending === "refresh" ? <><ProcessingSpark/>Finding ideas…</> : "Find new ideas"}</button> : null}</section> : <section className="discover-empty" aria-live="polite"><Search aria-hidden="true"/><h2>No ideas match these filters</h2><p>Clear a filter or try a broader search. Kairo will not fill this page with weak matches.</p><button type="button" onClick={resetDiscovery}>Clear filters</button></section>}
     <Pagination window={pageWindow} label="Idea pages" noun="ideas" onPage={(page) => updateList({ page: String(page) })}/>
   </>;
 }

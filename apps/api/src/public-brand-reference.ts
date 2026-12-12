@@ -5,6 +5,7 @@ import { isIP } from "node:net";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import type { PublicBrandReference, PublicBrandReferenceReader } from "@kairo/domain/brand-brain-bootstrap";
 import { extractHtmlPage } from "./oss-extraction";
+import { validateOffers } from "./oss-clean-fields";
 
 export type PublicBrandReferenceFailureKind =
   | "unsafe-target"
@@ -426,7 +427,7 @@ function buildExtraction(page: OssPage, pageUrl: URL, retrievedAt: string): Publ
     ...(location ? { location } : {}),
     ...(page.categories.length ? { categories: page.categories } : {}),
     ...(products.length ? { products } : {}),
-    ...(offers.length ? { offers } : {}),
+    ...(validateOffers(offers).length ? { offers: validateOffers(offers) } : {}),
   };
   return Object.keys(extraction).length ? extraction : undefined;
 }

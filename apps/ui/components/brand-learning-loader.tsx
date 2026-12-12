@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
+import { KairoSpark } from "./kairo-spark";
 
 /**
  * Waiting state for the two moments Kairo reads a public link to learn a
@@ -20,7 +21,7 @@ export function brandLearningStepIndex(elapsedMs: number): number {
   return Math.min(Math.floor(elapsedMs / BRAND_LEARNING_STEP_MS), BRAND_LEARNING_STEPS.length - 1);
 }
 
-export function BrandLearningLoader({ active, label = "Learning your brand" }: { active: boolean; label?: string }) {
+export function BrandLearningLoader({ active, label = "Learning your brand", fullPage = false }: { active: boolean; label?: string; fullPage?: boolean }) {
   const [step, setStep] = useState(0);
 
   useEffect(() => {
@@ -41,6 +42,41 @@ export function BrandLearningLoader({ active, label = "Learning your brand" }: {
   if (!active) return null;
 
   const current = BRAND_LEARNING_STEPS[step] ?? BRAND_LEARNING_STEPS[0];
+
+  if (fullPage) {
+    return (
+      <div className="kairo-processing-page" role="status" aria-live="polite" aria-label={label}>
+        <div className="kairo-processing-inner">
+          <div className="kairo-intelligence-stage" aria-hidden="true">
+            <KairoSpark size={96} className="kairo-intelligence-spark" />
+            <span className="kairo-intelligence-word is-audience">Audience</span>
+            <span className="kairo-intelligence-word is-offer">Offer</span>
+            <span className="kairo-intelligence-word is-voice">Voice</span>
+            <span className="kairo-intelligence-card is-post"><i /><b>Post</b></span>
+            <span className="kairo-intelligence-card is-carousel"><i /><b>Carousel</b><em>•••</em></span>
+            <span className="kairo-intelligence-card is-reel"><i>▶</i><b>Reel</b></span>
+          </div>
+          <h2>Building your brand profile</h2>
+          <p>Reading your public website and preparing your first brand profile…</p>
+          <div className="kairo-processing-chips" aria-hidden="true">
+            <span><b>✓</b> Sector</span><span><b>✓</b> Menu &amp; prices</span><span>Voice…</span>
+          </div>
+          <ol className="brand-learning-steps kairo-processing-steps">
+            {BRAND_LEARNING_STEPS.map((name, index) => {
+              const state = index < step ? "done" : index === step ? "active" : "todo";
+              return (
+                <li key={name} data-state={state} aria-current={state === "active" ? "step" : undefined}>
+                  <span className="brand-learning-step-marker" aria-hidden="true">{state === "done" ? <Check /> : <i />}</span>
+                  <span>{name}</span>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="brand-learning-loader-note">Step {step + 1} of {BRAND_LEARNING_STEPS.length} · {current} — keep this tab open.</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="brand-learning-loader">
