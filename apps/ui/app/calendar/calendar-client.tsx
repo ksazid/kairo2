@@ -44,6 +44,7 @@ import type { PublishCommandView } from "../../lib/api";
 import { contentPreviewHref, contentStatusLabels } from "../../lib/content";
 import { isImmediateCommand, publishingState } from "../../lib/publishing-state";
 
+import { BestTimeChips } from "../value-first-panels";
 import { browserPublishingZone, fromWallTime, normalizePublishingZone, publishingTimeError, publishingZones, readPublishingZone, writePublishingZone, zonedCalendarDate, zonedWallTime } from "../../lib/publishing-time";
 
 const preferenceKey = "kairo:calendar-view";
@@ -344,7 +345,7 @@ function CalendarDrawer({ item, zone, drawer, brandId, error, pending, onChange,
         </section>
         <section><h3>Caption</h3><p>{item.caption}</p></section>
       </> : <section className="calendar-draft-picker"><h3>Unscheduled drafts</h3>{drafts.map((draft) => <button type="button" key={draft.id} onClick={() => { closeButton.current?.focus(); onChooseDraft(draft.id); }}><img src={draft.image} alt=""/><span><strong>{draft.title}</strong><small>{draft.channel} · {draft.formatLabel}</small></span><ChevronRight aria-hidden="true"/></button>)}</section>}
-      <section className="calendar-schedule-fields"><h3>{item?.scheduledAt ? "Reschedule" : "Schedule"} ({zone})</h3><div><label>Date<input type="date" value={drawer.date} disabled={pending || (!!item && !calendarCanSchedule(item))} onChange={(event) => onChange({ ...drawer, date: event.target.value })}/></label><label>Time<input type="time" value={drawer.time} disabled={pending || (!!item && !calendarCanSchedule(item))} onChange={(event) => onChange({ ...drawer, time: event.target.value })}/></label></div></section>
+      <BestTimeChips onPick={(time)=>onChange({...drawer,time})}/><section className="calendar-schedule-fields"><h3>{item?.scheduledAt ? "Reschedule" : "Schedule"} ({zone})</h3><div><label>Date<input type="date" value={drawer.date} disabled={pending || (!!item && !calendarCanSchedule(item))} onChange={(event) => onChange({ ...drawer, date: event.target.value })}/></label><label>Time<input type="time" value={drawer.time} disabled={pending || (!!item && !calendarCanSchedule(item))} onChange={(event) => onChange({ ...drawer, time: event.target.value })}/></label></div></section>
       {item?.publishDestination ? <p>Approved destination: {item.publishDestination}</p> : null}
       {item && !calendarCanSchedule(item) ? <p>{item.scheduleIssue ?? "This publishing request can no longer be moved."}</p> : null}
       {error ? <p className="calendar-drawer-notice" role="alert">{error}</p> : null}

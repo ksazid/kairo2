@@ -37,7 +37,7 @@ export default async function NewBrandPage({ searchParams }: { searchParams: Sea
     <section className="onboarding-card" aria-labelledby="new-brand-title">
       <p className="onboarding-eyebrow">New Brand</p>
       <h1 id="new-brand-title">Add your brand</h1>
-      <p>Kairo will try to learn what your brand does and who it serves from a public link. You can review what it finds before you start looking for ideas.</p>
+      <p>Get 3 free posts — no card, no connect yet. Kairo will try to learn what your brand does and who it serves from a public link. You can review what it finds before you start looking for ideas.</p>
       {params.error ? <p className="auth-error" role="alert">{params.error}</p> : null}
       <form action={submit} className="onboarding-form">
         <label>Brand name<input name="brandName" required maxLength={120} placeholder="e.g. Dukeman" autoComplete="organization"/></label>
