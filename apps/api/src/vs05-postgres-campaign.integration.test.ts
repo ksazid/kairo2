@@ -84,8 +84,9 @@ describePg("PostgreSQL VS-05 Campaign repository",()=>{
      audience: "First-time buyers", cta: "Save this", format: "image", mediaAssetIds: ["image-draft-1"],
    };
    const submit = (body: typeof input) => service.save(a.id, first.workspace.id, first.brand.id, body);
-   const [one, two] = await Promise.all([submit(input), submit(input)]);
-   expect(two).toEqual(one);
+   const [one, ...replays] = await Promise.all(Array.from({ length: 8 }, () => submit(input)));
+   if (!one) throw new Error("The original draft was not saved.");
+   expect(replays).toEqual(Array.from({ length: 7 }, () => one));
    expect(await repo.listCampaigns(a.id, first.brand.id)).toHaveLength(1);
    const saved = await repo.getCampaign(a.id, first.brand.id, one.campaignId);
    expect(saved?.campaign).toMatchObject({ ideaId: null, researchId: null, angleId: null, objective: input.intent, supportingClaimIds: [] });
