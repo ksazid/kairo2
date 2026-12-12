@@ -55,7 +55,7 @@ test("adding a brand shows the animated learning steps while the button is disab
   const items = await page.locator(".brand-learning-steps li").all();
   const boxes = await Promise.all(items.map(item => item.boundingBox()));
   for (let i = 1; i < boxes.length; i++) expect(boxes[i].x).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width - 1);
-  await expect(page.locator(".kairo-spark")).toBeVisible();
+  await expect(page.locator(".kairo-intelligence-spark")).toBeVisible();
   await expect(page.getByText("Building your brand profile")).toBeVisible();
   await page.screenshot({ path: screenshotPath(testInfo, "brand-learning-loader-onboarding-mobile.png") });
 
