@@ -60,6 +60,7 @@ import { GapChecklist, GuidedFlowStrip } from "../../components/guided-flow";
 import { cleanConfirmableFields, missingDeepFields } from "../../lib/brand-to-100";
 import { BrandGroundingPanel } from "./brand-grounding-panel";
 import { BrandLearningLoader } from "../../components/brand-learning-loader";
+import { ValueFirstPanel } from "../value-first-panels";
 
 type TabId = "overview" | "dna" | "discovery" | "sources" | "learning";
 
@@ -453,7 +454,7 @@ function OverviewPanel({ brandName, runtime, sources, fields, editingField, fiel
       {audience.state !== "confirmed" ? <FieldReviewRow field={audience} expanded={editingField === audience.key} draft={editingField === audience.key ? fieldDraft : audience.value} setDraft={setFieldDraft} onEdit={() => startFieldEdit(audience)} onSave={() => saveField(audience)} onCancel={cancelEdit} saving={saving}/> : null}
       {content.state !== "confirmed" ? <FieldReviewRow field={content} expanded={editingField === content.key} draft={editingField === content.key ? fieldDraft : content.value} setDraft={setFieldDraft} onEdit={() => startFieldEdit(content)} onSave={() => saveField(content)} onCancel={cancelEdit} saving={saving}/> : null}
       {reviewCount(fields) === 0 ? <div className="brand-review-complete"><CheckCircle2 aria-hidden="true"/><span><strong>Everything important is confirmed.</strong><small>Kairo can use this Brand context.</small></span></div> : null}
-      <To100Panel cleanCount={cleanCount} onConfirmAllClean={onConfirmAllClean} missingDeep={missingDeep} onSaveGuided={onSaveGuided} saving={saving} score={runtime?.readiness.brandIntelligenceScore ?? 0}/>
+      <ValueFirstPanel brandName={brandName} fields={runtime?.brain ?? []} cleanCount={cleanCount} onConfirmAll={onConfirmAllClean}/><To100Panel cleanCount={cleanCount} onConfirmAllClean={onConfirmAllClean} missingDeep={missingDeep} onSaveGuided={onSaveGuided} saving={saving} score={runtime?.readiness.brandIntelligenceScore ?? 0}/>
       <button className="brand-text-button" type="button" onClick={reviewSuggestions}>Review all brand details <ArrowRight aria-hidden="true"/></button>
     </div>
 

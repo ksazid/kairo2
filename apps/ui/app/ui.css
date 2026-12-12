@@ -2622,3 +2622,10 @@ button, a { text-wrap: balance; }
 .brand-to100-step { display: grid; gap: 7px; }
 .brand-to100-step label { display: grid; gap: 2px; font-size: 12px; }
 .brand-to100-step textarea { width: 100%; border: 1px solid #202020; border-radius: 10px; background: #ffffff; color: #202020; padding: 10px 12px; resize: vertical; font-size: 11px; line-height: 1.45; box-sizing: border-box; }
+.value-first{border:1px solid var(--line,#ddd5c6);border-radius:12px;padding:16px;display:grid;gap:12px;background:#fff;margin:12px 0}
+.value-first header{display:grid;gap:4px}.value-first small{color:#646464}
+.value-first-step{display:flex;justify-content:space-between;gap:12px;align-items:center}.value-first-step span{display:grid}
+.value-first-posts,.value-first-dodont{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.value-first-posts article,.value-first-preview{border:1px solid var(--line,#ddd5c6);border-radius:10px;padding:12px;display:grid;gap:6px}
+.value-first-chips{display:flex;flex-wrap:wrap;gap:8px}.value-first-chips button,.value-first-step button{border:1px solid #202020;border-radius:999px;background:#fff;padding:8px 12px;cursor:pointer}
+.value-first-chips button[aria-pressed="true"]{background:#202020;color:#fff}
