@@ -11,7 +11,7 @@ import { DomainValidationError, type KairoRepository } from "./index";
 import { sanitizeBrandEvidenceAtBoundary } from "./brand-brain-evidence-boundary";
 import { validateAndDeduplicateBrandBrainProposals } from "./brand-brain-write-gate";
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification } from "./brand-sector";
-import { cleanBrandFieldProposals } from "./brand-field-cleanup";
+import { cleanBrandFieldProposals, isReviewOrCollabText, namedProductBeforePrice } from "./brand-field-cleanup";
 
 export interface PublicBrandReference {
   url: string;
@@ -589,8 +589,9 @@ export function deepExtractionProposals(
     // date and a clean URL — a price without channel+date is not quotable.
     const offers = uniqueText([
       ...(extraction?.offers ?? []).map((offer) => formatOffer(
-        offer.name ?? presentPhrases(sentences.find((x) => x.includes(String(offer.amount))) ?? "", PRODUCT_PHRASES)[0]
-          ?? (productTerms[0] ? titleCase(productTerms[0]) : undefined),
+        (offer.name && !/^(?:bags?|products?|items?|collections?)$/i.test(offer.name) ? offer.name : undefined)
+          ?? namedProductBeforePrice(sentences.find((x) => x.includes(String(offer.amount))) ?? "")
+          ?? namedProducts.find((name) => !/collection/i.test(name)),
         offer.amount, offer.currency, offer.channel, offer.observedAt, offer.url ?? reference.url)),
       ...evidence.offers.map((offer) => cleanUrlsInText(offer)),
       ...textOffers(sentences, reference),
@@ -600,7 +601,7 @@ export function deepExtractionProposals(
     const terms = uniqueText([
       ...presentPhrases(all, ["handmade", "hand-stitched", "full-grain leather", "vegetable-tanned leather", "leather", "hand-blown", "glassblowing", "lampwork"]),
       ...presentPhrases(all, TERMINOLOGY_PHRASES),
-      ...categories.map((category) => category.toLowerCase()),
+      ...categories,
       ...productTerms,
     ]).slice(0, 12);
     if (terms.length >= 2 && terms.join(", ").toLowerCase() !== concreteProducts.join(", ").toLowerCase()) {
@@ -616,27 +617,51 @@ export function deepExtractionProposals(
         && /\b(?:crafted|designed|made|built|drink|taste|wear|carry)\b/i.test(x)
         && !/\b(?:shop|buy|delivery|return|sign up|free|off)\b/i.test(x));
       if (slogan && isSignaturePhrase(slogan.replace(/[.!]+$/, ""))) add("voice", "voice.vocabulary", slogan.replace(/[.!]+$/, ""), reference.sourceId);
+      else {
+        const differentiatorPhrase = all.match(/\b(?:Handcrafted|Handmade|Hand-stitched|Designed|Made) in (?:the )?(?:UK|England|Malta|Italy|London)\b/)?.[0];
+        if (differentiatorPhrase) add("voice", "voice.vocabulary", differentiatorPhrase, reference.sourceId);
+      }
     }
     // Language: page-language metadata, explicit language terms, or the
     // language the quoted text itself is written in.
     add("identity", "identity.language",
       languageValue(extraction?.language ?? evidence.language, all), reference.sourceId);
     // Pains / motivations from review-like sentences (verbatim quotes).
-    add("audience", "audience.pains", pick(/\b(?:too spicy|fragile|break|difficult|hard to choose|expensive|slow|queue|bland|worried|afraid|problem|complaint|scratches?|stains?|which size|size guide|care for)\b/i), reference.sourceId);
-    const competitorSentence = sentences.find((x) => /\b(?:competitors? (?:include|such as)|alternatives? to|compared (?:with|to)|rival brands?)\b/i.test(x));
-    if (competitorSentence) add("content-strategy", "content.competitors-watchlist", competitorSentence, reference.sourceId);
+    const painQuote = pick(/\b(?:too spicy|fragile|break|difficult|hard to choose|expensive|slow|queue|bland|worried|afraid|problem|complaint|scratches?|stains?|which size|size guide|care for|fits? (?:a )?(?:laptop|tablet)|too heavy|strap (?:hurts|digs))\b/i);
+    if (painQuote) {
+      const inferredPain = /size|fits?/i.test(painQuote) ? "Choosing the right size and fit"
+        : /care|scratch|stain/i.test(painQuote) ? "Caring for the material and avoiding marks"
+        : /spicy/i.test(painQuote) ? "Dishes can be too spicy, even when milder is requested"
+        : /fragile|break/i.test(painQuote) ? "Fragile pieces need careful handling"
+        : undefined;
+      if (inferredPain && /size guide|care for|fits?/i.test(painQuote)) addInferred("audience", "audience.pains", inferredPain, painQuote, reference.sourceId);
+      else add("audience", "audience.pains", painQuote, reference.sourceId);
+    }
+    const competitorSentence = sentences.find((x) => /\b(?:competitors? (?:include|such as)|alternatives? to|compared (?:with|to)|rival brands?|unlike)\b/i.test(x));
+    if (competitorSentence) {
+      const named = [...competitorSentence.matchAll(/\b(?:competitors? (?:include|such as)|alternatives? to|compared (?:with|to)|unlike)\s+([A-Z][\p{L}&' -]{2,60}?)(?=[.,;]|\s+(?:which|who|that|because)\b|$)/gu)]
+        .map((m) => m[1]!.trim()).filter(Boolean);
+      add("content-strategy", "content.competitors-watchlist", named.length ? named.join(", ") : competitorSentence, reference.sourceId);
+    }
     if (offers.length && /\b(?:shop|collections?|book|order|menu|GBP|EUR|£|€)\b/i.test(all)) {
+      const repeatEvidence = /\b(?:repeat|returning|loyalty|members?|subscri(?:be|ption))\b/i.test(all);
+      const objectiveQuote = sentences.find((x) => /\b(?:shop|collections?|book|order online|online store|reserve)\b/i.test(x)) ?? offers[0]!;
       addInferred("goals", "goals.objectives",
-        kind === "hospitality" ? "Fill tables and grow repeat local customers" : "Sell products online and grow repeat customers",
-        offers[0]!, reference.sourceId);
+        kind === "hospitality"
+          ? `Fill tables${repeatEvidence ? " and grow repeat local customers" : ""}`
+          : `Sell products online${repeatEvidence ? " and grow repeat customers" : ""}`,
+        objectiveQuote, reference.sourceId);
     }
     add("audience", "audience.motivations", pick(/\b(?:customers? (?:love|say|choose|praise)|reviews? praise|known for|famous for|best[- ]selling|handmade|unique|original|leading producer|since \d{4}|made in (?:england|malta|italy))\b/i), reference.sourceId);
     // Differentiation / market position (verbatim quotes).
     add("positioning", "positioning.differentiation", pick(/\b(?:only|first|original|leading|unique|each (?:one|piece)|no two|handmade|hand-stitched|family[- ]run|since \d{4}|made in (?:england|malta|italy)|full-grain|vegetable-tanned)\b/i), reference.sourceId);
     add("positioning", "positioning.market-position", pick(/\b(?:premium|affordable|budget|luxury|mid[- ]range|value for money|investment piece)\b/i), reference.sourceId);
     // Visual direction: the source sentence itself, not an invented brief.
-    const visualQuote = pick(/\b(?:colours?|colors?|light|close[- ]up|process|workshop|furnace|plating|interior|booths?|prints?|glassblowing)\b/i);
-    if (visualQuote) add("content-strategy", "content.visual-direction", visualQuote, reference.sourceId);
+    const visualCandidate = sentences.find((x) => /\b(?:colours?|colors?|light|close[- ]up|process|workshop|furnace|plating|interior|booths?|prints?|glassblowing)\b/i.test(x)
+      && !usedSentences.has(x.toLowerCase()) && !isReviewOrCollabText(x));
+    const visualQuote = visualCandidate && /\b(?:close[- ]up|process|workshop|furnace|interior|booths?|glassblowing|photograph|imagery)\b/i.test(visualCandidate)
+      ? visualCandidate : undefined;
+    if (visualQuote) { usedSentences.add(visualQuote.toLowerCase()); add("content-strategy", "content.visual-direction", visualQuote, reference.sourceId); }
     else if (/\b(?:handcrafted|handmade|hand-stitched|full-grain|glassblowing|lampwork)\b/i.test(all)) {
       const quote = sentences.find((x) => /\b(?:handcrafted|handmade|hand-stitched|full-grain|glassblowing|lampwork)\b/i.test(x)) ?? title;
       addInferred("content-strategy", "content.visual-direction",
@@ -863,9 +888,9 @@ function textOffers(
         const currency = CURRENCY_BY_SYMBOL[currencyRaw] ?? currencyRaw;
         if (!Number.isFinite(amount) || amount <= 0 || !/^[A-Z]{3}$/.test(currency)) continue;
         const before = sentence.slice(0, priced.index ?? 0);
-        const name = presentPhrases(before, PRODUCT_PHRASES).at(-1)
-          ?? presentPhrases(sentence, PRODUCT_PHRASES)[0];
-        offers.push(formatOffer(name ? titleCase(name) : undefined, amount, currency, channel, date, reference.url));
+        const name = namedProductBeforePrice(sentence)
+          ?? presentPhrases(before, PRODUCT_PHRASES).filter((term) => !/^(?:bags?|collections?)$/i.test(term)).at(-1);
+        offers.push(formatOffer(name ? (name[0] === name[0]!.toUpperCase() ? name : titleCase(name)) : undefined, amount, currency, channel, date, reference.url));
       }
       continue;
     }
@@ -1035,7 +1060,7 @@ function deriveWebsitePositioning(title: string, excerpt: string): string {
   if (kind === "software") return `${title} provides software capabilities, documentation and ecosystem resources for developers and technical teams.`;
   if (kind === "hospitality") return `${cleanBrandTitle(title)} provides food, menu and dining experiences for customers and guests.`;
   if (kind === "craft") return `${cleanBrandTitle(title)} makes handmade pieces people keep and gift — each one slightly different.`;
-  if (kind === "fashion") { const terms = presentPhrases(`${title} ${excerpt}`, FASHION_PHRASES); return terms.length ? `${cleanBrandTitle(title)} makes ${terms.slice(0, 4).join(", ")}.` : `${cleanBrandTitle(title)} creates designer collections with a distinct print and heritage identity.`; }
+  if (kind === "fashion") { const terms = presentPhrases(`${title} ${excerpt}`, FASHION_PHRASES).map((term) => term === "crossbody" ? "crossbody bags" : term); const list = terms.slice(0, 4); const joined = list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0]; return terms.length ? `${cleanBrandTitle(title)} makes ${joined}.` : `${cleanBrandTitle(title)} creates designer collections with a distinct print and heritage identity.`; }
   const claim = excerpt.match(/[^.!?]*(?:lowest|best|trusted|quality|value|specialist|expert)[^.!?]*/i)?.[0]?.trim();
   return claim ? `${cleanBrandTitle(title)}: ${claim}` : `${cleanBrandTitle(title)} provides the products and services on its website.`;
 }

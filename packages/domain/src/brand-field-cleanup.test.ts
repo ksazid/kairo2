@@ -154,3 +154,48 @@ describe("Test 3 regressions", () => {
     expect(byKey("identity.offers")?.value).toMatch(/Satchel.*GBP 250/);
   });
 });
+
+describe("Test 4 regressions", () => {
+  it("visual rejects review/collab, objective strips unsupported repeat, offers named and source stripped", () => {
+    const cleaned = cleanBrandFieldProposals([
+      proposal("content.visual-direction", "I love my bag from the Wicked collaboration, the colours are beautiful, customer review", "content-strategy"),
+      { ...proposal("goals.objectives", "Sell products online and grow repeat customers", "goals"), evidenceQuote: "Bags — GBP 250.00" },
+      { ...proposal("identity.offers", "Bags — GBP 250.00 (source: cambridgesatchel.com); Bags — GBP 295.00 (source channel: website; observed 2026-12-12; https://www.cambridgesatchel.com/)"), evidenceQuote: "The Mini Satchel GBP 250.00" },
+      proposal("identity.products-services", "The Meadow Collection, The Flâneur Collection, Satchels, Handbags"),
+      proposal("content.terminology", "the meadow collection, the flâneur collection, leather, satchels", "content-strategy"),
+      proposal("positioning.value-proposition", "Cambridge Satchel makes satchels, handbags, crossbody, tote bags, handcrafted in the UK", "positioning"),
+    ], { brandName: "Cambridge Satchel Test 4", pageTitle: "Leather Satchels & Handbags Handcrafted in the UK" });
+    const byKey = (k: string) => cleaned.find((x) => x.fieldKey === k);
+    expect(byKey("content.visual-direction")).toBeUndefined();
+    expect(byKey("goals.objectives")?.value).toBe("Sell products online");
+    expect(byKey("identity.offers")?.value).toContain("The Mini Satchel — GBP 250.00");
+    expect(byKey("identity.offers")?.value).not.toContain("Bags —");
+    expect(byKey("identity.offers")?.value).not.toContain("source:");
+    expect(byKey("identity.offers")?.value).not.toContain("cambridgesatchel.com");
+    expect(byKey("content.terminology")?.value).toContain("The Meadow Collection");
+    expect(byKey("content.terminology")?.value).toContain("The Flâneur Collection");
+    expect(byKey("positioning.value-proposition")?.value).toContain("crossbody bags");
+    expect(byKey("positioning.value-proposition")?.evidenceQuote ?? "").not.toContain("Leather Satchels & Handbags Handcrafted in the UK makes");
+  });
+
+  it("deep extraction: review visual rejected, inferred visual medium, pains/competitors/signature captured", () => {
+    const cleaned = cleanBrandFieldProposals(deepExtractionProposals([ref(
+      "Leather Satchels & Handbags Handcrafted in the UK",
+      "I love my bag from the Wicked collaboration and the colours are beautiful. Our bags are handcrafted in England from full-grain leather. " +
+      "Shop The Mini Satchel GBP 250.00. Use our size guide to choose which size fits a laptop. Unlike Acme Bags, every piece is hand-stitched. " +
+      "Crafted to last, designed to stand out.",
+      "https://www.cambridgesatchel.com/")]),
+      { brandName: "Cambridge Satchel Test 4", pageTitle: "Leather Satchels & Handbags Handcrafted in the UK" });
+    const byKey = (k: string) => cleaned.find((x) => x.fieldKey === k);
+    expect(byKey("content.visual-direction")?.value).toContain("Close-ups");
+    expect(byKey("content.visual-direction")?.confidence).toBe("medium");
+    expect(byKey("content.visual-direction")?.value).not.toContain("Wicked");
+    expect(byKey("goals.objectives")?.value).toBe("Sell products online");
+    expect(byKey("audience.pains")?.value).toContain("size");
+    expect(byKey("content.competitors-watchlist")?.value).toContain("Acme Bags");
+    expect(byKey("voice.vocabulary")?.value).toContain("Crafted to last");
+    expect(byKey("boundaries.claims-to-avoid")?.value).toContain("Verify before repeating");
+    expect(byKey("identity.offers")?.value).toContain("Mini Satchel");
+    expect(byKey("identity.offers")?.value).not.toContain("source channel");
+  });
+});

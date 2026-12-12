@@ -117,3 +117,22 @@ describe("Brand Brain runtime honesty", () => {
     expect(fields.find((field) => field.key === "audience")).toMatchObject({ origin: "ai-inferred", confidence: "medium" });
   });
 });
+
+describe("Test 4 boundaries", () => {
+  it("placeholder excluded-topics does not shadow captured claims-to-avoid", () => {
+    const fields = projectRuntimeFields({
+      ...activation,
+      brain: [
+        { fieldKey: "boundaries.excluded-topics", section: "boundaries", value: "No excluded topics identified in the public reference; confirm before Hunter activation", state: "inferred", sourceIds: [], version: 1, updatedAt: activation.updatedAt! },
+        { fieldKey: "boundaries.claims-to-avoid", section: "boundaries", value: "Verify before repeating: handcrafted in the UK", state: "inferred", sourceIds: ["source-1"], version: 1, updatedAt: activation.updatedAt! },
+      ],
+      fields: [
+        { fieldKey: "boundaries.claims-to-avoid", origin: "source-backed", confidence: { score: .85, level: "high" }, sourceIds: ["source-1"], critical: true, weak: false, updatedAt: activation.updatedAt! },
+      ],
+    });
+    expect(fields.find((field) => field.key === "boundaries")).toMatchObject({
+      fieldKey: "boundaries.claims-to-avoid",
+      value: "Verify before repeating: handcrafted in the UK",
+    });
+  });
+});

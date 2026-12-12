@@ -1,6 +1,6 @@
 import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { PublicBrandReferenceError, PublicBrandReferenceHttpReader } from "./public-brand-reference";
+import { deriveOfferNameFromContext, PublicBrandReferenceError, PublicBrandReferenceHttpReader } from "./public-brand-reference";
 
 const publicHost = async () => [{ address: "93.184.216.34", family: 4 as const }];
 
@@ -358,5 +358,12 @@ describe("PublicBrandReferenceHttpReader", () => {
     });
     expect(mdina.excerpt).toContain("Offer: Bubble Vase — EUR 45.00 (source channel: website; observed 2026-12-12;");
     expect(mdina.excerpt).not.toMatch(/gclid/);
+  });
+});
+
+describe("offer product names", () => {
+  it("derives real product name from price context, rejects generic Bags", () => {
+    expect(deriveOfferNameFromContext("Bags The Mini Satchel in Black £250.00")).toBe("The Mini Satchel in Black");
+    expect(deriveOfferNameFromContext("Bags £250.00")).toBeUndefined();
   });
 });

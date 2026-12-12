@@ -50,7 +50,18 @@ export function evaluateBrandDnaReadiness(fields: readonly BrandBrainFieldDto[],
   const relevant = [...usable.values()].filter((field) => readinessKeys.has(field.fieldKey));
   const evidenceCoverage = relevant.length ? Math.round((relevant.filter((field) => field.sourceIds.length > 0 || field.state === "confirmed").length / relevant.length) * 100) : 0;
   const confidence = relevant.length ? Math.round((relevant.filter((field) => field.state === "confirmed").length / relevant.length) * 100) : 0;
-  const brandIntelligenceScore = Math.round(score * 0.6 + evidenceCoverage * 0.25 + confidence * 0.15);
+  // Deep fields (visual, objective, signature, pains…) count toward overall
+  // completeness, so filling them visibly moves readiness instead of leaving
+  // the score frozen while unknowns shrink.
+  const deepKeys = [
+    "identity.category", "identity.products-services", "identity.offers", "identity.geography", "identity.language",
+    "audience.primary", "audience.pains", "audience.motivations", "positioning.value-proposition",
+    "voice.tone", "voice.vocabulary", "voice.prohibited-wording", "voice.examples",
+    "content.pillars", "content.visual-direction", "content.terminology", "content.competitors-watchlist",
+    "goals.objectives", "boundaries.excluded-topics", "boundaries.claims-to-avoid",
+  ];
+  const deepCoverage = Math.round((deepKeys.filter((key) => usable.has(key)).length / deepKeys.length) * 100);
+  const brandIntelligenceScore = Math.round(score * 0.5 + evidenceCoverage * 0.2 + confidence * 0.1 + deepCoverage * 0.2);
   const nextAction = nextReadinessAction(gaps, usable);
   // Generation requires a different, stricter set than idea search (see
   // validateBrandDnaForGeneration). Report it separately so "ready" for

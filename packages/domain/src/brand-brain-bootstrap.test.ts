@@ -608,8 +608,9 @@ describe("BrandBrainBootstrapService", () => {
     expect(byKey("identity.language")?.value).toBe("English (UK)");
     expect(byKey("content.terminology")?.value).toMatch(/full-grain leather/);
     expect(byKey("identity.offers")?.value).toContain("GBP 185.00");
-    expect(byKey("identity.offers")?.value).toContain("source channel: website");
-    expect(byKey("identity.offers")?.value).toContain("observed 2026-08-15");
+    expect(byKey("identity.offers")?.value).toContain("(website ·");
+    expect(byKey("identity.offers")?.value).not.toContain("source channel");
+    expect(byKey("identity.offers")?.value).toContain("2026-12-12");
     expect(byKey("identity.offers")?.value).toContain("10% off");
     expect(byKey("identity.offers")?.value).not.toMatch(/utm_|fbclid/);
     expect(byKey("voice.vocabulary")?.value).toBe("Made in England");
@@ -643,7 +644,7 @@ describe("BrandBrainBootstrapService", () => {
     expect(byKey("identity.geography")?.value).toBe("Valletta, Malta");
     expect(byKey("identity.language")?.value).toBe("English (Malta)");
     expect(byKey("content.terminology")?.value).toMatch(/maltese tile prints/);
-    expect(byKey("identity.offers")?.value).toMatch(/EUR 240\.00 \(source channel: website; observed 2026-08-15; https:\/\/charlesandron\.example\/products\/tile-print-dress\)/);
+    expect(byKey("identity.offers")?.value).toMatch(/EUR 240\.00 \(website · [0-9-]+\)/);
     expect(byKey("identity.sector-pack-id")?.value).toBe("fashion-retail");
   });
 
