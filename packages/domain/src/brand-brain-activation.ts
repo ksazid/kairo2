@@ -145,7 +145,9 @@ function activateField(field: BrandBrainFieldDto): BrandBrainFieldActivation {
     confidence: { score, level },
     sourceIds: placeholder ? [] : [...new Set(field.sourceIds)],
     critical: CRITICAL_KEYS.has(field.fieldKey),
-    weak: field.state === "stale" || level !== "high",
+    // Medium inferred with a stored evidence quote is usable context
+    // (labelled medium, owner can confirm) without blocking Hunter.
+    weak: field.state === "stale" || level === "low" || (level === "medium" && !field.evidenceQuote),
     updatedAt: field.updatedAt,
   };
 }

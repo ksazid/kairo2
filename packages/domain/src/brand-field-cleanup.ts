@@ -231,7 +231,7 @@ export function cleanBrandFieldProposals(
     if (brandName && context.pageTitle && value.includes(context.pageTitle)) {
       value = value.split(context.pageTitle).join(brandName);
     }
-    const quoteCandidate = proposal.evidenceQuote ?? (rawValue !== value ? rawValue : undefined);
+    const quoteCandidate = proposal.evidenceQuote ?? (rawValue !== value || MEDIUM_INFERRED_FIELDS.has(proposal.fieldKey) ? rawValue : undefined);
     const evidenceQuote = quoteCandidate && !isHardNoiseText(quoteCandidate)
       ? quoteCandidate.replace(SOCIAL_URL, " ").replace(/\s+/g, " ").trim().slice(0, 320) : undefined;
     const medium = MEDIUM_INFERRED_FIELDS.has(proposal.fieldKey);
