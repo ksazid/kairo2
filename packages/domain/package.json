@@ -68,7 +68,8 @@
     "./reel-plan": "./src/reel-plan.ts",
     "./brand-grounding": "./src/brand-grounding.ts",
     "./brand-examples": "./src/brand-examples.ts",
-    "./weekly-loop": "./src/weekly-loop.ts"
+    "./weekly-loop": "./src/weekly-loop.ts",
+    "./leads-reviews": "./src/leads-reviews.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

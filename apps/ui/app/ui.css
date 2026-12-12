@@ -2537,3 +2537,10 @@ button, a { text-wrap: balance; }
   .guided-flow-copy strong { font-size: 12px; white-space: normal; }
   .discover-using { align-items: flex-start; }
 }
+
+.leads-reviews-panel { display: grid; gap: 12px; max-width: 720px; margin: 24px auto; padding: 20px; background: #fff; border: 1px solid #ddd5c6; border-radius: 10px; }
+.leads-reviews-panel label { display: grid; gap: 6px; font-size: 14px; }
+.leads-reviews-panel input, .leads-reviews-panel select, .leads-reviews-panel textarea { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #cfc6b4; border-radius: 10px; font: inherit; box-sizing: border-box; }
+.leads-reviews-panel button { min-height: 44px; padding: 10px 16px; border: 1px solid #202020; border-radius: 999px; background: #202020; color: #fff; cursor: pointer; justify-self: start; }
+.leads-reviews-result { display: grid; gap: 10px; }
+@media (max-width: 900px) { .leads-reviews-panel { margin: 16px; padding: 16px; } }
