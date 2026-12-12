@@ -199,3 +199,101 @@ describe("Test 4 regressions", () => {
     expect(byKey("identity.offers")?.value).not.toContain("source channel");
   });
 });
+
+describe("Test 5 regressions", () => {
+  const title = "Leather Satchels & Handbags Handcrafted in the UK";
+  const ctx = { brandName: "Cambridge Satchel Test 5", pageTitle: title };
+
+  it("offers strip Jenny Verified Buyer / New In prefixes", () => {
+    const cleaned = cleanBrandFieldProposals([
+      proposal("identity.offers",
+        "Jenny Verified Buyer The Mini Satchel — GBP 250.00 (website · 2026-12-12); New In The Tote Bag — GBP 295.00 (website · 2026-12-12); Jenny Verified Buyer — GBP 185.00 (website · 2026-12-12)"),
+      proposal("identity.products-services", "Satchels, Handbags"),
+    ], ctx);
+    const offers = cleaned.find((x) => x.fieldKey === "identity.offers");
+    expect(offers?.value).toContain("The Mini Satchel — GBP 250.00");
+    expect(offers?.value).toContain("The Tote Bag — GBP 295.00");
+    expect(offers?.value).not.toMatch(/Jenny|Verified Buyer|New In/);
+    expect(offers?.evidenceQuote ?? "").not.toMatch(/Jenny|Verified Buyer/);
+  });
+
+  it("description uses evidenced heritage/handmade/since, not SEO tautology; invents none", () => {
+    const evidenced = cleanBrandFieldProposals([
+      proposal("identity.description", `${title}. Shop leather satchels and handbags at Cambridge Satchel.`),
+      proposal("identity.products-services", "Satchels, Handbags, Leather Bags"),
+      proposal("positioning.differentiation", "A heritage brand, handcrafted in the UK since 2008", "positioning"),
+    ], ctx);
+    const description = evidenced.find((x) => x.fieldKey === "identity.description")?.value ?? "";
+    expect(description).toContain("Cambridge Satchel");
+    expect(description).toContain("heritage");
+    expect(description).toContain("handcrafted in the UK");
+    expect(description).toContain("since 2008");
+    expect(description).not.toContain(title);
+    expect(description).not.toMatch(/^Shop|Shop leather/);
+    expect(description).not.toContain("leather bags");
+
+    const bare = cleanBrandFieldProposals([
+      proposal("identity.description", `${title}. Shop leather satchels and handbags.`),
+      proposal("identity.products-services", "Satchels, Handbags"),
+    ], { brandName: "Cambridge Satchel Test 5", pageTitle: "Cambridge Satchel" });
+    const bareDescription = bare.find((x) => x.fieldKey === "identity.description")?.value ?? "";
+    expect(bareDescription).not.toMatch(/heritage|since \d{4}/i);
+  });
+
+  it("differentiation/competitors/boundaries captured when evidenced, unknown when not", () => {
+    const cleaned = cleanBrandFieldProposals(deepExtractionProposals([ref(title,
+      "Our bags are handcrafted in England from full-grain leather since 2008. " +
+      "Competitors include Acme Bags and Beta Leather. Crafted to last, designed to stand out. " +
+      "Jenny Verified Buyer says this is the best bag ever.",
+      "https://www.cambridgesatchel.com/")]), ctx);
+    const byKey = (k: string) => cleaned.find((x) => x.fieldKey === k);
+    expect(byKey("positioning.differentiation")?.value).toContain("handcrafted in England");
+    expect(byKey("content.competitors-watchlist")?.value).toBe("Acme Bags, Beta Leather");
+    expect(byKey("boundaries.claims-to-avoid")?.value).toContain("handcrafted in the uk");
+    expect(byKey("boundaries.claims-to-avoid")?.value).toContain("since 2008");
+    expect(byKey("boundaries.claims-to-avoid")?.value).not.toMatch(/Jenny|best bag ever/);
+
+    const unknown = cleanBrandFieldProposals([
+      proposal("positioning.differentiation", "Shop satchels and handbags online", "positioning"),
+      proposal("content.competitors-watchlist", "Unlike mass-produced bags, ours are nice", "content-strategy"),
+      proposal("boundaries.claims-to-avoid", "Verify before repeating: Shop satchels online", "boundaries"),
+    ], ctx);
+    expect(unknown).toEqual([]);
+  });
+
+  it("products split collections vs categories without duplicate category", () => {
+    const cleaned = cleanBrandFieldProposals([
+      proposal("identity.products-services",
+        "New In The Meadow Collection, The Flâneur Collection, Satchels, Handbags, Leather Bags, satchels, The Mini Satchel"),
+      proposal("content.terminology", "the meadow collection, leather, satchels", "content-strategy"),
+    ], ctx);
+    const products = cleaned.find((x) => x.fieldKey === "identity.products-services")?.value ?? "";
+    expect(products).toContain("Collections: The Meadow Collection, The Flâneur Collection");
+    expect(products).toContain("Categories: Satchels, Handbags");
+    expect(products).toContain("Products: The Mini Satchel");
+    expect(products).not.toMatch(/Leather Bags|New In/);
+    expect(products.toLowerCase().match(/satchels/g)).toHaveLength(1);
+    expect(cleaned.find((x) => x.fieldKey === "content.terminology")?.value).not.toContain("Collections:");
+  });
+
+  it("voice/signature are brand-specific, not Shop/generic; unknown without signals", () => {
+    const cleaned = cleanBrandFieldProposals([
+      proposal("voice.tone", "Clear, useful and audience-focused", "voice"),
+      proposal("voice.vocabulary", "Shop leather satchels and handbags at Cambridge Satchel", "voice"),
+      proposal("identity.products-services", "Satchels, Handbags"),
+      proposal("positioning.differentiation", "Handcrafted in the UK since 2008, crafted to last, designed to stand out", "positioning"),
+    ], ctx);
+    const byKey = (k: string) => cleaned.find((x) => x.fieldKey === k);
+    expect(byKey("voice.tone")?.value).toContain("craft-led");
+    expect(byKey("voice.tone")?.value).toContain("satchels");
+    expect(byKey("voice.tone")?.value).toContain("since 2008");
+    expect(byKey("voice.vocabulary")?.value).toContain("Crafted to last");
+    expect(byKey("voice.vocabulary")?.value).not.toMatch(/^Shop/);
+
+    const unknown = cleanBrandFieldProposals([
+      proposal("voice.tone", "Clear, useful and audience-focused", "voice"),
+      proposal("voice.vocabulary", "Shop products online now", "voice"),
+    ], { brandName: "Unknown Test" });
+    expect(unknown).toEqual([]);
+  });
+});

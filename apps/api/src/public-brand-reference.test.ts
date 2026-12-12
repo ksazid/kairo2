@@ -365,5 +365,8 @@ describe("offer product names", () => {
   it("derives real product name from price context, rejects generic Bags", () => {
     expect(deriveOfferNameFromContext("Bags The Mini Satchel in Black £250.00")).toBe("The Mini Satchel in Black");
     expect(deriveOfferNameFromContext("Bags £250.00")).toBeUndefined();
+    expect(deriveOfferNameFromContext("Jenny Verified Buyer The Mini Satchel £250.00")).toBe("The Mini Satchel");
+    expect(deriveOfferNameFromContext("New In The Tote Bag £295.00")).toBe("The Tote Bag");
+    expect(deriveOfferNameFromContext("Jenny Verified Buyer £250.00")).toBeUndefined();
   });
 });

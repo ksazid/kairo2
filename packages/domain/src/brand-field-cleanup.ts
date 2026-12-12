@@ -141,26 +141,178 @@ export function dedupeTopics(value: string): string {
 
 const NAV_ITEM = /^(?:new in|new arrivals|shop(?: all| by.*| now)?|sale|bestsellers?|best sellers?|men'?s|women'?s|unisex|collections?|gift cards?|about(?: us)?|contact|home|search|account|cart|bag|basket|wishlist|stores?|journal|blog|autumn\s*\|\s*winter.*|spring\s*\|\s*summer.*|ss\d{2}|aw\d{2})$/i;
 
-/** Clean product/terminology list: drop nav labels, brand name, truncated items. */
-export function cleanProductList(value: string, brandName?: string): string | undefined {
+/**
+ * Review-widget / merchandising prefixes are not part of a product name:
+ * "Jenny Verified Buyer The Mini Satchel", "New In The Meadow Collection".
+ * Strip them repeatedly; a bare prefix leaves nothing (unknown, not a name).
+ */
+export function stripOfferNamePrefix(value: string): string {
+  let text = value.replace(/\s+/g, " ").trim().replace(/^[\s:·|–—-]+/, "");
+  for (let i = 0; i < 4; i += 1) {
+    const next = text
+      .replace(/^(?:[A-Z][\p{L}'-]+(?:\s+[A-Z]\.)?\s+)?verified\s+(?:buyer|review|purchase|customer)\b[\s:·|–—-]*/iu, "")
+      .replace(/^(?:customer\s+review|review(?:ed)?\s+by\s+[A-Z][\p{L}'-]+)\b[\s:·|–—-]*/iu, "")
+      .replace(/^(?:new\s+in|new\s+arrivals?|just\s+landed|bestsellers?|best\s+sellers?|back\s+in\s+stock|sale|shop(?:\s+now|\s+all)?|discover|explore)\b[\s:·|–—-]*/i, "")
+      .trim();
+    if (next === text) break;
+    text = next;
+  }
+  return text;
+}
+
+function productKey(item: string): string {
+  return item.toLowerCase().replace(/^the\s+/, "").replace(/\s+collection$/, "")
+    .replace(/ies$/, "y").replace(/s$/, "").trim();
+}
+
+const UMBRELLA_CATEGORY = /^(?:bags?|leather bags?|products?|items?|collections?|range|goods)$/i;
+const CATEGORY_ITEM = /^(?:satchels?|handbags?|leather bags?|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|backpacks?|wallets?|purses?|belts?|scarves|shoes|footwear|womenswear|menswear|dresses|resort wear|ready-to-wear|garments|clothing|glassware|glassware sets|vases|candleholders|tumblers|lanterns|lighting|jewellery|pottery|ceramics|biryani|nihari|karahi|naan|curries|grills|jackets|fleece|packs|gear)$/i;
+
+function cleanProductItems(value: string, brandName?: string): string[] {
   const brand = brandName?.toLowerCase();
-  const items = value.split(/[,;]/).map((i) => i.trim().replace(/\s+/g, " ")).filter(Boolean)
+  const items = value.split(/[,;]/)
+    .map((i) => stripOfferNamePrefix(i.trim().replace(/^(?:collections?|categories|products?|services?)\s*:\s*/i, "")).replace(/\s+/g, " "))
+    .filter(Boolean)
     .filter((i) => !NAV_ITEM.test(i) && !/[…]$|\.\.\.$|'\d$/.test(i) && i.length <= 60)
     .filter((i) => i.toLowerCase() !== brand && !/^(?:the\s+)?(?:shop|buy|discover|explore)\b/i.test(i));
-  const seen = new Set<string>(); const kept: string[] = [];
+  const seen = new Map<string, string>();
   for (const item of items) {
-    const key = item.toLowerCase().replace(/s$/, "");
-    if (seen.has(key)) continue; seen.add(key); kept.push(item);
+    const key = productKey(item);
+    const existing = seen.get(key);
+    // "Meadow" vs "The Meadow Collection": keep the collection form.
+    if (!existing || (/\bcollection\b/i.test(item) && !/\bcollection\b/i.test(existing))) seen.set(key, item);
   }
+  let kept = [...seen.values()];
+  // An umbrella category duplicates its specific categories ("Leather Bags"
+  // alongside Satchels + Handbags); keep it only when nothing specific exists.
+  const specific = kept.filter((i) => CATEGORY_ITEM.test(i) && !UMBRELLA_CATEGORY.test(i));
+  if (specific.length >= 2) kept = kept.filter((i) => !UMBRELLA_CATEGORY.test(i));
+  else kept = kept.filter((i) => !/^(?:products?|items?|collections?|range|goods)$/i.test(i));
+  return kept.slice(0, 12);
+}
+
+/** Clean product/terminology list: drop nav labels, brand name, truncated items. */
+export function cleanProductList(value: string, brandName?: string): string | undefined {
+  const kept = cleanProductItems(value, brandName);
   return kept.length ? kept.slice(0, 10).join(", ") : undefined;
 }
 
+export interface GroupedProducts { collections: string[]; categories: string[]; products: string[] }
+
+/** Split a flat list into collections vs categories vs named products. */
+export function groupProductItems(items: readonly string[]): GroupedProducts {
+  const groups: GroupedProducts = { collections: [], categories: [], products: [] };
+  for (const item of items) {
+    if (/\bcollection\b/i.test(item)) groups.collections.push(item);
+    else if (CATEGORY_ITEM.test(item) || (/s$/i.test(item) && item === item.toLowerCase())) groups.categories.push(item);
+    else groups.products.push(item);
+  }
+  return groups;
+}
+
+/**
+ * Products field with collections and categories split, never duplicated.
+ * A single-kind list stays a plain list (no label churn).
+ */
+export function formatGroupedProducts(groups: GroupedProducts, brandName?: string, flatItems?: readonly string[]): string | undefined {
+  const clean = (items: string[]) => cleanProductItems(items.join(", "), brandName);
+  const collections = clean(groups.collections);
+  // Split only when collections exist; otherwise a plain list in source order.
+  if (!collections.length) {
+    const flat = clean([...(flatItems ?? [...groups.categories, ...groups.products])]);
+    return flat.length ? flat.join(", ") : undefined;
+  }
+  const seen = new Set(collections.map(productKey));
+  const categories = clean(groups.categories).filter((i) => !seen.has(productKey(i)));
+  categories.forEach((i) => seen.add(productKey(i)));
+  const products = clean(groups.products).filter((i) => !seen.has(productKey(i)));
+  const parts: string[] = [];
+  if (collections.length) parts.push(`Collections: ${collections.join(", ")}`);
+  if (categories.length) parts.push(`Categories: ${categories.join(", ")}`);
+  if (products.length) parts.push(`Products: ${products.join(", ")}`);
+  if (!parts.length) return undefined;
+  if (parts.length === 1) return parts[0]!.replace(/^(?:Collections|Categories|Products):\s*/, "");
+  return parts.join("; ");
+}
+
+export function cleanProductsServices(value: string, brandName?: string): string | undefined {
+  const items = cleanProductItems(value, brandName);
+  return formatGroupedProducts(groupProductItems(items), brandName, items);
+}
+
+/** Flat item names from a possibly grouped products value. */
+export function productItemNames(value: string): string[] {
+  return value.split(/[,;]/).map((i) => i.trim().replace(/^(?:collections?|categories|products?|services?)\s*:\s*/i, "")).filter(Boolean);
+}
+
 function cleanMotivations(value: string): string | undefined {
-  const text = stripNoise(value);
-  if (!text) return undefined;
+  if (/^(?:shop|buy|discover|explore)\b/i.test(value.trim())) return undefined;
+  const text = stripNoise(stripOfferNamePrefix(value));
+  if (!text || isReviewOrCollabText(text)) return undefined;
   if (/\b(?:return|refund|exchange|dust bag|delivery|shipping|checkout|warranty|please)\b/i.test(text)) return undefined;
   if (!/\b(?:love|choose|praise|designed|versatile|quality|unique|handmade|handcrafted|crafted|durable|lasts?|known for|famous|original|leading|authentic|flavou?r|friendly|value)\b/i.test(text)) return undefined;
   return text;
+}
+
+/** Evidenced heritage/craft/since facts — only what the source actually says. */
+export interface EvidencedFacts {
+  craftPlace?: string; // "handcrafted in the UK"
+  since?: string; // "since 2008"
+  heritage?: string; // "heritage prints" / "heritage"
+  familyRun?: boolean;
+  material?: string;
+}
+
+export function evidencedFacts(text: string): EvidencedFacts {
+  const craft = text.match(/\b(handcrafted|handmade|hand-stitched|hand-blown|made|designed|blown)\s+in\s+(the UK|UK|England|Scotland|Wales|Malta|Gozo|Italy|London|Valletta)\b/i);
+  const since = text.match(/\b(?:since|founded in|established in|est\.?)\s+((?:18|19|20)\d{2})\b/i);
+  const heritage = text.match(/\bheritage\s+(?:prints?|designs?|craft|leather|glass|inspiration)\b/i)?.[0]
+    ?? (/\bheritage\b/i.test(text) ? "heritage" : undefined);
+  const material = text.match(/\b(full-grain leather|vegetable-tanned leather|bridle leather)\b/i)?.[1]?.toLowerCase();
+  return {
+    ...(craft ? { craftPlace: `${craft[1]!.toLowerCase()} in ${/^the uk$/i.test(craft[2]!) ? "the UK" : craft[2]}` } : {}),
+    ...(since ? { since: `since ${since[1]}` } : {}),
+    ...(heritage ? { heritage: heritage.toLowerCase() } : {}),
+    ...(/\bfamily[- ]run\b/i.test(text) ? { familyRun: true } : {}),
+    ...(material ? { material } : {}),
+  };
+}
+
+const DIFFERENTIATOR_SIGNAL = /\b(?:handcrafted|handmade|hand-stitched|hand-blown|made in|designed in|blown in|since (?:18|19|20)\d{2}|founded|established|heritage|family[- ]run|original|first|only|unique|each (?:one|piece)|no two|full-grain|vegetable-tanned|crafted to last|made to last|unlike|compared (?:with|to))\b/i;
+
+/**
+ * Differentiation must be an evidenced differentiator, not a shop line,
+ * review, or product list. No signal -> unknown.
+ */
+export function cleanDifferentiation(value: string): string | undefined {
+  if (/^(?:shop|buy|discover|explore)\b/i.test(value.trim())) return undefined;
+  const text = stripNoise(stripOfferNamePrefix(value));
+  if (!text || isReviewOrCollabText(text)) return undefined;
+  if (!DIFFERENTIATOR_SIGNAL.test(text)) return undefined;
+  const sentence = text.split(/(?<=[.!?])\s/).find((s) => DIFFERENTIATOR_SIGNAL.test(s)) ?? text;
+  return sentence.length <= 240 ? sentence.replace(/[.\s]+$/, "") : undefined;
+}
+
+const GENERIC_COMPETITOR = /^(?:other|traditional|mass[- ]produced|fast fashion|high street|competitors?|alternatives?|rival brands?|brands?|bags?|products?|retailers?|shops?|stores?|the rest|everyone else)\b/i;
+
+/** Named competitors only, from an explicit comparison/list. Else unknown. */
+export function parseCompetitorNames(value: string, brandName?: string): string[] {
+  const text = stripOfferNamePrefix(value.replace(/\s+/g, " ").trim());
+  const capture = text.match(/\b(?:competitors?|alternatives?|rival brands?)(?:\s+to\s+[^,.;]+?)?\s+(?:include|such as|are|:)\s*([^.;]+)/i)?.[1]
+    ?? text.match(/\b(?:unlike|compared (?:with|to)|versus|vs\.?)\s+([^,.;]+)/i)?.[1]
+    ?? (/^[A-Z][\p{L}&' -]+(?:,\s*[A-Z][\p{L}&' -]+)*(?:\s+and\s+[A-Z][\p{L}&' -]+)?$/u.test(text) ? text : undefined);
+  if (!capture) return [];
+  const names = capture.split(/\s*,\s*|\s+and\s+/).map((name) =>
+    name.trim().replace(/^(?:the\s+)?(?:brands?\s+)?/i, "").replace(/\s+(?:which|who|that|because)\b.*$/i, "").trim())
+    .filter((name) => /^[A-Z][\p{L}'-]+(?:\s+(?:[A-Z][\p{L}'-]+|&)){0,3}$/u.test(name)
+      && !GENERIC_COMPETITOR.test(name) && name.toLowerCase() !== brandName?.toLowerCase());
+  return [...new Set(names)].slice(0, 6);
+}
+
+export function cleanCompetitors(value: string, brandName?: string): string | undefined {
+  if (isHardNoiseText(value) || isReviewOrCollabText(value)) return undefined;
+  const names = parseCompetitorNames(value, brandName);
+  return names.length ? names.join(", ") : undefined;
 }
 
 function cleanGeography(value: string, vocabulary: readonly string[]): string | undefined {
@@ -190,13 +342,22 @@ function cleanOffers(value: string, productHint?: string, evidenceQuote?: string
       .replace(/\s+—\s+observed via\s+(\w+)\s+on\s+([0-9-]+)(?:,\s*source channel\s+\w+)?/gi, " ($1 · $2)")
       .replace(ANY_URL, "")
       .replace(/\s+/g, " ").replace(/\s+([,.;:])/g, "$1").trim();
-    const generic = text.match(/^([^—–-]+?)\s*[—–-]\s*((?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,].*)$/i);
-    if (generic && GENERIC_OFFER_LABEL.test(generic[1]!.trim())) {
-      const named = namedProductBeforePrice(evidenceQuote ?? "") ?? (productHint && !GENERIC_OFFER_LABEL.test(productHint) ? productHint : undefined);
-      text = named ? `${named} — ${generic[2]}` : `Price observed — ${generic[2]}`;
+    const fallbackName = () => namedProductBeforePrice(evidenceQuote ?? "")
+      ?? (productHint && !GENERIC_OFFER_LABEL.test(productHint) ? stripOfferNamePrefix(productHint) : undefined);
+    // "Jenny Verified Buyer The Mini Satchel — GBP …" / "New In … — GBP …":
+    // the prefix is review/merchandising noise, never part of the offer name.
+    const labelled = text.match(/^([^—–-]+?)\s*[—–-]\s*((?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,].*)$/i)
+      ?? text.match(/^(.+?)\s+((?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,].*)$/i);
+    if (labelled) {
+      const label = stripOfferNamePrefix(labelled[1]!.trim());
+      const usable = label && !GENERIC_OFFER_LABEL.test(label) && !isReviewOrCollabText(label)
+        && !/^(?:i|my|we)\b/i.test(label) ? label : undefined;
+      text = `${usable ?? fallbackName() ?? "Price observed"} — ${labelled[2]}`;
     } else if (/^(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,]/i.test(text)) {
-      const named = namedProductBeforePrice(evidenceQuote ?? "") ?? (productHint && !GENERIC_OFFER_LABEL.test(productHint) ? productHint : undefined);
-      text = `${named ?? "Price observed"} — ${text}`;
+      text = `${fallbackName() ?? "Price observed"} — ${text}`;
+    } else {
+      // Discount / unpriced offer: still strip review/merchandising prefixes.
+      text = stripOfferNamePrefix(text);
     }
     return text;
   }).filter(Boolean);
@@ -215,9 +376,11 @@ function cleanOffers(value: string, productHint?: string, evidenceQuote?: string
 export function namedProductBeforePrice(text: string): string | undefined {
   const beforePrice = text.split(/(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?\d/i)[0] ?? "";
   const candidates = [...beforePrice.matchAll(/\b((?:The\s+)?[A-Z][\p{L}'-]+(?:\s+(?:[A-Z][\p{L}'-]+|in|of|&)){1,5})\b/gu)]
-    .map((m) => m[1]!.trim())
-    .filter((name) => !GENERIC_OFFER_LABEL.test(name) && !/^(?:New In|Shop|Bestsellers?|Collections?)$/i.test(name));
-  return candidates.at(-1)?.replace(/^(?:Shop|Bags?|Products?|Items?|Collections?)\s+/i, "");
+    .map((m) => stripOfferNamePrefix(m[1]!.trim()).replace(/^(?:Shop|Bags?|Products?|Items?|Collections?)\s+/i, "").trim())
+    .filter((name) => name.split(" ").length >= 2 && !GENERIC_OFFER_LABEL.test(name)
+      && !/^(?:New In|Shop|Bestsellers?|Collections?|Verified Buyer)$/i.test(name)
+      && !/\bverified\s+(?:buyer|review|purchase)\b/i.test(name) && !isReviewOrCollabText(name));
+  return candidates.at(-1);
 }
 
 function cleanAudience(value: string): string | undefined {
@@ -245,25 +408,132 @@ function titleCaseList(items: string[]): string {
   return joined[0]!.toUpperCase() + joined.slice(1);
 }
 
-function cleanSignature(value: string): string | undefined {
-  const parts = value.split(";").map((part) => stripNoise(part)).filter((part): part is string => Boolean(part))
-    .filter((part) => !/\b(?:safe place|delivery|checkout|returns?|shipping)\b/i.test(part));
-  return parts.length ? parts.join("; ") : undefined;
+function joinList(items: string[]): string {
+  const list = items.slice(0, 3);
+  return list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? "";
 }
 
-function cleanBoundaries(value: string): string | undefined {
+/**
+ * Description from evidenced facts, never an SEO-title tautology
+ * ("Leather Satchels & Handbags Handcrafted in the UK. Shop leather
+ * satchels…"). Heritage / handmade-in / since appear only when evidenced.
+ */
+export function cleanDescription(
+  value: string,
+  context: { brandName?: string; pageTitle?: string; signalText?: string; productItems?: string[] } = {},
+): string | undefined {
+  const text = stripNoise(stripOfferNamePrefix(value));
+  if (!text) return undefined;
+  const facts = evidencedFacts(`${value} ${context.pageTitle ?? ""} ${context.signalText ?? ""}`);
+  const title = context.pageTitle?.trim();
+  const seoTautology = Boolean(title && title.length > 30 && text.toLowerCase().includes(title.toLowerCase()))
+    || /^(?:shop|buy|discover|explore)\b/i.test(value.trim())
+    || /\b(?:provides the products and services on its website|products or services described)\b/i.test(text)
+    || /\.\s*(?:shop|buy|discover|explore)\b/i.test(text)
+    || /^(?:leather\s+)?(?:satchels?|handbags?|bags?|glassware|womenswear|dresses)\b[^.]{0,60}\b(?:handcrafted|handmade|designed)\s+in\b/i.test(text);
+  const brand = context.brandName;
+  const categories = (context.productItems ?? []).filter((i) => !/\bcollection\b/i.test(i));
+  const productPhrase = categories.length
+    ? joinList(categories.slice(0, 3).map((i) => (/^[A-Z]/.test(i) && !CATEGORY_ITEM.test(i) ? i : i.toLowerCase())))
+    : undefined;
+  if (seoTautology) {
+    if (!brand || !productPhrase) return undefined;
+    const heritageClause = facts.heritage && facts.heritage !== "heritage" ? ` with ${facts.heritage}` : "";
+    const lead = facts.heritage === "heritage" ? `${brand} is a heritage brand making ${productPhrase}`
+      : `${brand} makes ${productPhrase}${heritageClause}`;
+    const clauses = [facts.material ? `in ${facts.material}` : "", facts.craftPlace ?? "", facts.since ?? "",
+      facts.familyRun ? "family-run" : ""].filter(Boolean);
+    return `${lead}${clauses.length ? `, ${clauses.join(", ")}` : ""}.`;
+  }
+  // Usable description: drop any shop sentence, append evidenced facts it lacks.
+  let kept = text.split(/(?<=[.!?])\s+/).filter((s) => !/^(?:shop|buy|discover|explore)\b/i.test(s.trim())).join(" ").trim();
+  if (!kept) return undefined;
+  const missing = [facts.craftPlace, facts.since].filter((fact): fact is string =>
+    fact !== undefined && !kept.toLowerCase().includes(fact.toLowerCase()));
+  if (missing.length && kept.length <= 220) kept = `${kept.replace(/[.\s]+$/, "")}, ${missing.join(", ")}.`;
+  return kept;
+}
+
+const GENERIC_SIGNATURE = /^(?:shop|buy|discover|explore|welcome to|official (?:site|store)|home of)\b/i;
+
+/** Specific signature phrase from evidenced signals, if one exists. */
+export function specificSignature(signalText: string): string | undefined {
+  const slogan = signalText.match(/\b(?:crafted|designed|made|built) to (?:last|stand out|be kept|be gifted)(?:,\s*(?:crafted|designed|made) to (?:last|stand out|be kept|be gifted))?/i)?.[0];
+  if (slogan) return slogan[0]!.toUpperCase() + slogan.slice(1);
+  const facts = evidencedFacts(signalText);
+  if (facts.craftPlace) return facts.craftPlace[0]!.toUpperCase() + facts.craftPlace.slice(1);
+  if (facts.heritage && facts.heritage !== "heritage") return facts.heritage[0]!.toUpperCase() + facts.heritage.slice(1);
+  return undefined;
+}
+
+function cleanSignature(value: string, signalText = ""): string | undefined {
+  const parts = value.split(";")
+    .filter((part) => !GENERIC_SIGNATURE.test(part.trim()))
+    .map((part) => stripNoise(stripOfferNamePrefix(part)))
+    .filter((part): part is string => Boolean(part))
+    .filter((part) => !isReviewOrCollabText(part)
+      && !/\b(?:safe place|delivery|checkout|returns?|shipping|shop now|buy now)\b/i.test(part));
+  if (parts.length) return [...new Set(parts)].slice(0, 3).join("; ");
+  // Shop/generic signature: replace with a specific evidenced phrase or unknown.
+  return specificSignature(signalText);
+}
+
+const BOUNDARY_CLAIM = /\b(?:best|leading|original|first|only|number one|#1|guaranteed|handcrafted in|handmade in|hand-stitched in|made in|designed in|since (?:18|19|20)\d{2}|founded|established|heritage|family[- ]run)\b/i;
+
+/** Concise evidenced claim phrases that need owner proof before repeating. */
+export function boundaryClaimPhrases(text: string): string[] {
+  const facts = evidencedFacts(text);
+  const phrases: string[] = [];
+  if (facts.craftPlace) phrases.push(facts.craftPlace);
+  if (facts.since) phrases.push(facts.since);
+  if (facts.familyRun) phrases.push("family-run");
+  for (const match of text.matchAll(/\b(?:the\s+)?(original|first|only|best|leading|number one|#1|guaranteed)\b[^,.;]{0,48}/gi)) {
+    const phrase = match[0].trim().replace(/\s+(?:shop|buy|online).*$/i, "");
+    if (phrase.split(" ").length <= 8 && !isReviewOrCollabText(phrase)) phrases.push(phrase.toLowerCase());
+  }
+  return [...new Set(phrases.map((p) => p.toLowerCase()))].slice(0, 4);
+}
+
+function cleanBoundaries(value: string, pageTitle?: string): string | undefined {
   // A claim buried in structured-data/social noise is not recoverable.
   if (isHardNoiseText(value)) return undefined;
-  const text = stripNoise(value.replace(/^verify before repeating:\s*/i, ""));
-  if (!text) return undefined;
-  // Keep only a short claim phrase; a noisy tail means unknown.
+  const text = stripNoise(stripOfferNamePrefix(value.replace(/^verify before repeating:\s*/i, "")));
+  if (!text || isReviewOrCollabText(text)) return undefined;
+  // No evidenced claim -> unknown, never a manufactured boundary.
+  if (!BOUNDARY_CLAIM.test(text)) return undefined;
+  const isSeoTitle = Boolean(pageTitle && text.toLowerCase().includes(pageTitle.toLowerCase()))
+    || /^(?:shop|buy|discover|explore)\b/i.test(text) || text.length > 180;
+  if (isSeoTitle) {
+    const phrases = boundaryClaimPhrases(text);
+    return phrases.length ? `Verify before repeating: ${phrases.join("; ")}` : undefined;
+  }
   const claim = text.split(/(?<=[.!?])\s/)[0]!.trim();
-  if (claim.length > 180 || isNoiseText(claim)) return undefined;
+  if (isNoiseText(claim)) return undefined;
   return `Verify before repeating: ${claim.replace(/[.\s]+$/, "")}`;
 }
 
+const GENERIC_VOICE = /^(?:clear|warm|friendly|helpful|useful|approachable|engaging)(?:[,\s]+(?:and\s+)?(?:clear|warm|friendly|helpful|useful|audience-focused|approachable|engaging))*[.\s]*$/i;
+
+/** Voice must be brand-specific; generic/shop voice is rewritten or unknown. */
+export function cleanVoiceTone(value: string, signalText: string, productHint?: string): string | undefined {
+  const text = stripNoise(stripOfferNamePrefix(value));
+  if (!text) return undefined;
+  const generic = /^(?:shop|buy|discover|explore)\b/i.test(value.trim()) || GENERIC_VOICE.test(text)
+    || /^(?:clear|warm)[^.]*(?:audience-focused|focused on (?:collections|styling|materials|care guidance)|helpful)/i.test(text)
+    || /^(?:shop|buy|discover|explore)\b/i.test(text);
+  if (!generic) return text;
+  const facts = evidencedFacts(signalText);
+  const craft = /\b(handcrafted|handmade|hand-stitched|craft|maker|glassblowing|lampwork)\b/i.test(signalText);
+  const product = productHint && !GENERIC_OFFER_LABEL.test(productHint) ? productHint.toLowerCase() : undefined;
+  if (!craft && !product && !facts.heritage) return undefined; // unknown stays unknown
+  const lead = facts.heritage ? "Heritage-led, warm and craft-focused"
+    : craft ? "Warm, clear and craft-led" : "Warm and clear";
+  const tail = [facts.craftPlace, facts.since].filter(Boolean).join(", ");
+  return `${lead}${product ? `, centred on ${product}` : ""}${tail ? ` ${tail}` : ""}`;
+}
+
 export function isReviewOrCollabText(value: string): boolean {
-  return /\b(?:customer review|reviewer|rated|stars?|collaboration|collab|in partnership with|\bi (?:love|bought|ordered|received|wear|use)\b|my (?:bag|order|purchase)|gifted|unboxing)\b/i.test(value)
+  return /\b(?:customer review|verified (?:buyer|review|purchase|customer)|reviewer|rated|stars?|collaboration|collab|in partnership with|\bi (?:love|bought|ordered|received|wear|use)\b|my (?:bag|order|purchase)|gifted|unboxing)\b/i.test(value)
     || /^[“"']/.test(value.trim());
 }
 
@@ -334,25 +604,47 @@ export function cleanBrandFieldProposals(
   const productItems = cleanProductList(correctNearMissSpellings(productHintRaw, vocabulary, brandName), brandName)?.split(",").map((x) => x.trim()) ?? [];
   const productHint = (productItems.find((x) => /\b(?:satchels?|handbags?|glassware|vases|biryani|dresses|womenswear|menswear)\b/i.test(x) && !/collection/i.test(x))
     ?? productItems.find((x) => !/collection/i.test(x) && !/^(?:bags?|products?|items?)$/i.test(x)))?.replace(/^(?:the\s+)/i, "");
-  const signalText = proposals.map((x) => x.value).join(" ") + " " + vocabulary.join(" ");
+  const signalText = `${context.pageTitle ?? ""} ` + proposals.map((x) => `${x.value} ${x.evidenceQuote ?? ""}`).join(" ") + " " + vocabulary.join(" ");
   const out: BrandBrainProposal[] = [];
   for (const proposal of proposals) {
     const rawValue = correctNearMissSpellings(proposal.value.replace(/\s+/g, " ").trim(), vocabulary, brandName);
     if (isPlaceholderBrandValue(rawValue)) {
-      // Placeholders survive only as unlabelled gaps handled by the write
-      // gate; never attach an evidence quote or confidence to them.
+      // Generic voice/description placeholders are rewritten from evidenced
+      // signals when possible, else dropped (unknown) — never displayed as-is.
+      if (proposal.fieldKey === "voice.tone" || proposal.fieldKey === "identity.description") {
+        const specific = proposal.fieldKey === "voice.tone"
+          ? cleanVoiceTone(rawValue, signalText, productHint)
+          : cleanDescription(rawValue, {
+            ...(brandName ? { brandName } : {}), ...(context.pageTitle ? { pageTitle: context.pageTitle } : {}),
+            signalText, productItems,
+          });
+        if (specific && specific !== rawValue && !isPlaceholderBrandValue(specific)) {
+          out.push({
+            ...proposal, value: specific, evidence: "inferred", confidence: "medium",
+            evidenceQuote: specificSignature(signalText) ?? evidencedFacts(signalText).craftPlace,
+          });
+        }
+        continue;
+      }
+      // Other placeholders survive only as unlabelled gaps handled by the
+      // write gate; never attach an evidence quote or confidence to them.
       out.push({ ...proposal, evidenceQuote: undefined, confidence: undefined });
       continue;
     }
     let value: string | undefined;
     switch (proposal.fieldKey) {
       case "audience.primary": value = cleanAudience(rawValue); break;
-      case "voice.vocabulary": value = cleanSignature(rawValue); break;
-      case "boundaries.claims-to-avoid": value = cleanBoundaries(rawValue); break;
+      case "identity.description": value = cleanDescription(rawValue, {
+        ...(brandName ? { brandName } : {}), ...(context.pageTitle ? { pageTitle: context.pageTitle } : {}),
+        signalText: `${signalText} ${proposal.evidenceQuote ?? ""}`, productItems,
+      }); break;
+      case "voice.vocabulary": value = cleanSignature(rawValue, signalText); break;
+      case "boundaries.claims-to-avoid": value = cleanBoundaries(rawValue, context.pageTitle); break;
+      case "content.competitors-watchlist": value = cleanCompetitors(rawValue, brandName); break;
       case "content.visual-direction":
       case "content.imagery-direction": value = cleanVisualDirection(rawValue); break;
       case "positioning.value-proposition": value = cleanPositioning(rawValue, brandName, `${context.pageTitle ?? ""} ${proposal.evidenceQuote ?? ""}`); break;
-      case "identity.products-services": value = cleanProductList(rawValue, brandName); break;
+      case "identity.products-services": value = cleanProductsServices(rawValue, brandName); break;
       case "content.terminology": {
         value = cleanProductList(rawValue, brandName);
         if (value) {
@@ -363,20 +655,11 @@ export function cleanBrandFieldProposals(
         break;
       }
       case "goals.objectives": value = cleanObjective(rawValue, proposal.evidenceQuote); break;
-      case "audience.motivations":
-      case "positioning.differentiation": value = cleanMotivations(rawValue) ?? (proposal.fieldKey === "positioning.differentiation" ? stripNoise(rawValue) : undefined); break;
+      case "audience.motivations": value = cleanMotivations(rawValue); break;
+      case "positioning.differentiation": value = cleanDifferentiation(rawValue); break;
       case "identity.geography": value = cleanGeography(rawValue, vocabulary); break;
       case "identity.offers": value = cleanOffers(rawValue, productHint ? productHint[0]!.toUpperCase() + productHint.slice(1) : undefined, proposal.evidenceQuote ?? rawValue); break;
-      case "voice.tone": {
-        value = stripNoise(rawValue);
-        // Generic template voice -> brand-specific from evidenced signals.
-        if (value && /^(?:clear, useful|warm, clear|clear and|warm and helpful)/i.test(value)) {
-          const craft = /\b(handcrafted|handmade|craft)/i.test(signalText);
-          const product = productHint?.toLowerCase();
-          if (craft || product) value = `${craft ? "Warm, clear and craft-led" : "Warm and clear"}${product ? `, centred on ${product}` : ""}${/handcrafted in (?:the )?uk/i.test(signalText) ? " handcrafted in the UK" : ""}`;
-        }
-        break;
-      }
+      case "voice.tone": value = cleanVoiceTone(rawValue, signalText, productHint); break;
       default: value = stripNoise(rawValue);
     }
     if (!value) continue; // unknown stays unknown
@@ -393,6 +676,13 @@ export function cleanBrandFieldProposals(
       quoteCandidate = diff ? `${brandName ?? "Brand"} — ${diff.toLowerCase()}` : value;
     }
     if ((proposal.fieldKey === "content.visual-direction" || proposal.fieldKey === "content.imagery-direction") && quoteCandidate && isReviewOrCollabText(quoteCandidate)) quoteCandidate = undefined;
+    if (proposal.fieldKey === "identity.offers" && quoteCandidate) {
+      quoteCandidate = quoteCandidate.split(/;\s+/).map((part) => stripOfferNamePrefix(part)).join("; ");
+    }
+    if (proposal.fieldKey === "identity.description" && quoteCandidate && context.pageTitle && quoteCandidate.includes(context.pageTitle)) {
+      const phrases = boundaryClaimPhrases(quoteCandidate);
+      quoteCandidate = phrases.length ? `${brandName ?? "Brand"} — ${phrases.join("; ")}` : value;
+    }
     const evidenceQuote = quoteCandidate && !isHardNoiseText(quoteCandidate)
       ? correctNearMissSpellings(quoteCandidate.replace(SOCIAL_URL, " ").replace(/\s+/g, " ").trim(), vocabulary, brandName).slice(0, 320) : undefined;
     const medium = MEDIUM_INFERRED_FIELDS.has(proposal.fieldKey)
