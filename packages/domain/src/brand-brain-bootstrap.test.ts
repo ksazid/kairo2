@@ -603,7 +603,8 @@ describe("BrandBrainBootstrapService", () => {
     const byKey = (key: string) => repository.fields.find((field) => field.fieldKey === key);
     expect(byKey("identity.category")?.value).toMatch(/fashion \/ retail — satchels, handbags, leather bags/i);
     expect(byKey("identity.products-services")?.value).toContain("The Mini Satchel");
-    expect(byKey("identity.products-services")?.value).toContain("Leather Bags");
+    // Umbrella category is not duplicated alongside Satchels + Handbags.
+    expect(byKey("identity.products-services")?.value).not.toContain("Leather Bags");
     expect(byKey("identity.geography")?.value).toBe("Cambridge, England");
     expect(byKey("identity.language")?.value).toBe("English (UK)");
     expect(byKey("content.terminology")?.value).toMatch(/full-grain leather/);

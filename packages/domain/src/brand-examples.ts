@@ -36,7 +36,8 @@ function confirmed(fields: readonly FieldLike[], key: string): string | undefine
 
 function firstPhrase(value: string | undefined): string | undefined {
   if (!value) return undefined;
-  const phrase = value.split(/[;\n•·]/)[0]?.split(/,(?=\s)/)[0]?.trim();
+  const phrase = value.split(/[;\n•·]/)[0]?.split(/,(?=\s)/)[0]?.trim()
+    .replace(/^(?:collections?|categories|products?|services?)\s*:\s*/i, "");
   return phrase && phrase.length <= 120 ? phrase : value.slice(0, 120);
 }
 

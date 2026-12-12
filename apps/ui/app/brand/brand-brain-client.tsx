@@ -57,6 +57,7 @@ import {
 } from "../../lib/brand-brain-runtime";
 import { GapChecklist, GuidedFlowStrip } from "../../components/guided-flow";
 import { BrandGroundingPanel } from "./brand-grounding-panel";
+import { BrandLearningLoader } from "../../components/brand-learning-loader";
 
 type TabId = "overview" | "dna" | "discovery" | "sources" | "learning";
 
@@ -448,12 +449,16 @@ function DiscoveryPanel({ runtime, topics, brandId, onEditTopic, saving }: { run
 
 function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, saving, notice, brandId, recoveryUrl, onboardingSources }: {
   runtime?: BrandBrainRuntimeData; sources: BrandSourceUi[]; onAddSource: (url: string) => Promise<string | undefined>;
-  onRefresh: (source: BrandSourceUi) => void; onSetStatus: (source: BrandSourceUi) => void; saving: boolean; notice: string; brandId?: string; recoveryUrl?: string; onboardingSources: boolean;
+  onRefresh: (source: BrandSourceUi) => Promise<void>; onSetStatus: (source: BrandSourceUi) => void; saving: boolean; notice: string; brandId?: string; recoveryUrl?: string; onboardingSources: boolean;
 }) {
   const pendingRecovery = recoveryUrl && !sources.some(source => source.sourceUrl === recoveryUrl) ? recoveryUrl : undefined;
   const [adding, setAdding] = useState(Boolean(pendingRecovery));
   const [url, setUrl] = useState(pendingRecovery ?? "");
   const [error, setError] = useState("");
+  // Which source-learning wait is running, so the loader never appears for
+  // unrelated saves (pause/enable, field edits) that share `saving`.
+  const [submitting, setSubmitting] = useState(false);
+  const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (adding) inputRef.current?.focus(); }, [adding]);
@@ -466,14 +471,19 @@ function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, s
   }
 
   return <div id="brand-panel-sources" role="tabpanel" aria-labelledby="brand-tab-sources" className={`brand-section-panel${onboardingSources ? " is-onboarding-sources" : ""}`}>
-    <header className="brand-section-header"><div><span><Globe2 aria-hidden="true"/>Evidence</span><h2>Brand sources</h2><p>Manage where Kairo learns this Brand. Publishing destinations remain separate.</p></div><button ref={addButton} className="brand-primary-button" type="button" aria-expanded={adding} aria-controls="brand-add-source" onClick={() => adding ? closeForm() : setAdding(true)} disabled={saving || !brandId}><Plus aria-hidden="true"/>Add source</button></header>
+    <header className="brand-section-header"><div><span><Globe2 aria-hidden="true"/>Evidence</span><h2>Brand sources</h2><p>Manage where Kairo learns this Brand. Publishing destinations remain separate.</p></div><button ref={addButton} className="brand-primary-button" type="button" aria-expanded={adding} aria-controls="brand-add-source" onClick={() => adding ? closeForm() : setAdding(true)} disabled={saving || !brandId} aria-busy={submitting || refreshingId !== null}><Plus aria-hidden="true"/>Add source</button></header>
     {adding ? <form id="brand-add-source" className="brand-inline-editor" onSubmit={async event => {
       event.preventDefault();
       if (saving) return;
       setError("");
-      const failure = await onAddSource(url.trim());
-      if (failure) { setError(failure); inputRef.current?.focus(); return; }
-      closeForm();
+      setSubmitting(true);
+      try {
+        const failure = await onAddSource(url.trim());
+        if (failure) { setError(failure); inputRef.current?.focus(); return; }
+        closeForm();
+      } finally {
+        setSubmitting(false);
+      }
     }}>
       <label htmlFor="brand-source-url">Public website or profile URL</label>
       <input id="brand-source-url" ref={inputRef} type="url" required maxLength={2048} value={url}
@@ -481,9 +491,11 @@ function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, s
         onChange={event => { setUrl(event.target.value); setError(""); }}/>
       <p id="brand-source-help">Use a public HTTP(S) page that opens without signing in. Manage connected accounts in <Link href={`/settings?tab=channels&brand=${encodeURIComponent(brandId ?? "")}`}>Channels &amp; Publishing</Link>.</p>
       {error ? <p id="brand-source-error" role="alert">{error}</p> : null}
-      <div className="brand-editor-actions"><button type="submit" disabled={saving}>{saving ? "Saving and analyzing…" : "Save source"}</button><button type="button" onClick={closeForm} disabled={saving}>Cancel</button></div>
+      <div className="brand-editor-actions"><button type="submit" disabled={saving} aria-busy={submitting}>{saving ? "Saving and analyzing…" : "Save source"}</button><button type="button" onClick={closeForm} disabled={saving}>Cancel</button></div>
+      <BrandLearningLoader active={submitting} />
     </form> : null}
     <p className="brand-source-note" role="status" aria-live="polite">{notice}</p>
+    <BrandLearningLoader active={refreshingId !== null} />
     <div className="brand-source-summary"><div><strong>{sources.filter((source) => source.status === "active").length}</strong><span>Active sources</span></div><div><strong>{runtime?.readiness.evidenceCoverage ?? 0}%</strong><span>Source-backed or confirmed</span></div><div><strong>{runtime?.updatedAt ? formatTimestamp(runtime.updatedAt) : "—"}</strong><span>Brand details updated</span></div></div>
     <div className="brand-source-list">{sources.length ? sources.map(source => {
       const Icon = sourceIcon(source);
@@ -494,7 +506,7 @@ function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, s
         <span className="brand-source-sync"><small>Source record updated</small><strong>{source.synced}</strong></span>
         <span className="brand-source-health">{source.status === "active" ? <CheckCircle2 aria-hidden="true"/> : null}{source.status === "disabled" ? "Paused" : source.status}</span>
         <div className="brand-source-actions">
-          {publicLink && source.status === "active" ? <button type="button" disabled={saving} onClick={() => onRefresh(source)} aria-label={`Refresh ${source.title}`}><RefreshCw aria-hidden="true"/>Refresh</button> : <small>{source.status === "disabled" ? "Enable to refresh" : "Refresh unavailable for this source"}</small>}
+          {publicLink && source.status === "active" ? <button type="button" disabled={saving} aria-busy={refreshingId === source.id} onClick={async () => { setRefreshingId(source.id); try { await onRefresh(source); } finally { setRefreshingId(null); } }} aria-label={`Refresh ${source.title}`}><RefreshCw aria-hidden="true"/>{refreshingId === source.id ? "Analyzing…" : "Refresh"}</button> : <small>{source.status === "disabled" ? "Enable to refresh" : "Refresh unavailable for this source"}</small>}
           {source.status === "active" || source.status === "disabled" ? <button type="button" disabled={saving} onClick={() => onSetStatus(source)} aria-label={`${source.status === "active" ? "Pause" : "Enable"} ${source.title}`}>{source.status === "active" ? "Pause" : "Enable"}</button> : null}
         </div></article>;
     }) : <div className="brand-review-complete"><CircleAlert aria-hidden="true"/><span><strong>No sources yet.</strong><small>Add a public website or profile to build brand details.</small></span></div>}</div>

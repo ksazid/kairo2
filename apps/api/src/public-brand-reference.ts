@@ -399,8 +399,8 @@ type OssPage = ReturnType<typeof extractHtmlPage>;
 function buildExtraction(page: OssPage, pageUrl: URL, retrievedAt: string): PublicBrandReference["extraction"] {
   const channel = sourceChannel(pageUrl);
   const productEntities = [...page.structured.products, ...page.structured.menuItems];
-  const products = productEntities.flatMap((entity) => entity.name ? [{
-    name: entity.name,
+  const products = productEntities.flatMap((entity) => entity.name && stripOfferNamePrefix(entity.name) ? [{
+    name: stripOfferNamePrefix(entity.name),
     ...(entity.category ?? entity.section ? { category: entity.category ?? entity.section } : {}),
     ...(entity.description ? { description: entity.description } : {}),
     url: cleanUrl(entity.url ?? pageUrl.toString()),
@@ -408,7 +408,8 @@ function buildExtraction(page: OssPage, pageUrl: URL, retrievedAt: string): Publ
   const offers = page.prices.flatMap((price) => {
     if (!/^[A-Z]{3}$/.test(price.currency)) return [];
     const match = productEntities.find((entity) => entity.name && price.context.toLowerCase().includes(entity.name.toLowerCase()));
-    const contextName = match?.name ?? deriveOfferNameFromContext(price.context);
+    const contextName = (match?.name ? stripOfferNamePrefix(match.name) || undefined : undefined)
+      ?? deriveOfferNameFromContext(price.context);
     return [{
       ...(contextName ? { name: contextName } : {}),
       amount: price.amount,
@@ -765,15 +766,32 @@ function boundedInteger(value: number, min: number, max: number, field: string):
   return value;
 }
 
+/** Review-widget / merchandising prefixes are not part of a product name. */
+function stripOfferNamePrefix(value: string): string {
+  let text = value.replace(/\s+/g, " ").trim().replace(/^[\s:·|–—-]+/, "");
+  for (let i = 0; i < 4; i += 1) {
+    const next = text
+      .replace(/^(?:[A-Z][\p{L}'-]+(?:\s+[A-Z]\.)?\s+)?verified\s+(?:buyer|review|purchase|customer)\b[\s:·|–—-]*/iu, "")
+      .replace(/^(?:customer\s+review|review(?:ed)?\s+by\s+[A-Z][\p{L}'-]+)\b[\s:·|–—-]*/iu, "")
+      .replace(/^(?:new\s+in|new\s+arrivals?|just\s+landed|bestsellers?|best\s+sellers?|back\s+in\s+stock|sale|shop(?:\s+now|\s+all)?|discover|explore)\b[\s:·|–—-]*/i, "")
+      .trim();
+    if (next === text) break;
+    text = next;
+  }
+  return text;
+}
+
 /** Nearest capitalised product name before a price; generic labels rejected. */
 export function deriveOfferNameFromContext(context: string): string | undefined {
   const beforePrice = context.split(/(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?\d/i)[0] ?? "";
   const candidates = [...beforePrice.matchAll(/\b((?:The\s+)?[A-Z][\p{L}'-]+(?:\s+(?:[A-Z][\p{L}'-]+|in|of|&)){1,5})\b/gu)]
-    .map((m) => m[1]!.trim())
-    .filter((name) => !/^(?:Bags?|Products?|Items?|Collections?|New In|Shop|Bestsellers?)$/i.test(name));
-  const named = candidates.at(-1)?.replace(/^(?:Bags?|Products?|Items?|Collections?)\s+/i, "");
+    .map((m) => stripOfferNamePrefix(m[1]!.trim()).replace(/^(?:Bags?|Products?|Items?|Collections?)\s+/i, "").trim())
+    .filter((name) => name.split(" ").length >= 2
+      && !/^(?:Bags?|Products?|Items?|Collections?|New In|Shop|Bestsellers?|Verified Buyer)$/i.test(name)
+      && !/\bverified\s+(?:buyer|review|purchase)\b/i.test(name));
+  const named = candidates.at(-1);
   if (named) return named;
-  const trimmed = beforePrice.replace(/\s+/g, " ").trim();
+  const trimmed = stripOfferNamePrefix(beforePrice);
   return trimmed && trimmed.length <= 60 && !/^(?:bags?|products?|items?|collections?)$/i.test(trimmed)
-    && !/\b(?:shop|sale|delivery|returns?)\b/i.test(trimmed) ? trimmed : undefined;
+    && !/\b(?:shop|sale|delivery|returns?|verified\s+(?:buyer|review|purchase))\b/i.test(trimmed) ? trimmed : undefined;
 }

@@ -213,7 +213,7 @@ function splitExcludedTopics(value: string): string[] {
 function splitList(value: string): string[] {
   return value
     .split(/[\n,;|·•]+/)
-    .map((item) => item.replace(/^[-*\d.)\s]+/, "").trim())
+    .map((item) => item.replace(/^[-*\d.)\s]+/, "").replace(/^(?:collections?|categories|products?|services?)\s*:\s*/i, "").trim())
     .filter((item) => item.length >= 2 && item.length <= 180);
 }
 
