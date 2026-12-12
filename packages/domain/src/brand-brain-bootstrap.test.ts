@@ -243,6 +243,29 @@ describe("BrandBrainBootstrapService", () => {
     }
   });
 
+  it("populates distinct deep fields from a craft website, not title repetition (Mdina Glass)", async () => {
+    const repository = new FakeRepository();
+    repository.brand = { id: "brand-1", workspaceId: "workspace-1", name: "Mdina Glass Test", publicSourceUrl: "https://www.mdinaglass.com/" };
+    const service = new BrandBrainBootstrapService(repository, undefined, { read: async (url) => ({
+      url,
+      title: "Mdina Glass Malta | Blown Glass | Handmade Glassware",
+      excerpt: "Mdina Glass Malta | Blown Glass | Handmade Glassware. Malta's original and leading producer of handmade glassware since 1968. Each piece is unique because blown glass varies by hand. Shop glass vases, glassware sets and candleholders online or in our Malta outlets. Vases from \u20ac25.50 and candleholders from \u20ac10.50. Gift buyers choose handmade glass for weddings and homes. Fragile glassware needs careful packing and care.",
+      retrievedAt: NOW,
+    }) });
+    await service.build("account-1", "brand-1", {});
+    const byKey = (key: string) => repository.fields.find((field) => field.fieldKey === key)?.value ?? "";
+    expect(byKey("identity.category")).toMatch(/handmade craft/i);
+    expect(byKey("identity.geography")).toContain("Malta");
+    expect(byKey("identity.language")).toMatch(/English \(Malta\)/);
+    expect(byKey("identity.offers")).toContain("25.50");
+    expect(byKey("content.terminology")).toMatch(/blown glass/);
+    expect(byKey("content.preferred-topics")).not.toMatch(/What the Brand offers/i);
+    const values = repository.fields.map((field) => field.value.trim().toLowerCase());
+    expect(new Set(values).size).toBe(values.length);
+    expect(values.filter((v) => v.includes("mdina glass malta | blown glass"))).toHaveLength(0);
+    for (const field of repository.fields) expect(field.sourceIds.length).toBeGreaterThan(0);
+  });
+
   it("keeps an outdoor apparel brand out of the publisher category when its source mentions news", async () => {
     const repository = new FakeRepository();
     repository.brand = { id: "brand-1", workspaceId: "workspace-1", name: "Patagonia", publicSourceUrl: "https://eu.patagonia.com/gb/en/home" };

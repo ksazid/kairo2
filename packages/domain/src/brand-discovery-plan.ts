@@ -99,6 +99,8 @@ export class BrandDiscoveryPlanService {
   }
 }
 
+const GENERIC_TOPIC = /^(?:what the brand offers|customer questions|useful advice|relevant updates|brand story|products or services|practical guidance|customer value|brand-relevant topics.*|topics and themes.*)$/i;
+
 /**
  * Creates the first persistent-shape Discovery Plan from canonical Brand intelligence.
  * Hunter later consumes the exact planVersion + snapshotVersion pair. Onboarding never
@@ -107,7 +109,7 @@ export class BrandDiscoveryPlanService {
 export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnapshot, revision = 1): BrandDiscoveryPlan {
   const field = (key: string) => snapshot.fields.find((item) => item.fieldKey === key && item.state !== "stale")?.value.trim() ?? "";
   const audience = discoveryAudienceText(field("audience.primary")) ?? "Audience not yet confirmed";
-  const geography = field("identity.geography");
+  const geography = field("identity.geography").split(/[;(]/)[0]!.trim().slice(0, 80);
   const sector = field("identity.sector") || field("identity.category");
   const topics = unique([
     ...splitList(field("content.preferred-topics")),
@@ -115,7 +117,7 @@ export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnap
     ...splitList(field("content.pillars")),
     ...splitList(field("content.authority-areas")),
     ...splitList(field("content.related-topics")),
-  ]).slice(0, 6);
+  ]).filter((topic) => !GENERIC_TOPIC.test(topic)).slice(0, 6);
 
   const fallbackTopics = unique([sector, field("identity.products-services"), field("positioning.value-proposition")]).filter(Boolean).slice(0, 3);
   const chosen = topics.length ? topics : fallbackTopics;

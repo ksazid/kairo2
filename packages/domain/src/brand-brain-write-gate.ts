@@ -54,7 +54,16 @@ export function validateAndDeduplicateBrandBrainProposals(
     }
   }
 
-  return [...byField.values()];
+  // Distinctness gate: the same sentence pasted into every field is not
+  // Brand DNA. Keep the first field, drop later duplicates so onboarding
+  // shows gaps to confirm instead of identical AI suggestions.
+  const seenValues = new Set<string>();
+  return [...byField.values()].filter((proposal) => {
+    const key = proposal.value.trim().toLowerCase().replace(/\s+/g, " ");
+    if (key.length >= 24 && seenValues.has(key)) return false;
+    seenValues.add(key);
+    return true;
+  });
 }
 
 function sanitizeProposalValue(value: string, maxLength: number): string {

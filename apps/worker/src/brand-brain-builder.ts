@@ -89,6 +89,8 @@ export class BrandBrainBuilder implements BrandBrainProposalGenerator {
           "Do not invent personal experience, demographics, market facts, product claims, results, credentials, or browsing activity.",
           "Never output boundaries.owner-directive; that belongs to the owner.",
           "Keep each value practical, specific, provisional, and short enough to guide downstream content decisions.",
+          "Every field value must be distinct: never repeat the page title, meta description or the same sentence across fields. If evidence only supports one field, propose only that field.",
+          "Populate deep fields whenever evidence supports them: identity.language, identity.geography, identity.offers (only prices/offers literally in evidence, with channel/date if present), content.terminology (exact product/menu names), voice.vocabulary (signature phrases literally used), audience.pains, audience.motivations, positioning.differentiation, content.visual-direction, boundaries.claims-to-avoid. Owner confirms; do not leave supported deep fields empty.",
         ].join(" "),
         context: {
           brandName: input.brandName,

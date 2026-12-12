@@ -70,7 +70,7 @@ const tabs: Array<{ id: TabId; label: string }> = [
 
 const NO_EXCLUDED_TOPICS = "No excluded topics";
 
-export function BrandBrainClient({ brandId, activation, initialTab = "overview", openSector = false, sectorReview = false, sourceRecovery, onboardingSources = false, recoveringSource = false }: { brandId?: string; activation?: BrandBrainRuntimeData; initialTab?: "overview" | "dna" | "sources"; openSector?: boolean; sectorReview?: boolean; sourceRecovery?: string; onboardingSources?: boolean; recoveringSource?: boolean }) {
+export function BrandBrainClient({ brandId, brandName, activation, initialTab = "overview", openSector = false, sectorReview = false, sourceRecovery, onboardingSources = false, recoveringSource = false }: { brandId?: string; brandName?: string; activation?: BrandBrainRuntimeData; initialTab?: "overview" | "dna" | "sources"; openSector?: boolean; sectorReview?: boolean; sourceRecovery?: string; onboardingSources?: boolean; recoveringSource?: boolean }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [runtime, setRuntime] = useState<BrandBrainRuntimeData | undefined>(activation);
@@ -223,9 +223,12 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
         const saved = projectBrandSource(body.source);
         setSources(current => current.some(source => source.id === saved.id) ? current : [...current, saved]);
       }
+      const isSocialProfile = /instagram\.com|facebook\.com|linkedin\.com/i.test(url);
       setNotice(body.analysis === "analyzed"
         ? "Source saved and analyzed. Your confirmed brand details were kept."
-        : "Source saved, but Kairo could not analyze that page. Check the link or refresh the source later.");
+        : isSocialProfile
+          ? "Link saved, but public social pages often block analysis. It is not connected — connect via Meta in Settings, or paste your best captions as a source."
+          : "Source saved, but Kairo could not analyze that page. Check the link or refresh the source later.");
     } catch {
       return "Kairo could not confirm the source was saved. Check the list before trying again.";
     } finally {
@@ -343,7 +346,7 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
     {activeTab !== "overview" ? <DiscoveryReadinessNotice readiness={activeTab === "dna" && !readinessState.action?.reload ? { ...readinessState, action: undefined } : readinessState}/> : null}
     {activeTab !== "sources" ? <p className="brand-sr-status" role="status" aria-live="polite">{notice}</p> : null}
 
-    {activeTab === "overview" ? <OverviewPanel runtime={runtime} sources={sources} fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} cancelEdit={() => setEditingField(null)} reviewSuggestions={reviewSuggestions} brandId={brandId} saving={saving} onOpenTab={chooseTab}/> : null}
+    {activeTab === "overview" ? <OverviewPanel brandName={brandName} runtime={runtime} sources={sources} fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} cancelEdit={() => setEditingField(null)} reviewSuggestions={reviewSuggestions} brandId={brandId} saving={saving} onOpenTab={chooseTab}/> : null}
     {activeTab === "dna" ? <DnaPanel fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} confirmNoBoundaries={confirmNoBoundaries} cancelEdit={cancelFieldEdit} saving={saving} sectorError={sectorError} sectorReview={sectorReview} sectorSaved={sectorSaved} discoverHref={sectorSaved && readinessState.canRun && brandId ? `/discover?brand=${encodeURIComponent(brandId)}` : undefined}/> : null}
     {activeTab === "discovery" ? <DiscoveryPanel runtime={runtime} topics={topics} brandId={brandId} onEditTopic={editTopic} saving={saving}/> : null}
     {activeTab === "sources" ? <SourcesPanel runtime={runtime} sources={sources} onAddSource={addSource} onRefresh={refreshSource} onSetStatus={setSourceStatus} saving={saving} notice={notice} brandId={brandId} recoveryUrl={sourceRecovery} onboardingSources={onboardingSources}/> : null}
@@ -351,8 +354,8 @@ export function BrandBrainClient({ brandId, activation, initialTab = "overview",
   </section>;
 }
 
-function OverviewPanel({ runtime, sources, fields, editingField, fieldDraft, setFieldDraft, startFieldEdit, saveField, cancelEdit, reviewSuggestions, brandId, saving, onOpenTab }: {
-  runtime?: BrandBrainRuntimeData; sources: BrandSourceUi[]; fields: BrandBrainField[]; editingField: string | null; fieldDraft: string; setFieldDraft: (value: string) => void; startFieldEdit: (field: BrandBrainField) => void; saveField: (field: BrandBrainField) => void; cancelEdit: () => void; reviewSuggestions: () => void; brandId?: string; saving: boolean; onOpenTab: (tab: TabId) => void;
+function OverviewPanel({ brandName, runtime, sources, fields, editingField, fieldDraft, setFieldDraft, startFieldEdit, saveField, cancelEdit, reviewSuggestions, brandId, saving, onOpenTab }: {
+  brandName?: string; runtime?: BrandBrainRuntimeData; sources: BrandSourceUi[]; fields: BrandBrainField[]; editingField: string | null; fieldDraft: string; setFieldDraft: (value: string) => void; startFieldEdit: (field: BrandBrainField) => void; saveField: (field: BrandBrainField) => void; cancelEdit: () => void; reviewSuggestions: () => void; brandId?: string; saving: boolean; onOpenTab: (tab: TabId) => void;
 }) {
   const audience = fields.find((field) => field.key === "audience")!;
   const content = fields.find((field) => field.key === "content")!;
@@ -379,7 +382,7 @@ function OverviewPanel({ runtime, sources, fields, editingField, fieldDraft, set
       {runtime && readinessState.state !== "unavailable" ? <><div className="brand-score-row">
         <div className="brand-score"><strong>{runtime?.readiness.brandIntelligenceScore ?? 0}%</strong><span>Brand details</span></div>
         <div className="brand-score-bars">
-          <ScoreBar label="Evidence" value={runtime?.readiness.evidenceCoverage ?? 0}/>
+          <ScoreBar label="Source-backed or confirmed" value={runtime?.readiness.evidenceCoverage ?? 0}/>
           <ScoreBar label="Confirmed" value={confirmed}/>
           <div className="brand-run-times"><span><Clock3 aria-hidden="true"/><small>Last run</small><strong>{runtime?.discoveryRun ? formatTimestamp(runtime.discoveryRun.completedAt) : "Not run yet"}</strong></span><span><CalendarClock aria-hidden="true"/><small>Next run</small><strong>{runtime?.schedule ? formatTimestamp(runtime.schedule.nextRunAt) : "Not scheduled"}</strong></span></div>
         </div>
@@ -410,7 +413,7 @@ function OverviewPanel({ runtime, sources, fields, editingField, fieldDraft, set
       <button className="brand-text-button" type="button" onClick={reviewSuggestions}>Review all brand details <ArrowRight aria-hidden="true"/></button>
     </div>
 
-    <BrandGroundingPanel runtime={runtime} sources={sources} onOpenTab={onOpenTab}/>
+    <BrandGroundingPanel brandName={brandName} runtime={runtime} sources={sources} onOpenTab={onOpenTab}/>
 
     <div className="brand-daily-strip">
       <div><span><TrendingUp aria-hidden="true"/></span><p><strong>{runtime?.discoveryRun ? "Latest search result" : "Kairo has not searched yet"}</strong><small>{runtime?.discoveryRun ? formatTimestamp(runtime.discoveryRun.completedAt) : "The first search will populate this section."}</small></p></div>
@@ -436,7 +439,7 @@ function DiscoveryPanel({ runtime, topics, brandId, onEditTopic, saving }: { run
       <footer><ShieldCheck aria-hidden="true"/><span><strong>Excluded topics</strong><small>{excluded.length ? excluded.join(", ") : "No explicit exclusions discovered yet."}</small></span></footer>
     </section>
     <aside className="brand-discovery-rail">
-      <section><span><Brain aria-hidden="true"/>Brand details</span><ScoreBar label="Overall completeness" value={runtime?.readiness.brandIntelligenceScore ?? 0}/><ScoreBar label="Evidence" value={runtime?.readiness.evidenceCoverage ?? 0}/><ScoreBar label="Confirmed" value={confirmationScore(runtime)}/></section>
+      <section><span><Brain aria-hidden="true"/>Brand details</span><ScoreBar label="Overall completeness" value={runtime?.readiness.brandIntelligenceScore ?? 0}/><ScoreBar label="Source-backed or confirmed" value={runtime?.readiness.evidenceCoverage ?? 0}/><ScoreBar label="Confirmed" value={confirmationScore(runtime)}/></section>
       <section className="brand-discovery-status"><span><SearchCheck aria-hidden="true"/>Search status</span><strong>{runtime?.hunterReady ? "Ready" : "Not ready"}</strong><p>{runtime?.hunterReady ? "Kairo has enough brand context for the first search. Searches run when you ask from Ideas." : "Confirm the missing brand details before Kairo uses this plan."}</p></section>
       <section><span><TrendingUp aria-hidden="true"/>Previous run</span>{runtime?.discoveryRun ? <dl><div><dt>Useful ideas</dt><dd>{runtime.discoveryRun.valuableDiscoveries}</dd></div><div><dt>Weak signals filtered</dt><dd>{runtime.discoveryRun.weakSignalsFiltered}</dd></div></dl> : <p>No search has been recorded yet.</p>}<Link href={`/discover${brandId ? `?brand=${encodeURIComponent(brandId)}` : ""}`}>View ideas <ArrowRight aria-hidden="true"/></Link></section>
     </aside>
@@ -481,7 +484,7 @@ function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, s
       <div className="brand-editor-actions"><button type="submit" disabled={saving}>{saving ? "Saving and analyzing…" : "Save source"}</button><button type="button" onClick={closeForm} disabled={saving}>Cancel</button></div>
     </form> : null}
     <p className="brand-source-note" role="status" aria-live="polite">{notice}</p>
-    <div className="brand-source-summary"><div><strong>{sources.filter((source) => source.status === "active").length}</strong><span>Active sources</span></div><div><strong>{runtime?.readiness.evidenceCoverage ?? 0}%</strong><span>Evidence</span></div><div><strong>{runtime?.updatedAt ? formatTimestamp(runtime.updatedAt) : "—"}</strong><span>Brand details updated</span></div></div>
+    <div className="brand-source-summary"><div><strong>{sources.filter((source) => source.status === "active").length}</strong><span>Active sources</span></div><div><strong>{runtime?.readiness.evidenceCoverage ?? 0}%</strong><span>Source-backed or confirmed</span></div><div><strong>{runtime?.updatedAt ? formatTimestamp(runtime.updatedAt) : "—"}</strong><span>Brand details updated</span></div></div>
     <div className="brand-source-list">{sources.length ? sources.map(source => {
       const Icon = sourceIcon(source);
       const publicLink = Boolean(source.sourceUrl && ["url", "website"].includes(source.type));
@@ -538,7 +541,7 @@ function BrandFieldRow({ field, editing, draft, setDraft, onEdit, onSave, onConf
       {sectorError && editing ? <p role="alert">{sectorError}</p> : null}
       {sectorSaved && !editing ? <p>Sector confirmed.{discoverHref ? "" : " Review the remaining requirements before finding ideas."}</p> : null}
     </div>
-    <div className="brand-field-evidence">{field.evidence.map((item) => <span key={item}>{item}</span>)}</div>
+    <div className="brand-field-evidence">{field.evidence.map((item) => <span key={item}>{item}</span>)}{field.origin ? <small>{originLabel(field.origin)} · {confidenceLabel(field.confidence)} confidence — confirm to use</small> : null}</div>
     <StateLabel state={field.state}/>
     <div className="brand-field-actions">{editing ? <>
       <button className="save" type="button" onClick={onSave} disabled={saving || (sector && !draft)}><Check aria-hidden="true"/>{saving ? "Saving…" : sectorReview ? "Confirm sector" : "Save"}</button>

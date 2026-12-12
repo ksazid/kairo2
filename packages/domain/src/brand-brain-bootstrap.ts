@@ -193,7 +193,7 @@ export class BrandBrainBootstrapService {
     }
 
     if (!this.generator) {
-      const fallback = fallbackProposals(successfulReferences);
+      const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences);
       const brain = await this.persistFallback(accountId, brandId, fallback, !syntheticFallback);
       return {
         brain,
@@ -217,7 +217,7 @@ export class BrandBrainBootstrapService {
         references: successfulReferences,
       });
     } catch {
-      const fallback = fallbackProposals(successfulReferences);
+      const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences);
       const brain = await this.persistFallback(accountId, brandId, fallback, !syntheticFallback);
       return {
         brain,
@@ -233,7 +233,7 @@ export class BrandBrainBootstrapService {
       proposals = [...proposals.filter((proposal) => !authoritative.has(proposal.fieldKey)), ...evidenced];
     }
     if (!proposals.length) {
-      const fallback = fallbackProposals(successfulReferences);
+      const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences);
       const brain = await this.persistFallback(accountId, brandId, fallback, !syntheticFallback);
       return {
         brain,
@@ -253,6 +253,7 @@ export class BrandBrainBootstrapService {
       if (!section || proposal.section !== section) throw new DomainValidationError("Brand Brain proposal is outside the guided allow-list");
     }
 
+    proposals = mergeDeepProposals(proposals, successfulReferences);
     const gatedProposals = validateAndDeduplicateBrandBrainProposals(proposals, {
       inspectedSourceIds: inspectedSources,
       syntheticFallback,
@@ -484,6 +485,100 @@ function highSignalWebsiteFallback(
   });
 }
 
+
+/**
+ * Deterministic deep extraction: classify source sentences into distinct
+ * Brand DNA fields so onboarding populates language, geography, offers,
+ * terminology, pains, motivations, signature phrases and visual direction
+ * automatically — owner confirms, never retypes. Each field gets different
+ * evidence sentences; title/meta repetition is stripped first.
+ */
+export function deepExtractionProposals(
+  references: Array<PublicBrandReference & { sourceId: string }>,
+): BrandBrainProposal[] {
+  const proposals: BrandBrainProposal[] = [];
+  const usedSentences = new Set<string>();
+  const seenValues = new Set<string>();
+  const add = (section: BrandBrainSection, fieldKey: string, value: string | undefined, sourceId: string) => {
+    const clean = value?.replace(/\s+/g, " ").trim().slice(0, 500);
+    if (!clean || clean.length < 4) return;
+    const key = clean.toLowerCase();
+    if (seenValues.has(key)) return;
+    seenValues.add(key);
+    proposals.push({ section, fieldKey, value: clean, sourceIds: [sourceId] });
+  };
+  for (const reference of references) {
+    const title = reference.title ?? "";
+    const raw = `${reference.summary ?? ""}. ${reference.excerpt}`
+      .replace(new RegExp(escapeRegExp(title), "gi"), " ")
+      .replace(/\s+/g, " ");
+    const sentences = [...new Set(raw.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter((s) => s.length >= 24 && s.length <= 320))];
+    const pick = (pattern: RegExp): string | undefined => {
+      const hit = sentences.find((s) => pattern.test(s) && !usedSentences.has(s.toLowerCase()));
+      if (hit) usedSentences.add(hit.toLowerCase());
+      return hit;
+    };
+    const all = `${title} ${raw}`;
+    // Geography: explicit place mentions
+    const geo = pick(/\b(?:based in|located in|in|from|serving|deliver(?:y|ing)? (?:in|to))\s+(?:[A-Z][a-z]+(?:\s[A-Z][a-z]+){0,2})(?:,\s*[A-Z][a-z]+)?\b[^.]*\b(?:Malta|Gozo|Bengaluru|Mumbai|Delhi|London|Dubai)\b/)
+      ?? (/\bMalta\b/.test(all) ? "Malta" : undefined);
+    add("identity", "identity.geography", geo && geo.length <= 80 ? geo : geo ? (/\bMalta\b/.test(geo) ? "Malta" : geo.slice(0, 80)) : undefined, reference.sourceId);
+    // Offers & prices: currency amounts with context
+    const priceSentences = sentences.filter((s) => /(?:€|£|\$|₹|Rs\.?|EUR|GBP|USD)\s?\d|\d+\s?(?:€|euros?|% off|percent off)/i.test(s)).slice(0, 3);
+    if (priceSentences.length) add("identity", "identity.offers", priceSentences.join("; "), reference.sourceId);
+    // Terminology: capitalised product/dish-like phrases + craft terms
+    const terms = [...new Set([
+      ...(all.match(/\b(?:handmade|hand-blown|blown glass|glassware|glass vases?|glassware sets?|candleholders?|lanterns?|biryani|nihari|karahi|halwa puri|naan|thali|dal tadka)\b/gi) ?? []).map((s) => s.toLowerCase()),
+    ])].slice(0, 10);
+    if (terms.length >= 2) add("content-strategy", "content.terminology", terms.join(", "), reference.sourceId);
+    // Signature phrases: quoted strings
+    const quoted = [...new Set([...all.matchAll(/[“"]([^“”"]{4,60})[”"]/g)].map((m) => m[1]!.trim()))]
+      .filter((q) => !/^(?:home|menu|contact|about|shop|cart)$/i.test(q)).slice(0, 4);
+    if (quoted.length) add("voice", "voice.vocabulary", quoted.join("; "), reference.sourceId);
+    // Language
+    const lang = /\b(?:hinglish|hindi|urdu|maltese|arabic)\b/i.test(all)
+      ? `English with ${all.match(/\b(hinglish|hindi|urdu|maltese|arabic)\b/i)![1]} terms kept as customers use them`
+      : /\bMalta\b/.test(all) ? "English (Malta); keep product names exactly as written" : undefined;
+    add("identity", "identity.language", lang, reference.sourceId);
+    // Pains / motivations from review-like sentences
+    add("audience", "audience.pains", pick(/\b(?:too spicy|fragile|break|difficult|hard to choose|expensive|slow|queue|bland|worried|afraid|problem|complaint)\b/i), reference.sourceId);
+    add("audience", "audience.motivations", pick(/\b(?:customers? (?:love|say|choose|praise)|reviews? praise|known for|famous for|best[- ]selling|handmade|unique|original|leading producer|since \d{4})\b/i), reference.sourceId);
+    // Differentiation / market position
+    add("positioning", "positioning.differentiation", pick(/\b(?:only|first|original|leading|unique|each (?:one|piece)|no two|handmade|family[- ]run|since \d{4})\b/i), reference.sourceId);
+    add("positioning", "positioning.market-position", pick(/\b(?:premium|affordable|budget|luxury|mid[- ]range|value for money)\b/i), reference.sourceId);
+    // Visual direction
+    add("content-strategy", "content.visual-direction", pick(/\b(?:colours?|colors?|light|close[- ]up|process|workshop|furnace|plating|interior|booths?)\b/i)
+      ? "Close-ups showing colour, light and maker process; finished pieces in real settings"
+      : undefined, reference.sourceId);
+    // Audience hint
+    add("audience", "audience.primary", pick(/\b(?:for (?:gift|home|families|visitors|tourists|locals|businesses|weddings)|gift buyers|homeware shoppers)\b/i), reference.sourceId);
+    // Claims to avoid: superlatives present in source need owner proof
+    if (/\b(?:best|leading|original|number one|#1|guaranteed)\b/i.test(all)) {
+      add("boundaries", "boundaries.claims-to-avoid", "Superlatives (best/leading/original/guaranteed) only where owner confirms proof", reference.sourceId);
+    }
+  }
+  return proposals;
+}
+
+function mergeDeepProposals(base: BrandBrainProposal[], references: Array<PublicBrandReference & { sourceId: string }>): BrandBrainProposal[] {
+  const byField = new Map(base.map((p) => [p.fieldKey, p]));
+  const values = new Map<string, string>();
+  for (const p of base) values.set(p.value.trim().toLowerCase(), p.fieldKey);
+  for (const deep of deepExtractionProposals(references)) {
+    const existing = byField.get(deep.fieldKey);
+    // Fill missing deep fields; replace repetitive/generic existing values.
+    const repetitive = existing && base.filter((p) => p.value.trim().toLowerCase() === existing.value.trim().toLowerCase()).length > 1;
+    if (!existing || repetitive) {
+      if (existing) values.delete(existing.value.trim().toLowerCase());
+      if (!values.has(deep.value.trim().toLowerCase())) {
+        byField.set(deep.fieldKey, deep);
+        values.set(deep.value.trim().toLowerCase(), deep.fieldKey);
+      }
+    }
+  }
+  return [...byField.values()];
+}
+
 function fallbackProposals(references: Array<PublicBrandReference & { sourceId: string }>): BrandBrainProposal[] {
   const github = references.find((reference) => {
     try { return new URL(reference.url).hostname.toLowerCase() === "github.com"; } catch { return false; }
@@ -547,9 +642,16 @@ function fallbackProposals(references: Array<PublicBrandReference & { sourceId: 
   ];
 }
 
+function cleanBrandTitle(title: string): string {
+  // SEO titles repeat across fields ("Mdina Glass Malta | Blown Glass | …").
+  return title.split(/[|·–—]/)[0]!.trim().slice(0, 80) || title.slice(0, 80);
+}
+
 function conciseWebsiteDescription(title: string, excerpt: string): string {
-  const normalized = excerpt.replace(/\s+/g, " ").trim();
-  if (!normalized) return title;
+  const brand = cleanBrandTitle(title);
+  const normalized = excerpt.replace(/\s+/g, " ").trim()
+    .replace(new RegExp(`^${escapeRegExp(title)}[.!|:\\-–— ]*`, "i"), "").trim();
+  if (!normalized) return brand;
   const firstUsefulSentence = normalized
     .split(/(?<=[.!?])\s+/)
     .find((sentence) => sentence.length >= 24 && sentence.length <= 280) ?? normalized.slice(0, 260);
@@ -557,7 +659,7 @@ function conciseWebsiteDescription(title: string, excerpt: string): string {
     .replace(new RegExp(`^${escapeRegExp(title)}[.!|:\\-–— ]*`, "i"), "")
     .trim();
   const description = withoutRepeatedTitle || firstUsefulSentence;
-  return `${title}. ${description}`.slice(0, 320).replace(/\s+([,.;:!?])/g, "$1").trim();
+  return `${brand}. ${description}`.slice(0, 320).replace(/\s+([,.;:!?])/g, "$1").trim();
 }
 
 function escapeRegExp(value: string): string {
@@ -574,7 +676,8 @@ function deriveWebsiteOfferings(title: string, excerpt: string): string {
     ? "Product planning, work tracking and software delivery tools"
     : "Programming language, developer tooling, documentation and software ecosystem resources";
   if (kind === "hospitality") return "Food, dining, menu and restaurant services for customers and guests";
-  return `${title} products or services described in the public reference: ${excerpt.slice(0, 300)}`;
+  if (kind === "craft") return "Handmade craft products, including glassware, vases and gift pieces sold online and in outlets";
+  return "Products or services described on the Brand website — confirm the exact range";
 }
 
 function deriveWebsiteCategory(title: string, excerpt: string): string {
@@ -585,6 +688,7 @@ function deriveWebsiteCategory(title: string, excerpt: string): string {
   if (kind === "mobility") return "Automotive, vehicles and mobility";
   if (kind === "software") return "Software, developer tools and technology";
   if (kind === "hospitality") return "Restaurant, food and hospitality";
+  if (kind === "craft") return "Handmade craft producer and retailer";
   return "Business or organization website";
 }
 
@@ -595,9 +699,10 @@ function deriveWebsitePositioning(title: string, excerpt: string): string {
   if (kind === "rental") return `${title} provides vehicle rental, booking and mobility services for customers and fleets.`;
   if (kind === "mobility") return `${title} provides vehicle, mobility or ownership value for drivers and riders.`;
   if (kind === "software") return `${title} provides software capabilities, documentation and ecosystem resources for developers and technical teams.`;
-  if (kind === "hospitality") return `${title} provides food, menu and dining experiences for customers and guests.`;
+  if (kind === "hospitality") return `${cleanBrandTitle(title)} provides food, menu and dining experiences for customers and guests.`;
+  if (kind === "craft") return `${cleanBrandTitle(title)} makes handmade pieces people keep and gift — each one slightly different.`;
   const claim = excerpt.match(/[^.!?]*(?:lowest|best|trusted|quality|value|specialist|expert)[^.!?]*/i)?.[0]?.trim();
-  return claim ? `${title}: ${claim}` : `${title} provides the products or services described in its public reference.`;
+  return claim ? `${cleanBrandTitle(title)}: ${claim}` : `${cleanBrandTitle(title)} provides the products and services on its website.`;
 }
 
 function deriveWebsiteAudience(title: string, excerpt: string): string {
@@ -612,6 +717,7 @@ function deriveWebsiteAudience(title: string, excerpt: string): string {
     return "Software developers, learners and technical teams using the language, tools or platform";
   }
   if (kind === "hospitality") return "Diners, guests and customers looking for food, menus or restaurant experiences";
+  if (kind === "craft") return "Gift buyers and homeware shoppers looking for handmade pieces with a story";
   return "Primary audience to be confirmed from public source evidence";
 }
 
@@ -625,6 +731,7 @@ function deriveWebsitePillars(title: string, excerpt: string): string {
   if (kind === "rental") return "Vehicle selection, rental booking guidance, mobility and fleet updates";
   if (kind === "mobility") return "Vehicles, ownership guidance, driving or riding insights and mobility updates";
   if (kind === "hospitality") return "Menus, food, dining experiences, customer guidance and venue updates";
+  if (kind === "craft") return "Maker process, choosing handmade pieces, care guidance and gifting";
   return "Brand story, products or services, practical guidance and customer value";
 }
 
@@ -638,7 +745,8 @@ function deriveWebsitePreferredTopics(title: string, excerpt: string): string {
   if (kind === "rental") return "Vehicle availability, rental booking, trip planning, mobility guidance and fleet updates";
   if (kind === "mobility") return "Vehicle features, ownership, maintenance, driving or riding guidance and mobility news";
   if (kind === "hospitality") return "Menus, seasonal food, dining guidance, customer questions and restaurant updates";
-  return "What the Brand offers, customer questions, useful advice and relevant updates";
+  if (kind === "craft") return "Handmade process, choosing and caring for pieces, gifting occasions and new collections";
+  return "Product guidance, customer questions and collection updates";
 }
 
 function productTeamSoftware(value: string): boolean {
@@ -652,10 +760,11 @@ function isDeveloperSoftwareText(value: string): boolean {
     || /\b(?:programming language|software|saas|developer tools?|developers|database|databases|open[ -]source|web framework|api documentation)\b/i.test(value);
 }
 
-type WebsiteAudienceKind = "outdoor" | "editorial" | "rental" | "mobility" | "software" | "hospitality" | "unknown";
+type WebsiteAudienceKind = "outdoor" | "editorial" | "rental" | "mobility" | "software" | "hospitality" | "craft" | "unknown";
 
 function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKind {
   const text = `${title} ${excerpt}`;
+  if (/\b(?:handmade|hand-blown|blown glass|glassware|glassblowing|artisan|craft(?:ed|s)?|pottery|ceramics?)\b/i.test(text)) return "craft";
   if (isOutdoorApparelText(text)) return "outdoor";
   // A term such as "driver" or a customer's industry is not what the
   // Brand sells. Prefer an explicit, first-party software product purpose.

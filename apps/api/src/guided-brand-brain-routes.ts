@@ -9,6 +9,7 @@ import {
 import { SanitizingPublicBrandReferenceReader } from "@kairo/domain/brand-brain-sanitizing-reader";
 import type { IdentityVerifier } from "./auth";
 import { SourceIntelligenceBrandReferenceReader } from "./source-intelligence";
+import { withAgentReachOnboardingResearch } from "./onboarding-agent-reach";
 
 export function registerGuidedBrandBrainRoutes(app: FastifyInstance, options: {
   store: KairoRepository;
@@ -20,7 +21,9 @@ export function registerGuidedBrandBrainRoutes(app: FastifyInstance, options: {
   const service = new BrandBrainBootstrapService(
     options.store,
     options.generator,
-    new SanitizingPublicBrandReferenceReader(options.referenceReader ?? new SourceIntelligenceBrandReferenceReader()),
+    new SanitizingPublicBrandReferenceReader(
+      options.referenceReader ?? withAgentReachOnboardingResearch(new SourceIntelligenceBrandReferenceReader()),
+    ),
   );
 
   app.post<{ Params: { brandId: string }; Body: BuildBrandBrainRequest }>(

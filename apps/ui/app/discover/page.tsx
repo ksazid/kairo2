@@ -45,7 +45,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Sea
   const brandContext = {
     audience: fieldValue("audience"),
     voice: fieldValue("voice"),
-    topics: projectRuntimeTopics(activation).map((topic) => topic.name),
+    topics: projectRuntimeTopics(activation).map((topic) => topic.name).filter((name) => !/^(?:what the brand offers|customer questions|useful advice|relevant updates|brand story|products or services|practical guidance|customer value)$/i.test(name.trim())),
     gaps: [...(activation?.readiness.gaps ?? []), ...(activation?.readiness.generationGaps ?? [])],
   };
   const opportunities = dataState.usesSampleData ? discoverPreviewFallback() : data.opportunities;

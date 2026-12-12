@@ -30,7 +30,11 @@ export function BrandGroundingPanel({ runtime, sources, brandName, onOpenTab }: 
 
   const sourceStatus = (kindId: string): string => {
     const text = sources.map((source) => `${source.type} ${source.sourceUrl ?? ""} ${source.title}`.toLowerCase()).join(" ");
-    if (kindId === "instagram-official") return text.includes("instagram") ? "Connected / added" : "Connect in Settings";
+    if (kindId === "instagram-official") {
+      const connected = sources.some((source) => /instagram|channel/i.test(source.type) && !["url", "website"].includes(source.type));
+      if (connected) return "Connected";
+      return text.includes("instagram") ? "Link added — not connected" : "Connect in Settings";
+    }
     if (kindId === "website") return sources.some((source) => ["url", "website"].includes(source.type)) ? "Added" : "Add your URL";
     if (kindId === "menu-price-list") return /menu|price/.test(text) ? "Added" : "Paste link or text";
     if (kindId === "reviews-owner-supplied") return /review|testimonial/.test(text) ? "Added" : "Paste your reviews";

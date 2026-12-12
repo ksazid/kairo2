@@ -23,9 +23,15 @@ export type BrandExample = {
   missing: string[];
 };
 
+const NEGATIVE_VALUE = /^(?:no|none|not|never)\b[^.]*\b(?:confirmed|offers?|prices?|publish|available|known)\b|do not publish|test only|to be confirmed|not yet confirmed/i;
+
 function confirmed(fields: readonly FieldLike[], key: string): string | undefined {
   const field = fields.find((item) => item.fieldKey === key && item.state === "confirmed" && item.value.trim());
-  return field?.value.replace(/\s+/g, " ").trim().slice(0, 400);
+  const value = field?.value.replace(/\s+/g, " ").trim().slice(0, 400);
+  // Owner instructions such as "No confirmed offers in this test; do not
+  // publish prices" are guardrails, not copy. Never leak them into examples.
+  if (!value || NEGATIVE_VALUE.test(value)) return undefined;
+  return value;
 }
 
 function firstPhrase(value: string | undefined): string | undefined {
@@ -49,7 +55,7 @@ export function brandExamplePosts(
 
   const audience = get("audience.primary", "primary audience");
   const offers = get("identity.offers", "offers & prices");
-  const geography = get("identity.geography", "location & service area");
+  const geography = get("identity.geography", "location & service area").replace(/\s*\([^)]*(?:not confirmed|test only|do not publish)[^)]*\)/gi, "").trim();
   const signature = firstPhrase(confirmed(fields, "voice.vocabulary"));
   if (signature) used.add("voice.vocabulary"); else missing.add("signature phrases");
   const pain = firstPhrase(confirmed(fields, "audience.pains"));
