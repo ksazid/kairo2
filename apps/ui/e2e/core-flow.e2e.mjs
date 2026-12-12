@@ -59,10 +59,11 @@ test("not-ready Brand sees non-actionable sample Discover data with real readine
   await expect(mode).toContainText("Brand not ready");
   await expect(mode).toContainText("Sample preview");
   await expect(mode).toContainText("62%");
-  await expect(page.getByText(/Showing\s+6\s+of\s+6\s+sample ideas/i)).toBeVisible();
+  await expect(page.getByText(/Showing\s+1–4\s+of\s+4\s+(?:sample\s+)?ideas/i)).toBeVisible();
+  await expect(page.getByText(/renting a car|car rental|airport pickup/i)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Find new ideas" })).toBeDisabled();
   await expect(page.locator(".discover-source-cell").filter({ hasText: "Sample idea preview" }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sample ideas cannot be saved" }).first()).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Sample ideas cannot be used or saved" }).first()).toBeDisabled();
 });
 
 test("Insights stays an explicit sample dashboard until live aggregates exist", async ({ page, request }) => {
