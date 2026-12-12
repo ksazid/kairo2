@@ -17,6 +17,8 @@ import type {
 } from "./index";
 import {
   BrandBrainBootstrapService,
+  deepExtractionProposals,
+  isSignaturePhrase,
   type BrandBrainProposalGenerator,
   type PublicBrandReferenceReader,
 } from "./brand-brain-bootstrap";
@@ -149,7 +151,7 @@ describe("BrandBrainBootstrapService", () => {
     const service = new BrandBrainBootstrapService(repository, model ? generator : undefined, reader);
     await service.build("account-1", "brand-1", {});
     expect(repository.fields.find(field => field.fieldKey === "audience.primary")).toMatchObject({
-      state: "inferred", sourceIds: ["source-1"], value: "Product and engineering teams that plan projects, track work and ship software",
+      state: "inferred", sourceIds: [], value: "Product and engineering teams that plan projects, track work and ship software",
     });
     expect(repository.fields.find(field => field.fieldKey === "content.pillars")?.value).toContain("issue tracking");
     expect(repository.fields.find(field => field.fieldKey === "identity.category")?.value).toContain("Software");
@@ -172,7 +174,7 @@ describe("BrandBrainBootstrapService", () => {
     const service = new BrandBrainBootstrapService(repository, undefined, { read: async url => ({ url, title, excerpt, retrievedAt: NOW }) });
     await service.build("account-1", "brand-1", {});
     expect(repository.fields.find(field => field.fieldKey === "audience.primary")).toMatchObject({
-      value: expect.stringMatching(expected), sourceIds: ["source-1"],
+      value: expect.stringMatching(expected), sourceIds: [],
     });
   });
 
@@ -197,7 +199,7 @@ describe("BrandBrainBootstrapService", () => {
     await service.build("account-1", "brand-1", {});
     expect(repository.fields.find((field) => field.fieldKey === "identity.description")?.value).toMatch(/^Public Brand website\./);
     expect(repository.fields.find((field) => field.fieldKey === "identity.description")?.value).not.toMatch(/GitHub repository/i);
-    expect(repository.fields.find((field) => field.fieldKey === "identity.products-services")?.value).toMatch(/programming language|developer tooling/i);
+    expect(repository.fields.find((field) => field.fieldKey === "identity.products-services")?.value).toMatch(/programming language/i);
     expect(repository.fields.find((field) => field.fieldKey === "audience.primary")?.value).toMatch(/software developers/i);
     expect(repository.fields.find((field) => field.fieldKey === "content.pillars")?.value).toMatch(/programming tutorials|documentation/i);
     expect(repository.fields.find((field) => field.fieldKey === "identity.category")?.value).toMatch(/software|developer tools/i);
@@ -221,10 +223,10 @@ describe("BrandBrainBootstrapService", () => {
   });
 
   it.each([
-    ["vehicle rental", "Malta Cars", "Car rental with online booking and a flexible vehicle fleet.", /vehicle rental/i, /rental booking/i],
-    ["automotive owner content", "The Duke 390", "Motorcycle rides, ownership notes and maintenance advice for riders.", /automotive|vehicle|mobility/i, /ownership guidance/i],
-    ["restaurant", "Harbour Kitchen", "A restaurant menu featuring local food and seasonal dining experiences.", /food, dining, menu/i, /menus, food, dining/i],
-    ["editorial publisher", "Lovin Malta", "Lovin Malta | News, Music, Food, Sport, Shows and more in Malta & Gozo", /editorial news, culture, lifestyle/i, /local news, culture, entertainment/i],
+    ["vehicle rental", "Malta Cars", "Car rental with online booking and a flexible vehicle fleet.", /car rental, online booking/i, /rental booking/i],
+    ["automotive owner content", "The Duke 390", "Motorcycle rides, ownership notes and maintenance advice for riders.", /motorcycle/i, /ownership guidance/i],
+    ["restaurant", "Harbour Kitchen", "A restaurant menu featuring local food and seasonal dining experiences.", /restaurant menu, dining/i, /menus, food, dining/i],
+    ["editorial publisher", "Lovin Malta", "Lovin Malta | News, Music, Food, Sport, Shows and more in Malta & Gozo", /news, music, food, sport, shows/i, /local news, culture, entertainment/i],
   ])("derives useful, non-placeholder %s Brand DNA without cross-category claims", async (_kind, title, excerpt, offering, pillars) => {
     const repository = new FakeRepository();
     repository.brand = { id: "brand-1", workspaceId: "workspace-1", name: title, publicSourceUrl: "https://example.com/" };
@@ -263,7 +265,9 @@ describe("BrandBrainBootstrapService", () => {
     const values = repository.fields.map((field) => field.value.trim().toLowerCase());
     expect(new Set(values).size).toBe(values.length);
     expect(values.filter((v) => v.includes("mdina glass malta | blown glass"))).toHaveLength(0);
-    for (const field of repository.fields) expect(field.sourceIds.length).toBeGreaterThan(0);
+    for (const key of ["identity.products-services", "identity.offers", "content.terminology", "identity.geography", "identity.category"]) {
+      expect(repository.fields.find((field) => field.fieldKey === key)?.sourceIds.length).toBeGreaterThan(0);
+    }
   });
 
   it("keeps an outdoor apparel brand out of the publisher category when its source mentions news", async () => {
@@ -279,7 +283,7 @@ describe("BrandBrainBootstrapService", () => {
     await service.build("account-1", "brand-1", {});
 
     expect(repository.fields.find((field) => field.fieldKey === "identity.category")?.value).toBe("Outdoor apparel and gear retailer");
-    expect(repository.fields.find((field) => field.fieldKey === "identity.products-services")?.value).toMatch(/outdoor clothing, apparel, gear/i);
+    expect(repository.fields.find((field) => field.fieldKey === "identity.products-services")?.value).toMatch(/outdoor clothing, gear, jackets, fleece, packs/i);
     expect(repository.fields.find((field) => field.fieldKey === "audience.primary")?.value).toMatch(/outdoor enthusiasts/i);
     expect(repository.fields.find((field) => field.fieldKey === "positioning.value-proposition")?.value).toMatch(/offers clothing and gear/i);
   });
@@ -336,7 +340,7 @@ describe("BrandBrainBootstrapService", () => {
     const result = await service.build("account-1", "brand-1", { primaryObjective: "grow-audience" });
     expect(result.generatorStatus).toBe("generated");
     expect(repository.fields.find((field) => field.fieldKey === expectedKey)?.value).toMatch(expectedValue);
-    expect(repository.fields.find((field) => field.fieldKey === expectedKey)?.sourceIds).toHaveLength(1);
+    expect(repository.fields.find((field) => field.fieldKey === expectedKey)?.sourceIds).toEqual([]);
     expect(repository.fields.some((field) => field.fieldKey === "identity.sector-pack-id")).toBe(false);
   });
 
@@ -352,7 +356,7 @@ describe("BrandBrainBootstrapService", () => {
     });
 
     expect(result.generatorStatus).toBe("generated");
-    expect(result.proposedCount).toBe(3);
+    expect(result.proposedCount).toBe(4); // 3 model + deep language
     expect(reader.calls).toEqual(["https://www.instagram.com/_dukeman390/"]);
 
     const goal = repository.fields.find((field) => field.fieldKey === "goals.objectives");
@@ -564,5 +568,116 @@ describe("BrandBrainBootstrapService", () => {
     await service.build("account-1", "brand-1", { primaryObjective: "build-authority" });
 
     expect(repository.sources[0]).toMatchObject({ type: "document", contentType: "application/pdf", sizeBytes: 2048 });
+  });
+
+  it("wires Cambridge Satchel extraction into fashion Brand facts, filtering AST signature leaks", async () => {
+    const repository = new FakeRepository();
+    repository.brand = { id: "brand-1", workspaceId: "workspace-1", name: "Cambridge Satchel Test", publicSourceUrl: "https://www.cambridgesatchel.example/" };
+    const service = new BrandBrainBootstrapService(repository, undefined, { read: async (url) => ({
+      url,
+      title: "The Cambridge Satchel Company | Leather Satchels & Handbags",
+      excerpt: [
+        "Categories: Satchels, Handbags, Leather Bags.",
+        "Products: The Mini Satchel; The Tote Bag.",
+        "Location: Cambridge, England.",
+        "Language: en-GB.",
+        "Offer: The Mini Satchel — GBP 185.00 (source channel: website; observed 2026-12-12; https://www.cambridgesatchel.example/products/mini-satchel).",
+        "Handmade leather satchels and handbags in full-grain leather, hand-stitched in England since 2008.",
+        "Our workshop is based in Cambridge, England and every leather bag is made to last.",
+        "Sign up for 10% off your first order by email.",
+        '"type" "root" "children" "className" "Made in England"',
+      ].join(" "),
+      retrievedAt: NOW,
+      extraction: {
+        language: "en-GB",
+        location: "Cambridge, England",
+        categories: ["Satchels", "Handbags", "Leather Bags"],
+        products: [
+          { name: "The Mini Satchel", category: "Satchels", url: "https://www.cambridgesatchel.example/products/mini-satchel?utm_source=newsletter" },
+          { name: "The Tote Bag", category: "Handbags" },
+        ],
+        offers: [{ name: "The Mini Satchel", amount: 185, currency: "GBP", channel: "website", observedAt: NOW, url: "https://www.cambridgesatchel.example/products/mini-satchel?utm_source=newsletter&fbclid=abc" }],
+      },
+    }) });
+    await service.build("account-1", "brand-1", {});
+    const byKey = (key: string) => repository.fields.find((field) => field.fieldKey === key);
+    expect(byKey("identity.category")?.value).toMatch(/fashion \/ retail — satchels, handbags, leather bags/i);
+    expect(byKey("identity.products-services")?.value).toContain("The Mini Satchel");
+    expect(byKey("identity.products-services")?.value).toContain("Leather Bags");
+    expect(byKey("identity.geography")?.value).toBe("Cambridge, England");
+    expect(byKey("identity.language")?.value).toBe("English (UK)");
+    expect(byKey("content.terminology")?.value).toMatch(/full-grain leather/);
+    expect(byKey("identity.offers")?.value).toContain("GBP 185.00");
+    expect(byKey("identity.offers")?.value).toContain("source channel: website");
+    expect(byKey("identity.offers")?.value).toContain("observed 2026-08-15");
+    expect(byKey("identity.offers")?.value).toContain("10% off");
+    expect(byKey("identity.offers")?.value).not.toMatch(/utm_|fbclid/);
+    expect(byKey("voice.vocabulary")?.value).toBe("Made in England");
+    expect(repository.fields.map((field) => field.value).join(" ")).not.toMatch(/\btype; root; children\b/);
+    expect(byKey("identity.sector-pack-id")?.value).toBe("fashion-retail");
+    for (const key of ["identity.category", "identity.products-services", "identity.offers", "content.terminology"]) {
+      expect(byKey(key)?.sourceIds).toEqual(["source-1"]);
+    }
+  });
+
+  it("wires Charles & Ron fashion prints, Malta location and EUR offers", async () => {
+    const repository = new FakeRepository();
+    repository.brand = { id: "brand-1", workspaceId: "workspace-1", name: "Charles & Ron Test", publicSourceUrl: "https://charlesandron.example/" };
+    const service = new BrandBrainBootstrapService(repository, undefined, { read: async (url) => ({
+      url,
+      title: "Charles & Ron | Maltese Designer Fashion",
+      excerpt: "Womenswear and dresses with Maltese tile prints and heritage prints, designed in Valletta, Malta. Resort wear collections for weddings and occasions in Malta. The Tile Print Dress is €240.00 in our Valletta store.",
+      retrievedAt: NOW,
+      extraction: {
+        language: "en-MT",
+        location: "Valletta, Malta",
+        categories: ["Womenswear", "Dresses", "Resort Wear"],
+        products: [{ name: "Tile Print Dress", category: "Dresses", url: "https://charlesandron.example/products/tile-print-dress?utm_campaign=launch" }],
+        offers: [{ name: "Tile Print Dress", amount: 240, currency: "EUR", channel: "website", observedAt: NOW, url: "https://charlesandron.example/products/tile-print-dress?utm_campaign=launch" }],
+      },
+    }) });
+    await service.build("account-1", "brand-1", {});
+    const byKey = (key: string) => repository.fields.find((field) => field.fieldKey === key);
+    expect(byKey("identity.category")?.value).toMatch(/fashion \/ retail/i);
+    expect(byKey("identity.products-services")?.value).toContain("Tile Print Dress");
+    expect(byKey("identity.geography")?.value).toBe("Valletta, Malta");
+    expect(byKey("identity.language")?.value).toBe("English (Malta)");
+    expect(byKey("content.terminology")?.value).toMatch(/maltese tile prints/);
+    expect(byKey("identity.offers")?.value).toMatch(/EUR 240\.00 \(source channel: website; observed 2026-08-15; https:\/\/charlesandron\.example\/products\/tile-print-dress\)/);
+    expect(byKey("identity.sector-pack-id")?.value).toBe("fashion-retail");
+  });
+
+  it("keeps Mdina Glass offers channel/date/currency-specific and quote-derived", () => {
+    const proposals = deepExtractionProposals([{
+      url: "https://www.mdinaglass.example/collections/vases?utm_source=x",
+      title: "Mdina Glass Malta | Blown Glass | Handmade Glassware",
+      excerpt: "Categories: Vases, Lighting, Jewellery. Handmade blown glass vases and candleholders from Mdina, Malta since 1968. Vases from €25.50 and candleholders from €10.50.",
+      retrievedAt: NOW,
+      sourceId: "source-1",
+      extraction: {
+        language: "en",
+        location: "Mdina, Malta",
+        categories: ["Vases", "Lighting", "Jewellery"],
+        products: [{ name: "Bubble Vase", category: "Vases" }],
+        offers: [{ name: "Bubble Vase", amount: 45, currency: "EUR", channel: "website", observedAt: NOW, url: "https://www.mdinaglass.example/products/bubble-vase?gclid=abc" }],
+      },
+    }]);
+    const byKey = (key: string) => proposals.find((proposal) => proposal.fieldKey === key);
+    expect(byKey("identity.products-services")?.value).toContain("Bubble Vase");
+    expect(byKey("identity.geography")?.value).toBe("Mdina, Malta");
+    expect(byKey("identity.offers")?.value).toContain("Bubble Vase — EUR 45.00 (source channel: website; observed 2026-08-15; https://www.mdinaglass.example/products/bubble-vase)");
+    expect(byKey("identity.offers")?.value).toContain("EUR 25.50");
+    expect(byKey("identity.offers")?.value).toContain("EUR 10.50");
+    expect(byKey("identity.offers")?.value).not.toMatch(/utm_|gclid/);
+    expect(byKey("content.terminology")?.value).toMatch(/blown glass/);
+    expect(proposals.every((proposal) => proposal.evidence === "quote-derived")).toBe(true);
+  });
+
+  it("rejects AST/code fragments as signature phrases", () => {
+    for (const leak of ["type", "root", "children", "className", "__next_f", "div", "swiper-slide-active", "https://example.com"]) {
+      expect(isSignaturePhrase(leak)).toBe(false);
+    }
+    expect(isSignaturePhrase("Made in England")).toBe(true);
+    expect(isSignaturePhrase("No two pieces alike")).toBe(true);
   });
 });

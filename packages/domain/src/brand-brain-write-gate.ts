@@ -1,5 +1,6 @@
 import { DomainValidationError } from "./index";
 import type { BrandBrainProposal } from "./brand-brain-bootstrap";
+import { isPlaceholderBrandValue } from "./brand-placeholder";
 
 export interface BrandBrainWriteGateOptions {
   inspectedSourceIds: ReadonlySet<string>;
@@ -30,8 +31,15 @@ export function validateAndDeduplicateBrandBrainProposals(
   for (const raw of proposals) {
     const fieldKey = sanitizeIdentifier(raw.fieldKey, "Brand Brain field key");
     const value = sanitizeProposalValue(raw.value, options.valueLimit(fieldKey));
-    const sourceIds = [...new Set(raw.sourceIds.map((sourceId) => sanitizeIdentifier(sourceId, "Brand Brain source id")))];
-    const requireSource = !options.syntheticFallback || options.sourceRequiredFields.has(fieldKey);
+    let sourceIds = [...new Set(raw.sourceIds.map((sourceId) => sanitizeIdentifier(sourceId, "Brand Brain source id")))];
+    // Placeholder/template fallback and synthetic (unreadable-source) values
+    // are not evidence: never emit them source-backed. Source-required
+    // fields drop the placeholder entirely instead of inventing provenance.
+    if (options.syntheticFallback || raw.evidence === "template" || isPlaceholderBrandValue(value)) {
+      if (options.sourceRequiredFields.has(fieldKey)) continue;
+      sourceIds = [];
+    }
+    const requireSource = !options.syntheticFallback && raw.evidence !== "template" && !isPlaceholderBrandValue(value);
 
     if (requireSource && sourceIds.length === 0) {
       throw new DomainValidationError("Source-backed Brand Brain proposals require active source provenance");

@@ -62,11 +62,19 @@ describe("Flow 1A final Brand Brain write gate", () => {
       sourceIds: [],
     }], fallbackOptions)).toHaveLength(1);
 
-    expect(() => validateAndDeduplicateBrandBrainProposals([{
+    // Source-required placeholder/synthetic values are dropped, never
+    // emitted source-backed with invented provenance.
+    expect(validateAndDeduplicateBrandBrainProposals([{
       section: "identity",
       fieldKey: "identity.products-services",
       value: "Unsupported product claim",
-      sourceIds: [],
-    }], fallbackOptions)).toThrow(/active source provenance/i);
+      sourceIds: ["synthetic-fallback"],
+    }], fallbackOptions)).toEqual([]);
+    expect(validateAndDeduplicateBrandBrainProposals([{
+      section: "audience",
+      fieldKey: "audience.primary",
+      value: "The Brand's audience, to be confirmed from connected or readable source evidence",
+      sourceIds: ["source-1"],
+    }], options)).toMatchObject([{ sourceIds: [] }]);
   });
 });

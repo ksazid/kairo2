@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { discoverFallback, discoverPreviewHref, filterDiscoverCards, toDiscoverCards } from "./discover";
+import { discoverFallback, discoverPreviewFallback, discoverPreviewHref, filterDiscoverCards, toDiscoverCards } from "./discover";
 import { DEFAULT_LISTING_VIEW, normalizeListingView } from "./listing-view";
 
 describe("Discover presentation", () => {
@@ -69,6 +69,24 @@ describe("Discover presentation", () => {
   it("creates Brand-scoped preview links safely", () => {
     expect(discoverPreviewHref("idea/1", "brand one")).toBe("/discover/idea%2F1?brand=brand%20one");
     expect(discoverPreviewHref("idea")).toBe("/discover/idea");
+  });
+
+  it("suppresses Malta car samples for non-rental and unknown-sector Brands", () => {
+    for (const context of [{}, { sector: "fashion-retail", category: "Leather satchels" }, { sector: "generic", offerings: "Handmade glass gifts" }]) {
+      const samples = discoverPreviewFallback(context);
+      expect(samples.length).toBeGreaterThan(0);
+      expect(samples.map((item) => item.title).join(" ")).not.toMatch(/malta|car rental|renting a car|road-trip/i);
+      expect(samples.every((item) => item.details?.source === "Sample idea preview")).toBe(true);
+      const cards = toDiscoverCards(samples);
+      expect(cards.every((card) => card.sample && card.image === "/kairo-media-placeholder.svg")).toBe(true);
+    }
+    expect(discoverPreviewFallback({ sector: "fashion-retail" })[0]!.title).toMatch(/style/i);
+  });
+
+  it("keeps Malta car samples only when Brand context says car/vehicle rental", () => {
+    const samples = discoverPreviewFallback({ category: "Car hire in Malta", offerings: "Vehicle rental" });
+    expect(samples[0]!.title).toMatch(/renting a car in Malta/i);
+    expect(toDiscoverCards(samples).every((card) => card.sample)).toBe(true);
   });
 
   it("defaults unknown listing preferences to the approved table view", () => {

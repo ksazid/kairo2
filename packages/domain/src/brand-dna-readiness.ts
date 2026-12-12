@@ -1,7 +1,7 @@
 import type { BrandBrainFieldDto, BrandDnaReadinessAction, BrandDnaReadinessGap, BrandDnaReadinessResponse } from "@kairo/contracts";
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification } from "./brand-sector";
+import { isPlaceholderBrandValue } from "./brand-placeholder";
 
-const PLACEHOLDER = /to be confirmed|not yet confirmed|could not be identified|category not yet|connected or readable source evidence|brand's audience|people interested in this brand's products|what the brand offers|brand-relevant topics grounded|business or organization website|products or services described on the brand website|provides the products and services on its website|clear, useful and audience-focused|brand story, products or services, practical guidance|website, email, social communities|products or services described in (?:the|its) public reference|customers seeking .+ products or services|brand story, products or services|no excluded topics identified in the public reference/i;
 
 const FIELD_KEYS = {
   business: ["identity.description", "identity.category", "identity.sector", "identity.subsector"],
@@ -24,7 +24,7 @@ export interface BrandDnaReadinessOptions {
 export function evaluateBrandDnaReadiness(fields: readonly BrandBrainFieldDto[], options: BrandDnaReadinessOptions = {}): BrandDnaReadinessResponse {
   const usable = new Map<string, BrandBrainFieldDto>();
   for (const field of fields) {
-    if (field.state === "stale" || !field.value.trim() || PLACEHOLDER.test(field.value)) continue;
+    if (field.state === "stale" || !field.value.trim() || isPlaceholderBrandValue(field.value)) continue;
     const current = usable.get(field.fieldKey);
     if (!current || stateRank(field.state) > stateRank(current.state) || (field.state === current.state && field.updatedAt > current.updatedAt)) usable.set(field.fieldKey, field);
   }

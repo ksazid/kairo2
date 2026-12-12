@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { ConceptMockupPreview } from "../../../components/concept-mockup";
 import { getHomeData } from "../../../lib/api";
-import { discoverFallback, toDiscoverCards } from "../../../lib/discover";
+import { discoverPreviewFallback, toDiscoverCards } from "../../../lib/discover";
 import { readAuthenticatedPage } from "../../../lib/page-auth";
 import { WorkspaceUnavailable } from "../../../components/workspace-unavailable";
 import { KairoShell } from "../../kairo-shell";
@@ -30,7 +30,7 @@ export default async function DiscoverPreviewPage({ params, searchParams }: { pa
   const [{ opportunityId }, query] = await Promise.all([params, searchParams]);
   const data = await readAuthenticatedPage(getHomeData(query.brand), `/discover/${encodeURIComponent(opportunityId)}`);
   if (!data) return <WorkspaceUnavailable />;
-  const cards = toDiscoverCards(data.authenticated ? data.opportunities : discoverFallback);
+  const cards = toDiscoverCards(data.authenticated ? data.opportunities : discoverPreviewFallback());
   const card = cards.find((item) => item.id === opportunityId);
   if (!card) notFound();
   const FormatIcon = card.format === "image" ? FileImage : card.format === "carousel" ? LayoutGrid : PlaySquare;
@@ -56,7 +56,7 @@ export default async function DiscoverPreviewPage({ params, searchParams }: { pa
           <span><ShieldCheck aria-hidden="true"/>{card.fit}</span>
           <span><TrendingUp aria-hidden="true"/>{card.trend}</span>
         </div>
-        <DiscoverPreviewActions brandId={data.brandId} opportunityId={card.id} title={card.title} direction={card.developmentDirection ?? card.rationale} format={card.format} initiallySaved={card.status === "saved"}/>
+        <DiscoverPreviewActions brandId={data.brandId} opportunityId={card.id} title={card.title} direction={card.developmentDirection ?? card.rationale} format={card.format} initiallySaved={card.status === "saved"} sample={!data.authenticated || Boolean(card.sample)}/>
       </div>
       <aside className="discover-preview-meta">
         <small>Recommended format</small>

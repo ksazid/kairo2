@@ -150,7 +150,7 @@ function resolveUrl(href: string | undefined, base: string): string | undefined 
     const url = new URL(raw, base);
     if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
     url.hash = "";
-    return url.toString();
+    return stripTrackingParams(url.toString());
   } catch {
     return undefined;
   }
@@ -174,7 +174,7 @@ function stripTrackingParams(url: string): string {
   try {
     const parsed = new URL(url);
     for (const key of [...parsed.searchParams.keys()]) {
-      if (/^(?:utm_|fbclid$|gclid$|mc_)/i.test(key)) parsed.searchParams.delete(key);
+      if (/^(?:utm_|fbclid$|gclid$|dclid$|msclkid$|mc_|igshid$|_ga$|_gl$|ref_src$|spm$)/i.test(key)) parsed.searchParams.delete(key);
     }
     return parsed.toString();
   } catch {
@@ -762,7 +762,7 @@ export function extractHtmlPage(
   const text = truncate(mainText.length >= 200 ? mainText : bodyText, maxText);
 
   const structuredPrices: OssPrice[] = entities.flatMap((entity) =>
-    entity.price !== undefined
+    entity.price !== undefined && entity.name
       ? [{
           amount: entity.price,
           currency: entity.currency ?? "UNKNOWN",
