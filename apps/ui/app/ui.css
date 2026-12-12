@@ -2614,3 +2614,11 @@ button, a { text-wrap: balance; }
 .kairo-spark-button .kairo-spark-petal{fill:currentColor}
 .kairo-spark-button .kairo-spark-petal.is-orange{fill:#ea2804}
 .kairo-processing-progress{width:100%;margin-top:14px}
+
+.brand-to100 { border-top: 1px solid var(--line); padding: 16px 4px; display: grid; gap: 12px; }
+.brand-to100 header { display: grid; gap: 4px; }
+.brand-to100 header strong { font-size: 13px; }
+.brand-to100 header small, .brand-to100-step small { color: #646464; font-size: 11px; line-height: 1.5; }
+.brand-to100-step { display: grid; gap: 7px; }
+.brand-to100-step label { display: grid; gap: 2px; font-size: 12px; }
+.brand-to100-step textarea { width: 100%; border: 1px solid #202020; border-radius: 10px; background: #ffffff; color: #202020; padding: 10px 12px; resize: vertical; font-size: 11px; line-height: 1.45; box-sizing: border-box; }

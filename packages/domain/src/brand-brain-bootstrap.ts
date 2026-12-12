@@ -539,7 +539,8 @@ export function deepExtractionProposals(
       .replace(/\s+/g, " ");
     const sentences = [...new Set(raw.split(/(?<=[.!?])\s+/).map((s) => s.trim())
       .filter((s) => s.length >= 24 && s.length <= 320 && !isCodeLikeText(s) && !/^(?:products|categories|location|language|offer):/i.test(s)
-        && !/\b(?:join (?:our|the) team|join us|careers?|vacanc(?:y|ies)|hiring|cookie|consent|see all (?:properties|products|listings)|skip to content|privacy policy)\b/i.test(s)))];
+        && !/\b(?:join (?:our|the) team|join us|careers?|vacanc(?:y|ies)|hiring|cookie|consent|see all (?:properties|products|listings)|skip to content|privacy policy|reviews?,\s*ratings?)\b/i.test(s)
+        && !/^#{1,6}\s/.test(s)))];
     const pick = (pattern: RegExp): string | undefined => {
       const hit = sentences.find((s) => pattern.test(s) && !usedSentences.has(s.toLowerCase())
         && !/\b\d{1,2}%\s?off\b|sign up|please (?:carefully )?return|return your|dust bag|refund|delivery instructions/i.test(s));
@@ -607,6 +608,7 @@ export function deepExtractionProposals(
     const textLocation = extractLocation(all);
     add("identity", "identity.geography",
       textLocation?.includes("multiple locations") ? textLocation
+        : extraction?.location?.includes("multiple locations") ? extraction.location
         : extraction?.location ?? evidence.location ?? textLocation, reference.sourceId);
     // Offers: structured/evidence offers first, then priced/discount quotes.
     // Every offer carries currency (for prices), source channel, observed
@@ -704,6 +706,7 @@ export function deepExtractionProposals(
     add("positioning", "positioning.market-position", pick(/\b(?:premium|affordable|budget|luxury|mid[- ]range|value for money|investment piece)\b/i), reference.sourceId);
     // Visual direction: the source sentence itself, not an invented brief.
     const visualCandidate = sentences.find((x) => /\b(?:colours?|colors?|light|close[- ]up|process|workshop|furnace|plating|interior|booths?|prints?|glassblowing)\b/i.test(x)
+      && !/\b(?:since (?:18|19|20)\d{2}|founded|established|family[- ]run|leading|award)\b/i.test(x)
       && !usedSentences.has(x.toLowerCase()) && !isReviewOrCollabText(x));
     const visualQuote = visualCandidate && /\b(?:close[- ]up|process|workshop|furnace|interior|booths?|glassblowing|photograph|imagery)\b/i.test(visualCandidate)
       ? visualCandidate : undefined;
@@ -866,7 +869,7 @@ function parseEvidenceLines(raw: string): EvidenceLines {
 const MALTA_LOCALITIES = [
   "Mdina", "Valletta", "Birkirkara", "Sliema", "St Julian's", "Mellieha", "Marsaxlokk",
   "Rabat", "Mosta", "Qormi", "Paola", "Fgura", "Zabbar", "Attard", "Balzan", "Lija",
-"Naxxar", "Swieqi", "Pembroke", "Bugibba", "Qawra", "Gozo", "San Gwann", "San Ġwann",
+"Naxxar", "Swieqi", "Pembroke", "Bugibba", "Qawra", "Gozo", "San Gwann", "San Ġwann", "Burmarrad", "Zejtun", "Żejtun", "Mellieħa", "Żabbar", "Marsaskala",
   "Ta' Qali", "Birkirkara", "Santa Venera", "Hamrun", "Ħamrun", "Gzira", "Msida", "Zebbug", "Victoria",
 ];
 
@@ -886,7 +889,7 @@ function extractLocation(text: string): string | undefined {
     }
     return { place, score };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
-  const strong = scored.filter((x) => x.score >= 4);
+  const strong = scored.filter((x) => x.score >= 3);
   if (strong.length >= 3) return `Malta (multiple locations: ${strong.slice(0, 4).map((x) => x.place).join(", ")})`;
   if (scored[0] && scored[0].score >= 3) return scored[0].place === "Gozo" ? "Gozo, Malta" : `${scored[0].place}, Malta`;
   const explicit = text.match(/\b(?:based|located|situated|studio|workshop|atelier|flagship|shop|store|made|handmade|designed)\s+in\s+([A-Z][a-z]+(?:\s[A-Z][a-z]+){0,2}(?:,\s*[A-Z][a-z]+(?:\s[A-Z][a-z]+)?)?)/);
@@ -914,7 +917,7 @@ function languageValue(code: string | undefined, text: string): string | undefin
     if (name) {
       if (region === "gb" || region === "uk") return `${name} (UK)`;
       if (region === "mt") return `${name} (Malta)`;
-      if (region === "us") return `${name} (US)`;
+      if (region === "us") return /\b(?:Malta|Gozo|Birkirkara|Sliema|Valletta|Burmarrad|Mellieha|San Gwann)\b|\.mt\b/i.test(text) ? `${name} (Malta)` : `${name} (US)`;
       return name;
     }
   }

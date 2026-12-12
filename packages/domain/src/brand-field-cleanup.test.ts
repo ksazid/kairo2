@@ -343,3 +343,37 @@ describe("Test 5 regressions", () => {
     expect(unknown).toEqual([]);
   });
 });
+
+describe("Test9 regressions", () => {
+  it("email/SEO/markdown/menu-pain/visual-company junk rejected, Malta language + multi-location", () => {
+    const cleaned = cleanBrandFieldProposals([
+      proposal("identity.products-services", "email, Saint James Capua Hospital, dental care, physiotherapy"),
+      proposal("voice.tone", "Warm and clear, centred on email", "voice"),
+      proposal("content.terminology", "Valletta, Malta - Reviews, Ratings, friendly staff, biryani, naan", "content-strategy"),
+      proposal("audience.motivations", "## Overview Spicee Hutt serves authentic flavour and friendly service", "audience"),
+      proposal("audience.pains", "Butter chicken cooked in a rich sauce, served with rice and garnished with coriander", "audience"),
+      proposal("content.visual-direction", "Family-run since 1969, leading estate agency with award-winning heritage", "content-strategy"),
+      proposal("identity.language", "English (US)"),
+      proposal("identity.geography", "Burmarrad, Malta"),
+    ], { brandName: "Saint James Hospital Test9", vocabulary: ["Saint James Hospital Malta Birkirkara Sliema Burmarrad Zejtun healthcare patients"] });
+    const byKey = (k: string) => cleaned.find((x) => x.fieldKey === k)?.value;
+    expect(byKey("identity.products-services")).not.toContain("email");
+    expect(byKey("voice.tone") ?? "").not.toContain("centred on email");
+    expect(byKey("content.terminology") ?? "").not.toMatch(/Reviews|Ratings/);
+    expect(byKey("audience.motivations") ?? "").not.toContain("##");
+    expect(byKey("audience.pains")).toBeUndefined();
+    expect(byKey("content.visual-direction")).toBeUndefined();
+    expect(byKey("identity.language")).toBe("English (Malta)");
+    expect(byKey("identity.geography")).toContain("multiple locations");
+  });
+
+  it("evidence quote truncates at a word boundary, never mid-word", () => {
+    const long = `Handmade glassware from Malta ${"with unique colour and light ".repeat(20)}first established`;
+    const [field] = cleanBrandFieldProposals([
+      { ...proposal("positioning.differentiation", "Handmade glassware, each piece unique", "positioning"), evidenceQuote: long },
+    ], { brandName: "Mdina Glass" });
+    expect(field?.evidenceQuote?.length).toBeLessThanOrEqual(320);
+    expect(long.startsWith(field?.evidenceQuote ?? "")).toBe(true);
+    expect(field?.evidenceQuote).not.toMatch(/\s\S{1,3}$/);
+  });
+});

@@ -57,6 +57,7 @@ import {
   type BrandSourceUi,
 } from "../../lib/brand-brain-runtime";
 import { GapChecklist, GuidedFlowStrip } from "../../components/guided-flow";
+import { cleanConfirmableFields, missingDeepFields } from "../../lib/brand-to-100";
 import { BrandGroundingPanel } from "./brand-grounding-panel";
 import { BrandLearningLoader } from "../../components/brand-learning-loader";
 
@@ -198,6 +199,46 @@ export function BrandBrainClient({ brandId, brandName, activation, initialTab = 
     } finally {
       setSaving(false);
     }
+  }
+
+  const cleanToConfirm = cleanConfirmableFields(runtime?.brain ?? []);
+  const missingDeep = missingDeepFields(runtime?.brain ?? []);
+
+  async function confirmAllClean() {
+    if (!brandId || !cleanToConfirm.length) return;
+    setSaving(true);
+    try {
+      const response = await fetch("/api/brain", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "confirm-fields", brandId, fields: cleanToConfirm.map((f) => ({ fieldKey: f.fieldKey, section: f.section, value: f.value, ...(f.version ? { expectedVersion: f.version } : {}) })) }),
+      });
+      const body = await response.json() as BrandBrainRuntimeData & { error?: string };
+      if (!response.ok) throw new Error(body.error ?? "Kairo could not confirm the clean suggestions.");
+      applyRuntime(body);
+      setNotice(`${cleanToConfirm.length} clean suggestion${cleanToConfirm.length === 1 ? "" : "s"} confirmed. ${missingDeep.length ? `Add the ${missingDeep.length} guided field${missingDeep.length === 1 ? "" : "s"} below to reach 100%.` : "Brand details are complete."}`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Kairo could not confirm the clean suggestions.");
+    } finally { setSaving(false); }
+  }
+
+  async function saveGuided(fieldKey: string, section: string, value: string) {
+    if (!brandId || !value.trim()) return;
+    setSaving(true);
+    try {
+      const existing = runtime?.brain.find((item) => item.fieldKey === fieldKey && item.state !== "stale");
+      const response = await fetch("/api/brain", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "edit-field", brandId, fieldKey, section, value: value.trim(), ...(existing?.version ? { expectedVersion: existing.version } : {}) }),
+      });
+      const body = await response.json() as BrandBrainRuntimeData & { error?: string };
+      if (!response.ok) throw new Error(body.error ?? "Kairo could not save this field.");
+      applyRuntime(body);
+      setNotice("Saved and confirmed. Readiness was recalculated toward 100%.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Kairo could not save this field.");
+    } finally { setSaving(false); }
   }
 
   function updateSourceAnalysis(body: SourceAnalysisResult) {
@@ -348,16 +389,16 @@ export function BrandBrainClient({ brandId, brandName, activation, initialTab = 
     {activeTab !== "overview" ? <DiscoveryReadinessNotice readiness={activeTab === "dna" && !readinessState.action?.reload ? { ...readinessState, action: undefined } : readinessState}/> : null}
     {activeTab !== "sources" ? <p className="brand-sr-status" role="status" aria-live="polite">{notice}</p> : null}
 
-    {activeTab === "overview" ? <OverviewPanel brandName={brandName} runtime={runtime} sources={sources} fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} cancelEdit={() => setEditingField(null)} reviewSuggestions={reviewSuggestions} brandId={brandId} saving={saving} onOpenTab={chooseTab}/> : null}
-    {activeTab === "dna" ? <DnaPanel fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} confirmNoBoundaries={confirmNoBoundaries} cancelEdit={cancelFieldEdit} saving={saving} sectorError={sectorError} sectorReview={sectorReview} sectorSaved={sectorSaved} discoverHref={sectorSaved && readinessState.canRun && brandId ? `/discover?brand=${encodeURIComponent(brandId)}` : undefined}/> : null}
+    {activeTab === "overview" ? <OverviewPanel brandName={brandName} runtime={runtime} sources={sources} fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} cancelEdit={() => setEditingField(null)} reviewSuggestions={reviewSuggestions} brandId={brandId} saving={saving} onOpenTab={chooseTab} cleanCount={cleanToConfirm.length} onConfirmAllClean={confirmAllClean} missingDeep={missingDeep} onSaveGuided={saveGuided}/> : null}
+    {activeTab === "dna" ? <DnaPanel fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} confirmNoBoundaries={confirmNoBoundaries} cancelEdit={cancelFieldEdit} saving={saving} sectorError={sectorError} sectorReview={sectorReview} sectorSaved={sectorSaved} discoverHref={sectorSaved && readinessState.canRun && brandId ? `/discover?brand=${encodeURIComponent(brandId)}` : undefined} cleanCount={cleanToConfirm.length} onConfirmAllClean={confirmAllClean}/> : null}
     {activeTab === "discovery" ? <DiscoveryPanel runtime={runtime} topics={topics} brandId={brandId} onEditTopic={editTopic} saving={saving}/> : null}
     {activeTab === "sources" ? <SourcesPanel runtime={runtime} sources={sources} onAddSource={addSource} onRefresh={refreshSource} onSetStatus={setSourceStatus} saving={saving} notice={notice} brandId={brandId} recoveryUrl={sourceRecovery} onboardingSources={onboardingSources}/> : null}
     {activeTab === "learning" ? <LearningPanel learnings={learnings} brandId={brandId}/> : null}
   </section>;
 }
 
-function OverviewPanel({ brandName, runtime, sources, fields, editingField, fieldDraft, setFieldDraft, startFieldEdit, saveField, cancelEdit, reviewSuggestions, brandId, saving, onOpenTab }: {
-  brandName?: string; runtime?: BrandBrainRuntimeData; sources: BrandSourceUi[]; fields: BrandBrainField[]; editingField: string | null; fieldDraft: string; setFieldDraft: (value: string) => void; startFieldEdit: (field: BrandBrainField) => void; saveField: (field: BrandBrainField) => void; cancelEdit: () => void; reviewSuggestions: () => void; brandId?: string; saving: boolean; onOpenTab: (tab: TabId) => void;
+function OverviewPanel({ brandName, runtime, sources, fields, editingField, fieldDraft, setFieldDraft, startFieldEdit, saveField, cancelEdit, reviewSuggestions, brandId, saving, onOpenTab, cleanCount, onConfirmAllClean, missingDeep, onSaveGuided }: {
+  brandName?: string; runtime?: BrandBrainRuntimeData; sources: BrandSourceUi[]; fields: BrandBrainField[]; editingField: string | null; fieldDraft: string; setFieldDraft: (value: string) => void; startFieldEdit: (field: BrandBrainField) => void; saveField: (field: BrandBrainField) => void; cancelEdit: () => void; reviewSuggestions: () => void; brandId?: string; saving: boolean; onOpenTab: (tab: TabId) => void; cleanCount: number; onConfirmAllClean: () => void; missingDeep: ReturnType<typeof missingDeepFields>; onSaveGuided: (fieldKey: string, section: string, value: string) => void;
 }) {
   const audience = fields.find((field) => field.key === "audience")!;
   const content = fields.find((field) => field.key === "content")!;
@@ -412,6 +453,7 @@ function OverviewPanel({ brandName, runtime, sources, fields, editingField, fiel
       {audience.state !== "confirmed" ? <FieldReviewRow field={audience} expanded={editingField === audience.key} draft={editingField === audience.key ? fieldDraft : audience.value} setDraft={setFieldDraft} onEdit={() => startFieldEdit(audience)} onSave={() => saveField(audience)} onCancel={cancelEdit} saving={saving}/> : null}
       {content.state !== "confirmed" ? <FieldReviewRow field={content} expanded={editingField === content.key} draft={editingField === content.key ? fieldDraft : content.value} setDraft={setFieldDraft} onEdit={() => startFieldEdit(content)} onSave={() => saveField(content)} onCancel={cancelEdit} saving={saving}/> : null}
       {reviewCount(fields) === 0 ? <div className="brand-review-complete"><CheckCircle2 aria-hidden="true"/><span><strong>Everything important is confirmed.</strong><small>Kairo can use this Brand context.</small></span></div> : null}
+      <To100Panel cleanCount={cleanCount} onConfirmAllClean={onConfirmAllClean} missingDeep={missingDeep} onSaveGuided={onSaveGuided} saving={saving} score={runtime?.readiness.brandIntelligenceScore ?? 0}/>
       <button className="brand-text-button" type="button" onClick={reviewSuggestions}>Review all brand details <ArrowRight aria-hidden="true"/></button>
     </div>
 
@@ -425,11 +467,26 @@ function OverviewPanel({ brandName, runtime, sources, fields, editingField, fiel
   </div>;
 }
 
-function DnaPanel({ fields, editingField, fieldDraft, setFieldDraft, startFieldEdit, saveField, confirmNoBoundaries, cancelEdit, saving, sectorError, sectorReview, sectorSaved, discoverHref }: { fields: BrandBrainField[]; editingField: string | null; fieldDraft: string; setFieldDraft: (value: string) => void; startFieldEdit: (field: BrandBrainField) => void; saveField: (field: BrandBrainField) => void; confirmNoBoundaries: (field: BrandBrainField) => void; cancelEdit: () => void; saving: boolean; sectorError: string; sectorReview: boolean; sectorSaved: boolean; discoverHref?: string }) {
+function DnaPanel({ fields, editingField, fieldDraft, setFieldDraft, startFieldEdit, saveField, confirmNoBoundaries, cancelEdit, saving, sectorError, sectorReview, sectorSaved, discoverHref, cleanCount, onConfirmAllClean }: { fields: BrandBrainField[]; editingField: string | null; fieldDraft: string; setFieldDraft: (value: string) => void; startFieldEdit: (field: BrandBrainField) => void; saveField: (field: BrandBrainField) => void; confirmNoBoundaries: (field: BrandBrainField) => void; cancelEdit: () => void; saving: boolean; sectorError: string; sectorReview: boolean; sectorSaved: boolean; discoverHref?: string; cleanCount: number; onConfirmAllClean: () => void }) {
   return <div id="brand-panel-dna" role="tabpanel" aria-labelledby="brand-tab-dna" className={`brand-section-panel${sectorReview ? " is-sector-review" : ""}`}>
-    <header className="brand-section-header"><div><span><Brain aria-hidden="true"/>Your brand details</span><h2>Brand details</h2><p>Click any value to correct or confirm what Kairo uses for recommendations and creation.</p></div><div className="brand-legend"><span><i className="confirmed"/>Confirmed</span><span><i className="suggested"/>AI suggested</span><span><i className="review"/>Needs review</span></div></header>
+    <header className="brand-section-header"><div><span><Brain aria-hidden="true"/>Your brand details</span><h2>Brand details</h2><p>Click any value to correct or confirm what Kairo uses for recommendations and creation.</p></div>{cleanCount ? <button className="brand-primary-button" type="button" onClick={onConfirmAllClean} disabled={saving} aria-busy={saving}>{saving ? <ProcessingSpark/> : <Check aria-hidden="true"/>}Confirm all {cleanCount} clean</button> : null}<div className="brand-legend"><span><i className="confirmed"/>Confirmed</span><span><i className="suggested"/>AI suggested</span><span><i className="review"/>Needs review</span></div></header>
     <div className="brand-field-table" role="list"><div className="brand-field-head" aria-hidden="true"><span>Brand context</span><span>Evidence</span><span>Status</span><span>Edit</span></div>{fields.map((field) => <BrandFieldRow key={field.key} field={field} editing={editingField === field.key} draft={editingField === field.key ? fieldDraft : field.value} setDraft={setFieldDraft} onEdit={() => startFieldEdit(field)} onSave={() => saveField(field)} onConfirmNone={field.key === "boundaries" && field.state !== "confirmed" ? () => confirmNoBoundaries(field) : undefined} onCancel={cancelEdit} saving={saving} sectorError={field.key === "sector" ? sectorError : undefined} sectorReview={field.key === "sector" && sectorReview} sectorSaved={field.key === "sector" && sectorSaved} discoverHref={field.key === "sector" ? discoverHref : undefined}/>)}</div>
   </div>;
+}
+
+function To100Panel({ cleanCount, onConfirmAllClean, missingDeep, onSaveGuided, saving, score }: { cleanCount: number; onConfirmAllClean: () => void; missingDeep: ReturnType<typeof missingDeepFields>; onSaveGuided: (fieldKey: string, section: string, value: string) => void; saving: boolean; score: number }) {
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  if (score >= 100 && !cleanCount && !missingDeep.length) return <div className="brand-review-complete"><CheckCircle2 aria-hidden="true"/><span><strong>100% — Brand details complete.</strong><small>Every deep field is present and confirmed.</small></span></div>;
+  return <section className="brand-to100" aria-label="Reach 100 percent">
+    <header><strong>Reach 100%</strong><small>{score}% now. Confirm clean suggestions in 1 tap, then add what only you know — Kairo never invents examples, never-say words or competitors.</small></header>
+    {cleanCount ? <button className="brand-primary-button" type="button" onClick={onConfirmAllClean} disabled={saving} aria-busy={saving}>{saving ? <ProcessingSpark/> : <Check aria-hidden="true"/>}Confirm all {cleanCount} clean suggestion{cleanCount === 1 ? "" : "s"}</button> : null}
+    {missingDeep.map((deep) => <div key={deep.fieldKey} className="brand-to100-step">
+      <label htmlFor={`to100-${deep.fieldKey}`}><strong>{deep.label}</strong><small>{deep.prompt}</small></label>
+      <textarea id={`to100-${deep.fieldKey}`} rows={2} placeholder={deep.placeholder} value={drafts[deep.fieldKey] ?? ""} onChange={(event) => setDrafts((d) => ({ ...d, [deep.fieldKey]: event.target.value }))}/>
+      <div className="brand-editor-actions"><button type="button" disabled={saving || !(drafts[deep.fieldKey] ?? "").trim()} onClick={() => onSaveGuided(deep.fieldKey, deep.section, drafts[deep.fieldKey] ?? "")}>Save &amp; confirm</button>
+      {deep.fieldKey === "boundaries.excluded-topics" ? <button type="button" disabled={saving} onClick={() => onSaveGuided(deep.fieldKey, deep.section, "No excluded topics")}>Confirm none</button> : null}</div>
+    </div>)}
+  </section>;
 }
 
 function DiscoveryPanel({ runtime, topics, brandId, onEditTopic, saving }: { runtime?: BrandBrainRuntimeData; topics: DiscoveryTopic[]; brandId?: string; onEditTopic: (topic: DiscoveryTopic) => void; saving: boolean }) {
