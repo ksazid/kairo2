@@ -99,13 +99,13 @@ export class PgKairoRepository implements KairoRepository {
   async listBrandBrainFields(accountId: string, brandId: string): Promise<BrandBrainFieldDto[]> {
     const result = await this.pool.query<BrainRow>(
       `select f.id, f.workspace_id, f.brand_id, f.section, f.field_key, f.value, f.state, f.version,
-              f.confirmed_by_account_id, f.updated_at,
+              f.confirmed_by_account_id, f.updated_at, f.evidence_quote, f.confidence_level,
               coalesce(array_agg(fs.source_id order by fs.source_id) filter (where fs.source_id is not null), '{}'::text[]) as source_ids
          from brand_brain_fields f
          join workspace_memberships m on m.workspace_id = f.workspace_id
          left join brand_brain_field_sources fs on fs.field_id = f.id
         where m.account_id = $1 and m.active = true and f.brand_id = $2
-        group by f.id, f.workspace_id, f.brand_id, f.section, f.field_key, f.value, f.state, f.version, f.confirmed_by_account_id, f.updated_at
+        group by f.id, f.workspace_id, f.brand_id, f.section, f.field_key, f.value, f.state, f.version, f.confirmed_by_account_id, f.updated_at, f.evidence_quote, f.confidence_level
         order by f.section, f.field_key`,
       [accountId, brandId],
     );
@@ -124,7 +124,7 @@ export class PgKairoRepository implements KairoRepository {
       const fieldId = row?.id ?? randomUUID();
       const version = (row?.version ?? 0) + 1;
       if (row) {
-        await client.query(`update brand_brain_fields set section=$1, value=$2, state='confirmed', version=$3, confirmed_by_account_id=$4, updated_at=now() where id=$5`, [input.section, input.value, version, accountId, fieldId]);
+        await client.query(`update brand_brain_fields set section=$1, value=$2, state='confirmed', version=$3, confirmed_by_account_id=$4, evidence_quote=null, confidence_level=null, updated_at=now() where id=$5`, [input.section, input.value, version, accountId, fieldId]);
       } else {
         const inserted = await client.query(`insert into brand_brain_fields (id, workspace_id, brand_id, section, field_key, value, state, version, confirmed_by_account_id) values ($1,$2,$3,$4,$5,$6,'confirmed',1,$7) on conflict (brand_id, field_key) do nothing`, [fieldId, workspaceId, brandId, input.section, fieldKey, input.value, accountId]);
         if (!inserted.rowCount) throw new ConcurrencyConflictError("Brand Brain field changed; reload and retry");
@@ -157,9 +157,9 @@ export class PgKairoRepository implements KairoRepository {
       const fieldId = row?.id ?? randomUUID();
       const version = (row?.version ?? 0) + 1;
       if (row) {
-        await client.query(`update brand_brain_fields set section=$1, value=$2, state='inferred', version=$3, confirmed_by_account_id=null, updated_at=now() where id=$4`, [input.section, input.value, version, fieldId]);
+        await client.query(`update brand_brain_fields set section=$1, value=$2, state='inferred', version=$3, confirmed_by_account_id=null, evidence_quote=$5, confidence_level=$6, updated_at=now() where id=$4`, [input.section, input.value, version, fieldId, input.evidenceQuote ?? null, input.confidence ?? null]);
       } else {
-        await client.query(`insert into brand_brain_fields (id, workspace_id, brand_id, section, field_key, value, state, version) values ($1,$2,$3,$4,$5,$6,'inferred',1)`, [fieldId, workspaceId, brandId, input.section, input.fieldKey, input.value]);
+        await client.query(`insert into brand_brain_fields (id, workspace_id, brand_id, section, field_key, value, state, version, evidence_quote, confidence_level) values ($1,$2,$3,$4,$5,$6,'inferred',1,$7,$8)`, [fieldId, workspaceId, brandId, input.section, input.fieldKey, input.value, input.evidenceQuote ?? null, input.confidence ?? null]);
       }
       await client.query(`delete from brand_brain_field_sources where field_id=$1`, [fieldId]);
       await client.query(`insert into brand_brain_field_sources (workspace_id, brand_id, field_id, source_id) select $1,$2,$3,u.source_id from unnest($4::text[]) as u(source_id)`, [workspaceId, brandId, fieldId, input.sourceIds]);
@@ -289,7 +289,7 @@ type BrandRow = { id: string; workspace_id: string; name: string; public_source_
 type BrainRow = {
   id: string; workspace_id: string; brand_id: string; section: BrandBrainSection; field_key: string; value: string;
   state: "inferred" | "confirmed" | "stale"; version: number; confirmed_by_account_id: string | null;
-  updated_at: Date | string; source_ids: string[];
+  updated_at: Date | string; source_ids: string[]; evidence_quote: string | null; confidence_level: "high" | "medium" | "low" | null;
 };
 type SourceRow = {
   id: string; workspace_id: string; brand_id: string; source_type: KnowledgeSourceType; status: KnowledgeSourceStatus;
@@ -300,7 +300,7 @@ type SourceRow = {
 function toAccount(row: AccountRow): AccountDto { return { id: row.id, ...(row.email ? { email: row.email } : {}), ...(row.display_name ? { displayName: row.display_name } : {}) }; }
 function toBrand(row: BrandRow): BrandDto { return { id: row.id, workspaceId: row.workspace_id, name: row.name, ...(row.public_source_url ? { publicSourceUrl: row.public_source_url } : {}), ...(row.public_profile_url ? { publicProfileUrl: row.public_profile_url } : {}) }; }
 function toBrainField(row: BrainRow): BrandBrainFieldDto {
-  return { id: row.id, workspaceId: row.workspace_id, brandId: row.brand_id, section: row.section, fieldKey: row.field_key, value: row.value, state: row.state, sourceIds: row.source_ids ?? [], version: row.version, updatedAt: iso(row.updated_at), ...(row.confirmed_by_account_id ? { confirmedByAccountId: row.confirmed_by_account_id } : {}) };
+  return { id: row.id, workspaceId: row.workspace_id, brandId: row.brand_id, section: row.section, fieldKey: row.field_key, value: row.value, state: row.state, sourceIds: row.source_ids ?? [], version: row.version, updatedAt: iso(row.updated_at), ...(row.confirmed_by_account_id ? { confirmedByAccountId: row.confirmed_by_account_id } : {}), ...(row.evidence_quote ? { evidenceQuote: row.evidence_quote } : {}), ...(row.confidence_level ? { confidence: row.confidence_level } : {}) };
 }
 function toSource(row: SourceRow): KnowledgeSourceDto {
   const size = row.size_bytes === null ? undefined : Number(row.size_bytes);
@@ -317,11 +317,11 @@ async function requireBrandWorkspace(client: PoolClient, accountId: string, bran
 
 async function fetchBrainField(client: PoolClient, accountId: string, brandId: string, fieldId: string): Promise<BrandBrainFieldDto | null> {
   const result = await client.query<BrainRow>(
-    `select f.id, f.workspace_id, f.brand_id, f.section, f.field_key, f.value, f.state, f.version, f.confirmed_by_account_id, f.updated_at,
+    `select f.id, f.workspace_id, f.brand_id, f.section, f.field_key, f.value, f.state, f.version, f.confirmed_by_account_id, f.updated_at, f.evidence_quote, f.confidence_level,
             coalesce(array_agg(fs.source_id order by fs.source_id) filter (where fs.source_id is not null), '{}'::text[]) as source_ids
        from brand_brain_fields f join workspace_memberships m on m.workspace_id=f.workspace_id left join brand_brain_field_sources fs on fs.field_id=f.id
       where m.account_id=$1 and m.active=true and f.brand_id=$2 and f.id=$3
-      group by f.id, f.workspace_id, f.brand_id, f.section, f.field_key, f.value, f.state, f.version, f.confirmed_by_account_id, f.updated_at`,
+      group by f.id, f.workspace_id, f.brand_id, f.section, f.field_key, f.value, f.state, f.version, f.confirmed_by_account_id, f.updated_at, f.evidence_quote, f.confidence_level`,
     [accountId, brandId, fieldId],
   );
   return result.rows[0] ? toBrainField(result.rows[0]) : null;

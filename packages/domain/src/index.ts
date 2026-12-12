@@ -33,6 +33,8 @@ export interface RecordInferredBrandBrainFieldInput {
   fieldKey: string;
   value: string;
   sourceIds: string[];
+  evidenceQuote?: string;
+  confidence?: "high" | "medium" | "low";
   expectedVersion?: number;
 }
 

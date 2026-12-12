@@ -147,6 +147,8 @@ export class MemoryKairoRepository implements KairoRepository {
       value: input.value,
       state: "inferred",
       sourceIds: [...input.sourceIds],
+      ...(input.evidenceQuote ? { evidenceQuote: input.evidenceQuote } : {}),
+      ...(input.confidence ? { confidence: input.confidence } : {}),
       version: (existing?.version ?? 0) + 1,
       updatedAt: new Date().toISOString(),
     };

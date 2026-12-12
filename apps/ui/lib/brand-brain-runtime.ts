@@ -97,7 +97,10 @@ export function projectRuntimeFields(input?: BrandBrainRuntimeData): BrandBrainF
       return suggestion ? { ...emptyField(definition), value: suggestion, evidence: ["Suggested from Brand context; confirm before finding ideas"] } : emptyField(definition);
     }
     const meta = activation.get(source.fieldKey);
-    const evidence = source.sourceIds.map((sourceId) => sourceLabel(sources.get(sourceId))).filter(Boolean) as string[];
+    const evidence = [
+      ...(source.evidenceQuote && source.evidenceQuote !== source.value ? [`“${source.evidenceQuote}”`] : []),
+      ...source.sourceIds.map((sourceId) => sourceLabel(sources.get(sourceId))).filter(Boolean) as string[],
+    ];
     // Placeholder/template values are never source-backed or high confidence,
     // however the upstream metadata labelled them.
     const placeholder = isPlaceholderValue(source.value, definition)
@@ -121,7 +124,7 @@ export function projectRuntimeFields(input?: BrandBrainRuntimeData): BrandBrainF
     // in metadata or a dangling source id.
     const claimedOrigin = meta?.origin ?? (source.state === "confirmed" ? "user-confirmed" : source.sourceIds.length ? "source-backed" : "ai-inferred");
     const origin = claimedOrigin === "source-backed" && !evidence.length ? "ai-inferred" : claimedOrigin;
-    const claimedConfidence = meta?.confidence.level ?? (source.state === "confirmed" || evidence.length ? "high" : "medium");
+    const claimedConfidence = source.confidence ?? meta?.confidence.level ?? (source.state === "confirmed" || evidence.length ? "high" : "medium");
     const confidence = origin !== "source-backed" && origin !== "user-confirmed" && claimedConfidence === "high" ? "medium" : claimedConfidence;
     const state = definition.key === "sector" && input.sectorClassification?.status !== "ready" ? "review" : source.state === "confirmed" ? "confirmed" : meta?.weak || confidence === "low" ? "review" : "suggested";
     return {

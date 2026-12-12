@@ -11,6 +11,7 @@ import { DomainValidationError, type KairoRepository } from "./index";
 import { sanitizeBrandEvidenceAtBoundary } from "./brand-brain-evidence-boundary";
 import { validateAndDeduplicateBrandBrainProposals } from "./brand-brain-write-gate";
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification } from "./brand-sector";
+import { cleanBrandFieldProposals } from "./brand-field-cleanup";
 
 export interface PublicBrandReference {
   url: string;
@@ -39,7 +40,10 @@ export interface BrandBrainProposal {
    * "template" values are kind-based fallback wording: the write gate keeps
    * them only as ai-inferred suggestions, never source-backed.
    */
-  evidence?: "quote-derived" | "template";
+  evidence?: "quote-derived" | "template" | "inferred";
+  /** Source sentence the clean value was derived from, stored separately. */
+  evidenceQuote?: string;
+  confidence?: "high" | "medium" | "low";
 }
 
 export interface BrandBrainProposalInput {
@@ -201,7 +205,7 @@ export class BrandBrainBootstrapService {
     }
 
     if (!this.generator) {
-      const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences);
+      const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name);
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
@@ -225,7 +229,7 @@ export class BrandBrainBootstrapService {
         references: successfulReferences,
       });
     } catch {
-      const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences);
+      const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name);
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
@@ -241,7 +245,7 @@ export class BrandBrainBootstrapService {
       proposals = [...proposals.filter((proposal) => !authoritative.has(proposal.fieldKey)), ...evidenced];
     }
     if (!proposals.length) {
-      const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences);
+      const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name);
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
@@ -261,7 +265,7 @@ export class BrandBrainBootstrapService {
       if (!section || proposal.section !== section) throw new DomainValidationError("Brand Brain proposal is outside the guided allow-list");
     }
 
-    proposals = mergeDeepProposals(proposals, successfulReferences);
+    proposals = mergeDeepProposals(proposals, successfulReferences, brand.name);
     const gatedProposals = validateAndDeduplicateBrandBrainProposals(proposals, {
       inspectedSourceIds: inspectedSources,
       syntheticFallback,
@@ -283,6 +287,8 @@ export class BrandBrainBootstrapService {
         fieldKey: proposal.fieldKey,
         value: proposal.value,
         sourceIds: proposal.sourceIds,
+        ...(proposal.evidenceQuote ? { evidenceQuote: proposal.evidenceQuote } : {}),
+        ...(proposal.confidence ? { confidence: proposal.confidence } : {}),
         ...(existing ? { expectedVersion: existing.version } : {}),
       });
       liveFields.set(proposal.fieldKey, written);
@@ -316,6 +322,8 @@ export class BrandBrainBootstrapService {
       if (existing?.state === "confirmed") continue;
       await this.repository.recordInferredBrandBrainField(accountId, brandId, {
         section: proposal.section, fieldKey: proposal.fieldKey, value: proposal.value, sourceIds: proposal.sourceIds,
+        ...(proposal.evidenceQuote ? { evidenceQuote: proposal.evidenceQuote } : {}),
+        ...(proposal.confidence ? { confidence: proposal.confidence } : {}),
         ...(existing ? { expectedVersion: existing.version } : {}),
       });
     }
@@ -514,7 +522,7 @@ export function deepExtractionProposals(
     const key = clean.toLowerCase();
     if (seenValues.has(key)) return;
     seenValues.add(key);
-    proposals.push({ section, fieldKey, value: clean, sourceIds: [sourceId], evidence: "quote-derived" });
+    proposals.push({ section, fieldKey, value: clean, sourceIds: [sourceId], evidence: "quote-derived", evidenceQuote: clean.slice(0, 320) });
   };
   for (const reference of references) {
     const title = reference.title ?? "";
@@ -852,7 +860,7 @@ export function cleanUrlsInText(value: string): string {
   });
 }
 
-function mergeDeepProposals(base: BrandBrainProposal[], references: Array<PublicBrandReference & { sourceId: string }>): BrandBrainProposal[] {
+function mergeDeepProposals(base: BrandBrainProposal[], references: Array<PublicBrandReference & { sourceId: string }>, brandName?: string): BrandBrainProposal[] {
   const byField = new Map(base.map((p) => [p.fieldKey, p]));
   const values = new Map<string, string>();
   for (const p of base) values.set(p.value.trim().toLowerCase(), p.fieldKey);
@@ -869,7 +877,11 @@ function mergeDeepProposals(base: BrandBrainProposal[], references: Array<Public
       }
     }
   }
-  return [...byField.values()];
+  return cleanBrandFieldProposals([...byField.values()], {
+    ...(brandName ? { brandName } : {}),
+    ...(references[0]?.title ? { pageTitle: references[0].title } : {}),
+    vocabulary: references.flatMap((reference) => [reference.title ?? "", reference.excerpt]),
+  });
 }
 
 function fallbackProposals(references: Array<PublicBrandReference & { sourceId: string }>): BrandBrainProposal[] {

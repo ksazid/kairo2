@@ -1,6 +1,7 @@
 import { DomainValidationError } from "./index";
 import type { BrandBrainProposal } from "./brand-brain-bootstrap";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
+import { isNoiseText } from "./brand-field-cleanup";
 
 export interface BrandBrainWriteGateOptions {
   inspectedSourceIds: ReadonlySet<string>;
@@ -31,6 +32,9 @@ export function validateAndDeduplicateBrandBrainProposals(
   for (const raw of proposals) {
     const fieldKey = sanitizeIdentifier(raw.fieldKey, "Brand Brain field key");
     const value = sanitizeProposalValue(raw.value, options.valueLimit(fieldKey));
+    // Noise (structured-data leaks, social dumps, delivery boilerplate)
+    // never becomes a Brand fact; the field stays unknown instead.
+    if (!isPlaceholderBrandValue(value) && fieldKey !== "identity.offers" && isNoiseText(value)) continue;
     let sourceIds = [...new Set(raw.sourceIds.map((sourceId) => sanitizeIdentifier(sourceId, "Brand Brain source id")))];
     // Placeholder/template fallback and synthetic (unreadable-source) values
     // are not evidence: never emit them source-backed. Source-required
@@ -48,7 +52,10 @@ export function validateAndDeduplicateBrandBrainProposals(
       throw new DomainValidationError("Brand Brain proposal provenance is invalid");
     }
 
-    const proposal: BrandBrainProposal = { ...raw, fieldKey, value, sourceIds };
+    const evidenceQuote = raw.evidenceQuote && !isNoiseText(raw.evidenceQuote)
+      ? sanitizeProposalValue(raw.evidenceQuote, 320) : undefined;
+    const proposal: BrandBrainProposal = { ...raw, fieldKey, value, sourceIds,
+      ...(evidenceQuote ? { evidenceQuote } : { evidenceQuote: undefined }) };
     const existing = byField.get(fieldKey);
     if (!existing) {
       byField.set(fieldKey, proposal);

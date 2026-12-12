@@ -6,6 +6,8 @@ export interface BrandDnaFieldInput {
   value: string;
   state: BrandDnaFieldState;
   sourceIds: string[];
+  evidenceQuote?: string;
+  confidence?: "high" | "medium" | "low";
 }
 
 export interface BrandDnaReadinessInput {
