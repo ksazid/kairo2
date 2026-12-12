@@ -70,6 +70,9 @@ export interface BrandBrainFieldDto {
   value: string;
   state: BrandBrainFieldState;
   sourceIds: string[];
+  /** Source sentence this field was derived from, kept apart from the clean value. */
+  evidenceQuote?: string;
+  confidence?: "high" | "medium" | "low";
   version: number;
   updatedAt: string;
   confirmedByAccountId?: string;

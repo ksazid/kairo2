@@ -130,10 +130,14 @@ function activateField(field: BrandBrainFieldDto): BrandBrainFieldActivation {
   const placeholder = field.state !== "confirmed" && isPlaceholderBrandValue(field.value);
   const origin: BrandBrainValueOrigin = field.state === "confirmed"
     ? "user-confirmed"
-    : field.sourceIds.length && !placeholder
+    : field.sourceIds.length && !placeholder && field.confidence !== "medium"
       ? "source-backed"
       : "ai-inferred";
-  const score = field.state === "stale" ? 0.2 : origin === "user-confirmed" ? 1 : origin === "source-backed" ? 0.85 : 0.55;
+  // Stored confidence wins: clean-up marks audience/voice/objective
+  // medium inferred, so they need owner confirmation before Hunter.
+  const stored = field.confidence === "high" ? 0.85 : field.confidence === "medium" ? 0.55 : field.confidence === "low" ? 0.35 : undefined;
+  const score = field.state === "stale" ? 0.2 : origin === "user-confirmed" ? 1
+    : stored ?? (origin === "source-backed" ? 0.85 : 0.55);
   const level: BrandBrainConfidenceLevel = score >= 0.8 ? "high" : score >= 0.5 ? "medium" : "low";
   return {
     fieldKey: field.fieldKey,
