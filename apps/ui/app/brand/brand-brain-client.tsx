@@ -181,7 +181,7 @@ export function BrandBrainClient({ brandId, brandName, activation, initialTab = 
           fieldKey: "boundaries.excluded-topics",
           section: "boundaries",
           value: NO_EXCLUDED_TOPICS,
-          ...(field.version ? { expectedVersion: field.version } : {}),
+          ...(() => { const excluded = runtime?.brain.find((item) => item.fieldKey === "boundaries.excluded-topics" && item.state !== "stale"); return excluded?.version ? { expectedVersion: excluded.version } : {}; })(),
         }),
       });
       const body = await response.json() as BrandBrainRuntimeData & { error?: string };

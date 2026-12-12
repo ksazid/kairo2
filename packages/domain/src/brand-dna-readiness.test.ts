@@ -65,3 +65,26 @@ describe("Brand DNA readiness", () => {
     expect(evaluateBrandDnaReadiness(base, { geographyRequired: true }).gaps).toEqual(["geography"]);
   });
 });
+
+describe("readiness moves with deep fields", () => {
+  it("filling visual/objective raises brandIntelligenceScore", () => {
+    const base = [
+      field("identity.sector-pack-id", "fashion-retail", "confirmed"),
+      field("identity.category", "Fashion / retail — satchels"),
+      field("identity.products-services", "Satchels, handbags"),
+      field("audience.primary", "Shoppers looking for leather bags"),
+      field("positioning.value-proposition", "Handcrafted in the UK"),
+      field("content.core-topics", "Collections, styling, care"),
+      field("boundaries.claims-to-avoid", "Verify before repeating: handcrafted in the UK"),
+    ];
+    const before = evaluateBrandDnaReadiness(base);
+    const after = evaluateBrandDnaReadiness([...base,
+      field("content.visual-direction", "Close-ups of materials and maker process"),
+      field("goals.objectives", "Sell products online"),
+      field("voice.vocabulary", "Handcrafted in the UK"),
+      field("audience.pains", "Choosing the right size and fit"),
+    ]);
+    expect(after.brandIntelligenceScore).toBeGreaterThan(before.brandIntelligenceScore);
+    expect(after.gaps).not.toContain("boundaries");
+  });
+});

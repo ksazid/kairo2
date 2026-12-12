@@ -82,15 +82,22 @@ export function projectRuntimeFields(input?: BrandBrainRuntimeData): BrandBrainF
   const sources = new Map(input.sources.map((source) => [source.id, source] as const));
   // The same long value copied into many fields is the onboarding template
   // failure mode, not evidence for each field.
-  const chosenValues = FIELD_DEFS.map((definition) =>
-    definition.candidates.map((key) => input.brain.find((field) => field.fieldKey === key && field.state !== "stale")).find(Boolean)?.value);
+  const chooseSource = (definition: typeof FIELD_DEFS[number]) => {
+    const candidates = definition.candidates
+      .map((key) => input.brain.find((field) => field.fieldKey === key && field.state !== "stale"))
+      .filter(Boolean);
+    // A placeholder candidate (e.g. excluded-topics template) must not shadow
+    // a real captured value in a later candidate (claims-to-avoid).
+    return candidates.find((field) => !isPlaceholderValue(field!.value, definition)) ?? candidates[0];
+  };
+  const chosenValues = FIELD_DEFS.map((definition) => chooseSource(definition)?.value);
   const valueCounts = new Map<string, number>();
   for (const value of chosenValues) {
     const normalized = normalizeValue(value ?? "");
     if (normalized.length >= 24) valueCounts.set(normalized, (valueCounts.get(normalized) ?? 0) + 1);
   }
   return FIELD_DEFS.map((definition) => {
-    const source = definition.candidates.map((key) => input.brain.find((field) => field.fieldKey === key && field.state !== "stale")).find(Boolean);
+    const source = chooseSource(definition);
     if (!source) {
       const suggestion = definition.key === "sector" && input.sectorClassification?.candidatePackIds.length === 1
         ? input.sectorClassification.candidatePackIds[0] : undefined;
@@ -277,6 +284,10 @@ const PLACEHOLDER_PATTERNS = [
   /^(?:people|customers|anyone|everyone) interested in (?:what|the brand|our|this)\b/,
   /^(?:to be|yet to be) (?:confirmed|determined|added|filled)\b/,
   /^lorem ipsum\b/,
+  /no excluded topics identified in the public reference/,
+  /business or organization website/,
+  /\bto be confirmed\b/,
+  /products or services described (?:on the brand website|in (?:the|its) public reference)/,
 ];
 
 function isPlaceholderValue(value: string, definition: (typeof FIELD_DEFS)[number]): boolean {

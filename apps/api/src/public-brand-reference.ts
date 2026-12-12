@@ -408,8 +408,9 @@ function buildExtraction(page: OssPage, pageUrl: URL, retrievedAt: string): Publ
   const offers = page.prices.flatMap((price) => {
     if (!/^[A-Z]{3}$/.test(price.currency)) return [];
     const match = productEntities.find((entity) => entity.name && price.context.toLowerCase().includes(entity.name.toLowerCase()));
+    const contextName = match?.name ?? deriveOfferNameFromContext(price.context);
     return [{
-      ...(match?.name ? { name: match.name } : price.context && price.context.length <= 80 ? { name: price.context } : {}),
+      ...(contextName ? { name: contextName } : {}),
       amount: price.amount,
       currency: price.currency,
       url: cleanUrl(match?.url ?? pageUrl.toString()),
@@ -762,4 +763,17 @@ function decodeEntities(value: string): string {
 function boundedInteger(value: number, min: number, max: number, field: string): number {
   if (!Number.isInteger(value) || value < min || value > max) throw new Error(`${field} is out of bounds`);
   return value;
+}
+
+/** Nearest capitalised product name before a price; generic labels rejected. */
+export function deriveOfferNameFromContext(context: string): string | undefined {
+  const beforePrice = context.split(/(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?\d/i)[0] ?? "";
+  const candidates = [...beforePrice.matchAll(/\b((?:The\s+)?[A-Z][\p{L}'-]+(?:\s+(?:[A-Z][\p{L}'-]+|in|of|&)){1,5})\b/gu)]
+    .map((m) => m[1]!.trim())
+    .filter((name) => !/^(?:Bags?|Products?|Items?|Collections?|New In|Shop|Bestsellers?)$/i.test(name));
+  const named = candidates.at(-1)?.replace(/^(?:Bags?|Products?|Items?|Collections?)\s+/i, "");
+  if (named) return named;
+  const trimmed = beforePrice.replace(/\s+/g, " ").trim();
+  return trimmed && trimmed.length <= 60 && !/^(?:bags?|products?|items?|collections?)$/i.test(trimmed)
+    && !/\b(?:shop|sale|delivery|returns?)\b/i.test(trimmed) ? trimmed : undefined;
 }

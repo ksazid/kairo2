@@ -176,17 +176,48 @@ function cleanGeography(value: string, vocabulary: readonly string[]): string | 
   return online && !/online/i.test(text) ? `${text} — online store` : text;
 }
 
-function cleanOffers(value: string, productHint?: string): string | undefined {
+const GENERIC_OFFER_LABEL = /^(?:bags?|products?|items?|collections?|shop|range|goods)$/i;
+
+function cleanOffers(value: string, productHint?: string, evidenceQuote?: string): string | undefined {
   if (isHardNoiseText(value)) return undefined;
-  const entries = value.replace(SOCIAL_URL, " ").split(";").map((e) => e.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const entries = value.replace(SOCIAL_URL, " ").split(/;\s+(?=(?:[A-Z£€$₹]|GBP|EUR|USD|INR|Price observed))/).map((e) => e.replace(/\s+/g, " ").trim()).filter(Boolean);
   const cleaned = entries.map((entry) => {
-    // Price with no product name: attach the brand's lead product term.
-    if (/^(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,]/i.test(entry) && productHint) {
-      return `${productHint} — ${entry}`;
+    // Source URL/host is provenance for the evidence quote, never publishable
+    // field copy. Keep only concise channel + observed date.
+    let text = entry
+      .replace(/\(source:\s*[^)]+\)/gi, "")
+      .replace(/\(source channel:\s*([^;]+);\s*observed\s*([0-9-]+)(?:;\s*https?:\/\/[^)]+)?\)/gi, "($1 · $2)")
+      .replace(/\s+—\s+observed via\s+(\w+)\s+on\s+([0-9-]+)(?:,\s*source channel\s+\w+)?/gi, " ($1 · $2)")
+      .replace(ANY_URL, "")
+      .replace(/\s+/g, " ").replace(/\s+([,.;:])/g, "$1").trim();
+    const generic = text.match(/^([^—–-]+?)\s*[—–-]\s*((?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,].*)$/i);
+    if (generic && GENERIC_OFFER_LABEL.test(generic[1]!.trim())) {
+      const named = namedProductBeforePrice(evidenceQuote ?? "") ?? (productHint && !GENERIC_OFFER_LABEL.test(productHint) ? productHint : undefined);
+      text = named ? `${named} — ${generic[2]}` : `Price observed — ${generic[2]}`;
+    } else if (/^(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,]/i.test(text)) {
+      const named = namedProductBeforePrice(evidenceQuote ?? "") ?? (productHint && !GENERIC_OFFER_LABEL.test(productHint) ? productHint : undefined);
+      text = `${named ?? "Price observed"} — ${text}`;
     }
-    return entry;
-  });
-  return cleaned.length ? cleaned.join("; ") : undefined;
+    return text;
+  }).filter(Boolean);
+  const byOffer = new Map<string, string>();
+  for (const entry of cleaned) {
+    const key = entry.toLowerCase().replace(/^the\s+/, "").replace(/\s*\([^)]*\)\s*$/, "");
+    const existing = byOffer.get(key);
+    const date = entry.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? "";
+    const existingDate = existing?.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? "";
+    if (!existing || date > existingDate) byOffer.set(key, entry);
+  }
+  return byOffer.size ? [...byOffer.values()].join("; ") : undefined;
+}
+
+/** Nearest capitalised product name before a price in evidence text. */
+export function namedProductBeforePrice(text: string): string | undefined {
+  const beforePrice = text.split(/(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?\d/i)[0] ?? "";
+  const candidates = [...beforePrice.matchAll(/\b((?:The\s+)?[A-Z][\p{L}'-]+(?:\s+(?:[A-Z][\p{L}'-]+|in|of|&)){1,5})\b/gu)]
+    .map((m) => m[1]!.trim())
+    .filter((name) => !GENERIC_OFFER_LABEL.test(name) && !/^(?:New In|Shop|Bestsellers?|Collections?)$/i.test(name));
+  return candidates.at(-1)?.replace(/^(?:Shop|Bags?|Products?|Items?|Collections?)\s+/i, "");
 }
 
 function cleanAudience(value: string): string | undefined {
@@ -231,11 +262,31 @@ function cleanBoundaries(value: string): string | undefined {
   return `Verify before repeating: ${claim.replace(/[.\s]+$/, "")}`;
 }
 
+export function isReviewOrCollabText(value: string): boolean {
+  return /\b(?:customer review|reviewer|rated|stars?|collaboration|collab|in partnership with|\bi (?:love|bought|ordered|received|wear|use)\b|my (?:bag|order|purchase)|gifted|unboxing)\b/i.test(value)
+    || /^[“"']/.test(value.trim());
+}
+
 function cleanVisualDirection(value: string): string | undefined {
   const text = stripNoise(value);
   if (!text) return undefined;
-  // A shop tagline is not visual direction.
+  // A shop tagline, customer review or collaboration post is not visual direction.
   if (/^shop\b/i.test(text) || /\bshop (?:online|now|the collection)\b/i.test(text)) return undefined;
+  if (isReviewOrCollabText(text)) return undefined;
+  return text;
+}
+
+function cleanObjective(value: string, evidenceQuote?: string): string | undefined {
+  let text = stripNoise(value);
+  if (!text) return undefined;
+  const evidence = evidenceQuote ?? "";
+  // Unsupported repeat/loyalty claims are stripped, not laundered by a price.
+  if (/\brepeat\b/i.test(text) && !/\b(?:repeat|returning|loyalty|members?|subscri(?:be|ption))\b/i.test(evidence)) {
+    text = text.replace(/\s+and grow repeat(?: local)? customers/i, "").replace(/\s+and grow repeat\b/i, "").trim();
+  }
+  if (/\bonline\b/i.test(text) && evidence && !/\b(?:online|shop|store|order|collections?|cart|checkout|GBP|EUR|£|€)\b/i.test(evidence)) {
+    text = text.replace(/\s+online/i, "").trim();
+  }
   return text;
 }
 
@@ -253,6 +304,13 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
     const phrase = differentiator[0].replace(/^Made in/i, "handcrafted in").replace(/^(Handcrafted|Handmade|Hand-stitched|Designed|Blown)/, (m) => m.toLowerCase());
     text = `${text.replace(/[.\s]+$/, "")}, ${phrase}.`;
   }
+  // Grammar: bare adjectives become nouns, lists get an Oxford-style join.
+  text = text
+    .replace(/\bcrossbody(?=\s*(?:,|and|\.|$))/gi, "crossbody bags")
+    .replace(/\btote(?=\s*(?:,|and|\.|$))/gi, "tote bags")
+    .replace(/,\s*([^,]+),\s*([^,]+?)\s+and\s+/g, ", $1, $2 and ")
+    .replace(/\s+/g, " ").trim();
+  if (!/[.!?]$/.test(text)) text += ".";
   return text;
 }
 
@@ -274,8 +332,8 @@ export function cleanBrandFieldProposals(
   const vocabulary = context.vocabulary ?? proposals.map((proposal) => proposal.value);
   const productHintRaw = proposals.find((x) => x.fieldKey === "identity.products-services")?.value ?? "";
   const productItems = cleanProductList(correctNearMissSpellings(productHintRaw, vocabulary, brandName), brandName)?.split(",").map((x) => x.trim()) ?? [];
-  const productHint = (productItems.find((x) => /\b(?:satchels?|handbags?|bags?|glassware|vases|biryani|dresses|womenswear|menswear|collections?)\b/i.test(x) && !/collection/i.test(x))
-    ?? productItems.find((x) => !/collection/i.test(x)) ?? productItems[0])?.replace(/^(?:the\s+)/i, "");
+  const productHint = (productItems.find((x) => /\b(?:satchels?|handbags?|glassware|vases|biryani|dresses|womenswear|menswear)\b/i.test(x) && !/collection/i.test(x))
+    ?? productItems.find((x) => !/collection/i.test(x) && !/^(?:bags?|products?|items?)$/i.test(x)))?.replace(/^(?:the\s+)/i, "");
   const signalText = proposals.map((x) => x.value).join(" ") + " " + vocabulary.join(" ");
   const out: BrandBrainProposal[] = [];
   for (const proposal of proposals) {
@@ -294,12 +352,21 @@ export function cleanBrandFieldProposals(
       case "content.visual-direction":
       case "content.imagery-direction": value = cleanVisualDirection(rawValue); break;
       case "positioning.value-proposition": value = cleanPositioning(rawValue, brandName, `${context.pageTitle ?? ""} ${proposal.evidenceQuote ?? ""}`); break;
-      case "identity.products-services":
-      case "content.terminology": value = cleanProductList(rawValue, brandName); break;
+      case "identity.products-services": value = cleanProductList(rawValue, brandName); break;
+      case "content.terminology": {
+        value = cleanProductList(rawValue, brandName);
+        if (value) {
+          // Exact spelling includes case: restore product/collection casing.
+          const casing = new Map(productItems.map((item) => [item.toLowerCase(), item]));
+          value = value.split(",").map((item) => casing.get(item.trim().toLowerCase()) ?? item.trim()).join(", ");
+        }
+        break;
+      }
+      case "goals.objectives": value = cleanObjective(rawValue, proposal.evidenceQuote); break;
       case "audience.motivations":
       case "positioning.differentiation": value = cleanMotivations(rawValue) ?? (proposal.fieldKey === "positioning.differentiation" ? stripNoise(rawValue) : undefined); break;
       case "identity.geography": value = cleanGeography(rawValue, vocabulary); break;
-      case "identity.offers": value = cleanOffers(rawValue, productHint ? productHint[0]!.toUpperCase() + productHint.slice(1) : undefined); break;
+      case "identity.offers": value = cleanOffers(rawValue, productHint ? productHint[0]!.toUpperCase() + productHint.slice(1) : undefined, proposal.evidenceQuote ?? rawValue); break;
       case "voice.tone": {
         value = stripNoise(rawValue);
         // Generic template voice -> brand-specific from evidenced signals.
@@ -318,10 +385,18 @@ export function cleanBrandFieldProposals(
     if (brandName && context.pageTitle && value.includes(context.pageTitle)) {
       value = value.split(context.pageTitle).join(brandName);
     }
-    const quoteCandidate = (proposal.fieldKey === "identity.products-services" || proposal.fieldKey === "content.terminology") ? value : proposal.evidenceQuote ?? (rawValue !== value || MEDIUM_INFERRED_FIELDS.has(proposal.fieldKey) ? rawValue : undefined);
+    let quoteCandidate = (proposal.fieldKey === "identity.products-services" || proposal.fieldKey === "content.terminology") ? value : proposal.evidenceQuote ?? (rawValue !== value || MEDIUM_INFERRED_FIELDS.has(proposal.fieldKey) ? rawValue : undefined);
+    if (proposal.fieldKey === "positioning.value-proposition" && quoteCandidate && context.pageTitle && quoteCandidate.includes(context.pageTitle)) {
+      // Page title is not a quote for the whole claim; keep only the
+      // differentiator fragment that actually supports the value.
+      const diff = quoteCandidate.match(/\b(?:handcrafted|handmade|designed|made) in (?:the )?(?:UK|England|Malta|Italy|London)\b/i)?.[0];
+      quoteCandidate = diff ? `${brandName ?? "Brand"} — ${diff.toLowerCase()}` : value;
+    }
+    if ((proposal.fieldKey === "content.visual-direction" || proposal.fieldKey === "content.imagery-direction") && quoteCandidate && isReviewOrCollabText(quoteCandidate)) quoteCandidate = undefined;
     const evidenceQuote = quoteCandidate && !isHardNoiseText(quoteCandidate)
       ? correctNearMissSpellings(quoteCandidate.replace(SOCIAL_URL, " ").replace(/\s+/g, " ").trim(), vocabulary, brandName).slice(0, 320) : undefined;
-    const medium = MEDIUM_INFERRED_FIELDS.has(proposal.fieldKey);
+    const medium = MEDIUM_INFERRED_FIELDS.has(proposal.fieldKey)
+      || ((proposal.fieldKey === "content.visual-direction" || proposal.fieldKey === "content.imagery-direction") && proposal.evidence === "inferred");
     out.push({
       ...proposal,
       value,
