@@ -42,6 +42,9 @@ const FACT_KEYS = [
   "identity.offers",
   "identity.products",
   "identity.products-services",
+  "identity.geography",
+  "identity.language",
+  "content.terminology",
   "positioning.value-proposition",
   "audience.primary",
 ];
@@ -135,13 +138,22 @@ export function boundedBrandContext(
   fields: readonly BrandEvidenceField[] | undefined,
   budgetChars = 6_000,
 ): { fields: BrandEvidenceField[]; approvedExamples: string[] } {
+  // Deep grounding fields (language, signature phrases, offers, place,
+  // pains, terminology) outrank generic content fields so a bounded
+  // prompt keeps what makes drafts sound like this business.
+  const deepOrder = [
+    "identity.language", "voice.vocabulary", "voice.prohibited-wording",
+    "identity.offers", "identity.geography", "audience.pains",
+    "audience.motivations", "content.terminology",
+  ];
   const priority = (key: string) =>
     key === "voice.examples" ? 0
-    : key.startsWith("voice.") ? 1
-    : key.startsWith("boundaries.") ? 2
-    : key.startsWith("identity.") || key.startsWith("positioning.") ? 3
-    : key.startsWith("audience.") ? 4
-    : 5;
+    : deepOrder.includes(key) ? 1 + deepOrder.indexOf(key) / 100
+    : key.startsWith("voice.") ? 2
+    : key.startsWith("boundaries.") ? 3
+    : key.startsWith("identity.") || key.startsWith("positioning.") ? 4
+    : key.startsWith("audience.") ? 5
+    : 6;
   const usable = (fields ?? [])
     .filter((field) => field.state !== "stale" && field.value.trim())
     .sort((a, b) =>

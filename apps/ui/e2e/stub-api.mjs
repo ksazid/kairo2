@@ -85,6 +85,7 @@ const onboardingSources = new Map();
 let sectorReviewRequired = false;
 let sectorReviewAlsoMissingAudience = false;
 let activationUnavailable = false;
+let richBrandBrain = false;
 let confirmedSector = null;
 const brandKitVoice = new Map();
 let campaignBookmarked = false;
@@ -181,6 +182,7 @@ function resetState() {
   sectorReviewRequired = false;
   sectorReviewAlsoMissingAudience = false;
   activationUnavailable = false;
+  richBrandBrain = false;
   confirmedSector = null;
   brandKitVoice.clear();
   campaignBookmarked = false;
@@ -341,6 +343,16 @@ function activation(brandId) {
   const sector = confirmedSector ?? (sectorMissing ? null : "ai-technology");
   return {
     brain: [
+      ...(richBrandBrain && brandId === "brand-1" ? [
+        ["audience.primary","audience","Families in Indiranagar"],["voice.tone","voice","Warm, direct, Hinglish"],
+        ["content.pillars","content-strategy","Food, people, offers"],["content.preferred-topics","content-strategy","Menu, weekday lunch"],
+        ["identity.language","identity","Hinglish, dish names in Hindi"],["voice.vocabulary","voice","Ghar jaisa khana; pet bhar, dil khush"],
+        ["voice.prohibited-wording","voice","cheap, guaranteed, best in town"],["voice.examples","voice","Ghar jaisa khana, bina jhanjhat. Aaj ki thali ready hai."],
+        ["identity.offers","identity","Weekday thali ₹249, 12–3pm"],["identity.geography","identity","Indiranagar, Bengaluru"],
+        ["audience.pains","audience","Bland office lunch; long queues"],["audience.motivations","audience","Tastes like home; quick service"],
+        ["content.terminology","content-strategy","Dal Tadka, Jeera Rice, Masala Chaas"],["content.competitors-watchlist","content-strategy","Two nearby lunch places"],
+        ["content.visual-direction","content-strategy","Bright thali close-ups, natural light"],
+      ].map(([fieldKey, section, value]) => ({ fieldKey, section, value, state: "confirmed", sourceIds: ["src-1"], version: 1, updatedAt: "2026-11-24T00:00:00Z" })) : []),
       ...(sector ? [{ fieldKey: "identity.sector-pack-id", section: "identity", value: sector, state: "confirmed", sourceIds: [], version: 1, updatedAt: "2026-11-24T00:00:00Z" }] : []),
       ...(brandKitVoice.has(brandId) ? [brandKitVoice.get(brandId)] : []),
     ],
@@ -488,6 +500,16 @@ const server = http.createServer(async (req, res) => {
     return res.end(data);
   }
   if (path === "/health") return send(res, 200, { ok: true });
+  if (path === "/__e2e/rich-brand-brain" && req.method === "POST") {
+    richBrandBrain = true;
+    brandSources = [
+      { id: "src-ig", type: "instagram", status: "active", title: "Instagram (official connect)", sourceUrl: "https://www.instagram.com/example/" },
+      { id: "src-web", type: "website", status: "active", title: "Website", sourceUrl: "https://example.com/" },
+      { id: "src-menu", type: "website", status: "active", title: "Menu / price list", sourceUrl: "https://example.com/menu" },
+      { id: "src-reviews", type: "document", status: "active", title: "Reviews you supplied" },
+    ];
+    return send(res, 200, { ok: true });
+  }
   if (path === "/__e2e/reset" && req.method === "POST") {
     resetState();
     return send(res, 200, { ok: true });
