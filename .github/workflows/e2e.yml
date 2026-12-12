@@ -76,7 +76,7 @@ jobs:
       - run: npm install --no-save --package-lock=false @playwright/test@1.55.0
       - run: npx playwright install --with-deps webkit
       - name: Run mobile and publishing WebKit fixture checks
-        run: npm run e2e:kairo -- mobile-avatar.e2e.mjs publishing-flow.e2e.mjs calendar-persistence.e2e.mjs content-status-controls.e2e.mjs workspace-controls.e2e.mjs workspace-recovery.e2e.mjs auth-retry.e2e.mjs carousel-template.e2e.mjs home-link-analysis.e2e.mjs manual-draft-recovery.e2e.mjs brand-sector.e2e.mjs discovery-readiness.e2e.mjs brand-onboarding.e2e.mjs carousel-review-recovery.e2e.mjs weekly-instagram-review.e2e.mjs instagram-editorial-review.e2e.mjs
+        run: npm run e2e:kairo -- mobile-avatar.e2e.mjs publishing-flow.e2e.mjs calendar-persistence.e2e.mjs content-status-controls.e2e.mjs workspace-controls.e2e.mjs workspace-recovery.e2e.mjs auth-retry.e2e.mjs carousel-template.e2e.mjs home-link-analysis.e2e.mjs manual-draft-recovery.e2e.mjs brand-sector.e2e.mjs discovery-readiness.e2e.mjs brand-onboarding.e2e.mjs carousel-review-recovery.e2e.mjs weekly-instagram-review.e2e.mjs instagram-editorial-review.e2e.mjs insights-compare-toggle.e2e.mjs
       - name: Upload exact WebKit fixture report
         if: success()
         uses: actions/upload-artifact@v4
