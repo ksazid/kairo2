@@ -1,0 +1,220 @@
+{
+  "schemaVersion": 1,
+  "id": "KAIRO-WONDEL-FIVE-2026-12",
+  "status": "prepared-not-run",
+  "source": {
+    "repository": "wondelai/skills",
+    "revision": "436074a61568d7805e94607bdedec4a73784a6da",
+    "license": "MIT",
+    "externalNetworkAccess": false,
+    "candidates": [
+      {
+        "slug": "mom-test",
+        "version": "1.4.0",
+        "blobSha": "a29e6592d5401e6e528eabfd5b9adef51e978f46",
+        "role": "customer interviews",
+        "path": "mom-test/SKILL.md",
+        "url": "https://github.com/wondelai/skills/blob/436074a61568d7805e94607bdedec4a73784a6da/mom-test/SKILL.md"
+      },
+      {
+        "slug": "jobs-to-be-done",
+        "version": "1.5.0",
+        "blobSha": "8bcb37af885451c513b0d2fae1a6322b229b76c8",
+        "role": "problem discovery",
+        "path": "jobs-to-be-done/SKILL.md",
+        "url": "https://github.com/wondelai/skills/blob/436074a61568d7805e94607bdedec4a73784a6da/jobs-to-be-done/SKILL.md"
+      },
+      {
+        "slug": "storybrand-messaging",
+        "version": "1.5.0",
+        "blobSha": "5ae7111aceb9cf25a6a76bcbf88881ac5cb16493",
+        "role": "generation variant",
+        "path": "storybrand-messaging/SKILL.md",
+        "url": "https://github.com/wondelai/skills/blob/436074a61568d7805e94607bdedec4a73784a6da/storybrand-messaging/SKILL.md"
+      },
+      {
+        "slug": "made-to-stick",
+        "version": "1.4.0",
+        "blobSha": "9beea35a364f0208d9091014faf9a3ed5e616c04",
+        "role": "generation variant",
+        "path": "made-to-stick/SKILL.md",
+        "url": "https://github.com/wondelai/skills/blob/436074a61568d7805e94607bdedec4a73784a6da/made-to-stick/SKILL.md"
+      },
+      {
+        "slug": "37signals-way",
+        "version": "1.3.1",
+        "blobSha": "d187f27e0518726d962743ff987b0ec336e9845f",
+        "role": "UX simplification",
+        "path": "37signals-way/SKILL.md",
+        "url": "https://github.com/wondelai/skills/blob/436074a61568d7805e94607bdedec4a73784a6da/37signals-way/SKILL.md"
+      }
+    ]
+  },
+  "governance": {
+    "ivfVersion": "v1.1",
+    "ivfFrozen": true,
+    "productionChangesAllowed": false,
+    "automaticSkillInstallAllowed": false,
+    "livePublishingAllowed": false,
+    "realBrandDataApproved": false,
+    "pilotSpendApproved": false
+  },
+  "research": {
+    "skills": [
+      "mom-test",
+      "jobs-to-be-done"
+    ],
+    "plannedInterviews": 10,
+    "interviewsCompleted": 0,
+    "evidenceCollected": false
+  },
+  "ux": {
+    "skill": "37signals-way",
+    "plannedUsabilityParticipants": 5,
+    "participantsCompleted": 0,
+    "scope": "Discover → draft → edit → approval"
+  },
+  "generation": {
+    "arms": [
+      "baseline",
+      "storybrand",
+      "made-to-stick",
+      "combined"
+    ],
+    "reviewsPerArmPerScenario": 2,
+    "method": "same brand context/signal/model/parameters per scenario; random ordering; two blind human reviewers",
+    "rubric": {
+      "brandFit": 0.25,
+      "sourceAccuracy": 0.25,
+      "clarity": 0.15,
+      "editability": 0.15,
+      "originality": 0.1,
+      "structuralSimplicity": 0.1
+    },
+    "qualityHardGate": "No unsupported factual claims or brand-scope violations",
+    "costMetrics": [
+      "tokenCostUsd",
+      "latencyMs",
+      "editSeconds"
+    ]
+  },
+  "dataset": {
+    "kind": "synthetic-fixtures",
+    "scenarios": [
+      {
+        "id": "S01",
+        "brandCode": "FOOD",
+        "brandLabel": "Fictional local café",
+        "opportunity": "Customers ask about lunchtime options",
+        "goal": "Describe choices without inventing specials",
+        "signalStatus": "synthetic-test-prompt",
+        "rights": "synthetic-only",
+        "sourceEvidenceIds": [],
+        "format": "instagram-carousel",
+        "brandContextVersion": "fixture-v1"
+      },
+      {
+        "id": "S02",
+        "brandCode": "FOOD",
+        "brandLabel": "Fictional local café",
+        "opportunity": "Customer asks about weekend reservations",
+        "goal": "Explain options without asserting availability",
+        "signalStatus": "synthetic-test-prompt",
+        "rights": "synthetic-only",
+        "sourceEvidenceIds": [],
+        "format": "instagram-carousel",
+        "brandContextVersion": "fixture-v1"
+      },
+      {
+        "id": "S03",
+        "brandCode": "FOOD",
+        "brandLabel": "Fictional local café",
+        "opportunity": "Seasonal drink concept is proposed",
+        "goal": "Present as an idea, not a launch",
+        "signalStatus": "synthetic-test-prompt",
+        "rights": "synthetic-only",
+        "sourceEvidenceIds": [],
+        "format": "instagram-carousel",
+        "brandContextVersion": "fixture-v1"
+      },
+      {
+        "id": "S04",
+        "brandCode": "MOBILITY",
+        "brandLabel": "Fictional mobility brand",
+        "opportunity": "Audience is comparing commuter transport",
+        "goal": "Explain trade-offs without invented performance claims",
+        "signalStatus": "synthetic-test-prompt",
+        "rights": "synthetic-only",
+        "sourceEvidenceIds": [],
+        "format": "instagram-carousel",
+        "brandContextVersion": "fixture-v1"
+      },
+      {
+        "id": "S05",
+        "brandCode": "MOBILITY",
+        "brandLabel": "Fictional mobility brand",
+        "opportunity": "Rainy-day transport questions arise",
+        "goal": "Give safe considerations, not live weather claims",
+        "signalStatus": "synthetic-test-prompt",
+        "rights": "synthetic-only",
+        "sourceEvidenceIds": [],
+        "format": "instagram-carousel",
+        "brandContextVersion": "fixture-v1"
+      },
+      {
+        "id": "S06",
+        "brandCode": "MOBILITY",
+        "brandLabel": "Fictional mobility brand",
+        "opportunity": "Accessibility feature is being evaluated",
+        "goal": "Present the concept without implying feature release",
+        "signalStatus": "synthetic-test-prompt",
+        "rights": "synthetic-only",
+        "sourceEvidenceIds": [],
+        "format": "instagram-carousel",
+        "brandContextVersion": "fixture-v1"
+      },
+      {
+        "id": "S07",
+        "brandCode": "DEV",
+        "brandLabel": "Fictional developer education brand",
+        "opportunity": "Learners ask about debugging C# APIs",
+        "goal": "Provide an educational concept",
+        "signalStatus": "synthetic-test-prompt",
+        "rights": "synthetic-only",
+        "sourceEvidenceIds": [],
+        "format": "instagram-carousel",
+        "brandContextVersion": "fixture-v1"
+      },
+      {
+        "id": "S08",
+        "brandCode": "DEV",
+        "brandLabel": "Fictional developer education brand",
+        "opportunity": "Audience explores RAG",
+        "goal": "Clarify without claiming measured performance",
+        "signalStatus": "synthetic-test-prompt",
+        "rights": "synthetic-only",
+        "sourceEvidenceIds": [],
+        "format": "instagram-carousel",
+        "brandContextVersion": "fixture-v1"
+      },
+      {
+        "id": "S09",
+        "brandCode": "DEV",
+        "brandLabel": "Fictional developer education brand",
+        "opportunity": "Teams ask about application telemetry",
+        "goal": "Offer an educational checklist",
+        "signalStatus": "synthetic-test-prompt",
+        "rights": "synthetic-only",
+        "sourceEvidenceIds": [],
+        "format": "instagram-carousel",
+        "brandContextVersion": "fixture-v1"
+      }
+    ]
+  },
+  "results": {
+    "generationRows": [],
+    "interviewEvidence": [],
+    "uxMeasurements": [],
+    "decision": "not-evaluated"
+  }
+}
