@@ -557,7 +557,10 @@ export function hasUnsupportedClaim(
   const factTokens = new Set(meaningfulTokens(facts));
   const candidateText = `${candidate.title} ${candidate.rationale} ${candidate.whyNow} ${candidate.developmentDirection} ${candidate.proposedAngle ?? ""}`;
   const sourceText = `${source.title} ${source.summary ?? ""}`;
-  if (!meaningfulTokens(`${candidate.title} ${candidate.proposedAngle ?? ""}`).some((token) => factTokens.has(token))) return true;
+  // Grounding is enforced once the owner has confirmed facts (the normal
+  // confirm-all path). With none confirmed yet, unsupported-claim checks
+  // below still apply against the cited source.
+  if (factTokens.size && !meaningfulTokens(`${candidate.title} ${candidate.proposedAngle ?? ""}`).some((token) => factTokens.has(token))) return true;
   if (COMPETITOR_CLAIM.test(candidateText) && !COMPETITOR_CLAIM.test(facts)) return true;
   if (NEGATIVE_CLAIM.test(candidateText)) return true;
   if (AWARD_CLAIM.test(candidateText) && !AWARD_CLAIM.test(facts) && !AWARD_CLAIM.test(sourceText)) return true;
