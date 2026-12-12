@@ -26,6 +26,7 @@ import {
   rankAndFilterHunterCandidates,
 } from "./hunter-quality";
 import { applyHunterEEIRerank, HUNTER_EEI_VERSION } from "./hunter-eei";
+import { weeklyPilotProviderLimitsActive } from "./weekly-pilot-provider-scope";
 
 export interface BrandContextProjection {
   workspaceId: string;
@@ -253,7 +254,8 @@ export class HunterOrchestrator {
     const initialCandidateCount = judgment.output.candidates.length;
     let judgmentOutput = judgment.output;
     let retryCandidateCount: number | undefined;
-    if (!input.query?.trim() && initialCandidateCount === 0) {
+    // This second judgment is a new model call, not a transport retry.
+    if (!weeklyPilotProviderLimitsActive() && !input.query?.trim() && initialCandidateCount === 0) {
       try {
         const retry = await this.runtime.invoke<HunterJudgmentOutput>(prepareAgentInvocation({
           role: "hunter",
