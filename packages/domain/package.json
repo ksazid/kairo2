@@ -64,7 +64,8 @@
     "./weekly-instagram-topics": "./src/weekly-instagram-topics.ts",
     "./content-quality": "./src/content-quality.ts",
     "./marketing-frameworks": "./src/marketing-frameworks.ts",
-    "./quality-rubric": "./src/quality-rubric.ts"
+    "./quality-rubric": "./src/quality-rubric.ts",
+    "./reel-plan": "./src/reel-plan.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

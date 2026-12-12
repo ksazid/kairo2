@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, Ref } from "react";
+import { EMPTY_REEL_PLAN, normalizeReelPlan, reelPlanIssues, type ReelPlan } from "@kairo/domain/reel-plan";
+import { ReelPlanPanel } from "./reel-plan-panel";
 
 type Format = "image" | "carousel" | "reel";
 type Draft = { title: string; caption: string; intent: string; audience: string; cta: string; format: Format };
@@ -13,6 +15,7 @@ export function ManualDraftComposer({ brandId, initial = {}, label = "Write a dr
   const id = useId();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(blank);
+  const [reelPlan, setReelPlan] = useState<ReelPlan>(EMPTY_REEL_PLAN);
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
@@ -27,18 +30,18 @@ export function ManualDraftComposer({ brandId, initial = {}, label = "Write a dr
   // Artwork files cannot be restored by browsers, so say so when chosen.
   const draftKey = `kairo:manual-draft:${brandId}:${label}`;
   const [restored, setRestored] = useState(false);
-  const dirty = JSON.stringify(draft) !== JSON.stringify({ ...blank, ...initial }) || Boolean(selection);
+  const dirty = JSON.stringify(draft) !== JSON.stringify({ ...blank, ...initial }) || Boolean(selection) || JSON.stringify(reelPlan) !== JSON.stringify(EMPTY_REEL_PLAN);
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(draftKey);
-      if (saved) { const parsed = JSON.parse(saved) as { draft?: Draft; selection?: string };
-        if (parsed.draft && (parsed.draft.title || parsed.draft.caption)) { setDraft({ ...blank, ...parsed.draft }); setSelection(parsed.selection ?? ""); setRestored(true); } }
+      if (saved) { const parsed = JSON.parse(saved) as { draft?: Draft; selection?: string; reelPlan?: ReelPlan };
+        if (parsed.draft && (parsed.draft.title || parsed.draft.caption)) { setDraft({ ...blank, ...parsed.draft }); setSelection(parsed.selection ?? ""); if (parsed.reelPlan) setReelPlan(normalizeReelPlan(parsed.reelPlan)); setRestored(true); } }
     } catch { /* storage unavailable */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
   useEffect(() => {
-    try { if (dirty) window.localStorage.setItem(draftKey, JSON.stringify({ draft, selection })); else window.localStorage.removeItem(draftKey); } catch { /* ignore */ }
-  }, [draft, selection, dirty, draftKey]);
+    try { if (dirty) window.localStorage.setItem(draftKey, JSON.stringify({ draft, selection, reelPlan })); else window.localStorage.removeItem(draftKey); } catch { /* ignore */ }
+  }, [draft, selection, reelPlan, dirty, draftKey]);
   useEffect(() => {
     if (!dirty && !files.length) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
@@ -74,6 +77,10 @@ export function ManualDraftComposer({ brandId, initial = {}, label = "Write a dr
       setError("Enter an Instagram caption of up to 2,200 characters."); return;
     }
     const evidence = draft.format === "carousel" && source ? { sourceCampaignId: source.campaignId, claimId: source.claimId } : {};
+    if (draft.format === "reel") {
+      const blocker = reelPlanIssues(reelPlan).find((issue) => issue.severity === "blocker");
+      if (blocker) { setError(blocker.message); return; }
+    }
     pending.current = true;
     setBusy(true);
     setError("");
@@ -88,7 +95,7 @@ export function ManualDraftComposer({ brandId, initial = {}, label = "Write a dr
         }
         mediaAssetIds.push(mediaId);
       }
-      const signature = JSON.stringify([brandId, draft, mediaAssetIds, evidence]);
+      const signature = JSON.stringify([brandId, draft, mediaAssetIds, evidence, draft.format === "reel" ? reelPlan : null]);
       if (request.current && request.current.signature !== signature) {
         throw new Error("The earlier save was not confirmed. Restore those details and retry to avoid creating a second draft.");
       }
@@ -96,7 +103,7 @@ export function ManualDraftComposer({ brandId, initial = {}, label = "Write a dr
       setProgress("Saving your draft without AI…");
       const response = await fetch("/api/content/manual-draft", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...draft, ...evidence, brandId, mediaAssetIds, requestId: request.current.key }),
+        body: JSON.stringify({ ...draft, caption: draft.format === "reel" && JSON.stringify(reelPlan) !== JSON.stringify(EMPTY_REEL_PLAN) ? JSON.stringify({ caption: draft.caption.trim(), reelPlan: normalizeReelPlan(reelPlan) }) : draft.caption, ...evidence, brandId, mediaAssetIds, requestId: request.current.key }),
       });
       const body = await response.json().catch(() => null) as { destination?: string; error?: string } | null;
       if (!response.ok || !body?.destination?.startsWith("/content/")) {
@@ -144,12 +151,13 @@ export function ManualDraftComposer({ brandId, initial = {}, label = "Write a dr
         {!source ? <label>Editorial intent (optional)<textarea rows={2} maxLength={1000} value={draft.intent} onChange={event => text("intent", event.target.value)}/></label> : null}
         <label>Audience (optional)<input maxLength={500} value={draft.audience} onChange={event => text("audience", event.target.value)}/></label>
         <label>Call to action (optional)<input maxLength={500} value={draft.cta} onChange={event => text("cta", event.target.value)}/></label>
-        <label>Artwork (optional)<input key={draft.format} type="file" multiple={draft.format === "carousel"} accept={draft.format === "reel" ? "video/mp4" : "image/jpeg,image/png,image/webp"} onChange={event => {
+        <label>{draft.format === "reel" ? "Footage — finished MP4 (optional, you can attach later)" : "Artwork (optional)"}<input key={draft.format} type="file" multiple={draft.format === "carousel"} accept={draft.format === "reel" ? "video/mp4" : "image/jpeg,image/png,image/webp"} onChange={event => {
           const picked = Array.from(event.target.files ?? []);
           if (picked.length > 10) { event.target.value = ""; setFiles([]); setError("Choose up to 10 images."); return; }
           setFiles(picked); setError("");
         }}/></label>
         {files.length ? <p>{files.map(file => file.name).join(", ")}</p> : null}
+        {draft.format === "reel" ? <ReelPlanPanel plan={reelPlan} onChange={setReelPlan} caption={draft.caption} disabled={busy} /> : null}
       </fieldset>
       <button type="submit" className="editorial-toggle" disabled={busy || (draft.format === "carousel" && (sourceState === "loading" || (requireSource && !source)))}>{busy ? "Saving…" : error && request.current ? "Check or retry the same save" : draft.format === "carousel" && !source && !requireSource ? "Save caption only" : "Save draft"}</button>
       {progress ? <p role="status">{progress}</p> : null}

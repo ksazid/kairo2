@@ -114,7 +114,7 @@ test("an owner can save a manual Reel draft with MP4 artwork and it stays a Reel
   await draft.getByLabel("Format", { exact: true }).selectOption("reel");
   await draft.getByLabel("Draft title").fill("Cold-start checks");
   await draft.getByLabel("Caption", { exact: true }).fill("Check the basics before the first ride of the day.");
-  const artwork = draft.getByLabel("Artwork (optional)");
+  const artwork = draft.getByLabel(/Footage — finished MP4/);
   await expect(artwork).toHaveAttribute("accept", "video/mp4");
   await artwork.setInputFiles({ name: "qa-reel.mp4", mimeType: "video/mp4", buffer: mp4 });
   await draft.getByRole("button", { name: "Save draft", exact: true }).click();

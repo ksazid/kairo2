@@ -1,5 +1,6 @@
 import type { CampaignDetailView, ChannelAccountView, ContentReviewStatusView, PublishCommandView } from "./api";
 import { normalizePublishableCopy } from "@kairo/domain/publishable-copy";
+import { EMPTY_REEL_PLAN, normalizeReelPlan, type ReelPlan } from "@kairo/domain/reel-plan";
 import { presentAiText } from "./ai-presentation";
 
 import { choosePublishCommand, publishingLabels, publishingState, type PublishingState } from "./publishing-state";
@@ -210,6 +211,50 @@ export function contentWithCaptionAndAlt(rawContent: string, caption: string, al
     }
   } catch {}
   return cleanAlt ? JSON.stringify({ caption: withCaption, altText: cleanAlt }) : withCaption;
+}
+
+/**
+ * Native Reel plan (audio licence lane, template, overlay captions,
+ * hook/cover checklist) lives beside the caption in the versioned content
+ * JSON, exactly like alt text. Publishers extract only the caption, so the
+ * plan is the licence record for the approved version, never post copy.
+ */
+export function reelPlanFrom(rawContent: string): ReelPlan {
+  try {
+    const parsed = JSON.parse(rawContent) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const value = (parsed as Record<string, unknown>).reelPlan;
+      if (value && typeof value === "object") return normalizeReelPlan(value);
+    }
+  } catch {}
+  return { ...EMPTY_REEL_PLAN, checklist: { ...EMPTY_REEL_PLAN.checklist } };
+}
+
+export function reelPlanNeedsSave(rawContent: string, plan: ReelPlan): boolean {
+  return JSON.stringify(normalizeReelPlan(plan)) !== JSON.stringify(reelPlanFrom(rawContent));
+}
+
+export function contentWithCaptionAltAndReelPlan(
+  rawContent: string, caption: string, altText: string, plan: ReelPlan,
+): string {
+  const withAlt = contentWithCaptionAndAlt(rawContent, caption, altText);
+  const clean = normalizeReelPlan(plan);
+  const isDefault = JSON.stringify(clean) === JSON.stringify(EMPTY_REEL_PLAN);
+  try {
+    const parsed = JSON.parse(withAlt) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const record = { ...(parsed as Record<string, unknown>) };
+      if (isDefault) delete record.reelPlan;
+      else record.reelPlan = clean;
+      // A lone caption key collapses back to plain text, as before.
+      const keys = Object.keys(record);
+      if (keys.length === 1 && keys[0] === "caption" && typeof record.caption === "string") {
+        return record.caption;
+      }
+      return JSON.stringify(record);
+    }
+  } catch {}
+  return isDefault ? withAlt : JSON.stringify({ caption: withAlt, reelPlan: clean });
 }
 
 export function contentWithCaption(rawContent: string, caption: string): string {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { altTextFrom, altTextNeedsSave, captionNeedsSave, contentBucketFor, contentFallback, contentPreviewHref, contentWithCaption, contentWithCaptionAndAlt, filterContent, publishingStatusLabel, toContentItems } from "./content";
+import { altTextFrom, altTextNeedsSave, captionNeedsSave, contentBucketFor, contentFallback, contentPreviewHref, contentWithCaption, contentWithCaptionAltAndReelPlan, contentWithCaptionAndAlt, filterContent, publishingStatusLabel, reelPlanFrom, reelPlanNeedsSave, toContentItems } from "./content";
+import { EMPTY_REEL_PLAN } from "@kairo/domain/reel-plan";
 import type { CampaignDetailView, ContentReviewStatusView, PublishCommandView } from "./api";
 
 describe("Kairo UI v2 Content behavior", () => {
@@ -20,6 +21,18 @@ describe("Kairo UI v2 Content behavior", () => {
     expect(contentWithCaptionAndAlt('{"caption":"Old","altText":"x","scenes":[]}', "New", ""))
       .toBe('{"caption":"New","scenes":[]}');
     expect(() => contentWithCaptionAndAlt("Old", "New", "x".repeat(1001))).toThrow(/Alt text/);
+  });
+  it("stores the native Reel plan beside the caption as the licence record", () => {
+    const plan = { ...EMPTY_REEL_PLAN, audioLane: "licensed-stock" as const, trackTitle: "Calm track", licenceId: "LIC-9", hookText: "Look where you go" };
+    const saved = contentWithCaptionAltAndReelPlan("Old caption", "New caption", "", plan);
+    expect(JSON.parse(saved).caption).toBe("New caption");
+    expect(reelPlanFrom(saved)).toMatchObject({ audioLane: "licensed-stock", licenceId: "LIC-9" });
+    expect(captionNeedsSave(saved, "New caption")).toBe(false);
+    expect(reelPlanNeedsSave(saved, plan)).toBe(false);
+    expect(reelPlanNeedsSave(saved, EMPTY_REEL_PLAN)).toBe(true);
+    // Default plan collapses back to plain caption text.
+    expect(contentWithCaptionAltAndReelPlan(saved, "New caption", "", EMPTY_REEL_PLAN)).toBe("New caption");
+    expect(reelPlanFrom("plain caption")).toEqual(EMPTY_REEL_PLAN);
   });
   it("provides the four approved preview items without sharing mutable media arrays", () => {
     const first = contentFallback();
