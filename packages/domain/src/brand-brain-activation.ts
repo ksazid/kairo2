@@ -1,6 +1,7 @@
 import type { BrandBrainFieldDto, BrandDnaReadinessGap, BrandDnaReadinessResponse, KnowledgeSourceDto } from "@kairo/contracts";
 import { evaluateBrandDnaReadiness, type BrandDnaReadinessOptions } from "./brand-dna-readiness";
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification, type BrandSectorClassification } from "./brand-sector";
+import { isPlaceholderBrandValue } from "./brand-placeholder";
 
 export type BrandBrainValueOrigin = "user-confirmed" | "source-backed" | "ai-inferred";
 export type BrandBrainConfidenceLevel = "high" | "medium" | "low";
@@ -124,9 +125,12 @@ function newestByField(fields: readonly BrandBrainFieldDto[]): BrandBrainFieldDt
 }
 
 function activateField(field: BrandBrainFieldDto): BrandBrainFieldActivation {
+  // A persisted placeholder is a gap to confirm, never source-backed
+  // high-confidence evidence, even if an older build attached a source.
+  const placeholder = field.state !== "confirmed" && isPlaceholderBrandValue(field.value);
   const origin: BrandBrainValueOrigin = field.state === "confirmed"
     ? "user-confirmed"
-    : field.sourceIds.length
+    : field.sourceIds.length && !placeholder
       ? "source-backed"
       : "ai-inferred";
   const score = field.state === "stale" ? 0.2 : origin === "user-confirmed" ? 1 : origin === "source-backed" ? 0.85 : 0.55;
@@ -135,7 +139,7 @@ function activateField(field: BrandBrainFieldDto): BrandBrainFieldActivation {
     fieldKey: field.fieldKey,
     origin,
     confidence: { score, level },
-    sourceIds: [...new Set(field.sourceIds)],
+    sourceIds: placeholder ? [] : [...new Set(field.sourceIds)],
     critical: CRITICAL_KEYS.has(field.fieldKey),
     weak: field.state === "stale" || level !== "high",
     updatedAt: field.updatedAt,

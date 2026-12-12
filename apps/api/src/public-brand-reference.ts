@@ -138,10 +138,11 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
       ? extractJsonContext(text)
       : contentType && contentType.startsWith("text/") && contentType !== "text/html"
         ? { excerpt: normalizeWhitespace(text).slice(0, MAX_EXCERPT) }
-        : extractHtmlContext(text, url);
+        : extractHtmlContext(text, url, this.now().toISOString());
     const publicPageMetadata = this.includePublicPageMetadata && (!contentType || contentType === "text/html" || contentType === "application/xhtml+xml")
       ? readOpenGraphMetadata(text) : undefined;
     const links = "links" in context && Array.isArray(context.links) ? context.links as string[] : undefined;
+    const extraction = "extraction" in context ? context.extraction as PublicBrandReference["extraction"] : undefined;
     if (!context.excerpt) throw new PublicBrandReferenceError("invalid-response", "Public Brand reference contained no usable text");
 
     return {
@@ -151,6 +152,7 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
       excerpt: context.excerpt,
       retrievedAt: this.now().toISOString(),
       ...(links?.length ? { links } : {}),
+      ...(extraction ? { extraction } : {}),
       ...(publicPageMetadata ? { publicPageMetadata } : {}),
     };
   }
@@ -330,7 +332,7 @@ function readOpenGraphMetadata(html: string): NonNullable<PublicBrandReference["
   return url || title || description ? { ...(url ? { url } : {}), ...(title ? { title } : {}), ...(description ? { description } : {}) } : undefined;
 }
 
-function extractHtmlContext(html: string, pageUrl: URL): { title?: string; summary?: string; excerpt: string; links?: string[] } {
+function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: string): { title?: string; summary?: string; excerpt: string; links?: string[]; extraction?: PublicBrandReference["extraction"] } {
   // Tier-1 OSS: Cheerio + meta/JSON-LD/microdata. Blocked/parked pages are
   // unknown evidence, never generic high-confidence brand facts.
   try {
@@ -338,16 +340,24 @@ function extractHtmlContext(html: string, pageUrl: URL): { title?: string; summa
     if (page.health.state === "blocked" || page.health.state === "parked") {
       throw new PublicBrandReferenceError("unavailable", `Public Brand reference is ${page.health.state}: ${page.health.reasons.join("; ") || "owner-supplied facts required"}`);
     }
+    const extraction = buildExtraction(page, pageUrl, retrievedAt);
     const structured = page.structured.entities.map((e) => [e.type, e.name, e.description].filter(Boolean).join(": ")).join(". ");
+    // Structured evidence lines ride in the excerpt as well as the typed
+    // extraction field: downstream normalized documents keep only text, and
+    // the domain deep extractor parses these quote-derived lines back out.
     const excerpt = joinUnique([
       page.title, page.description,
-      page.categories.length ? `Categories: ${page.categories.join(", ")}` : undefined,
+      extraction?.categories?.length ? `Categories: ${extraction.categories.join(", ")}.` : undefined,
+      extraction?.products?.length ? `Products: ${extraction.products.map((product) => product.name).join("; ")}.` : undefined,
+      extraction?.location ? `Location: ${extraction.location}.` : undefined,
+      extraction?.language ? `Language: ${extraction.language}.` : undefined,
+      ...(extraction?.offers ?? []).map((offer) =>
+        `Offer: ${offer.name ? `${offer.name} — ` : ""}${offer.currency} ${offer.amount.toFixed(2)} (source channel: ${offer.channel}; observed ${offer.observedAt.slice(0, 10)}; ${offer.url ?? cleanUrl(pageUrl.toString())}).`),
       structured || undefined,
-      page.prices.length ? `Prices seen on this page (channel: website, confirm date): ${page.prices.map((x) => x.raw).join(", ")}` : undefined,
-      page.socialLinks.length ? `Social: ${page.socialLinks.map((x) => x.url).join(", ")}` : undefined,
+      page.socialLinks.length ? `Social: ${page.socialLinks.map((x) => cleanUrl(x.url)).join(", ")}` : undefined,
       cleanOssText(html, page.text),
     ]).slice(0, MAX_EXCERPT).replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
-    if (excerpt) return { ...(page.title ? { title: page.title } : {}), ...(page.description ? { summary: page.description } : {}), excerpt, links: page.links.map((l) => l.url).slice(0, 100) };
+    if (excerpt) return { ...(page.title ? { title: page.title } : {}), ...(page.description ? { summary: page.description } : {}), excerpt, links: page.links.map((l) => cleanUrl(l.url)).slice(0, 100), ...(extraction ? { extraction } : {}) };
   } catch (error) {
     if (error instanceof PublicBrandReferenceError) throw error;
     // fall through to regex extractor
@@ -383,6 +393,65 @@ function extractHtmlContext(html: string, pageUrl: URL): { title?: string; summa
   return { ...(title ? { title } : {}), ...(summary ? { summary } : {}), excerpt, ...(links.length ? { links } : {}) };
 }
 
+type OssPage = ReturnType<typeof extractHtmlPage>;
+
+/** Wire Cheerio/JSON-LD extraction into typed Brand-facts evidence. */
+function buildExtraction(page: OssPage, pageUrl: URL, retrievedAt: string): PublicBrandReference["extraction"] {
+  const channel = sourceChannel(pageUrl);
+  const productEntities = [...page.structured.products, ...page.structured.menuItems];
+  const products = productEntities.flatMap((entity) => entity.name ? [{
+    name: entity.name,
+    ...(entity.category ?? entity.section ? { category: entity.category ?? entity.section } : {}),
+    ...(entity.description ? { description: entity.description } : {}),
+    url: cleanUrl(entity.url ?? pageUrl.toString()),
+  }] : []).slice(0, 30);
+  const offers = page.prices.flatMap((price) => {
+    if (!/^[A-Z]{3}$/.test(price.currency)) return [];
+    const match = productEntities.find((entity) => entity.name && price.context.toLowerCase().includes(entity.name.toLowerCase()));
+    return [{
+      ...(match?.name ? { name: match.name } : price.context && price.context.length <= 80 ? { name: price.context } : {}),
+      amount: price.amount,
+      currency: price.currency,
+      url: cleanUrl(match?.url ?? pageUrl.toString()),
+      channel,
+      observedAt: retrievedAt,
+    }];
+  }).slice(0, 30);
+  const location = [...page.structured.localBusinesses, ...page.structured.organizations]
+    .find((entity) => entity.address)?.address;
+  const extraction: NonNullable<PublicBrandReference["extraction"]> = {
+    ...(page.language ? { language: page.language } : {}),
+    ...(location ? { location } : {}),
+    ...(page.categories.length ? { categories: page.categories } : {}),
+    ...(products.length ? { products } : {}),
+    ...(offers.length ? { offers } : {}),
+  };
+  return Object.keys(extraction).length ? extraction : undefined;
+}
+
+function sourceChannel(pageUrl: URL): string {
+  const host = pageUrl.hostname.toLowerCase().replace(/^www\./, "");
+  if (host.includes("instagram.")) return "instagram";
+  if (host.includes("facebook.")) return "facebook";
+  if (host.includes("bolt.")) return "bolt";
+  if (host.includes("wolt.")) return "wolt";
+  return "website";
+}
+
+/** Clean URL: no hash, no tracking parameters. */
+export function cleanUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    url.hash = "";
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^(?:utm_|fbclid$|gclid$|dclid$|msclkid$|mc_|igshid$|_ga$|_gl$|ref_src$|spm$)/i.test(key)) url.searchParams.delete(key);
+    }
+    return url.toString();
+  } catch {
+    return value;
+  }
+}
+
 function cleanOssText(html: string, fallback: string): string {
   const main = firstMatch(html, /<main\b[^>]*>([\s\S]*?)<\/main>/i);
   const raw = main ? decodeEntities(main.replace(/<(script|style|noscript|svg|template)\b[^>]*>[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ")) : fallback;
@@ -390,6 +459,11 @@ function cleanOssText(html: string, fallback: string): string {
 }
 function cleanVisibleHtmlText(value: string): string {
   return value
+    // React/Next flight payloads and other AST/JSON leaks ("type", "root",
+    // "children", props...) are not brand copy and must not reach fields.
+    .replace(/\{[^}]{0,2000}?"(?:type|children|props|className)"[^}]{0,2000}?\}/g, " ")
+    .replace(/"(?:type|root|children|props|className|key|ref)"\s*:\s*(?:"[^"]*"|\[[^\]]*\]|\{[^}]*\}|[\w.]+)/g, " ")
+    .replace(/\b(?:__next_f|__NEXT_DATA__|self\.__next_f)\b[^\s]*/g, " ")
     // Some storefronts interpolate carousel class selectors into visible text when
     // their markup is malformed (for example: `li.swiper-slide-active]:z-1'>`).
     .replace(/\b(?:[a-z][\w-]*\.)+[\w:[\]#>.'"=-]+/gi, " ")
@@ -415,7 +489,7 @@ function extractSameDomainLinks(html: string, pageUrl: URL): string[] {
       candidate.hash = "";
       if (!["http:", "https:"].includes(candidate.protocol) || candidate.hostname.toLowerCase() !== pageUrl.hostname.toLowerCase()) continue;
       if (candidate.username || candidate.password || /\.(?:zip|exe|dmg|jpg|jpeg|png|gif|webp|mp4|mp3)$/i.test(candidate.pathname)) continue;
-      const normalized = candidate.toString();
+      const normalized = cleanUrl(candidate.toString());
       if (!seen.has(normalized) && normalized !== pageUrl.toString()) { seen.add(normalized); result.push(normalized); }
       if (result.length >= 100) break;
     } catch { /* malformed links are ignored */ }

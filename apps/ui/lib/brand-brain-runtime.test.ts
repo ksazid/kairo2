@@ -43,7 +43,7 @@ describe("Brand Brain runtime projection", () => {
   it("binds onboarding facts, sources and persisted initial Discovery Plan without fabricating learning", () => {
     const fields = projectRuntimeFields(activation);
     expect(fields.find((field) => field.key === "audience")).toMatchObject({ value: "Malta founders", state: "confirmed", fieldKey: "audience.primary", version: 2 });
-    expect(fields.find((field) => field.key === "content")).toMatchObject({ value: "AI automation", state: "suggested", evidence: ["Kairo"] });
+    expect(fields.find((field) => field.key === "content")).toMatchObject({ value: "AI automation", state: "suggested", evidence: ["Kairo · example.com"] });
     expect(fields.find((field) => field.key === "visual-direction")).toMatchObject({ value: "Clean editorial layouts with bold type", state: "confirmed", fieldKey: "content.visual-direction", version: 3 });
     expect(fields.find((field) => field.key === "category")).toMatchObject({ value: "Not known yet", state: "review" });
     expect(projectRuntimeTopics(activation)).toEqual([expect.objectContaining({ name: "AI automation", audience: "Malta founders" })]);
@@ -68,5 +68,52 @@ describe("Brand Brain runtime projection", () => {
     expect(rows[1]).toMatchObject({ detail: "Private Brand evidence" });
     expect(rows[1]).not.toHaveProperty("sourceUrl");
     expect(rows[2]).not.toHaveProperty("sourceUrl");
+  });
+});
+
+describe("Brand Brain runtime honesty", () => {
+  it("shows evidence host/path, not just the page title, and hides private URLs", () => {
+    const fields = projectRuntimeFields({
+      ...activation,
+      sources: [
+        { id: "source-1", type: "website", status: "active", title: "About us", sourceUrl: "https://www.charlesandron.com/about/" },
+      ],
+    });
+    expect(fields.find((field) => field.key === "content")?.evidence).toEqual(["About us · charlesandron.com/about"]);
+    const privateFields = projectRuntimeFields({
+      ...activation,
+      sources: [{ id: "source-1", type: "note", status: "active", title: "Owner note", sourceUrl: "https://example.com/private", hasPrivateContent: true }],
+    });
+    expect(privateFields.find((field) => field.key === "content")?.evidence).toEqual(["Owner note"]);
+  });
+
+  it("never marks placeholder values source-backed or high confidence", () => {
+    const fields = projectRuntimeFields({
+      ...activation,
+      brain: [
+        { fieldKey: "audience.primary", section: "audience", value: "People interested in what the brand offers", state: "inferred", sourceIds: ["source-1"], version: 1, updatedAt: activation.updatedAt! },
+        { fieldKey: "content.preferred-topics", section: "content-strategy", value: "What the brand offers", state: "inferred", sourceIds: ["source-1"], version: 1, updatedAt: activation.updatedAt! },
+        { fieldKey: "identity.description", section: "identity", value: "Not known yet", state: "confirmed", sourceIds: ["source-1"], version: 1, updatedAt: activation.updatedAt! },
+      ],
+      fields: [
+        { fieldKey: "audience.primary", origin: "source-backed", confidence: { score: .95, level: "high" }, sourceIds: ["source-1"], critical: true, weak: false, updatedAt: activation.updatedAt! },
+        { fieldKey: "content.preferred-topics", origin: "source-backed", confidence: { score: .95, level: "high" }, sourceIds: ["source-1"], critical: true, weak: false, updatedAt: activation.updatedAt! },
+        { fieldKey: "identity.description", origin: "source-backed", confidence: { score: .95, level: "high" }, sourceIds: ["source-1"], critical: true, weak: false, updatedAt: activation.updatedAt! },
+      ],
+    });
+    for (const key of ["audience", "content", "category"]) {
+      expect(fields.find((field) => field.key === key)).toMatchObject({
+        state: "review", origin: "unknown", confidence: "unknown", evidence: ["No evidence yet"],
+      });
+    }
+  });
+
+  it("downgrades source-backed/high claims with no resolvable evidence source", () => {
+    const fields = projectRuntimeFields({
+      ...activation,
+      brain: [{ fieldKey: "audience.primary", section: "audience", value: "Malta founders", state: "inferred", sourceIds: ["missing-source"], version: 1, updatedAt: activation.updatedAt! }],
+      fields: [{ fieldKey: "audience.primary", origin: "source-backed", confidence: { score: .95, level: "high" }, sourceIds: ["missing-source"], critical: true, weak: false, updatedAt: activation.updatedAt! }],
+    });
+    expect(fields.find((field) => field.key === "audience")).toMatchObject({ origin: "ai-inferred", confidence: "medium" });
   });
 });

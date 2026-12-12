@@ -48,7 +48,21 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Sea
     topics: projectRuntimeTopics(activation).map((topic) => topic.name).filter((name) => !/^(?:what the brand offers|customer questions|useful advice|relevant updates|brand story|products or services|practical guidance|customer value)$/i.test(name.trim())),
     gaps: [...(activation?.readiness.gaps ?? []), ...(activation?.readiness.generationGaps ?? [])],
   };
-  const opportunities = dataState.usesSampleData ? discoverPreviewFallback() : data.opportunities;
+  // Sector-aware samples: car-hire samples only for rental Brands; other
+  // Brands get sector-matched or neutral samples, never Malta car ideas.
+  const rawFieldValue = (key: string) => {
+    const value = brandFields.find((field) => field.key === key)?.value;
+    return value && value !== "Not known yet" ? value : undefined;
+  };
+  const opportunities = dataState.usesSampleData ? discoverPreviewFallback({
+    sector: activation?.sectorClassification?.sectorPackId
+      ?? (activation?.sectorClassification?.candidatePackIds.length === 1 ? activation.sectorClassification.candidatePackIds[0] : undefined)
+      ?? rawFieldValue("sector"),
+    category: rawFieldValue("category"),
+    offerings: rawFieldValue("offerings"),
+    topics: brandContext.topics,
+    brandName: data.brandName,
+  }) : data.opportunities;
   const cards = toDiscoverCards(opportunities);
 
   return <KairoShell active="Discover" authenticated={data.authenticated} brandId={data.brandId} brandName={data.brandName} discoveryReadiness={readiness} workspaceClassName="discover-workspace">

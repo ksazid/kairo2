@@ -118,7 +118,7 @@ export const SECTOR_INTELLIGENCE_PACKS = {
     id: "fashion-retail",
     version: "1",
     sector: "Fashion / Retail",
-    subsectors: ["Fashion", "Fashion Retail", "Retail", "Clothing", "Apparel", "Fashion Boutique"],
+    subsectors: ["Fashion", "Fashion Retail", "Retail", "Clothing", "Apparel", "Fashion Boutique", "Handbags", "Satchels", "Leather Bags", "Leather Goods", "Womenswear", "Menswear"],
     topics: ["seasonal collections", "fashion trends", "styling guidance", "retail shopping occasions"],
     sourceWeights: {
       "agent-reach": 0.9, rss: 0.85, youtube: 0.85, "hacker-news": 0, bluesky: 0.65, github: 0, openalex: 0.05, crossref: 0.05,

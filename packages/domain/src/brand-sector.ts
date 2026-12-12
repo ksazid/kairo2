@@ -1,5 +1,6 @@
 import type { BrandBrainFieldDto } from "@kairo/contracts";
 import { SECTOR_INTELLIGENCE_PACKS } from "./sector-packs";
+import { isPlaceholderBrandValue } from "./brand-placeholder";
 
 export const BRAND_SECTOR_FIELD_KEY = "identity.sector-pack-id";
 export type CanonicalSectorPackId = keyof typeof SECTOR_INTELLIGENCE_PACKS;
@@ -16,7 +17,7 @@ export interface BrandSectorClassification {
 const SIGNAL_KEYS = new Set([
   "identity.category", "identity.sector", "identity.subsector", "identity.description",
   "identity.products-services", "identity.offers", "content.core-topics", "content.pillars",
-  "content.preferred-topics", "content.authority-areas",
+  "content.preferred-topics", "content.authority-areas", "content.terminology",
 ]);
 const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
   ["ai-technology", /\b(?:artificial intelligence|ai|saas|developer (?:technology|tools?)|software (?:engineering|architecture))\b/i],
@@ -26,11 +27,11 @@ const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
   ["hospitality", /\b(?:restaurants?|hospitality|caf[eé]s?|dining|food service)\b/i],
   // Bare "retail", "boutique", "beauty", "coaching", "training", "property"
   // and "experiences" are too ambiguous to suggest a sector on their own.
-  ["fashion-retail", /\b(?:fashion|clothing|apparel|garments?|footwear|streetwear|womenswear|menswear|kidswear|(?:fashion|clothing) boutique)\b/i],
+  ["fashion-retail", /\b(?:fashion|clothing|apparel|garments?|footwear|streetwear|womenswear|menswear|kidswear|(?:fashion|clothing) boutique|satchels?|handbags?|leather (?:bags?|goods)|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|dresses|resort wear|ready[- ]to[- ]wear)\b/i],
   ["clinics", /\b(?:clinics?|dental|dentists?|medical cent(?:er|re)|health cent(?:er|re)|healthcare|physiotherap\w*|dermatolog\w*|orthodont\w*|chiropract\w*|podiatr\w*|opticians?|veterinary|general practice)\b/i],
   ["real-estate", /\b(?:real estate|estate agents?|estate agency|realtors?|letting agents?|property (?:sales|lettings?|rentals?|management|agency|agents?)|(?:houses?|apartments?) for (?:sale|rent))\b/i],
   ["salons-spas", /\b(?:salons?|spas?|barbershops?|barbers?|beauty (?:treatments?|therapy|studio)|massage (?:therapy|studio|spa)|day spa)\b/i],
-  ["hotels-experiences", /\b(?:hotels?|resorts?|guest ?houses?|accommodation|tour operators?|guided tours?|visitor (?:attractions?|experiences?)|holiday (?:rentals?|apartments?)|bed and breakfast)\b/i],
+  ["hotels-experiences", /\b(?:hotels?|resorts?(?!\s+wear)|guest ?houses?|accommodation|tour operators?|guided tours?|visitor (?:attractions?|experiences?)|holiday (?:rentals?|apartments?)|bed and breakfast)\b/i],
   ["fitness-coaching", /\b(?:gyms?|fitness|personal trainers?|personal training|strength (?:training|coaching)|yoga (?:studio|classes|instructor)|pilates|crossfit|bootcamps?|(?:nutrition|health) coaching)\b/i],
   ["home-services", /\b(?:plumbers?|plumbing|electricians?|electrical services?|handyman|home (?:services?|renovations?|repairs?|cleaning)|cleaning services?|house cleaning|hvac|air conditioning (?:installation|repair|services?)|pest control|locksmiths?|painters? and decorators?|gardening services?|landscaping)\b/i],
   ["education", /\b(?:education|educational|schools?|colleges?|universit(?:y|ies)|tutoring|tutors?|language school|online learning|e-?learning|training (?:institute|centre|center|academy)|vocational training|academ(?:y|ies)|kindergarten|nursery school|(?:exam|test) preparation)\b/i],
@@ -45,7 +46,6 @@ const ABSORBED_BY: ReadonlyArray<readonly [CanonicalSectorPackId, CanonicalSecto
   ["ias-upsc-education", "education"],
   ["hotels-experiences", "hospitality"],
 ];
-const PLACEHOLDER = /business or organization website|not yet confirmed|to be confirmed|could not be identified|connected or readable source evidence/i;
 
 export function isCanonicalSectorPackId(value: string): value is CanonicalSectorPackId {
   return Object.hasOwn(SECTOR_INTELLIGENCE_PACKS, value);
@@ -56,7 +56,7 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
   const activeSources = activeSourceIds ? new Set(activeSourceIds) : undefined;
   const active = newestFields(fields).filter((field) => field.state !== "stale")
     .map((field) => activeSources && field.state !== "confirmed" ? { ...field, sourceIds: field.sourceIds.filter((id) => activeSources.has(id)) } : field);
-  const signals = active.filter((field) => SIGNAL_KEYS.has(field.fieldKey) && !PLACEHOLDER.test(field.value)
+  const signals = active.filter((field) => SIGNAL_KEYS.has(field.fieldKey) && !isPlaceholderBrandValue(field.value)
     && (field.state === "confirmed" || field.sourceIds.length > 0));
   const rawMatches = signals.flatMap((field) => SIGNALS.filter(([, pattern]) => pattern.test(field.value)).map(([id]) => ({ id, field })));
   const matchedIds = new Set(rawMatches.map((match) => match.id));

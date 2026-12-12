@@ -80,4 +80,17 @@ describe("canonical Brand sector", () => {
     const fields = [...duke(), field(BRAND_SECTOR_FIELD_KEY, "motorcycles"), { ...field("content.pillars", "Restaurant menus"), version: 2 }];
     expect(resolveBrandSectorClassification(fields).status).toBe("conflicting");
   });
+
+  it.each([
+    ["Satchels, handbags and leather bags", "fashion-retail"],
+    ["Womenswear, dresses and resort wear with Maltese tile prints", "fashion-retail"],
+    ["Handmade blown glassware, vases and candleholders", undefined],
+  ])("classifies concrete product signals: %s", (text, id) => {
+    const result = resolveBrandSectorClassification([
+      field("identity.products-services", text),
+      field("content.terminology", text.toLowerCase()),
+    ]);
+    if (id) expect(result.candidatePackIds).toEqual([id]);
+    else expect(result.candidatePackIds).toEqual([]);
+  });
 });

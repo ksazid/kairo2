@@ -136,9 +136,10 @@ describe("PublicBrandReferenceHttpReader", () => {
       url: "https://example.com/about",
       title: "The Duke 390",
       summary: "Rider-first Duke 390 ownership and riding content",
-      excerpt: "The Duke 390 Rider-first Duke 390 ownership and riding content Duke 390 Rides, ownership, modifications and rider questions. Products Other",
+      excerpt: "The Duke 390 Rider-first Duke 390 ownership and riding content Language: en. Duke 390 Rides, ownership, modifications and rider questions. Products Other",
       retrievedAt: "2026-08-15T18:23:00.000Z",
       links: ["https://example.com/products"],
+      extraction: { language: "en" },
     });
     expect(calls).toEqual([{ url: "https://example.com/about", address: "93.184.216.34", family: 4 }]);
   });
@@ -263,5 +264,99 @@ describe("PublicBrandReferenceHttpReader", () => {
     });
 
     await expect(reader.read("https://example.com/start")).rejects.toMatchObject({ kind: "unsafe-target" });
+  });
+
+  it("wires Cambridge Satchel extraction: products, GBP offer, location, language, clean URLs, no AST leak", async () => {
+    const html = `<!doctype html><html lang="en-GB"><head>
+      <title>The Cambridge Satchel Company | Leather Satchels &amp; Handbags</title>
+      <meta name="description" content="Handmade leather satchels and handbags in full-grain leather.">
+      <script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+        {"@type":"Store","name":"Cambridge Satchel","address":{"@type":"PostalAddress","addressLocality":"Cambridge","addressCountry":"England"}},
+        {"@type":"Product","name":"The Mini Satchel","category":"Satchels","url":"/products/mini-satchel?utm_source=newsletter",
+         "offers":{"@type":"Offer","price":185,"priceCurrency":"GBP","availability":"https://schema.org/InStock"}}
+      ]}</script></head><body>
+      <header><nav><a href="/collections/satchels?utm_source=nav">Satchels</a>
+      <a href="/collections/handbags">Handbags</a><a href="/collections/leather-bags">Leather Bags</a>
+      <a href="/cart">Cart</a></nav></header>
+      <main><h1>Leather satchels, handmade in England</h1>
+      <p>Handmade leather satchels and handbags in full-grain leather, hand-stitched in England since 2008.
+      Our workshop is based in Cambridge, England and every leather bag is made to last for years of daily use.</p>
+      <p>Sign up for 10% off your first order by email.</p>
+      <div>{"type":"div","props":{"children":"Satchels","className":"grid"}}</div>
+      <a href="/products/mini-satchel?utm_source=newsletter&fbclid=abc">Shop the Mini Satchel</a>
+      </main></body></html>`;
+    const reader = new PublicBrandReferenceHttpReader({
+      resolveHost: publicHost,
+      now: () => new Date("2026-12-12T10:00:00.000Z"),
+      transport: async () => ({ status: 200, headers: { "content-type": "text/html" }, body: html }),
+    });
+    const result = await reader.read("https://www.cambridgesatchel.example/?utm_source=google");
+    expect(result.extraction).toMatchObject({
+      language: "en-GB",
+      location: "Cambridge, England",
+      categories: ["Satchels", "Handbags", "Leather Bags"],
+      products: [expect.objectContaining({ name: "The Mini Satchel", category: "Satchels" })],
+      offers: [expect.objectContaining({
+        name: "The Mini Satchel", amount: 185, currency: "GBP", channel: "website",
+        observedAt: "2026-12-12T10:00:00.000Z",
+        url: "https://www.cambridgesatchel.example/products/mini-satchel",
+      })],
+    });
+    expect(result.excerpt).toContain("Categories: Satchels, Handbags, Leather Bags.");
+    expect(result.excerpt).toContain("Products: The Mini Satchel.");
+    expect(result.excerpt).toContain("Location: Cambridge, England.");
+    expect(result.excerpt).toContain("Language: en-GB.");
+    expect(result.excerpt).toContain("Offer: The Mini Satchel — GBP 185.00 (source channel: website; observed 2026-12-12; https://www.cambridgesatchel.example/products/mini-satchel).");
+    expect(result.excerpt).not.toMatch(/utm_|fbclid/);
+    expect(result.excerpt).not.toMatch(/"type"|"root"|"children"|className/);
+    expect(result.links?.join(" ")).not.toMatch(/utm_|fbclid/);
+  });
+
+  it("wires Charles & Ron and Mdina Glass extraction with EUR offers and Malta locations", async () => {
+    const pages: Record<string, string> = {
+      "charlesandron.example": `<!doctype html><html lang="en-MT"><head>
+        <title>Charles &amp; Ron | Maltese Designer Fashion</title>
+        <script type="application/ld+json">{"@type":"Product","name":"Tile Print Dress","category":"Dresses",
+        "url":"/products/tile-print-dress?utm_campaign=launch",
+        "offers":{"@type":"Offer","price":240,"priceCurrency":"EUR"}}</script></head><body>
+        <header><nav><a href="/collections/womenswear">Womenswear</a><a href="/collections/dresses">Dresses</a></nav></header>
+        <main><p>Womenswear and dresses with Maltese tile prints and heritage prints, designed in Valletta, Malta.
+        Resort wear collections for weddings and occasions across Malta and Gozo.</p></main></body></html>`,
+      "mdinaglass.example": `<!doctype html><html lang="en"><head>
+        <title>Mdina Glass Malta | Blown Glass | Handmade Glassware</title>
+        <script type="application/ld+json">{"@graph":[
+          {"@type":"Store","name":"Mdina Glass","address":{"@type":"PostalAddress","addressLocality":"Mdina","addressCountry":"Malta"}},
+          {"@type":"Product","name":"Bubble Vase","category":"Vases","url":"/products/bubble-vase?gclid=abc",
+           "offers":{"@type":"Offer","price":45,"priceCurrency":"EUR"}}
+        ]}</script></head><body>
+        <header><nav><a href="/collections/vases">Vases</a><a href="/collections/lighting">Lighting</a></nav></header>
+        <main><p>Handmade blown glass vases and candleholders from Mdina, Malta since 1968.
+        Each piece is unique because blown glass varies by hand in our workshop.</p></main></body></html>`,
+    };
+    const reader = new PublicBrandReferenceHttpReader({
+      resolveHost: publicHost,
+      now: () => new Date("2026-12-12T10:00:00.000Z"),
+      transport: async (request) => ({
+        status: 200,
+        headers: { "content-type": "text/html" },
+        body: pages[request.url.hostname] ?? "",
+      }),
+    });
+    const charles = await reader.read("https://charlesandron.example/");
+    expect(charles.extraction).toMatchObject({
+      language: "en-MT",
+      categories: ["Womenswear", "Dresses"],
+      products: [expect.objectContaining({ name: "Tile Print Dress" })],
+      offers: [expect.objectContaining({ amount: 240, currency: "EUR", channel: "website", url: "https://charlesandron.example/products/tile-print-dress" })],
+    });
+    expect(charles.excerpt).toContain("Maltese tile prints");
+    const mdina = await reader.read("https://mdinaglass.example/");
+    expect(mdina.extraction).toMatchObject({
+      location: "Mdina, Malta",
+      categories: ["Vases", "Lighting"],
+      offers: [expect.objectContaining({ name: "Bubble Vase", amount: 45, currency: "EUR", channel: "website" })],
+    });
+    expect(mdina.excerpt).toContain("Offer: Bubble Vase — EUR 45.00 (source channel: website; observed 2026-12-12;");
+    expect(mdina.excerpt).not.toMatch(/gclid/);
   });
 });

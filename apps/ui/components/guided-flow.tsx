@@ -1,5 +1,8 @@
 import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
+import { dedupeGapLabels } from "../lib/gap-labels";
+
+export { gapLabel } from "../lib/gap-labels";
 
 export type GuidedStep = 1 | 2 | 3;
 
@@ -34,27 +37,11 @@ export interface BrandContextSummary {
   gaps: string[];
 }
 
-const gapLabels: Record<string, string> = {
-  business: "Business basics",
-  sector: "Brand sector",
-  offerings: "Products & services",
-  audience: "Audience",
-  positioning: "Positioning",
-  topics: "Search topics",
-  boundaries: "Boundaries",
-  "voice tone": "Voice",
-  "content pillars": "Content focus",
-  "preferred topics": "Search topics",
-  "visual direction": "Visual direction",
-};
-
-export function gapLabel(gap: string): string {
-  return gapLabels[gap] ?? gap.replaceAll("-", " ").replace(/^./, (letter) => letter.toUpperCase());
-}
-
 /** Inline checklist of what still needs confirming, each item linking to Brand. */
 export function GapChecklist({ gaps, brandId, title = "Still to confirm" }: { gaps: string[]; brandId?: string; title?: string }) {
-  const unique = [...new Set(gaps.map(gapLabel))];
+  // Canonical dedupe: "audience" (readiness) and "primary audience"
+  // (generation) are the same gap and must appear once.
+  const unique = dedupeGapLabels(gaps);
   if (!unique.length) return null;
   const brandHref = `/brand${brandId ? `?brand=${encodeURIComponent(brandId)}&section=dna` : "?section=dna"}`;
   return <section className="guided-gaps" aria-label={title}>

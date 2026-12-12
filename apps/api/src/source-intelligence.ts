@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { InMemoryNormalizedSourceCache, SourceRouter, prepareNormalizedSourceDocument, type NormalizedSourceCache, type RawSourceDocument, type SourceAdapter, type SourceIdentity } from "@kairo/agent-contracts";
+import { InMemoryNormalizedSourceCache, SourceRouter, prepareNormalizedSourceDocument, type JsonValue, type NormalizedSourceCache, type RawSourceDocument, type SourceAdapter, type SourceIdentity } from "@kairo/agent-contracts";
 import type { PublicBrandReference, PublicBrandReferenceReader } from "@kairo/domain/brand-brain-bootstrap";
 import { PublicBrandReferenceHttpReader } from "./public-brand-reference";
 import { GitHubAdapter, HackerNewsAdapter, RssSubstackAdapter, WebsiteAdapter } from "./source-adapters";
@@ -61,7 +61,7 @@ export class SourceIntelligenceBrandReferenceReader implements PublicBrandRefere
       links: documents.flatMap((document) => document.externalLinks ?? []).filter(isHttpUrl).slice(0, 100) };
   }
 }
-function compactReference(reference: PublicBrandReference) { return { ...(reference.title ? { title: reference.title } : {}), ...(reference.summary ? { summary: reference.summary } : {}), excerpt: reference.excerpt, ...(reference.contentType ? { contentType: reference.contentType } : {}), ...(reference.sizeBytes !== undefined ? { sizeBytes: reference.sizeBytes } : {}), ...(reference.links?.length ? { links: reference.links } : {}) }; }
+function compactReference(reference: PublicBrandReference) { return { ...(reference.title ? { title: reference.title } : {}), ...(reference.summary ? { summary: reference.summary } : {}), excerpt: reference.excerpt, ...(reference.contentType ? { contentType: reference.contentType } : {}), ...(reference.sizeBytes !== undefined ? { sizeBytes: reference.sizeBytes } : {}), ...(reference.links?.length ? { links: reference.links } : {}), ...(reference.extraction ? { extraction: reference.extraction as unknown as JsonValue } : {}) }; }
 function classifyOnboardingLink(value: string): OnboardingEvidenceCandidate["kind"] | undefined {
   try {
     const url = new URL(value);

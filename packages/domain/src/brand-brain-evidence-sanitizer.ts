@@ -8,6 +8,40 @@ export type EvidenceRejectionReason =
   | "invalid_url"
   | "duplicate_semantic_value";
 
+export interface BrandExtractionProduct {
+  name: string;
+  category?: string;
+  description?: string;
+  url?: string;
+}
+
+export interface BrandExtractionOffer {
+  /** Product/menu item name the price belongs to, when known. */
+  name?: string;
+  amount: number;
+  /** ISO 4217 code (EUR/GBP/USD/...), never a bare symbol. */
+  currency: string;
+  /** Clean product/page URL (tracking parameters stripped). */
+  url?: string;
+  /** Where the price was seen: website, instagram, bolt, wolt, ... */
+  channel: string;
+  /** ISO date/timestamp the price was observed. */
+  observedAt: string;
+}
+
+/**
+ * Structured extraction wired from the page reader into Brand facts.
+ * Every string is a quote from the source (product/category/location names,
+ * page language), never a templated invention.
+ */
+export interface BrandExtractionEvidence {
+  language?: string;
+  location?: string;
+  categories?: string[];
+  products?: BrandExtractionProduct[];
+  offers?: BrandExtractionOffer[];
+}
+
 export interface BrandEvidenceReference {
   url: string;
   title?: string;
@@ -17,11 +51,12 @@ export interface BrandEvidenceReference {
   contentType?: string;
   sizeBytes?: number;
   links?: string[];
+  extraction?: BrandExtractionEvidence;
 }
 
 export interface EvidenceSanitizationIssue {
   reason: EvidenceRejectionReason;
-  field: "url" | "title" | "summary" | "excerpt" | "contentType" | "links" | "jsonLd";
+  field: "url" | "title" | "summary" | "excerpt" | "contentType" | "links" | "jsonLd" | "extraction";
   count: number;
 }
 
@@ -105,6 +140,7 @@ export function sanitizeBrandEvidenceReference(
     ...(input.contentType ? { contentType: normalizeWhitespace(stripControlUnicode(input.contentType, issues, "contentType")).slice(0, 200) } : {}),
     ...(Number.isFinite(input.sizeBytes) && Number(input.sizeBytes) >= 0 ? { sizeBytes: Number(input.sizeBytes) } : {}),
     ...(links.length ? { links } : {}),
+    ...(() => { const extraction = sanitizeExtraction(input.extraction, issues); return extraction ? { extraction } : {}; })(),
     trustLevel,
     sanitization: {
       sanitized: true,
@@ -245,12 +281,74 @@ export function canonicalizeHttpUrl(value: unknown): string | undefined {
     if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
     if (url.username || url.password) return undefined;
     url.hash = "";
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^(?:utm_|fbclid$|gclid$|dclid$|msclkid$|mc_|igshid$|_ga$|_gl$|ref_src$|spm$)/i.test(key)) url.searchParams.delete(key);
+    }
     url.hostname = url.hostname.toLowerCase();
     if ((url.protocol === "https:" && url.port === "443") || (url.protocol === "http:" && url.port === "80")) url.port = "";
     return url.toString();
   } catch {
     return undefined;
   }
+}
+
+const CURRENCY_SYMBOLS: Record<string, string> = { "€": "EUR", "£": "GBP", "$": "USD", "₹": "INR" };
+
+function cleanExtractionText(value: unknown, max: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = normalizeWhitespace(decodeHtmlEntities(value.replace(/<[^>]{1,512}>/g, " ")).replace(INVISIBLE_OR_CONTROL, "")).trim().slice(0, max);
+  if (!text || PROMPT_INJECTION_PATTERNS.some((pattern) => pattern.test(text))) return undefined;
+  return text;
+}
+
+function sanitizeExtraction(input: BrandExtractionEvidence | undefined, issues: EvidenceSanitizationIssue[]): BrandExtractionEvidence | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  const out: BrandExtractionEvidence = {};
+  const language = cleanExtractionText(input.language, 35);
+  if (language && /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(language)) out.language = language;
+  const location = cleanExtractionText(input.location, 200);
+  if (location) out.location = location;
+  const categories = [...new Set((Array.isArray(input.categories) ? input.categories : [])
+    .flatMap((value) => { const text = cleanExtractionText(value, 80); return text ? [text] : []; }))].slice(0, 40);
+  if (categories.length) out.categories = categories;
+  const products: BrandExtractionProduct[] = [];
+  const seenProducts = new Set<string>();
+  for (const raw of (Array.isArray(input.products) ? input.products : []).slice(0, 60)) {
+    const name = cleanExtractionText(raw?.name, 160);
+    if (!name || seenProducts.has(name.toLowerCase())) continue;
+    seenProducts.add(name.toLowerCase());
+    const category = cleanExtractionText(raw?.category, 80);
+    const description = cleanExtractionText(raw?.description, 400);
+    const url = canonicalizeHttpUrl(raw?.url ?? "");
+    products.push({ name, ...(category ? { category } : {}), ...(description ? { description } : {}), ...(url ? { url } : {}) });
+    if (products.length >= 30) break;
+  }
+  if (products.length) out.products = products;
+  const offers: BrandExtractionOffer[] = [];
+  const seenOffers = new Set<string>();
+  for (const raw of (Array.isArray(input.offers) ? input.offers : []).slice(0, 60)) {
+    const amount = typeof raw?.amount === "number" ? raw.amount : Number(raw?.amount);
+    const currencyRaw = typeof raw?.currency === "string" ? raw.currency.trim() : "";
+    const currency = (CURRENCY_SYMBOLS[currencyRaw] ?? currencyRaw.toUpperCase());
+    const channel = cleanExtractionText(raw?.channel, 40)?.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+    const observedAt = typeof raw?.observedAt === "string" && !Number.isNaN(Date.parse(raw.observedAt))
+      ? new Date(raw.observedAt).toISOString() : undefined;
+    // A price without currency, channel and observation date is not an offer
+    // Kairo may quote: channel prices differ (Instagram vs Bolt vs website).
+    if (!Number.isFinite(amount) || amount <= 0 || !/^[A-Z]{3}$/.test(currency) || !channel || !observedAt) {
+      issues.push({ reason: "invalid_url", field: "extraction", count: 1 });
+      continue;
+    }
+    const name = cleanExtractionText(raw?.name, 160);
+    const url = canonicalizeHttpUrl(raw?.url ?? "");
+    const key = `${name ?? ""}|${amount}|${currency}|${channel}|${url ?? ""}`.toLowerCase();
+    if (seenOffers.has(key)) continue;
+    seenOffers.add(key);
+    offers.push({ ...(name ? { name } : {}), amount, currency, ...(url ? { url } : {}), channel, observedAt });
+    if (offers.length >= 30) break;
+  }
+  if (offers.length) out.offers = offers;
+  return Object.keys(out).length ? out : undefined;
 }
 
 function assertBrandEvidenceInput(value: unknown): asserts value is BrandEvidenceReference {

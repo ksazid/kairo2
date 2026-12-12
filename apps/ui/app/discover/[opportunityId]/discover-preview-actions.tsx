@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Check, Trash2 } from "lucide-react";
+import { Bookmark, Check, Eye, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { CreationFormat } from "../../../lib/home";
@@ -13,6 +13,7 @@ export function DiscoverPreviewActions({
   direction,
   format,
   initiallySaved,
+  sample = false,
 }: {
   brandId?: string;
   opportunityId: string;
@@ -20,6 +21,8 @@ export function DiscoverPreviewActions({
   direction?: string;
   format: CreationFormat;
   initiallySaved: boolean;
+  /** Sample ideas are preview-only: no create/use, save or dismiss. */
+  sample?: boolean;
 }) {
   const router = useRouter();
   const [saved, setSaved] = useState(initiallySaved);
@@ -27,13 +30,13 @@ export function DiscoverPreviewActions({
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!brandId) return;
+    if (!brandId || sample) return;
     void fetch("/api/discover/feedback", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ brandId, opportunityId, action: "opened", surface: "discover-preview" }),
     }).catch(() => undefined);
-  }, [brandId, opportunityId]);
+  }, [brandId, opportunityId, sample]);
 
   async function act(action: "save" | "ignore") {
     if (pending) return;
@@ -57,6 +60,12 @@ export function DiscoverPreviewActions({
       setPending("");
     }
   }
+
+  if (sample) return <div className="discover-preview-actions">
+    <button type="button" disabled aria-label="Sample ideas cannot be used"><Eye aria-hidden="true"/>Sample only</button>
+    <button type="button" disabled aria-label="Sample ideas cannot be saved"><span><Bookmark aria-hidden="true"/></span>Save idea</button>
+    <button type="button" disabled aria-label="Sample ideas cannot be dismissed"><Trash2 aria-hidden="true"/>Dismiss</button>
+  </div>;
 
   return <div className="discover-preview-actions">
     <CreateButton brandId={brandId} opportunityId={brandId ? opportunityId : undefined} title={title} direction={direction} format={format}/>

@@ -303,7 +303,7 @@ function raw(canonicalUrl: string, retrievedAt: string, payload: JsonValue, warn
 }
 
 function rankBrandLinks(links: readonly string[], root: URL): string[] {
-  const priorities = [/\babout\b/i, /\b(products?|services?|solutions?)\b/i, /\bpricing\b/i, /\b(resources?|blog|news|insights?)\b/i];
+  const priorities = [/\babout\b/i, /\b(products?|services?|solutions?|collections?|shop|store|menu|catalogue|catalog|range)\b/i, /\bpricing\b/i, /\b(resources?|blog|news|insights?)\b/i];
   return [...new Set(links.map(safeCanonicalUrl).filter((link): link is string => Boolean(link)))].filter((link) => { try { return new URL(link).hostname === root.hostname; } catch { return false; } })
     .map((link, index) => ({ link, index, score: priorities.findIndex((pattern) => pattern.test(new URL(link).pathname)) }))
     .filter((item) => item.score >= 0).sort((a, b) => a.score - b.score || a.index - b.index).map((item) => item.link);
@@ -328,8 +328,8 @@ async function withinDeadline<T>(promise: Promise<T>, deadline: number, message:
   finally { if (timer) clearTimeout(timer); }
 }
 
-function compactReference(reference: PublicBrandReference): JsonValue { return { url: reference.url, ...(reference.title ? { title: reference.title } : {}), ...(reference.summary ? { summary: reference.summary } : {}), excerpt: reference.excerpt, retrievedAt: reference.retrievedAt, ...(reference.links ? { links: reference.links } : {}) }; }
-function asReference(value: unknown): PublicBrandReference | undefined { const item = record(value); const url = text(item.url); const excerpt = text(item.excerpt); const retrievedAt = text(item.retrievedAt); return url && excerpt && retrievedAt ? { url, excerpt, retrievedAt, ...(text(item.title) ? { title: text(item.title)! } : {}), ...(text(item.summary) ? { summary: text(item.summary)! } : {}), links: stringArray(item.links) } : undefined; }
+function compactReference(reference: PublicBrandReference): JsonValue { return { url: reference.url, ...(reference.title ? { title: reference.title } : {}), ...(reference.summary ? { summary: reference.summary } : {}), excerpt: reference.excerpt, retrievedAt: reference.retrievedAt, ...(reference.links ? { links: reference.links } : {}), ...(reference.extraction ? { extraction: reference.extraction as unknown as JsonValue } : {}) }; }
+function asReference(value: unknown): PublicBrandReference | undefined { const item = record(value); const url = text(item.url); const excerpt = text(item.excerpt); const retrievedAt = text(item.retrievedAt); return url && excerpt && retrievedAt ? { url, excerpt, retrievedAt, ...(text(item.title) ? { title: text(item.title)! } : {}), ...(text(item.summary) ? { summary: text(item.summary)! } : {}), links: stringArray(item.links), ...(item.extraction && typeof item.extraction === "object" ? { extraction: item.extraction as PublicBrandReference["extraction"] } : {}) } : undefined; }
 function repoParts(url: URL) { const [owner, repo] = url.pathname.split("/").filter(Boolean); return owner && repo ? { owner, repo: repo.replace(/\.git$/i, "") } : undefined; }
 function record(value: unknown): Record<string, any> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, any> : {}; }
 function arrayRecords(value: unknown): Record<string, any>[] { return Array.isArray(value) ? value.map(record) : []; }

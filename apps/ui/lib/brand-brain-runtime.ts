@@ -80,6 +80,15 @@ export function projectRuntimeFields(input?: BrandBrainRuntimeData): BrandBrainF
   if (!input) return FIELD_DEFS.map((definition) => emptyField(definition));
   const activation = new Map(input.fields.map((field) => [field.fieldKey, field] as const));
   const sources = new Map(input.sources.map((source) => [source.id, source] as const));
+  // The same long value copied into many fields is the onboarding template
+  // failure mode, not evidence for each field.
+  const chosenValues = FIELD_DEFS.map((definition) =>
+    definition.candidates.map((key) => input.brain.find((field) => field.fieldKey === key && field.state !== "stale")).find(Boolean)?.value);
+  const valueCounts = new Map<string, number>();
+  for (const value of chosenValues) {
+    const normalized = normalizeValue(value ?? "");
+    if (normalized.length >= 24) valueCounts.set(normalized, (valueCounts.get(normalized) ?? 0) + 1);
+  }
   return FIELD_DEFS.map((definition) => {
     const source = definition.candidates.map((key) => input.brain.find((field) => field.fieldKey === key && field.state !== "stale")).find(Boolean);
     if (!source) {
@@ -89,8 +98,31 @@ export function projectRuntimeFields(input?: BrandBrainRuntimeData): BrandBrainF
     }
     const meta = activation.get(source.fieldKey);
     const evidence = source.sourceIds.map((sourceId) => sourceLabel(sources.get(sourceId))).filter(Boolean) as string[];
-    const origin = meta?.origin ?? (source.state === "confirmed" ? "user-confirmed" : source.sourceIds.length ? "source-backed" : "ai-inferred");
-    const confidence = meta?.confidence.level ?? (source.state === "confirmed" || source.sourceIds.length ? "high" : "medium");
+    // Placeholder/template values are never source-backed or high confidence,
+    // however the upstream metadata labelled them.
+    const placeholder = isPlaceholderValue(source.value, definition)
+      || (valueCounts.get(normalizeValue(source.value)) ?? 0) >= 3;
+    if (placeholder) {
+      return {
+        key: definition.key,
+        fieldKey: source.fieldKey,
+        section: source.section,
+        version: source.version,
+        label: definition.label,
+        description: definition.description,
+        value: source.value,
+        state: "review",
+        evidence: ["No evidence yet"],
+        origin: "unknown",
+        confidence: "unknown",
+      };
+    }
+    // "Source backed" requires a resolvable evidence source, not just a claim
+    // in metadata or a dangling source id.
+    const claimedOrigin = meta?.origin ?? (source.state === "confirmed" ? "user-confirmed" : source.sourceIds.length ? "source-backed" : "ai-inferred");
+    const origin = claimedOrigin === "source-backed" && !evidence.length ? "ai-inferred" : claimedOrigin;
+    const claimedConfidence = meta?.confidence.level ?? (source.state === "confirmed" || evidence.length ? "high" : "medium");
+    const confidence = origin !== "source-backed" && origin !== "user-confirmed" && claimedConfidence === "high" ? "medium" : claimedConfidence;
     const state = definition.key === "sector" && input.sectorClassification?.status !== "ready" ? "review" : source.state === "confirmed" ? "confirmed" : meta?.weak || confidence === "low" ? "review" : "suggested";
     return {
       key: definition.key,
@@ -101,7 +133,7 @@ export function projectRuntimeFields(input?: BrandBrainRuntimeData): BrandBrainF
       description: definition.description,
       value: source.value,
       state,
-      evidence: evidence.length ? [...new Set(evidence)] : [origin === "user-confirmed" ? "Owner confirmed" : origin === "ai-inferred" ? "AI inferred" : "Source backed"],
+      evidence: evidence.length ? [...new Set(evidence)] : [origin === "user-confirmed" ? "Owner confirmed" : "AI inferred"],
       origin,
       confidence,
     };
@@ -195,14 +227,60 @@ function emptyField(definition: (typeof FIELD_DEFS)[number]): BrandBrainField {
   };
 }
 
+/**
+ * Evidence label shows where the evidence actually came from: title plus the
+ * source host/path, never the title alone (a page title proves nothing about
+ * which site backed the field). Private sources never expose their URL.
+ */
 function sourceLabel(source: BrandBrainRuntimeData["sources"][number] | undefined): string {
   if (!source) return "";
-  return source.title?.trim() || host(source.sourceUrl) || source.type;
+  const title = source.title?.trim();
+  const location = source.hasPrivateContent ? "" : sourceLocation(source.sourceUrl);
+  if (title && location) return `${title} · ${location}`;
+  return title || location || source.type;
+}
+
+function sourceLocation(value?: string): string {
+  const link = publicSourceLink(value);
+  if (!link) return "";
+  try {
+    const url = new URL(link);
+    const path = url.pathname === "/" ? "" : url.pathname.replace(/\/$/, "");
+    return `${url.hostname.replace(/^www\./, "")}${path}`;
+  } catch { return ""; }
 }
 
 function host(value?: string): string {
   if (!value) return "";
   try { return new URL(value).hostname.replace(/^www\./, ""); } catch { return ""; }
+}
+
+function normalizeValue(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.!]+$/, "");
+}
+
+const PLACEHOLDER_VALUES = new Set([
+  "", "not known yet", "no evidence yet", "unknown", "n/a", "na", "none", "tbc",
+  "to be confirmed", "to be determined", "placeholder", "coming soon",
+  // Generic onboarding templates seen when extraction finds nothing.
+  "what the brand offers", "customer questions", "useful advice",
+  "relevant updates", "brand story", "products or services",
+  "practical guidance", "customer value", "general audience",
+  "target audience", "primary audience", "your audience", "your customers",
+  "potential customers", "everyone", "anyone",
+]);
+
+const PLACEHOLDER_PATTERNS = [
+  /^(?:people|customers|anyone|everyone) interested in (?:what|the brand|our|this)\b/,
+  /^(?:to be|yet to be) (?:confirmed|determined|added|filled)\b/,
+  /^lorem ipsum\b/,
+];
+
+function isPlaceholderValue(value: string, definition: (typeof FIELD_DEFS)[number]): boolean {
+  const normalized = normalizeValue(value ?? "");
+  if (PLACEHOLDER_VALUES.has(normalized)) return true;
+  if (normalized === normalizeValue(definition.label) || normalized === normalizeValue(definition.description)) return true;
+  return PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
 function formatTimestamp(value: string): string {

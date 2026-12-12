@@ -1,4 +1,5 @@
-import { canonicalizeHttpUrl } from "./brand-brain-evidence-sanitizer";
+import { canonicalizeHttpUrl, type BrandExtractionEvidence } from "./brand-brain-evidence-sanitizer";
+import { isPlaceholderBrandValue } from "./brand-placeholder";
 import type {
   BrandBrainBuildResponse,
   BrandBrainSection,
@@ -21,6 +22,7 @@ export interface PublicBrandReference {
   sizeBytes?: number;
   links?: string[];
   publicPageMetadata?: { url?: string; title?: string; description?: string };
+  extraction?: BrandExtractionEvidence;
 }
 
 export interface PublicBrandReferenceReader {
@@ -32,6 +34,12 @@ export interface BrandBrainProposal {
   fieldKey: string;
   value: string;
   sourceIds: string[];
+  /**
+   * "quote-derived" values are verbatim terms/sentences from the source.
+   * "template" values are kind-based fallback wording: the write gate keeps
+   * them only as ai-inferred suggestions, never source-backed.
+   */
+  evidence?: "quote-derived" | "template";
 }
 
 export interface BrandBrainProposalInput {
@@ -182,10 +190,10 @@ export class BrandBrainBootstrapService {
           excerpt: `Public reference for ${brand.name}. Detailed source evidence is unavailable until the source is connected or refreshed.`,
           retrievedAt: new Date().toISOString(),
         });
-        // Keep conservative fallback proposals source-backed so PostgreSQL can
-        // persist them and the Brand Brain UI can render them as suggestions.
-        const source = await this.ensureSource(accountId, brandId, fallbackReference, await this.repository.listKnowledgeSources(accountId, brandId));
-        successfulReferences.push({ ...fallbackReference, sourceId: source.id });
+        // Unreadable source: placeholder suggestions only. Do not create a
+        // knowledge source or attach provenance the evidence does not have;
+        // the write gate strips sourceIds and drops source-required fields.
+        successfulReferences.push({ ...fallbackReference, sourceId: "synthetic-fallback" });
         syntheticFallback = true;
       } catch {
         // A malformed persisted URL must not prevent the owner from continuing setup.
@@ -194,7 +202,7 @@ export class BrandBrainBootstrapService {
 
     if (!this.generator) {
       const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences);
-      const brain = await this.persistFallback(accountId, brandId, fallback, !syntheticFallback);
+      const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
         generatorStatus: fallback.length ? "generated" : "unavailable",
@@ -218,7 +226,7 @@ export class BrandBrainBootstrapService {
       });
     } catch {
       const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences);
-      const brain = await this.persistFallback(accountId, brandId, fallback, !syntheticFallback);
+      const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
         generatorStatus: fallback.length ? "generated" : "unavailable",
@@ -234,7 +242,7 @@ export class BrandBrainBootstrapService {
     }
     if (!proposals.length) {
       const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences);
-      const brain = await this.persistFallback(accountId, brandId, fallback, !syntheticFallback);
+      const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
         generatorStatus: fallback.length ? "generated" : "unavailable",
@@ -290,7 +298,7 @@ export class BrandBrainBootstrapService {
     };
   }
 
-  private async persistFallback(accountId: string, brandId: string, proposals: BrandBrainProposal[], allowSectorInference = true) {
+  private async persistFallback(accountId: string, brandId: string, proposals: BrandBrainProposal[], syntheticFallback = false) {
     for (const proposal of proposals) {
       const section = PROPOSAL_FIELDS.get(proposal.fieldKey);
       if (!section || proposal.section !== section) throw new DomainValidationError("Brand Brain proposal is outside the guided allow-list");
@@ -298,7 +306,7 @@ export class BrandBrainBootstrapService {
     const inspectedSources = new Set(proposals.flatMap((proposal) => proposal.sourceIds));
     const gatedProposals = validateAndDeduplicateBrandBrainProposals(proposals, {
       inspectedSourceIds: inspectedSources,
-      syntheticFallback: false,
+      syntheticFallback,
       sourceRequiredFields: SOURCE_REQUIRED_PROPOSAL_FIELDS,
       valueLimit: (fieldKey) => SOURCE_REQUIRED_PROPOSAL_FIELDS.has(fieldKey) ? VISUAL_DIRECTION_VALUE_LIMIT : 10_000,
     });
@@ -311,7 +319,7 @@ export class BrandBrainBootstrapService {
         ...(existing ? { expectedVersion: existing.version } : {}),
       });
     }
-    return allowSectorInference ? this.persistSector(accountId, brandId) : this.repository.listBrandBrainFields(accountId, brandId);
+    return syntheticFallback ? this.repository.listBrandBrainFields(accountId, brandId) : this.persistSector(accountId, brandId);
   }
 
   private async persistSector(accountId: string, brandId: string) {
@@ -487,11 +495,12 @@ function highSignalWebsiteFallback(
 
 
 /**
- * Deterministic deep extraction: classify source sentences into distinct
- * Brand DNA fields so onboarding populates language, geography, offers,
- * terminology, pains, motivations, signature phrases and visual direction
- * automatically — owner confirms, never retypes. Each field gets different
- * evidence sentences; title/meta repetition is stripped first.
+ * Deterministic deep extraction: classify source sentences and structured
+ * extraction (products/categories/offers/location/language wired from the
+ * page reader) into distinct Brand DNA fields. Field values are
+ * quote-derived: verbatim product/category names, terms present in the
+ * source, or whole source sentences — never templated inventions. Each
+ * field gets different evidence; title/meta repetition is stripped first.
  */
 export function deepExtractionProposals(
   references: Array<PublicBrandReference & { sourceId: string }>,
@@ -500,64 +509,347 @@ export function deepExtractionProposals(
   const usedSentences = new Set<string>();
   const seenValues = new Set<string>();
   const add = (section: BrandBrainSection, fieldKey: string, value: string | undefined, sourceId: string) => {
-    const clean = value?.replace(/\s+/g, " ").trim().slice(0, 500);
-    if (!clean || clean.length < 4) return;
+    const clean = value ? cleanUrlsInText(value).replace(/\s+/g, " ").trim().slice(0, 900) : undefined;
+    if (!clean || clean.length < 4 || isCodeLikeText(clean)) return;
     const key = clean.toLowerCase();
     if (seenValues.has(key)) return;
     seenValues.add(key);
-    proposals.push({ section, fieldKey, value: clean, sourceIds: [sourceId] });
+    proposals.push({ section, fieldKey, value: clean, sourceIds: [sourceId], evidence: "quote-derived" });
   };
   for (const reference of references) {
     const title = reference.title ?? "";
     const raw = `${reference.summary ?? ""}. ${reference.excerpt}`
-      .replace(new RegExp(escapeRegExp(title), "gi"), " ")
+      .replace(title ? new RegExp(escapeRegExp(title), "gi") : /$^/, " ")
       .replace(/\s+/g, " ");
-    const sentences = [...new Set(raw.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter((s) => s.length >= 24 && s.length <= 320))];
+    const sentences = [...new Set(raw.split(/(?<=[.!?])\s+/).map((s) => s.trim())
+      .filter((s) => s.length >= 24 && s.length <= 320 && !isCodeLikeText(s) && !/^(?:products|categories|location|language|offer):/i.test(s)))];
     const pick = (pattern: RegExp): string | undefined => {
-      const hit = sentences.find((s) => pattern.test(s) && !usedSentences.has(s.toLowerCase()));
+      const hit = sentences.find((s) => pattern.test(s) && !usedSentences.has(s.toLowerCase())
+        && !/\b\d{1,2}%\s?off\b|sign up/i.test(s));
       if (hit) usedSentences.add(hit.toLowerCase());
       return hit;
     };
     const all = `${title} ${raw}`;
-    // Geography: explicit place mentions
-    const geo = pick(/\b(?:based in|located in|in|from|serving|deliver(?:y|ing)? (?:in|to))\s+(?:[A-Z][a-z]+(?:\s[A-Z][a-z]+){0,2})(?:,\s*[A-Z][a-z]+)?\b[^.]*\b(?:Malta|Gozo|Bengaluru|Mumbai|Delhi|London|Dubai)\b/)
-      ?? (/\bMalta\b/.test(all) ? "Malta" : undefined);
-    add("identity", "identity.geography", geo && geo.length <= 80 ? geo : geo ? (/\bMalta\b/.test(geo) ? "Malta" : geo.slice(0, 80)) : undefined, reference.sourceId);
-    // Offers & prices: currency amounts with context
-    const priceSentences = sentences.filter((s) => /(?:€|£|\$|₹|Rs\.?|EUR|GBP|USD)\s?\d|\d+\s?(?:€|euros?|% off|percent off)/i.test(s)).slice(0, 3);
-    if (priceSentences.length) add("identity", "identity.offers", priceSentences.join("; "), reference.sourceId);
-    // Terminology: capitalised product/dish-like phrases + craft terms
-    const terms = [...new Set([
-      ...(all.match(/\b(?:handmade|hand-blown|blown glass|glassware|glass vases?|glassware sets?|candleholders?|lanterns?|biryani|nihari|karahi|halwa puri|naan|thali|dal tadka)\b/gi) ?? []).map((s) => s.toLowerCase()),
-    ])].slice(0, 10);
-    if (terms.length >= 2) add("content-strategy", "content.terminology", terms.join(", "), reference.sourceId);
-    // Signature phrases: quoted strings
-    const quoted = [...new Set([...all.matchAll(/[“"]([^“”"]{4,60})[”"]/g)].map((m) => m[1]!.trim()))]
-      .filter((q) => !/^(?:home|menu|contact|about|shop|cart)$/i.test(q)).slice(0, 4);
+    const extraction = reference.extraction;
+    const evidence = parseEvidenceLines(raw);
+
+    // Concrete products: structured names, evidence lines, nav categories,
+    // then product phrases actually present in the source text.
+    const namedProducts = uniqueText([
+      ...(extraction?.products ?? []).map((product) => product.name),
+      ...evidence.products,
+    ]).filter((name) => !isCodeLikeText(name));
+    const categories = uniqueText([...(extraction?.categories ?? []), ...evidence.categories])
+      .filter((name) => !isCodeLikeText(name) && !/^(?:home|contact|about|shop|cart|menu|search|account)$/i.test(name));
+    const kindForProducts = websiteAudienceKind(title, raw);
+    const productTerms = presentPhrases(all, [
+      ...PRODUCT_PHRASES,
+      ...(kindForProducts === "editorial" ? ["news", "music", "food", "sport", "shows"] : []),
+      ...(kindForProducts === "mobility" || kindForProducts === "rental"
+        ? ["motorcycle rides", "ownership notes", "maintenance advice", "motorcycle maintenance"] : []),
+    ]);
+    const concreteProducts = uniqueText([...namedProducts, ...categories, ...productTerms.filter((term) => term !== "handmade")]).slice(0, 10);
+    if (concreteProducts.length) {
+      add("identity", "identity.products-services", concreteProducts.join(", "), reference.sourceId);
+    }
+    // Category / sector from concrete signals (fashion bags beat "craft").
+    const kind = websiteAudienceKind(title, raw);
+    const fashionTerms = presentPhrases(all, FASHION_PHRASES);
+    if (kind === "fashion" && fashionTerms.length) {
+      add("identity", "identity.category", `Fashion / retail — ${fashionTerms.slice(0, 4).join(", ")}`, reference.sourceId);
+      add("identity", "identity.sector", "Fashion / Retail", reference.sourceId);
+      add("identity", "identity.subsector", titleCase(fashionTerms[0]!), reference.sourceId);
+    } else if (kind === "craft") {
+      const craftTerms = presentPhrases(all, CRAFT_PHRASES);
+      if (craftTerms.length) {
+        add("identity", "identity.category", `Handmade craft — ${craftTerms.slice(0, 4).join(", ")}`, reference.sourceId);
+        add("identity", "identity.subsector", titleCase(craftTerms[0]!), reference.sourceId);
+      }
+    }
+    // Geography: structured/evidence location, then explicit place quotes.
+    add("identity", "identity.geography",
+      extraction?.location ?? evidence.location ?? extractLocation(all), reference.sourceId);
+    // Offers: structured/evidence offers first, then priced/discount quotes.
+    // Every offer carries currency (for prices), source channel, observed
+    // date and a clean URL — a price without channel+date is not quotable.
+    const offers = uniqueText([
+      ...(extraction?.offers ?? []).map((offer) => formatOffer(offer.name, offer.amount, offer.currency, offer.channel, offer.observedAt, offer.url ?? reference.url)),
+      ...evidence.offers.map((offer) => cleanUrlsInText(offer)),
+      ...textOffers(sentences, reference),
+    ]).slice(0, 4);
+    if (offers.length) add("identity", "identity.offers", offers.join("; "), reference.sourceId);
+    // Terminology: materials/techniques/product terms present in source.
+    const terms = uniqueText([
+      ...presentPhrases(all, ["handmade", "hand-stitched", "full-grain leather", "vegetable-tanned leather", "leather", "hand-blown", "glassblowing", "lampwork"]),
+      ...presentPhrases(all, TERMINOLOGY_PHRASES),
+      ...categories.map((category) => category.toLowerCase()),
+      ...productTerms,
+    ]).slice(0, 12);
+    if (terms.length >= 2 && terms.join(", ").toLowerCase() !== concreteProducts.join(", ").toLowerCase()) {
+      add("content-strategy", "content.terminology", terms.join(", "), reference.sourceId);
+    }
+    // Signature phrases: quoted natural language only. AST/JSON/code leaks
+    // ("type", "root", "children", className, selectors) are rejected.
+    const quoted = [...new Set([...all.matchAll(/[“"]([^“”"]{4,80})[”"]/g)].map((m) => m[1]!.trim()))]
+      .filter(isSignaturePhrase).slice(0, 4);
     if (quoted.length) add("voice", "voice.vocabulary", quoted.join("; "), reference.sourceId);
-    // Language
-    const lang = /\b(?:hinglish|hindi|urdu|maltese|arabic)\b/i.test(all)
-      ? `English with ${all.match(/\b(hinglish|hindi|urdu|maltese|arabic)\b/i)![1]} terms kept as customers use them`
-      : /\bMalta\b/.test(all) ? "English (Malta); keep product names exactly as written" : undefined;
-    add("identity", "identity.language", lang, reference.sourceId);
-    // Pains / motivations from review-like sentences
-    add("audience", "audience.pains", pick(/\b(?:too spicy|fragile|break|difficult|hard to choose|expensive|slow|queue|bland|worried|afraid|problem|complaint)\b/i), reference.sourceId);
-    add("audience", "audience.motivations", pick(/\b(?:customers? (?:love|say|choose|praise)|reviews? praise|known for|famous for|best[- ]selling|handmade|unique|original|leading producer|since \d{4})\b/i), reference.sourceId);
-    // Differentiation / market position
-    add("positioning", "positioning.differentiation", pick(/\b(?:only|first|original|leading|unique|each (?:one|piece)|no two|handmade|family[- ]run|since \d{4})\b/i), reference.sourceId);
-    add("positioning", "positioning.market-position", pick(/\b(?:premium|affordable|budget|luxury|mid[- ]range|value for money)\b/i), reference.sourceId);
-    // Visual direction
-    add("content-strategy", "content.visual-direction", pick(/\b(?:colours?|colors?|light|close[- ]up|process|workshop|furnace|plating|interior|booths?)\b/i)
-      ? "Close-ups showing colour, light and maker process; finished pieces in real settings"
-      : undefined, reference.sourceId);
-    // Audience hint
-    add("audience", "audience.primary", pick(/\b(?:for (?:gift|home|families|visitors|tourists|locals|businesses|weddings)|gift buyers|homeware shoppers)\b/i), reference.sourceId);
-    // Claims to avoid: superlatives present in source need owner proof
-    if (/\b(?:best|leading|original|number one|#1|guaranteed)\b/i.test(all)) {
-      add("boundaries", "boundaries.claims-to-avoid", "Superlatives (best/leading/original/guaranteed) only where owner confirms proof", reference.sourceId);
+    // Language: page-language metadata, explicit language terms, or the
+    // language the quoted text itself is written in.
+    add("identity", "identity.language",
+      languageValue(extraction?.language ?? evidence.language, all), reference.sourceId);
+    // Pains / motivations from review-like sentences (verbatim quotes).
+    add("audience", "audience.pains", pick(/\b(?:too spicy|fragile|break|difficult|hard to choose|expensive|slow|queue|bland|worried|afraid|problem|complaint|scratches?|stains?)\b/i), reference.sourceId);
+    add("audience", "audience.motivations", pick(/\b(?:customers? (?:love|say|choose|praise)|reviews? praise|known for|famous for|best[- ]selling|handmade|unique|original|leading producer|since \d{4}|made in (?:england|malta|italy))\b/i), reference.sourceId);
+    // Differentiation / market position (verbatim quotes).
+    add("positioning", "positioning.differentiation", pick(/\b(?:only|first|original|leading|unique|each (?:one|piece)|no two|handmade|hand-stitched|family[- ]run|since \d{4}|made in (?:england|malta|italy)|full-grain|vegetable-tanned)\b/i), reference.sourceId);
+    add("positioning", "positioning.market-position", pick(/\b(?:premium|affordable|budget|luxury|mid[- ]range|value for money|investment piece)\b/i), reference.sourceId);
+    // Visual direction: the source sentence itself, not an invented brief.
+    add("content-strategy", "content.visual-direction",
+      pick(/\b(?:colours?|colors?|light|close[- ]up|process|workshop|furnace|plating|interior|booths?|prints?|leather|glassblowing)\b/i),
+      reference.sourceId);
+    // Audience hint (verbatim quote).
+    add("audience", "audience.primary", pick(/\b(?:for (?:gift|home|families|visitors|tourists|locals|businesses|weddings|women|men)|gift buyers|homeware shoppers|collectors)\b/i), reference.sourceId);
+    // Claims to avoid: quote the superlative that needs owner proof.
+    const superlative = sentences.find((s) => /\b(?:best|leading|original|number one|#1|guaranteed)\b/i.test(s));
+    if (superlative) {
+      add("boundaries", "boundaries.claims-to-avoid", `Verify before repeating: ${superlative}`, reference.sourceId);
     }
   }
   return proposals;
+}
+
+const FASHION_PHRASES = [
+  "satchels", "satchel", "handbags", "handbag", "leather bags", "leather bag",
+  "tote bags", "crossbody bags", "crossbody", "clutch bags", "clutches",
+  "leather goods", "womenswear", "menswear", "dresses", "resort wear",
+  "ready-to-wear", "garments", "clothing collections", "fashion collections",
+];
+const CRAFT_PHRASES = [
+  "hand-blown glass", "blown glass", "handmade glassware", "glassware",
+  "glass vases", "glassblowing", "handmade", "lampwork", "pottery", "ceramics",
+];
+const PRODUCT_PHRASES = [
+  ...FASHION_PHRASES, ...CRAFT_PHRASES,
+  "glassware sets", "candleholders", "lanterns", "tumblers", "vases", "jewellery", "lighting",
+  "biryani", "nihari", "karahi", "halwa puri", "naan", "thali", "dal tadka", "curries", "grills",
+  "seasonal menu", "restaurant menu", "dining experiences",
+  "outdoor clothing", "jackets", "fleece", "packs", "gear",
+  "car rental", "vehicle rental", "online booking", "vehicle fleet",
+  "motorcycle maintenance", "motorcycle ownership", "riding advice",
+  "product planning", "issue tracking", "software delivery", "programming language",
+  "developer tooling", "documentation", "database system", "open source", "software teams",
+  "local news", "culture", "lifestyle", "entertainment", "community stories",
+  "leather wallets", "purses", "belts", "scarves", "shoes", "footwear",
+];
+const TERMINOLOGY_PHRASES = [
+  "full-grain leather", "vegetable-tanned leather", "bridle leather", "leather",
+  "hand-stitched", "handmade", "hand-blown", "blown glass", "glassblowing",
+  "lampwork", "fusion techniques", "bubble range", "riviera tumblers",
+  "maltese tile prints", "tile prints", "heritage prints", "prints",
+  "biryani", "nihari", "karahi", "halwa puri", "naan", "thali", "dal tadka", "tandoor",
+  ...FASHION_PHRASES, ...CRAFT_PHRASES,
+];
+
+function presentPhrases(text: string, phrases: readonly string[]): string[] {
+  const lower = text.toLowerCase();
+  const present = phrases
+    .map((phrase) => ({ phrase, index: lower.indexOf(phrase) }))
+    .filter((hit) => hit.index >= 0)
+    // Prefer the longer form ("satchels" over "satchel") when both occur.
+    .filter((hit) => !phrases.some((other) => other.length > hit.phrase.length
+      && other.includes(hit.phrase) && lower.includes(other)));
+  return present
+    // Drop a phrase contained in an earlier longer hit ("satchel" in "satchels").
+    .sort((a, b) => a.index - b.index || b.phrase.length - a.phrase.length)
+    .filter((hit, index, hits) => !hits.slice(0, index).some((earlier) =>
+      earlier.phrase.includes(hit.phrase) || hit.phrase.includes(earlier.phrase)))
+    .map((hit) => hit.phrase);
+}
+
+function uniqueText(values: readonly (string | undefined)[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of values) {
+    const text = value?.replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    const key = text.toLowerCase().replace(/s$/, "");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(text);
+  }
+  return out;
+}
+
+function titleCase(value: string): string {
+  return value.replace(/\b\p{L}/gu, (letter) => letter.toUpperCase());
+}
+
+/** AST/JSON/code fragments must never become Brand DNA field values. */
+export function isCodeLikeText(value: string): boolean {
+  const text = value.trim();
+  if (/[{}[\]<>]|=>|::|;\s*(?:type|root|children|props|className)\s*:/.test(text)) return true;
+  if (/["'](?:type|root|children|props|className|key|ref|href|src)["']\s*:/.test(text)) return true;
+  if (/\b(?:className|__next|__NEXT_DATA__|function|const|var|return|undefined|null|true|false)\b/.test(text)
+    && /\b(?:type|root|children|props|div|span|className)\b/.test(text)) return true;
+  if (/^(?:type|root|children|props|div|span|p|a|img|ul|li|section|main|header|footer)$/i.test(text)) return true;
+  if (/^[a-z]+(?:[A-Z][a-z]+)+$/.test(text) || /^[a-z_]+(?:_[a-z]+)+$/.test(text) || text.includes("__")) return true;
+  if (/^(?:https?:\/\/|www\.)/i.test(text) || /\.(?:com|net|org|io|co|mt|uk)\b/i.test(text) && !/\s/.test(text)) return true;
+  return false;
+}
+
+const AST_WORDS = new Set([
+  "type", "root", "children", "props", "key", "ref", "div", "span", "class",
+  "classname", "href", "src", "alt", "id", "name", "value", "data", "node",
+  "element", "component", "function", "return", "true", "false", "null",
+  "undefined", "home", "menu", "contact", "about", "shop", "cart", "search",
+]);
+
+export function isSignaturePhrase(value: string): boolean {
+  const text = value.replace(/\s+/g, " ").trim();
+  if (text.length < 4 || text.length > 80 || isCodeLikeText(text)) return false;
+  if (/https?:|www\.|@|\/|\.(?:com|net|org|io|co|mt|uk)\b/i.test(text)) return false;
+  const words = text.split(" ");
+  if (words.length > 10) return false;
+  if (words.every((word) => AST_WORDS.has(word.toLowerCase().replace(/[^a-z]/gi, "")))) return false;
+  if (words.some((word) => /^[a-z]+(?:[A-Z][a-z]+)+$/.test(word) || /^[a-z]+(?:_[a-z]+)+$/.test(word)
+    || /^[a-z]+(?:-[a-z]+){2,}$/.test(word))) return false;
+  const letters = (text.match(/\p{L}/gu) ?? []).length;
+  return letters >= 4 && letters / text.length >= 0.6;
+}
+
+interface EvidenceLines { products: string[]; categories: string[]; location?: string; language?: string; offers: string[] }
+
+/** Parse the reader's structured evidence lines back out of the excerpt. */
+function parseEvidenceLines(raw: string): EvidenceLines {
+  const grab = (label: string): string | undefined =>
+    raw.match(new RegExp(`${label}:\\s*([^]*?)(?=\\s+(?:Products|Categories|Location|Language|Offer):|$)`, "i"))?.[1]?.trim();
+  const list = (value: string | undefined, separator: RegExp): string[] =>
+    value ? value.split(separator).map((item) => item.trim().replace(/[.;]+$/, "")).filter(Boolean).slice(0, 20) : [];
+  const offers = [...raw.matchAll(/Offer:\s*([^]*?\))\./gi)]
+    .map((match) => match[1]!.trim()).filter(Boolean).slice(0, 6);
+  const location = grab("Location")?.split(/(?<=[.!?])\s/)[0]?.replace(/[.;]+$/, "").slice(0, 120);
+  const language = grab("Language")?.match(/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*/i)?.[0];
+  return {
+    products: list(grab("Products"), /;/),
+    categories: list(grab("Categories"), /,/),
+    ...(location ? { location } : {}),
+    ...(language ? { language } : {}),
+    offers,
+  };
+}
+
+const MALTA_LOCALITIES = [
+  "Mdina", "Valletta", "Birkirkara", "Sliema", "St Julian's", "Mellieha", "Marsaxlokk",
+  "Rabat", "Mosta", "Qormi", "Paola", "Fgura", "Zabbar", "Attard", "Balzan", "Lija",
+  "Naxxar", "Swieqi", "Pembroke", "Bugibba", "Qawra", "Gozo",
+];
+
+function extractLocation(text: string): string | undefined {
+  const locality = MALTA_LOCALITIES.find((place) =>
+    new RegExp(`\\b${escapeRegExp(place)}\\b[^.]{0,60}\\bMalta\\b|\\bMalta\\b[^.]{0,60}\\b${escapeRegExp(place)}\\b`, "i").test(text));
+  if (locality) return locality === "Gozo" ? "Gozo, Malta" : `${locality}, Malta`;
+  const explicit = text.match(/\b(?:based|located|situated|studio|workshop|atelier|flagship|shop|store|made|handmade|designed)\s+in\s+([A-Z][a-z]+(?:\s[A-Z][a-z]+){0,2}(?:,\s*[A-Z][a-z]+(?:\s[A-Z][a-z]+)?)?)/);
+  if (explicit?.[1] && !/^(?:our|the|a|an)\b/i.test(explicit[1])) return explicit[1].trim();
+  const cityCountry = text.match(/\b([A-Z][a-z]+(?:\s[A-Z][a-z]+)?,\s*(?:Malta|Gozo|England|Scotland|Wales|United Kingdom|UK|India|Italy|France|Spain|Germany|Ireland))\b/);
+  if (cityCountry?.[1]) return cityCountry[1];
+  if (/\bMalta\b/.test(text)) return "Malta";
+  if (/\bmade in England\b/i.test(text)) return "England";
+  return undefined;
+}
+
+const LANGUAGE_NAMES: Record<string, string> = {
+  en: "English", mt: "Maltese", hi: "Hindi", ur: "Urdu", ar: "Arabic",
+  it: "Italian", fr: "French", de: "German", es: "Spanish",
+};
+
+function languageValue(code: string | undefined, text: string): string | undefined {
+  const explicit = text.match(/\b(hinglish|hindi|urdu|maltese|arabic)\b/i)?.[1];
+  if (explicit && !/^maltese$/i.test(explicit)) {
+    return `English with ${titleCase(explicit.toLowerCase())} terms kept as customers use them`;
+  }
+  if (code) {
+    const [base = "", region] = code.toLowerCase().split("-");
+    const name = LANGUAGE_NAMES[base];
+    if (name) {
+      if (region === "gb" || region === "uk") return `${name} (UK)`;
+      if (region === "mt") return `${name} (Malta)`;
+      if (region === "us") return `${name} (US)`;
+      return name;
+    }
+  }
+  const english = /\b(?:the|and|for|with|our|your|from|made|shop)\b/gi;
+  if ((text.match(english) ?? []).length >= 4) {
+    return /\bMalta\b/.test(text) ? "English (Malta)" : "English";
+  }
+  return undefined;
+}
+
+function sourceChannel(url: string): string {
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+    if (host.includes("instagram.")) return "instagram";
+    if (host.includes("facebook.")) return "facebook";
+    if (host.includes("bolt.")) return "bolt";
+    if (host.includes("wolt.")) return "wolt";
+    return "website";
+  } catch {
+    return "website";
+  }
+}
+
+function formatOffer(
+  name: string | undefined,
+  amount: number,
+  currency: string,
+  channel: string,
+  observedAt: string,
+  url: string,
+): string {
+  const cleanUrl = canonicalizeHttpUrl(url) ?? url;
+  const date = observedAt.slice(0, 10);
+  return `${name ? `${name} — ` : ""}${currency.toUpperCase()} ${amount.toFixed(2)} (source channel: ${channel}; observed ${date}; ${cleanUrl})`;
+}
+
+const CURRENCY_BY_SYMBOL: Record<string, string> = { "€": "EUR", "£": "GBP", "$": "USD", "₹": "INR" };
+
+function textOffers(
+  sentences: readonly string[],
+  reference: PublicBrandReference & { sourceId: string },
+): string[] {
+  const channel = sourceChannel(reference.url);
+  const date = reference.retrievedAt.slice(0, 10);
+  const offers: string[] = [];
+  for (const sentence of sentences) {
+    const pricedMatches = [...sentence.matchAll(/(€|£|\$|₹|EUR|GBP|USD|INR)\s?(\d[\d,]*(?:\.\d{1,2})?)|(\d[\d,]*(?:\.\d{1,2})?)\s?(€|£|\$|₹|EUR|GBP|USD|INR)(?![A-Za-z])/gi)];
+    if (pricedMatches.length) {
+      for (const priced of pricedMatches) {
+        const currencyRaw = (priced[1] ?? priced[4] ?? "").toUpperCase();
+        const amount = Number((priced[2] ?? priced[3] ?? "").replace(/,/g, ""));
+        const currency = CURRENCY_BY_SYMBOL[currencyRaw] ?? currencyRaw;
+        if (!Number.isFinite(amount) || amount <= 0 || !/^[A-Z]{3}$/.test(currency)) continue;
+        const before = sentence.slice(0, priced.index ?? 0);
+        const name = presentPhrases(before, PRODUCT_PHRASES).at(-1)
+          ?? presentPhrases(sentence, PRODUCT_PHRASES)[0];
+        offers.push(formatOffer(name ? titleCase(name) : undefined, amount, currency, channel, date, reference.url));
+      }
+      continue;
+    }
+    const discount = sentence.match(/\b\d{1,2}%\s?off\b[^.!?]*/i);
+    if (discount) {
+      offers.push(`${cleanUrlsInText(sentence)} (source channel: ${channel}; observed ${date}; ${canonicalizeHttpUrl(reference.url) ?? reference.url})`);
+    }
+    if (offers.length >= 4) break;
+  }
+  return offers;
+}
+
+/** Strip tracking parameters from any URL quoted inside a field value. */
+export function cleanUrlsInText(value: string): string {
+  return value.replace(/https?:\/\/[^\s)"']+/gi, (url) => {
+    const trailing = url.match(/[.,;:]+$/)?.[0] ?? "";
+    const core = trailing ? url.slice(0, -trailing.length) : url;
+    return `${canonicalizeHttpUrl(core) ?? core}${trailing}`;
+  });
 }
 
 function mergeDeepProposals(base: BrandBrainProposal[], references: Array<PublicBrandReference & { sourceId: string }>): BrandBrainProposal[] {
@@ -566,9 +858,10 @@ function mergeDeepProposals(base: BrandBrainProposal[], references: Array<Public
   for (const p of base) values.set(p.value.trim().toLowerCase(), p.fieldKey);
   for (const deep of deepExtractionProposals(references)) {
     const existing = byField.get(deep.fieldKey);
-    // Fill missing deep fields; replace repetitive/generic existing values.
+    // Quote-derived deep values replace missing, placeholder, template or
+    // repetitive existing values; richer model proposals are kept.
     const repetitive = existing && base.filter((p) => p.value.trim().toLowerCase() === existing.value.trim().toLowerCase()).length > 1;
-    if (!existing || repetitive) {
+    if (!existing || repetitive || existing.evidence === "template" || isPlaceholderBrandValue(existing.value)) {
       if (existing) values.delete(existing.value.trim().toLowerCase());
       if (!values.has(deep.value.trim().toLowerCase())) {
         byField.set(deep.fieldKey, deep);
@@ -604,41 +897,41 @@ function fallbackProposals(references: Array<PublicBrandReference & { sourceId: 
   if (isSocial) return [
     { section: "identity", fieldKey: "identity.description", value: excerpt ? `${title}. ${excerpt}` : title, sourceIds },
     { section: "identity", fieldKey: "identity.category", value: "Public social profile — category not yet confirmed", sourceIds },
-    { section: "audience", fieldKey: "audience.primary", value: "The Brand's audience, to be confirmed from connected or readable source evidence", sourceIds },
-    { section: "voice", fieldKey: "voice.tone", value: "To be confirmed from the Brand's published content", sourceIds },
-    { section: "content-strategy", fieldKey: "content.pillars", value: "Topics and themes from the Brand's published content, to be confirmed", sourceIds },
-    { section: "content-strategy", fieldKey: "content.preferred-topics", value: "Brand-relevant topics grounded in connected or readable source evidence", sourceIds },
-    { section: "content-strategy", fieldKey: "content.channels", value: "The connected social profile and other channels confirmed by the Brand owner", sourceIds },
+    { section: "audience", fieldKey: "audience.primary", value: "The Brand's audience, to be confirmed from connected or readable source evidence", sourceIds, evidence: "template" as const },
+    { section: "voice", fieldKey: "voice.tone", value: "To be confirmed from the Brand's published content", sourceIds, evidence: "template" as const },
+    { section: "content-strategy", fieldKey: "content.pillars", value: "Topics and themes from the Brand's published content, to be confirmed", sourceIds, evidence: "template" as const },
+    { section: "content-strategy", fieldKey: "content.preferred-topics", value: "Brand-relevant topics grounded in connected or readable source evidence", sourceIds, evidence: "template" as const },
+    { section: "content-strategy", fieldKey: "content.channels", value: "The connected social profile and other channels confirmed by the Brand owner", sourceIds, evidence: "template" as const },
   ];
   if (isSubstack) return [
     { section: "identity", fieldKey: "identity.description", value: excerpt ? `${title}. ${excerpt}` : title, sourceIds },
     { section: "identity", fieldKey: "identity.category", value: "Independent publishing and newsletter media", sourceIds },
-    { section: "audience", fieldKey: "audience.primary", value: "Readers interested in the publication's subject and perspective", sourceIds },
-    { section: "voice", fieldKey: "voice.tone", value: "Clear, thoughtful and editorial", sourceIds },
-    { section: "content-strategy", fieldKey: "content.pillars", value: "Editorial stories, analysis, practical guidance and community perspectives", sourceIds },
-    { section: "content-strategy", fieldKey: "content.preferred-topics", value: "Publication themes, timely analysis, useful explainers and reader questions", sourceIds },
-    { section: "content-strategy", fieldKey: "content.channels", value: "Substack, email newsletters, web articles and social communities", sourceIds },
+    { section: "audience", fieldKey: "audience.primary", value: "Readers interested in the publication's subject and perspective", sourceIds, evidence: "template" as const },
+    { section: "voice", fieldKey: "voice.tone", value: "Clear, thoughtful and editorial", sourceIds, evidence: "template" as const },
+    { section: "content-strategy", fieldKey: "content.pillars", value: "Editorial stories, analysis, practical guidance and community perspectives", sourceIds, evidence: "template" as const },
+    { section: "content-strategy", fieldKey: "content.preferred-topics", value: "Publication themes, timely analysis, useful explainers and reader questions", sourceIds, evidence: "template" as const },
+    { section: "content-strategy", fieldKey: "content.channels", value: "Substack, email newsletters, web articles and social communities", sourceIds, evidence: "template" as const },
   ];
   if (!isSocial && !isSubstack && !github) return [
     { section: "identity", fieldKey: "identity.description", value: conciseWebsiteDescription(title, excerpt), sourceIds },
     { section: "identity", fieldKey: "identity.category", value: deriveWebsiteCategory(title, excerpt), sourceIds },
-    { section: "identity", fieldKey: "identity.products-services", value: deriveWebsiteOfferings(title, excerpt), sourceIds },
-    { section: "positioning", fieldKey: "positioning.value-proposition", value: deriveWebsitePositioning(title, excerpt), sourceIds },
-    { section: "audience", fieldKey: "audience.primary", value: deriveWebsiteAudience(title, excerpt), sourceIds },
-    { section: "voice", fieldKey: "voice.tone", value: "Clear, useful and audience-focused", sourceIds },
-    { section: "content-strategy", fieldKey: "content.pillars", value: deriveWebsitePillars(title, excerpt), sourceIds },
-    { section: "content-strategy", fieldKey: "content.preferred-topics", value: deriveWebsitePreferredTopics(title, excerpt), sourceIds },
-    { section: "content-strategy", fieldKey: "content.channels", value: "Website, email, social communities and relevant professional channels", sourceIds },
-    { section: "boundaries", fieldKey: "boundaries.excluded-topics", value: "No excluded topics identified in the public reference; confirm before Hunter activation", sourceIds },
+    { section: "identity", fieldKey: "identity.products-services", value: deriveWebsiteOfferings(title, excerpt), sourceIds, evidence: "template" as const },
+    { section: "positioning", fieldKey: "positioning.value-proposition", value: deriveWebsitePositioning(title, excerpt), sourceIds, evidence: "template" as const },
+    { section: "audience", fieldKey: "audience.primary", value: deriveWebsiteAudience(title, excerpt), sourceIds, evidence: "template" as const },
+    { section: "voice", fieldKey: "voice.tone", value: "Clear, useful and audience-focused", sourceIds, evidence: "template" as const },
+    { section: "content-strategy", fieldKey: "content.pillars", value: deriveWebsitePillars(title, excerpt), sourceIds, evidence: "template" as const },
+    { section: "content-strategy", fieldKey: "content.preferred-topics", value: deriveWebsitePreferredTopics(title, excerpt), sourceIds, evidence: "template" as const },
+    { section: "content-strategy", fieldKey: "content.channels", value: "Website, email, social communities and relevant professional channels", sourceIds, evidence: "template" as const },
+    { section: "boundaries", fieldKey: "boundaries.excluded-topics", value: "No excluded topics identified in the public reference; confirm before Hunter activation", sourceIds, evidence: "template" as const },
   ];
   return [
     { section: "identity", fieldKey: "identity.description", value: excerpt ? `${title}. ${excerpt}` : title, sourceIds },
     { section: "identity", fieldKey: "identity.category", value: "Open-source software and developer tools", sourceIds },
-    { section: "audience", fieldKey: "audience.primary", value: "Software developers and technical practitioners interested in this repository's subject", sourceIds },
-    { section: "voice", fieldKey: "voice.tone", value: "Clear, practical and technically precise", sourceIds },
-    { section: "content-strategy", fieldKey: "content.pillars", value: "Open-source software, developer tutorials, implementation examples and project updates", sourceIds },
-    { section: "content-strategy", fieldKey: "content.preferred-topics", value: "Repository capabilities, APIs, usage examples, releases and developer workflows", sourceIds },
-    { section: "content-strategy", fieldKey: "content.channels", value: "Developer communities, technical blogs, LinkedIn and YouTube", sourceIds },
+    { section: "audience", fieldKey: "audience.primary", value: "Software developers and technical practitioners interested in this repository's subject", sourceIds, evidence: "template" as const },
+    { section: "voice", fieldKey: "voice.tone", value: "Clear, practical and technically precise", sourceIds, evidence: "template" as const },
+    { section: "content-strategy", fieldKey: "content.pillars", value: "Open-source software, developer tutorials, implementation examples and project updates", sourceIds, evidence: "template" as const },
+    { section: "content-strategy", fieldKey: "content.preferred-topics", value: "Repository capabilities, APIs, usage examples, releases and developer workflows", sourceIds, evidence: "template" as const },
+    { section: "content-strategy", fieldKey: "content.channels", value: "Developer communities, technical blogs, LinkedIn and YouTube", sourceIds, evidence: "template" as const },
   ];
 }
 
@@ -676,8 +969,8 @@ function deriveWebsiteOfferings(title: string, excerpt: string): string {
     ? "Product planning, work tracking and software delivery tools"
     : "Programming language, developer tooling, documentation and software ecosystem resources";
   if (kind === "hospitality") return "Food, dining, menu and restaurant services for customers and guests";
-  if (kind === "craft") return "Handmade craft products, including glassware, vases and gift pieces sold online and in outlets";
-  if (kind === "fashion") return "Designer fashion collections, garments and accessories sold online and in stores";
+  if (kind === "craft") { const terms = presentPhrases(`${title} ${excerpt}`, [...CRAFT_PHRASES, "vases", "candleholders", "tumblers", "jewellery"]); return terms.length ? titleCase(terms.slice(0, 5).join(", ")) : "Handmade craft products, including glassware, vases and gift pieces sold online and in outlets"; }
+  if (kind === "fashion") { const terms = presentPhrases(`${title} ${excerpt}`, FASHION_PHRASES); return terms.length ? titleCase(terms.slice(0, 5).join(", ")) : "Designer fashion collections, garments and accessories sold online and in stores"; }
   return "Products or services described on the Brand website — confirm the exact range";
 }
 
@@ -690,7 +983,7 @@ function deriveWebsiteCategory(title: string, excerpt: string): string {
   if (kind === "software") return "Software, developer tools and technology";
   if (kind === "hospitality") return "Restaurant, food and hospitality";
   if (kind === "craft") return "Handmade craft producer and retailer";
-  if (kind === "fashion") return "Designer fashion label and retailer";
+  if (kind === "fashion") { const terms = presentPhrases(`${title} ${excerpt}`, FASHION_PHRASES); return terms.length ? `Fashion / retail — ${terms.slice(0, 4).join(", ")}` : "Designer fashion label and retailer"; }
   return "Business or organization website";
 }
 
@@ -703,7 +996,7 @@ function deriveWebsitePositioning(title: string, excerpt: string): string {
   if (kind === "software") return `${title} provides software capabilities, documentation and ecosystem resources for developers and technical teams.`;
   if (kind === "hospitality") return `${cleanBrandTitle(title)} provides food, menu and dining experiences for customers and guests.`;
   if (kind === "craft") return `${cleanBrandTitle(title)} makes handmade pieces people keep and gift — each one slightly different.`;
-  if (kind === "fashion") return `${cleanBrandTitle(title)} creates designer collections with a distinct print and heritage identity.`;
+  if (kind === "fashion") { const terms = presentPhrases(`${title} ${excerpt}`, FASHION_PHRASES); return terms.length ? `${cleanBrandTitle(title)} makes ${terms.slice(0, 4).join(", ")}.` : `${cleanBrandTitle(title)} creates designer collections with a distinct print and heritage identity.`; }
   const claim = excerpt.match(/[^.!?]*(?:lowest|best|trusted|quality|value|specialist|expert)[^.!?]*/i)?.[0]?.trim();
   return claim ? `${cleanBrandTitle(title)}: ${claim}` : `${cleanBrandTitle(title)} provides the products and services on its website.`;
 }
@@ -721,7 +1014,7 @@ function deriveWebsiteAudience(title: string, excerpt: string): string {
   }
   if (kind === "hospitality") return "Diners, guests and customers looking for food, menus or restaurant experiences";
   if (kind === "craft") return "Gift buyers and homeware shoppers looking for handmade pieces with a story";
-  if (kind === "fashion") return "Shoppers looking for designer fashion, distinctive prints and heritage-inspired collections";
+  if (kind === "fashion") { const terms = presentPhrases(`${title} ${excerpt}`, FASHION_PHRASES); return terms.length ? `Shoppers looking for ${terms.slice(0, 4).join(", ")}` : "Shoppers looking for designer fashion, distinctive prints and heritage-inspired collections"; }
   return "Primary audience to be confirmed from public source evidence";
 }
 
@@ -736,7 +1029,7 @@ function deriveWebsitePillars(title: string, excerpt: string): string {
   if (kind === "mobility") return "Vehicles, ownership guidance, driving or riding insights and mobility updates";
   if (kind === "hospitality") return "Menus, food, dining experiences, customer guidance and venue updates";
   if (kind === "craft") return "Maker process, choosing handmade pieces, care guidance and gifting";
-  if (kind === "fashion") return "Collections, prints, heritage inspiration, styling and occasion dressing";
+  if (kind === "fashion") return /prints?|heritage/i.test(`${title} ${excerpt}`) ? "Collections, prints, heritage inspiration, styling and occasion dressing" : "Collections, styling, materials and care guidance";
   return "Brand story, products or services, practical guidance and customer value";
 }
 
@@ -751,7 +1044,7 @@ function deriveWebsitePreferredTopics(title: string, excerpt: string): string {
   if (kind === "mobility") return "Vehicle features, ownership, maintenance, driving or riding guidance and mobility news";
   if (kind === "hospitality") return "Menus, seasonal food, dining guidance, customer questions and restaurant updates";
   if (kind === "craft") return "Handmade process, choosing and caring for pieces, gifting occasions and new collections";
-  if (kind === "fashion") return "New collections, print stories, styling guidance and heritage inspiration";
+  if (kind === "fashion") return /prints?|heritage/i.test(`${title} ${excerpt}`) ? "New collections, print stories, styling guidance and heritage inspiration" : "New collections, styling guidance, materials and care";
   return "Product guidance, customer questions and collection updates";
 }
 
@@ -770,7 +1063,7 @@ type WebsiteAudienceKind = "outdoor" | "editorial" | "rental" | "mobility" | "so
 
 function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKind {
   const text = `${title} ${excerpt}`;
-  if (/\b(?:womenswear|menswear|fashion designer|designer fashion|clothing collections?|garments?|resort wear|prints? and heritage)\b/i.test(text)) return "fashion";
+  if (/\b(?:womenswear|menswear|fashion designer|designer fashion|clothing collections?|garments?|resort wear|prints? and heritage|satchels?|handbags?|leather (?:bags?|goods)|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|dresses)\b/i.test(text)) return "fashion";
   if (/\b(?:handmade|hand-blown|blown glass|glassware|glassblowing|artisan|craft(?:ed|s)?|pottery|ceramics?)\b/i.test(text)) return "craft";
   if (isOutdoorApparelText(text)) return "outdoor";
   // A term such as "driver" or a customer's industry is not what the
