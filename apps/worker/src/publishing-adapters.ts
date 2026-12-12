@@ -25,6 +25,7 @@ const defaultProcessing: InstagramProcessingPolicy = {
 
 const INSTAGRAM_RATE_LIMIT_RETRY_SECONDS = 60;
 const INSTAGRAM_TRANSIENT_RETRY_SECONDS = 30;
+const INSTAGRAM_PERMALINK_LOOKUP_TIMEOUT_MS = 1500;
 const INSTAGRAM_RATE_LIMIT_CODES = new Set([4, 17, 613]);
 
 export class LinkedInOrganizationAdapter implements PublishingAdapter {
@@ -276,8 +277,31 @@ export class InstagramProfessionalAdapter implements PublishingAdapter {
     if (!publish.ok) return instagramFailure(publish, container, "publish", carousel);
     const id = (await publish.json() as { id?: string }).id;
     if(!id)return { status: "unknown", providerCorrelationId: container, ...(carousel ? { failureCode: "instagram-carousel-publish-unconfirmed" } : {}) };
-    try{const response=await this.fetchImpl(`${base}/${encodeURIComponent(id)}?fields=permalink`,{headers:{authorization:`Bearer ${token}`},...(signal?{signal}:{})});if(response.ok){const data=await response.json() as{permalink?:unknown};if(typeof data.permalink==="string"&&data.permalink.startsWith("https://"))return{status:"published",externalPostId:id,providerCorrelationId:container,publishedUrl:data.permalink}}}catch{}
-    return { status: "published", externalPostId: id, providerCorrelationId: container };
+    const publishedUrl = await this.lookupPermalink(base, token, id, signal);
+    return { status: "published", externalPostId: id, providerCorrelationId: container, ...(publishedUrl ? { publishedUrl } : {}) };
+  }
+
+  private async lookupPermalink(base: string, token: string, id: string, signal?: AbortSignal): Promise<string | undefined> {
+    const url = `${base}/${encodeURIComponent(id)}?fields=permalink`;
+    // A provider media ID already confirms publication. Only this read may be retried.
+    for (let attempt = 0; attempt < 2 && !signal?.aborted; attempt += 1) {
+      const deadline = AbortSignal.timeout(INSTAGRAM_PERMALINK_LOOKUP_TIMEOUT_MS);
+      try {
+        const response = await this.fetchImpl(url, {
+          method: "GET", headers: { authorization: `Bearer ${token}` },
+          signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+        });
+        if (response.ok) {
+          const data = await response.json() as { permalink?: unknown };
+          return typeof data.permalink === "string" && data.permalink.startsWith("https://") ? data.permalink : undefined;
+        }
+        await response.body?.cancel().catch(() => undefined);
+        if (response.headers.has("retry-after") || (response.status !== 408 && response.status < 500)) return undefined;
+      } catch {
+        // A transport failure can use the one remaining read within the caller's deadline.
+      }
+    }
+    return undefined;
   }
 }
 
