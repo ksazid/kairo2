@@ -4,6 +4,7 @@ import https from "node:https";
 import { isIP } from "node:net";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import type { PublicBrandReference, PublicBrandReferenceReader } from "@kairo/domain/brand-brain-bootstrap";
+import { extractHtmlPage } from "./oss-extraction";
 
 export type PublicBrandReferenceFailureKind =
   | "unsafe-target"
@@ -330,6 +331,27 @@ function readOpenGraphMetadata(html: string): NonNullable<PublicBrandReference["
 }
 
 function extractHtmlContext(html: string, pageUrl: URL): { title?: string; summary?: string; excerpt: string; links?: string[] } {
+  // Tier-1 OSS: Cheerio + meta/JSON-LD/microdata. Blocked/parked pages are
+  // unknown evidence, never generic high-confidence brand facts.
+  try {
+    const page = extractHtmlPage(html, pageUrl.toString());
+    if (page.health.state === "blocked" || page.health.state === "parked") {
+      throw new PublicBrandReferenceError("unavailable", `Public Brand reference is ${page.health.state}: ${page.health.reasons.join("; ") || "owner-supplied facts required"}`);
+    }
+    const structured = page.structured.entities.map((e) => [e.type, e.name, e.description].filter(Boolean).join(": ")).join(". ");
+    const excerpt = joinUnique([
+      page.title, page.description,
+      page.categories.length ? `Categories: ${page.categories.join(", ")}` : undefined,
+      structured || undefined,
+      page.prices.length ? `Prices seen on this page (channel: website, confirm date): ${page.prices.map((x) => x.raw).join(", ")}` : undefined,
+      page.socialLinks.length ? `Social: ${page.socialLinks.map((x) => x.url).join(", ")}` : undefined,
+      cleanOssText(html, page.text),
+    ]).slice(0, MAX_EXCERPT).replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+    if (excerpt) return { ...(page.title ? { title: page.title } : {}), ...(page.description ? { summary: page.description } : {}), excerpt, links: page.links.map((l) => l.url).slice(0, 100) };
+  } catch (error) {
+    if (error instanceof PublicBrandReferenceError) throw error;
+    // fall through to regex extractor
+  }
   const title = firstNonEmpty([
     metaValue(html, "property", "og:title"),
     metaValue(html, "name", "twitter:title"),
@@ -361,6 +383,11 @@ function extractHtmlContext(html: string, pageUrl: URL): { title?: string; summa
   return { ...(title ? { title } : {}), ...(summary ? { summary } : {}), excerpt, ...(links.length ? { links } : {}) };
 }
 
+function cleanOssText(html: string, fallback: string): string {
+  const main = firstMatch(html, /<main\b[^>]*>([\s\S]*?)<\/main>/i);
+  const raw = main ? decodeEntities(main.replace(/<(script|style|noscript|svg|template)\b[^>]*>[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ")) : fallback;
+  return normalizeWhitespace(cleanVisibleHtmlText(removeKnownFallbackBoilerplate(raw).replace(/([a-z])([A-Z])/g, "$1 $2")));
+}
 function cleanVisibleHtmlText(value: string): string {
   return value
     // Some storefronts interpolate carousel class selectors into visible text when

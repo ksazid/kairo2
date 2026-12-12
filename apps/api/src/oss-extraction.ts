@@ -1,0 +1,1112 @@
+import { load } from "cheerio";
+
+/**
+ * Tier-1 OSS extraction primitives for brand onboarding.
+ *
+ * Everything here is pure and network-free: callers fetch (honouring robots,
+ * rate limits and timeouts) and pass HTML/XML/text in. Cheerio does the static
+ * parse; Mozilla Readability + jsdom are dynamically imported and gated to
+ * about/story pages only, so a missing optional dependency degrades to `null`
+ * instead of breaking onboarding. Blocked (Cloudflare-style challenge),
+ * parked-domain and thin/CSR-placeholder pages are classified explicitly so
+ * callers can route to owner-supplied facts instead of trusting empty fields.
+ */
+
+export type OssPageHealthState = "ok" | "blocked" | "parked" | "thin";
+
+export interface OssPageHealth {
+  state: OssPageHealthState;
+  isBlocked: boolean;
+  isParked: boolean;
+  isThin: boolean;
+  /** Machine-readable signals, e.g. "http-403", "cloudflare-challenge". */
+  reasons: string[];
+  textLength: number;
+  wordCount: number;
+}
+
+export interface OssLink {
+  url: string;
+  text: string;
+  rel?: string;
+  inNav: boolean;
+}
+
+export interface OssSocialLink {
+  platform:
+    | "instagram"
+    | "facebook"
+    | "x"
+    | "tiktok"
+    | "youtube"
+    | "linkedin"
+    | "pinterest"
+    | "whatsapp";
+  url: string;
+  handle?: string;
+}
+
+export interface OssPrice {
+  amount: number;
+  /** ISO-ish code where known (EUR/USD/GBP), otherwise the symbol seen. */
+  currency: string;
+  raw: string;
+  /** Surrounding text (or item name for structured prices), for provenance. */
+  context: string;
+  source: "text" | "json-ld" | "microdata";
+}
+
+export interface OssStructuredEntity {
+  type: string;
+  name?: string;
+  description?: string;
+  url?: string;
+  image?: string;
+  sku?: string;
+  brand?: string;
+  category?: string;
+  /** Menu section name, for MenuItem entities. */
+  section?: string;
+  price?: number;
+  currency?: string;
+  availability?: string;
+  sameAs: string[];
+  address?: string;
+  telephone?: string;
+  openingHours: string[];
+  priceRange?: string;
+  servesCuisine: string[];
+  ratingValue?: number;
+  reviewCount?: number;
+}
+
+export interface OssMicrodataItem {
+  type?: string;
+  properties: Record<string, Array<string | OssMicrodataItem>>;
+}
+
+export interface OssPageExtraction {
+  url: string;
+  canonicalUrl?: string;
+  title?: string;
+  description?: string;
+  siteName?: string;
+  language?: string;
+  heroImage?: string;
+  /** All meta name/property/http-equiv values, keyed lower-case, first wins. */
+  meta: Record<string, string>;
+  openGraph: Record<string, string>;
+  twitter: Record<string, string>;
+  alternates: Array<{ hreflang: string; url: string }>;
+  headings: Array<{ level: number; text: string }>;
+  /** Body text with nav/header/footer/script boilerplate stripped. */
+  text: string;
+  wordCount: number;
+  /** Same-site links only (www-insensitive, subdomains included), deduped. */
+  links: OssLink[];
+  navLinks: OssLink[];
+  /** Nav labels with generic utility entries (Home, Contact, Cart…) removed. */
+  categories: string[];
+  socialLinks: OssSocialLink[];
+  images: Array<{ url: string; alt?: string }>;
+  prices: OssPrice[];
+  /** Parsed JSON-LD blocks, as authored. */
+  jsonLd: unknown[];
+  structured: {
+    entities: OssStructuredEntity[];
+    organizations: OssStructuredEntity[];
+    products: OssStructuredEntity[];
+    menuItems: OssStructuredEntity[];
+    localBusinesses: OssStructuredEntity[];
+    faqs: Array<{ question: string; answer: string }>;
+  };
+  microdata: OssMicrodataItem[];
+  health: OssPageHealth;
+}
+
+export interface ExtractHtmlPageOptions {
+  statusCode?: number;
+  maxTextLength?: number;
+  maxLinks?: number;
+  maxImages?: number;
+}
+
+const DEFAULT_MAX_TEXT = 20_000;
+const DEFAULT_MAX_LINKS = 200;
+const DEFAULT_MAX_IMAGES = 50;
+
+function cleanText(value: string | undefined | null): string {
+  return (value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function truncate(value: string, max: number): string {
+  return value.length <= max ? value : value.slice(0, max).trimEnd();
+}
+
+function resolveUrl(href: string | undefined, base: string): string | undefined {
+  const raw = href?.trim();
+  if (!raw || /^(?:javascript:|mailto:|tel:|data:|#)/i.test(raw)) return undefined;
+  try {
+    const url = new URL(raw, base);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function bareHost(hostname: string): string {
+  return hostname.toLowerCase().replace(/^www\./, "");
+}
+
+function isSameSite(url: string, pageUrl: string): boolean {
+  try {
+    const host = bareHost(new URL(url).hostname);
+    const pageHost = bareHost(new URL(pageUrl).hostname);
+    return host === pageHost || host.endsWith(`.${pageHost}`) || pageHost.endsWith(`.${host}`);
+  } catch {
+    return false;
+  }
+}
+
+function stripTrackingParams(url: string): string {
+  try {
+    const parsed = new URL(url);
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (/^(?:utm_|fbclid$|gclid$|mc_)/i.test(key)) parsed.searchParams.delete(key);
+    }
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
+/* ------------------------------------------------------------------ prices */
+
+const SYMBOL_CURRENCY: Record<string, string> = { "€": "EUR", $: "USD", "£": "GBP" };
+
+function parseAmount(raw: string): number | undefined {
+  let value = raw.replace(/[\s\u00a0]/g, "");
+  if (/^\d{1,3}(?:\.\d{3})+,\d{2}$/.test(value)) value = value.replace(/\./g, "").replace(",", ".");
+  else if (/^\d+,\d{2}$/.test(value)) value = value.replace(",", ".");
+  else if (/^\d{1,3}(?:,\d{3})+(?:\.\d{2})?$/.test(value)) value = value.replace(/,/g, "");
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount > 0 ? amount : undefined;
+}
+
+const AMOUNT = String.raw`\d{1,3}(?:[.,\s]\d{3})*(?:[.,]\d{2})?|\d+(?:[.,]\d{2})?`;
+const PRICE_PATTERNS: Array<{ regex: RegExp; currencyFirst: boolean }> = [
+  { regex: new RegExp(`([€$£])\\s?(${AMOUNT})`, "g"), currencyFirst: true },
+  // No \b after the currency: €/$/£ are non-word chars, so \b never matches.
+  { regex: new RegExp(`(${AMOUNT})\\s?(€|\\$|£|EUR|USD|GBP)(?![A-Za-z])`, "gi"), currencyFirst: false },
+  { regex: new RegExp(`\\b(EUR|USD|GBP)\\s?(${AMOUNT})`, "gi"), currencyFirst: true },
+];
+
+/** Extract prices from plain text. A currency symbol/code must be adjacent. */
+export function extractPricesFromText(text: string, source: OssPrice["source"] = "text"): OssPrice[] {
+  const prices: OssPrice[] = [];
+  const seen = new Set<string>();
+  for (const { regex, currencyFirst } of PRICE_PATTERNS) {
+    for (const match of text.matchAll(regex)) {
+      const currencyRaw = (currencyFirst ? match[1] : match[2]) ?? "";
+      const amountRaw = (currencyFirst ? match[2] : match[1]) ?? "";
+      const amount = parseAmount(amountRaw);
+      if (amount === undefined) continue;
+      const currency = SYMBOL_CURRENCY[currencyRaw] ?? currencyRaw.toUpperCase();
+      const start = match.index ?? 0;
+      const context = cleanText(text.slice(Math.max(0, start - 60), start + match[0].length + 30));
+      const key = `${amount}|${currency}|${context.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      prices.push({ amount, currency, raw: cleanText(match[0]), context, source });
+    }
+  }
+  return prices;
+}
+
+/* ------------------------------------------------------------------ social */
+
+const SOCIAL_HOSTS: Array<{ platform: OssSocialLink["platform"]; hosts: string[] }> = [
+  { platform: "instagram", hosts: ["instagram.com"] },
+  { platform: "facebook", hosts: ["facebook.com", "fb.com"] },
+  { platform: "x", hosts: ["x.com", "twitter.com"] },
+  { platform: "tiktok", hosts: ["tiktok.com"] },
+  { platform: "youtube", hosts: ["youtube.com", "youtu.be"] },
+  { platform: "linkedin", hosts: ["linkedin.com"] },
+  { platform: "pinterest", hosts: ["pinterest.com"] },
+  { platform: "whatsapp", hosts: ["wa.me", "api.whatsapp.com", "chat.whatsapp.com"] },
+];
+
+const SOCIAL_NON_PROFILE_SEGMENTS = new Set([
+  "p", "reel", "reels", "explore", "stories", "sharer", "share", "intent",
+  "watch", "shorts", "pin", "login", "signup", "home", "search", "hashtag",
+]);
+
+/** Classify a URL as a social profile link, or return undefined (incl. share intents). */
+export function detectSocialLink(rawUrl: string): OssSocialLink | undefined {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return undefined;
+  }
+  const host = bareHost(url.hostname);
+  const match = SOCIAL_HOSTS.find(({ hosts }) =>
+    hosts.some((candidate) => host === candidate || host.endsWith(`.${candidate}`)),
+  );
+  if (!match) return undefined;
+  const segments = url.pathname.split("/").filter(Boolean);
+  const first = segments[0]?.toLowerCase();
+  if (first && SOCIAL_NON_PROFILE_SEGMENTS.has(first)) return undefined;
+  let handle: string | undefined;
+  if (match.platform === "whatsapp") {
+    handle = segments[0];
+  } else if (match.platform === "linkedin") {
+    handle = segments[1];
+  } else if (first) {
+    handle = segments[0]?.replace(/^@/, "");
+  }
+  url.hash = "";
+  return { platform: match.platform, url: url.toString(), ...(handle ? { handle } : {}) };
+}
+
+/* ------------------------------------------------------------------ health */
+
+const BLOCKED_MARKERS: Array<{ pattern: RegExp; reason: string }> = [
+  { pattern: /just a moment/i, reason: "cloudflare-challenge" },
+  { pattern: /checking your browser|verify you are (?:a )?human|are you a robot/i, reason: "bot-challenge" },
+  { pattern: /attention required|access denied|request blocked/i, reason: "access-denied" },
+  { pattern: /cf-challenge|challenge-platform|turnstile/i, reason: "cloudflare-challenge" },
+  { pattern: /please enable javascript and cookies/i, reason: "bot-challenge" },
+];
+
+const PARKED_MARKERS: Array<{ pattern: RegExp; reason: string }> = [
+  { pattern: /domain (?:is )?parked|parked domain|parking page/i, reason: "parked-domain" },
+  { pattern: /want a domain name like this/i, reason: "parked-domain" },
+  { pattern: /(?:this )?domain (?:name )?(?:is )?for sale|buy this domain/i, reason: "domain-for-sale" },
+  { pattern: /namecheap|sedo|godaddy|dan\.com|afternic/i, reason: "domain-marketplace" },
+  { pattern: /future home of (?:something|this domain)/i, reason: "parked-domain" },
+];
+
+export interface PageHealthInput {
+  title?: string;
+  text?: string;
+  /** Raw HTML, used only for challenge/marketplace marker detection. */
+  html?: string;
+  statusCode?: number;
+}
+
+/**
+ * Classify a fetched page. Blocked beats parked beats thin. A 403/401/429 is
+ * blocked even with a pretty body; marketplace names alone only count as
+ * parked when the page is also thin, so a real site mentioning its registrar
+ * in a footer is not misclassified.
+ */
+export function detectPageHealth(input: PageHealthInput): OssPageHealth {
+  const text = cleanText(input.text);
+  const haystack = `${input.title ?? ""}\n${text}\n${(input.html ?? "").slice(0, 20_000)}`;
+  const reasons: string[] = [];
+  const wordCount = text ? text.split(" ").length : 0;
+
+  let isBlocked = false;
+  if (input.statusCode !== undefined && [401, 403, 429].includes(input.statusCode)) {
+    isBlocked = true;
+    reasons.push(`http-${input.statusCode}`);
+  }
+  for (const marker of BLOCKED_MARKERS) {
+    if (marker.pattern.test(haystack)) {
+      isBlocked = true;
+      if (!reasons.includes(marker.reason)) reasons.push(marker.reason);
+    }
+  }
+
+  const loadingCount = (text.match(/\bloading(?:\.\.\.|…)?\b/gi) ?? []).length;
+  const isThin =
+    text.length < 200 || wordCount < 30 || (loadingCount >= 2 && text.length < 600);
+  if (text.length < 200 || wordCount < 30) reasons.push(`thin-text:${text.length}-chars`);
+  if (loadingCount >= 2 && text.length < 600) reasons.push("loading-placeholder");
+
+  let isParked = false;
+  for (const marker of PARKED_MARKERS) {
+    if (!marker.pattern.test(haystack)) continue;
+    if (marker.reason === "domain-marketplace" && !isThin) continue;
+    isParked = true;
+    if (!reasons.includes(marker.reason)) reasons.push(marker.reason);
+  }
+  if (!cleanText(input.title) && isThin && isParked) reasons.push("empty-title");
+
+  const state: OssPageHealthState = isBlocked
+    ? "blocked"
+    : isParked
+      ? "parked"
+      : isThin
+        ? "thin"
+        : "ok";
+  return { state, isBlocked, isParked, isThin, reasons, textLength: text.length, wordCount };
+}
+
+/* -------------------------------------------------------------- structured */
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function asString(value: unknown): string | undefined {
+  if (typeof value === "string") return cleanText(value) || undefined;
+  if (typeof value === "number") return String(value);
+  return undefined;
+}
+
+function asStringArray(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap((entry) => asStringArray(entry));
+  const single = asString(value);
+  return single ? [single] : [];
+}
+
+function namedValue(value: unknown): string | undefined {
+  return asString(value) ?? asString(asRecord(value)?.name);
+}
+
+function addressValue(value: unknown): string | undefined {
+  const direct = asString(value);
+  if (direct) return direct;
+  const record = asRecord(value);
+  if (!record) return undefined;
+  const parts = [
+    "streetAddress", "addressLocality", "addressRegion", "postalCode", "addressCountry",
+  ].flatMap((key) => {
+    const part = namedValue(record[key]);
+    return part ? [part] : [];
+  });
+  return parts.length ? parts.join(", ") : undefined;
+}
+
+function imageValue(value: unknown, pageUrl: string): string | undefined {
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const found = imageValue(entry, pageUrl);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  return resolveUrl(asString(value) ?? asString(asRecord(value)?.url), pageUrl);
+}
+
+const LOCAL_BUSINESS_HINTS = [
+  "localbusiness", "restaurant", "store", "shop", "cafe", "bakery", "hotel",
+  "lodging", "health", "clinic", "salon", "spa", "gym", "bar", "foodestablishment",
+];
+
+function toEntity(
+  record: Record<string, unknown>,
+  pageUrl: string,
+  section?: string,
+): OssStructuredEntity | undefined {
+  const types = asStringArray(record["@type"]);
+  const type = types[0];
+  if (!type) return undefined;
+  const offers = (Array.isArray(record.offers) ? record.offers : [record.offers])
+    .map(asRecord)
+    .find((offer) => offer && (offer.price !== undefined || offer.lowPrice !== undefined));
+  const priceRaw = offers?.price ?? offers?.lowPrice ?? record.price;
+  const price = typeof priceRaw === "number" ? priceRaw : parseAmount(asString(priceRaw) ?? "");
+  const rating = asRecord(record.aggregateRating);
+  const entity: OssStructuredEntity = {
+    type,
+    sameAs: asStringArray(record.sameAs).flatMap((entry) => {
+      const resolved = resolveUrl(entry, pageUrl);
+      return resolved ? [resolved] : [];
+    }),
+    openingHours: [
+      ...asStringArray(record.openingHours),
+      ...(Array.isArray(record.openingHoursSpecification)
+        ? record.openingHoursSpecification
+        : [record.openingHoursSpecification]
+      ).flatMap((spec) => {
+        const recordSpec = asRecord(spec);
+        if (!recordSpec) return [];
+        const days = asStringArray(recordSpec.dayOfWeek)
+          .map((day) => day.split("/").pop() ?? day)
+          .join(",");
+        const opens = asString(recordSpec.opens);
+        const closes = asString(recordSpec.closes);
+        return opens && closes ? [`${days ? `${days} ` : ""}${opens}-${closes}`] : [];
+      }),
+    ],
+    servesCuisine: asStringArray(record.servesCuisine),
+  };
+  const name = asString(record.name);
+  if (name) entity.name = name;
+  const description = asString(record.description);
+  if (description) entity.description = truncate(description, 1_000);
+  const url = resolveUrl(asString(record.url), pageUrl);
+  if (url) entity.url = url;
+  const image = imageValue(record.image ?? record.logo, pageUrl);
+  if (image) entity.image = image;
+  const sku = asString(record.sku ?? record.mpn);
+  if (sku) entity.sku = sku;
+  const brand = namedValue(record.brand);
+  if (brand) entity.brand = brand;
+  const category = namedValue(record.category);
+  if (category) entity.category = category;
+  if (section) entity.section = section;
+  if (price !== undefined) entity.price = price;
+  const currency = asString(offers?.priceCurrency ?? record.priceCurrency);
+  if (currency) entity.currency = currency.toUpperCase();
+  const availability = asString(offers?.availability)?.split("/").pop();
+  if (availability) entity.availability = availability;
+  const address = addressValue(record.address);
+  if (address) entity.address = address;
+  const telephone = asString(record.telephone);
+  if (telephone) entity.telephone = telephone;
+  const priceRange = asString(record.priceRange);
+  if (priceRange) entity.priceRange = priceRange;
+  const ratingValue = Number(rating?.ratingValue);
+  if (Number.isFinite(ratingValue) && ratingValue > 0) entity.ratingValue = ratingValue;
+  const reviewCount = Number(rating?.reviewCount ?? rating?.ratingCount);
+  if (Number.isFinite(reviewCount) && reviewCount > 0) entity.reviewCount = reviewCount;
+  return entity;
+}
+
+interface StructuredResult {
+  entities: OssStructuredEntity[];
+  faqs: Array<{ question: string; answer: string }>;
+  breadcrumbNames: string[];
+}
+
+function collectStructured(jsonLd: unknown[], pageUrl: string): StructuredResult {
+  const entities: OssStructuredEntity[] = [];
+  const faqs: StructuredResult["faqs"] = [];
+  const breadcrumbNames: string[] = [];
+  const seen = new Set<object>();
+
+  const walk = (node: unknown, section?: string): void => {
+    if (Array.isArray(node)) {
+      for (const entry of node) walk(entry, section);
+      return;
+    }
+    const record = asRecord(node);
+    if (!record || seen.has(record)) return;
+    seen.add(record);
+    const types = asStringArray(record["@type"]).map((type) => type.toLowerCase());
+    const entity = toEntity(record, pageUrl, section);
+    if (entity && (entity.name || entity.price !== undefined || types.includes("organization"))) {
+      entities.push(entity);
+    }
+    if (types.includes("faqpage")) {
+      for (const entry of Array.isArray(record.mainEntity) ? record.mainEntity : [record.mainEntity]) {
+        const question = asRecord(entry);
+        const answer = asString(asRecord(question?.acceptedAnswer)?.text);
+        const name = asString(question?.name);
+        if (name && answer) faqs.push({ question: name, answer: truncate(cleanText(answer.replace(/<[^>]+>/g, " ")), 1_000) });
+      }
+    }
+    if (types.includes("breadcrumblist")) {
+      for (const entry of Array.isArray(record.itemListElement) ? record.itemListElement : []) {
+        const name = namedValue(asRecord(entry)?.item) ?? asString(asRecord(entry)?.name);
+        if (name) breadcrumbNames.push(name);
+      }
+    }
+    const childSection = types.includes("menusection") ? asString(record.name) ?? section : section;
+    for (const value of Object.values(record)) walk(value, childSection);
+  };
+
+  for (const block of jsonLd) walk(block);
+  return { entities, faqs, breadcrumbNames };
+}
+
+function parseJsonLdBlocks(rawBlocks: string[]): unknown[] {
+  const blocks: unknown[] = [];
+  for (const raw of rawBlocks) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    try {
+      blocks.push(JSON.parse(trimmed) as unknown);
+    } catch {
+      // Some CMSs emit trailing commas / comments; one cheap repair attempt.
+      try {
+        blocks.push(JSON.parse(trimmed.replace(/,\s*([}\]])/g, "$1")) as unknown);
+      } catch {
+        /* unparseable block: skip, never throw on page content */
+      }
+    }
+  }
+  return blocks;
+}
+
+/* --------------------------------------------------------------- microdata */
+
+type CheerioRoot = ReturnType<typeof load>;
+
+function microdataValue($: CheerioRoot, element: unknown): string {
+  const node = $(element as never);
+  const tag = (node.prop("tagName") as string | undefined)?.toLowerCase();
+  const value =
+    node.attr("content") ??
+    (tag === "a" || tag === "area" || tag === "link" ? node.attr("href") : undefined) ??
+    (tag === "img" || tag === "source" ? node.attr("src") : undefined) ??
+    (tag === "time" ? node.attr("datetime") : undefined) ??
+    node.text();
+  return cleanText(value);
+}
+
+function parseMicrodataItem($: CheerioRoot, element: unknown): OssMicrodataItem {
+  const node = $(element as never);
+  const item: OssMicrodataItem = { properties: {} };
+  const type = node.attr("itemtype")?.trim().split(/\s+/)[0];
+  if (type) item.type = type.split("/").pop() ?? type;
+  node.find("[itemprop]").each((_, child) => {
+    const childNode = $(child);
+    // Only direct properties: those whose nearest itemscope ancestor is this item.
+    if (childNode.parents("[itemscope]").first().get(0) !== node.get(0)) return;
+    const names = (childNode.attr("itemprop") ?? "").trim().split(/\s+/).filter(Boolean);
+    const value =
+      childNode.attr("itemscope") !== undefined
+        ? parseMicrodataItem($, child)
+        : microdataValue($, child);
+    if (typeof value === "string" && !value) return;
+    for (const name of names) {
+      (item.properties[name] ??= []).push(value);
+    }
+  });
+  return item;
+}
+
+function collectMicrodata($: CheerioRoot): OssMicrodataItem[] {
+  const items: OssMicrodataItem[] = [];
+  $("[itemscope]").each((_, element) => {
+    const node = $(element);
+    if (node.parents("[itemscope]").length > 0 && node.attr("itemprop") !== undefined) return;
+    if (node.parents("[itemscope]").length > 0) return;
+    items.push(parseMicrodataItem($, element));
+  });
+  return items;
+}
+
+function microdataPrices(items: OssMicrodataItem[]): OssPrice[] {
+  const prices: OssPrice[] = [];
+  const visit = (item: OssMicrodataItem, itemName?: string): void => {
+    const name = item.properties.name?.find((value) => typeof value === "string") as string | undefined;
+    const priceValues = item.properties.price ?? [];
+    const currency = item.properties.priceCurrency?.find(
+      (value) => typeof value === "string",
+    ) as string | undefined;
+    for (const value of priceValues) {
+      if (typeof value !== "string") continue;
+      const amount = parseAmount(value.replace(/[^\d.,\s]/g, ""));
+      if (amount === undefined) continue;
+      prices.push({
+        amount,
+        currency: (currency ?? "").toUpperCase() || "UNKNOWN",
+        raw: value,
+        context: name ?? itemName ?? "",
+        source: "microdata",
+      });
+    }
+    for (const values of Object.values(item.properties)) {
+      for (const value of values) {
+        if (typeof value !== "string") visit(value, name ?? itemName);
+      }
+    }
+  };
+  for (const item of items) visit(item);
+  return prices;
+}
+
+/* ------------------------------------------------------------ HTML extract */
+
+const GENERIC_NAV_LABELS = new Set([
+  "home", "contact", "contact us", "about", "about us", "login", "log in",
+  "sign in", "sign up", "register", "account", "my account", "cart", "basket",
+  "checkout", "search", "menu", "privacy", "privacy policy", "terms",
+  "terms and conditions", "faq", "faqs", "blog", "news", "gallery", "skip to content",
+]);
+
+/** Parse one fetched HTML page into onboarding-ready structured fields. */
+export function extractHtmlPage(
+  html: string,
+  pageUrl: string,
+  options: ExtractHtmlPageOptions = {},
+): OssPageExtraction {
+  const maxText = Math.max(500, options.maxTextLength ?? DEFAULT_MAX_TEXT);
+  const maxLinks = Math.max(1, options.maxLinks ?? DEFAULT_MAX_LINKS);
+  const maxImages = Math.max(0, options.maxImages ?? DEFAULT_MAX_IMAGES);
+  const $ = load(html);
+
+  const meta: Record<string, string> = {};
+  $("meta").each((_, element) => {
+    const node = $(element);
+    const key = (node.attr("property") ?? node.attr("name") ?? node.attr("http-equiv"))
+      ?.trim()
+      .toLowerCase();
+    const content = cleanText(node.attr("content"));
+    if (key && content && !(key in meta)) meta[key] = content;
+  });
+  const pickPrefixed = (prefix: string): Record<string, string> =>
+    Object.fromEntries(
+      Object.entries(meta)
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, value]) => [key.slice(prefix.length), value]),
+    );
+  const openGraph = pickPrefixed("og:");
+  const twitter = pickPrefixed("twitter:");
+
+  const title = cleanText($("title").first().text()) || openGraph.title || undefined;
+  const description = meta.description ?? openGraph.description ?? twitter.description;
+  const canonicalUrl = resolveUrl($('link[rel="canonical"]').first().attr("href"), pageUrl);
+  const alternates: OssPageExtraction["alternates"] = [];
+  $('link[rel="alternate"][hreflang]').each((_, element) => {
+    const node = $(element);
+    const url = resolveUrl(node.attr("href"), pageUrl);
+    const hreflang = node.attr("hreflang")?.trim();
+    if (url && hreflang) alternates.push({ hreflang, url });
+  });
+
+  const headings: OssPageExtraction["headings"] = [];
+  $("h1, h2, h3").each((_, element) => {
+    if (headings.length >= 40) return;
+    const node = $(element);
+    if (node.parents("nav, header, footer").length > 0) return;
+    const text = cleanText(node.text());
+    const level = Number((node.prop("tagName") as string | undefined)?.slice(1));
+    if (text && level >= 1 && level <= 3) headings.push({ level, text: truncate(text, 300) });
+  });
+
+  const linksByUrl = new Map<string, OssLink>();
+  const navLinksByUrl = new Map<string, OssLink>();
+  const socialByPlatform = new Map<string, OssSocialLink>();
+  $("a[href]").each((_, element) => {
+    const node = $(element);
+    const resolved = resolveUrl(node.attr("href"), pageUrl);
+    if (!resolved) return;
+    const social = detectSocialLink(resolved);
+    if (social && !socialByPlatform.has(social.platform)) {
+      socialByPlatform.set(social.platform, social);
+    }
+    if (!isSameSite(resolved, pageUrl)) return;
+    const url = stripTrackingParams(resolved);
+    const text = truncate(
+      cleanText(node.text()) || cleanText(node.attr("aria-label")) || cleanText(node.attr("title")),
+      200,
+    );
+    const inNav = node.parents("nav, header, [role='navigation']").length > 0;
+    const rel = node.attr("rel")?.trim() || undefined;
+    const existing = linksByUrl.get(url);
+    if (!existing) {
+      linksByUrl.set(url, { url, text, ...(rel ? { rel } : {}), inNav });
+    } else {
+      if (text.length > existing.text.length) existing.text = text;
+      existing.inNav = existing.inNav || inNav;
+    }
+    if (inNav && text && !navLinksByUrl.has(url)) {
+      navLinksByUrl.set(url, { url, text, ...(rel ? { rel } : {}), inNav: true });
+    }
+  });
+  const links = [...linksByUrl.values()].slice(0, maxLinks);
+  const navLinks = [...navLinksByUrl.values()].slice(0, 60);
+
+  const jsonLd = parseJsonLdBlocks(
+    $('script[type="application/ld+json"]')
+      .map((_, element) => $(element).text())
+      .get(),
+  );
+  const { entities, faqs, breadcrumbNames } = collectStructured(jsonLd, pageUrl);
+  const microdata = collectMicrodata($);
+
+  for (const entity of entities) {
+    for (const sameAs of entity.sameAs) {
+      const social = detectSocialLink(sameAs);
+      if (social && !socialByPlatform.has(social.platform)) {
+        socialByPlatform.set(social.platform, social);
+      }
+    }
+  }
+
+  const categories: string[] = [];
+  const seenCategories = new Set<string>();
+  for (const label of [...navLinks.map((link) => link.text), ...breadcrumbNames]) {
+    const key = label.toLowerCase();
+    if (!label || label.length > 80 || GENERIC_NAV_LABELS.has(key) || seenCategories.has(key)) {
+      continue;
+    }
+    seenCategories.add(key);
+    categories.push(label);
+    if (categories.length >= 40) break;
+  }
+
+  const images: OssPageExtraction["images"] = [];
+  const seenImages = new Set<string>();
+  $("img").each((_, element) => {
+    if (images.length >= maxImages) return;
+    const node = $(element);
+    const srcsetFirst = node.attr("srcset")?.split(",")[0]?.trim().split(/\s+/)[0];
+    const url = resolveUrl(node.attr("src") ?? node.attr("data-src") ?? srcsetFirst, pageUrl);
+    if (!url || seenImages.has(url)) return;
+    seenImages.add(url);
+    const alt = cleanText(node.attr("alt")) || undefined;
+    images.push({ url, ...(alt ? { alt: truncate(alt, 200) } : {}) });
+  });
+
+  // Body text last: strip boilerplate, then force block boundaries to spaces
+  // (Cheerio's .text() otherwise glues sibling blocks together).
+  $(
+    "script, style, noscript, svg, iframe, form, button, nav, header, footer, aside, select, input, textarea, [hidden], [aria-hidden='true']",
+  ).remove();
+  $("br").replaceWith(" ");
+  $("p, div, li, h1, h2, h3, h4, h5, h6, tr, td, th, section, article, blockquote, figcaption").append(" ");
+  const mainText = cleanText($("main, article, [role='main']").first().text());
+  const bodyText = cleanText($("body").text());
+  const text = truncate(mainText.length >= 200 ? mainText : bodyText, maxText);
+
+  const structuredPrices: OssPrice[] = entities.flatMap((entity) =>
+    entity.price !== undefined
+      ? [{
+          amount: entity.price,
+          currency: entity.currency ?? "UNKNOWN",
+          raw: `${entity.currency ?? ""} ${entity.price}`.trim(),
+          context: entity.name ?? "",
+          source: "json-ld" as const,
+        }]
+      : [],
+  );
+  const prices: OssPrice[] = [];
+  const seenPrices = new Set<string>();
+  for (const price of [...structuredPrices, ...microdataPrices(microdata), ...extractPricesFromText(text)]) {
+    const key = `${price.amount}|${price.currency}|${price.context.toLowerCase()}`;
+    if (seenPrices.has(key)) continue;
+    seenPrices.add(key);
+    prices.push(price);
+    if (prices.length >= 200) break;
+  }
+
+  const byType = (predicate: (type: string) => boolean): OssStructuredEntity[] =>
+    entities.filter((entity) => predicate(entity.type.toLowerCase()));
+  const organizations = byType((type) =>
+    ["organization", "corporation", "brand", "ngo"].includes(type),
+  );
+  const siteName =
+    openGraph.site_name ?? meta["application-name"] ?? organizations[0]?.name ?? undefined;
+  const heroImage = resolveUrl(openGraph.image ?? twitter.image, pageUrl) ?? images[0]?.url;
+
+  return {
+    url: pageUrl,
+    ...(canonicalUrl ? { canonicalUrl } : {}),
+    ...(title ? { title: truncate(title, 300) } : {}),
+    ...(description ? { description: truncate(description, 1_000) } : {}),
+    ...(siteName ? { siteName } : {}),
+    ...($("html").attr("lang")?.trim() ? { language: $("html").attr("lang")!.trim() } : {}),
+    ...(heroImage ? { heroImage } : {}),
+    meta,
+    openGraph,
+    twitter,
+    alternates,
+    headings,
+    text,
+    wordCount: text ? text.split(" ").length : 0,
+    links,
+    navLinks,
+    categories,
+    socialLinks: [...socialByPlatform.values()],
+    images,
+    prices,
+    jsonLd,
+    structured: {
+      entities,
+      organizations,
+      products: byType((type) => type === "product"),
+      menuItems: byType((type) => type === "menuitem"),
+      localBusinesses: byType((type) =>
+        LOCAL_BUSINESS_HINTS.some((hint) => type.includes(hint)),
+      ),
+      faqs,
+    },
+    microdata,
+    health: detectPageHealth({
+      title,
+      text,
+      html,
+      ...(options.statusCode !== undefined ? { statusCode: options.statusCode } : {}),
+    }),
+  };
+}
+
+/* ----------------------------------------------------------------- sitemap */
+
+export interface OssSitemapEntry {
+  url: string;
+  lastmod?: string;
+  changefreq?: string;
+  priority?: number;
+}
+
+export interface OssSitemap {
+  kind: "urlset" | "sitemapindex" | "unknown";
+  entries: OssSitemapEntry[];
+  urls: string[];
+  /** Child sitemap URLs, when this is a sitemap index. */
+  sitemaps: string[];
+}
+
+/** Parse sitemap XML (urlset or index); plain one-URL-per-line text also works. */
+export function parseSitemapXml(xml: string, baseUrl?: string): OssSitemap {
+  const base = baseUrl ?? "https://example.invalid/";
+  if (!xml.includes("<")) {
+    const urls = [...new Set(
+      xml.split(/\r?\n/).flatMap((line) => {
+        const resolved = resolveUrl(line.trim(), base);
+        return resolved ? [resolved] : [];
+      }),
+    )];
+    return {
+      kind: urls.length ? "urlset" : "unknown",
+      entries: urls.map((url) => ({ url })),
+      urls,
+      sitemaps: [],
+    };
+  }
+  const $ = load(xml, { xmlMode: true });
+  const isIndex = $("sitemapindex").length > 0;
+  const entries: OssSitemapEntry[] = [];
+  const seen = new Set<string>();
+  $(isIndex ? "sitemap" : "url").each((_, element) => {
+    const node = $(element);
+    const url = resolveUrl(cleanText(node.find("loc").first().text()), base);
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    const entry: OssSitemapEntry = { url };
+    const lastmod = cleanText(node.find("lastmod").first().text());
+    if (lastmod) entry.lastmod = lastmod;
+    const changefreq = cleanText(node.find("changefreq").first().text());
+    if (changefreq) entry.changefreq = changefreq;
+    const priority = Number(cleanText(node.find("priority").first().text()));
+    if (Number.isFinite(priority)) entry.priority = priority;
+    entries.push(entry);
+  });
+  return {
+    kind: isIndex ? "sitemapindex" : entries.length || $("urlset").length ? "urlset" : "unknown",
+    entries: isIndex ? [] : entries,
+    urls: isIndex ? [] : entries.map((entry) => entry.url),
+    sitemaps: isIndex ? entries.map((entry) => entry.url) : [],
+  };
+}
+
+/* ------------------------------------------------------------------ robots */
+
+export interface OssRobotsGroup {
+  userAgents: string[];
+  rules: Array<{ type: "allow" | "disallow"; path: string }>;
+  crawlDelay?: number;
+}
+
+export interface OssRobots {
+  groups: OssRobotsGroup[];
+  sitemaps: string[];
+}
+
+export function parseRobotsTxt(text: string): OssRobots {
+  const groups: OssRobotsGroup[] = [];
+  const sitemaps: string[] = [];
+  let current: OssRobotsGroup | undefined;
+  let currentHasRules = false;
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, "").trim();
+    if (!line) continue;
+    const separator = line.indexOf(":");
+    if (separator < 0) continue;
+    const field = line.slice(0, separator).trim().toLowerCase();
+    const value = line.slice(separator + 1).trim();
+    if (field === "sitemap") {
+      if (value) sitemaps.push(value);
+    } else if (field === "user-agent") {
+      if (!current || currentHasRules) {
+        current = { userAgents: [], rules: [] };
+        groups.push(current);
+        currentHasRules = false;
+      }
+      if (value) current.userAgents.push(value.toLowerCase());
+    } else if (current && (field === "allow" || field === "disallow")) {
+      current.rules.push({ type: field, path: value });
+      currentHasRules = true;
+    } else if (current && field === "crawl-delay") {
+      const delay = Number(value);
+      if (Number.isFinite(delay) && delay >= 0) current.crawlDelay = delay;
+      currentHasRules = true;
+    }
+  }
+  return { groups, sitemaps };
+}
+
+function robotsPatternMatches(pattern: string, path: string): boolean {
+  if (!pattern) return false;
+  const anchored = pattern.endsWith("$");
+  const body = anchored ? pattern.slice(0, -1) : pattern;
+  const regex = new RegExp(
+    `^${body.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}${anchored ? "$" : ""}`,
+  );
+  return regex.test(path);
+}
+
+function applicableGroups(robots: OssRobots, userAgent: string): OssRobotsGroup[] {
+  const token = userAgent.toLowerCase().split(/[\s/]/)[0] ?? "*";
+  let bestSpecificity = -1;
+  let selected: OssRobotsGroup[] = [];
+  for (const group of robots.groups) {
+    for (const agent of group.userAgents) {
+      const matches =
+        agent === "*" || (token !== "*" && (token.includes(agent) || agent.includes(token)));
+      if (!matches) continue;
+      const specificity = agent === "*" ? 0 : agent.length;
+      if (specificity > bestSpecificity) {
+        bestSpecificity = specificity;
+        selected = [group];
+      } else if (specificity === bestSpecificity && !selected.includes(group)) {
+        selected.push(group);
+      }
+    }
+  }
+  return selected;
+}
+
+/**
+ * Longest matching rule wins, Allow wins ties (RFC 9309). `urlOrPath` may be a
+ * full URL or a path. Empty `Disallow:` allows everything.
+ */
+export function isRobotsAllowed(
+  robots: string | OssRobots,
+  urlOrPath: string,
+  userAgent = "*",
+): boolean {
+  const parsed = typeof robots === "string" ? parseRobotsTxt(robots) : robots;
+  let path = urlOrPath;
+  try {
+    const url = new URL(urlOrPath);
+    path = `${url.pathname}${url.search}`;
+  } catch {
+    if (!path.startsWith("/")) path = `/${path}`;
+  }
+  let bestLength = -1;
+  let allowed = true;
+  for (const group of applicableGroups(parsed, userAgent)) {
+    for (const rule of group.rules) {
+      if (!rule.path || !robotsPatternMatches(rule.path, path)) continue;
+      if (rule.path.length > bestLength || (rule.path.length === bestLength && rule.type === "allow")) {
+        bestLength = rule.path.length;
+        allowed = rule.type === "allow";
+      }
+    }
+  }
+  return allowed;
+}
+
+export function isPathDisallowed(
+  robots: string | OssRobots,
+  urlOrPath: string,
+  userAgent = "*",
+): boolean {
+  return !isRobotsAllowed(robots, urlOrPath, userAgent);
+}
+
+export function robotsCrawlDelay(
+  robots: string | OssRobots,
+  userAgent = "*",
+): number | undefined {
+  const parsed = typeof robots === "string" ? parseRobotsTxt(robots) : robots;
+  return applicableGroups(parsed, userAgent).find((group) => group.crawlDelay !== undefined)
+    ?.crawlDelay;
+}
+
+/* -------------------------------------------------------------- readability */
+
+const ABOUT_SEGMENTS = new Set([
+  "about", "about-us", "aboutus", "our-story", "story", "heritage", "history",
+  "our-history", "who-we-are", "the-brand", "our-brand", "about-the-brand",
+  "meet-the-team", "our-team", "founder", "founders",
+]);
+
+/** True for about/story/heritage-style URLs — the only pages Readability runs on. */
+export function isAboutOrStoryUrl(rawUrl: string): boolean {
+  let pathname: string;
+  try {
+    pathname = new URL(rawUrl).pathname;
+  } catch {
+    pathname = rawUrl;
+  }
+  return pathname
+    .toLowerCase()
+    .split("/")
+    .filter(Boolean)
+    .some((segment) => ABOUT_SEGMENTS.has(segment.replace(/\.(?:html?|php|aspx)$/, "")));
+}
+
+export interface OssReadableAbout {
+  title?: string;
+  text: string;
+  excerpt?: string;
+  byline?: string;
+  siteName?: string;
+  length: number;
+}
+
+export interface ExtractReadableAboutOptions {
+  /** Run even when the URL is not about/story-shaped. Default false. */
+  force?: boolean;
+  minTextLength?: number;
+  maxTextLength?: number;
+}
+
+/**
+ * Readability extraction, gated to about/story pages (it mangles listings and
+ * homepages). Dynamically imports jsdom + @mozilla/readability; returns null
+ * when gated out, when the optional deps are unavailable, or when the result
+ * is too short to trust — callers fall back to Cheerio text.
+ */
+export async function extractReadableAboutPage(
+  html: string,
+  pageUrl: string,
+  options: ExtractReadableAboutOptions = {},
+): Promise<OssReadableAbout | null> {
+  if (!options.force && !isAboutOrStoryUrl(pageUrl)) return null;
+  const minTextLength = options.minTextLength ?? 200;
+  const maxTextLength = options.maxTextLength ?? DEFAULT_MAX_TEXT;
+  try {
+    const [{ JSDOM }, { Readability }] = await Promise.all([
+      import("jsdom") as Promise<{
+        JSDOM: new (
+          html: string,
+          options: { url: string },
+        ) => { window: { document: unknown } };
+      }>,
+      import("@mozilla/readability") as Promise<{
+        Readability: new (document: unknown) => {
+          parse: () => {
+            title?: string | null;
+            textContent?: string | null;
+            excerpt?: string | null;
+            byline?: string | null;
+            siteName?: string | null;
+            length?: number | null;
+          } | null;
+        };
+      }>,
+    ]);
+    // No runScripts/resources options: jsdom stays inert on untrusted HTML.
+    const document = new JSDOM(html, { url: pageUrl }).window.document;
+    const article = new Readability(document).parse();
+    const text = truncate(cleanText(article?.textContent), maxTextLength);
+    if (!article || text.length < minTextLength) return null;
+    return {
+      ...(cleanText(article.title) ? { title: cleanText(article.title) } : {}),
+      text,
+      ...(cleanText(article.excerpt) ? { excerpt: truncate(cleanText(article.excerpt), 500) } : {}),
+      ...(cleanText(article.byline) ? { byline: cleanText(article.byline) } : {}),
+      ...(cleanText(article.siteName) ? { siteName: cleanText(article.siteName) } : {}),
+      length: text.length,
+    };
+  } catch {
+    return null;
+  }
+}

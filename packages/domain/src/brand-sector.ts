@@ -24,6 +24,26 @@ const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
   ["motorcycles", /\b(?:motorcycles?|motorcycling|motorbikes?|ktm|duke\s*(?:125|200|250|390|690|790|890|990|1290|1390))\b/i],
   ["ias-upsc-education", /\b(?:upsc|ias|civil services)\b/i],
   ["hospitality", /\b(?:restaurants?|hospitality|caf[eé]s?|dining|food service)\b/i],
+  // Bare "retail", "boutique", "beauty", "coaching", "training", "property"
+  // and "experiences" are too ambiguous to suggest a sector on their own.
+  ["fashion-retail", /\b(?:fashion|clothing|apparel|garments?|footwear|streetwear|womenswear|menswear|kidswear|(?:fashion|clothing) boutique)\b/i],
+  ["clinics", /\b(?:clinics?|dental|dentists?|medical cent(?:er|re)|health cent(?:er|re)|healthcare|physiotherap\w*|dermatolog\w*|orthodont\w*|chiropract\w*|podiatr\w*|opticians?|veterinary|general practice)\b/i],
+  ["real-estate", /\b(?:real estate|estate agents?|estate agency|realtors?|letting agents?|property (?:sales|lettings?|rentals?|management|agency|agents?)|(?:houses?|apartments?) for (?:sale|rent))\b/i],
+  ["salons-spas", /\b(?:salons?|spas?|barbershops?|barbers?|beauty (?:treatments?|therapy|studio)|massage (?:therapy|studio|spa)|day spa)\b/i],
+  ["hotels-experiences", /\b(?:hotels?|resorts?|guest ?houses?|accommodation|tour operators?|guided tours?|visitor (?:attractions?|experiences?)|holiday (?:rentals?|apartments?)|bed and breakfast)\b/i],
+  ["fitness-coaching", /\b(?:gyms?|fitness|personal trainers?|personal training|strength (?:training|coaching)|yoga (?:studio|classes|instructor)|pilates|crossfit|bootcamps?|(?:nutrition|health) coaching)\b/i],
+  ["home-services", /\b(?:plumbers?|plumbing|electricians?|electrical services?|handyman|home (?:services?|renovations?|repairs?|cleaning)|cleaning services?|house cleaning|hvac|air conditioning (?:installation|repair|services?)|pest control|locksmiths?|painters? and decorators?|gardening services?|landscaping)\b/i],
+  ["education", /\b(?:education|educational|schools?|colleges?|universit(?:y|ies)|tutoring|tutors?|language school|online learning|e-?learning|training (?:institute|centre|center|academy)|vocational training|academ(?:y|ies)|kindergarten|nursery school|(?:exam|test) preparation)\b/i],
+];
+/**
+ * A specialist pack absorbs its parent: "IAS / UPSC Education" is not also
+ * generic education, and a hotel describing its hospitality/restaurant offer
+ * is not also a restaurant Brand. Other overlaps stay conflicting so the
+ * owner, not a regex, decides the primary sector.
+ */
+const ABSORBED_BY: ReadonlyArray<readonly [CanonicalSectorPackId, CanonicalSectorPackId]> = [
+  ["ias-upsc-education", "education"],
+  ["hotels-experiences", "hospitality"],
 ];
 const PLACEHOLDER = /business or organization website|not yet confirmed|to be confirmed|could not be identified|connected or readable source evidence/i;
 
@@ -38,7 +58,10 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
     .map((field) => activeSources && field.state !== "confirmed" ? { ...field, sourceIds: field.sourceIds.filter((id) => activeSources.has(id)) } : field);
   const signals = active.filter((field) => SIGNAL_KEYS.has(field.fieldKey) && !PLACEHOLDER.test(field.value)
     && (field.state === "confirmed" || field.sourceIds.length > 0));
-  const matches = signals.flatMap((field) => SIGNALS.filter(([, pattern]) => pattern.test(field.value)).map(([id]) => ({ id, field })));
+  const rawMatches = signals.flatMap((field) => SIGNALS.filter(([, pattern]) => pattern.test(field.value)).map(([id]) => ({ id, field })));
+  const matchedIds = new Set(rawMatches.map((match) => match.id));
+  const absorbed = new Set(ABSORBED_BY.filter(([specialist]) => matchedIds.has(specialist)).map(([, parent]) => parent));
+  const matches = rawMatches.filter((match) => !absorbed.has(match.id));
   const candidatePackIds = [...new Set(matches.map((match) => match.id))].sort();
   const evidenceFieldKeys = [...new Set(matches.map((match) => match.field.fieldKey))].sort();
   const sourceIds = [...new Set(matches.flatMap((match) => match.field.sourceIds))].sort();

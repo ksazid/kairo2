@@ -115,6 +115,14 @@ export const BRAND_SECTOR_OPTIONS = [
   { value: "motorcycles", label: "Motorcycles" },
   { value: "ias-upsc-education", label: "IAS & UPSC education" },
   { value: "hospitality", label: "Restaurants & hospitality" },
+  { value: "fashion-retail", label: "Fashion & retail" },
+  { value: "clinics", label: "Clinics & healthcare" },
+  { value: "real-estate", label: "Real estate" },
+  { value: "salons-spas", label: "Salons, barbers & spas" },
+  { value: "hotels-experiences", label: "Hotels & experiences" },
+  { value: "fitness-coaching", label: "Fitness & coaching" },
+  { value: "home-services", label: "Home services & contractors" },
+  { value: "education", label: "Education & courses" },
 ] as const;
 
 export function brandSectorLabel(value: string): string {
