@@ -437,9 +437,8 @@ function buildExtraction(page: OssPage, pageUrl: URL, retrievedAt: string): Publ
   // Wink gazetteer localities write location when structured data has no
   // address: 3+ sites -> multi-location, else top-scored locality, Malta.
   const localities = findLocalitiesSync(page.text);
-  const location = structuredAddress
-    ?? (localities.length >= 3 ? `Malta (multiple locations: ${localities.slice(0, 4).join(", ")})`
-      : localities.length ? `${localities[0]}, Malta` : undefined);
+  const location = localities.length >= 3 ? `Malta (multiple locations: ${localities.slice(0, 4).join(", ")})`
+    : structuredAddress ?? (localities.length ? `${localities[0]}, Malta` : undefined);
   // A Malta brand declaring en-US is English (Malta), not US English.
   const language = page.language && localities.length && /^en(?:-|$)/i.test(page.language)
     ? "en-MT" : page.language;

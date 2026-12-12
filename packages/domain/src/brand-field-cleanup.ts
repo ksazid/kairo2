@@ -34,6 +34,9 @@ const NOISE_PATTERNS: RegExp[] = [
   /[\w.+-]+@[\w-]+\.[\w.]+/,
   /\b(?:unfortunately|highly disappointed|very disappointed|worst|terrible service|best of tiktok)\b/i,
   /\b(?:join (?:our|the) team|join us|careers?|vacanc(?:y|ies)|we(?:'re| are) hiring|work with us|cookie consent|accept (?:all )?cookies|consent preferences|see all (?:properties|products|listings)|skip to (?:main )?content)\b/i,
+  // SEO / review-widget titles are not brand facts (Spicee Test9 terminology).
+  /\breviews?,\s*ratings?\b/i,
+  /\bcentred on (?:email|phone|contact|login|the website)\b/i,
 ];
 
 export function isNoiseText(value: string): boolean {
@@ -55,8 +58,17 @@ export function isHardNoiseText(value: string): boolean {
 }
 
 /** Strip noise fragments; return undefined when nothing usable remains. */
+export function stripMarkdown(value: string): string {
+  return value
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\s#{1,6}\s+/g, " ")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/^>\s+/gm, "");
+}
+
 export function stripNoise(value: string): string | undefined {
-  let text = value.replace(/\s+/g, " ").trim();
+  let text = stripMarkdown(value).replace(/\s+/g, " ").trim();
   text = text.replace(SOCIAL_URL, " ");
   text = text.replace(/\bSocial:\s*/gi, " ");
   text = text.replace(/\bListItem:\s*/gi, " ");
@@ -179,6 +191,8 @@ function cleanProductItems(value: string, brandName?: string): string[] {
     .filter(Boolean)
     .filter((i) => !NAV_ITEM.test(i) && !/[…]$|\.\.\.$|'\d$/.test(i) && i.length <= 60)
     .filter((i) => !/\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all|log ?in|sign ?in|my account|newsletter|subscribe)\b/i.test(i))
+    .filter((i) => !/^(?:e-?mail|phone|telephone|contact(?: us)?|address|location|opening hours|directions|reviews?|ratings?)$/i.test(i)
+      && !/@|https?:|www\.|^#{1,6}\s|\breviews?\b|\bratings?\b/i.test(i))
     .filter((i) => i.toLowerCase() !== brand && !/^(?:the\s+)?(?:shop|buy|discover|explore)\b/i.test(i));
   const seen = new Map<string, string>();
   for (const item of items) {
@@ -252,7 +266,7 @@ export function productItemNames(value: string): string[] {
 
 function cleanMotivations(value: string): string | undefined {
   if (/^(?:shop|buy|discover|explore)\b/i.test(value.trim())) return undefined;
-  const text = stripNoise(stripOfferNamePrefix(value));
+  const text = stripNoise(stripOfferNamePrefix(value).replace(/^(?:#{1,6}\s*)?(?:overview|menu|about(?: us)?)\s*[:\-–—]?\s*/i, ""));
   if (!text || isReviewOrCollabText(text)) return undefined;
   if (/\b(?:return|refund|exchange|dust bag|delivery|shipping|checkout|warranty|please)\b/i.test(text)) return undefined;
   if (!/\b(?:love|choose|praise|designed|versatile|quality|unique|handmade|handcrafted|crafted|durable|lasts?|known for|famous|original|leading|authentic|flavou?r|friendly|value)\b/i.test(text)) return undefined;
@@ -320,8 +334,21 @@ export function cleanCompetitors(value: string, brandName?: string): string | un
   return names.length ? names.join(", ") : undefined;
 }
 
+const MALTA_PLACES = ["Valletta","Birkirkara","Sliema","St Julian's","San Gwann","San Ġwann","Mellieha","Mellieħa","Mdina","Ta' Qali","Attard","Zejtun","Żejtun","Burmarrad","Qawra","Bugibba","Marsaskala","Mosta","Naxxar","Swieqi","Pembroke","Gzira","Msida","Hamrun","Paola","Fgura","Zabbar","Żabbar","Rabat","Gozo","Victoria"];
+
 function cleanGeography(value: string, vocabulary: readonly string[]): string | undefined {
   const text = stripNoise(value); if (!text) return undefined;
+  // Evidence listing 3+ Malta localities is multi-site, never single-site
+  // (Frank Salt Mellieha / Saint James Burmarrad, Test9).
+  if (!/multiple locations/i.test(text)) {
+    const haystack = vocabulary.join(" ");
+    const found = MALTA_PLACES.filter((place, index, all) =>
+      all.findIndex((x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "") === place.normalize("NFD").replace(/[\u0300-\u036f]/g, "")) === index
+      && new RegExp(`\\b${place.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(haystack));
+    if (found.length >= 3 && /malta/i.test(`${text} ${haystack}`)) {
+      return `Malta (multiple locations: ${found.slice(0, 4).join(", ")})`;
+    }
+  }
   const online = /\b(?:shop online|online store|order online|delivery worldwide|ships? worldwide|e-?commerce)\b/i.test(vocabulary.join(" "));
   // Full postal address -> service area (city, country), keep address as quote.
   if (/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/.test(text) || (text.match(/,/g) ?? []).length >= 3) {
@@ -525,6 +552,7 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
   if (!text) return undefined;
   const generic = /^(?:shop|buy|discover|explore)\b/i.test(value.trim()) || GENERIC_VOICE.test(text)
     || /\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent)\b/i.test(text)
+    || /\bcentred on (?:email|phone|contact|login|the website)\b/i.test(text)
     || /^(?:clear|warm)[^.]*(?:audience-focused|focused on (?:collections|styling|materials|care guidance)|helpful)/i.test(text)
     || /^(?:shop|buy|discover|explore)\b/i.test(text);
   if (!generic) return text;
@@ -549,6 +577,33 @@ function cleanVisualDirection(value: string): string | undefined {
   // A shop tagline, customer review or collaboration post is not visual direction.
   if (/^shop\b/i.test(text) || /\bshop (?:online|now|the collection)\b/i.test(text)) return undefined;
   if (isReviewOrCollabText(text)) return undefined;
+  // Misfiled company copy (history/awards/positioning) is not visual guidance.
+  if (/\b(?:since (?:18|19|20)\d{2}|founded|established|family[- ]run|leading|award|heritage brand|our story)\b/i.test(text)
+    && !/\b(?:close[- ]ups?|photograph|imagery|interior|walkthrough|colours?|colors?)\b/i.test(text)) return undefined;
+  if (!/\b(?:close[- ]ups?|colours?|colors?|light|process|workshop|furnace|interior|booths?|prints?|glassblowing|photograph\w*|imagery|walkthroughs?|neighbourhood|neighborhood|spaces|teams? at work|explainers?|materials|maker|finished pieces|real use|detail|contrast|accents?|studio|minimal|direction)\b/i.test(text)) return undefined;
+  return text;
+}
+
+function cleanPains(value: string): string | undefined {
+  const text = stripNoise(value);
+  if (!text) return undefined;
+  // A menu-item description is not a customer pain (Spicee Test9).
+  const painSignal = /\b(?:too spicy|fragile|break|difficult|hard to choose|expensive|slow|queue|bland|worried|afraid|problem|complaint|disappointed|scratches?|stains?|which size|care for|too heavy|hurts|digs|waiting|delay)\b/i.test(text);
+  if (!painSignal && /\b(?:served with|cooked in|garnished|ingredients?|sauce|rice|curry|dish|menu)\b/i.test(text)) return undefined;
+  if (!painSignal && text.length > 90) return undefined;
+  return text;
+}
+
+function cleanLanguage(value: string, signalText: string): string | undefined {
+  const text = stripNoise(value);
+  if (!text) return undefined;
+  // Malta evidence beats a declared en-US (Saint James Test9).
+  if (/^(?:en[-_]us|english \(us\))$/i.test(text) && /\b(?:malta|gozo|birkirkara|sliema|valletta|burmarrad|mellieha|san gwann)\b|\.mt\b/i.test(signalText)) {
+    return "English (Malta)";
+  }
+  if (/^en[-_]mt$/i.test(text)) return "English (Malta)";
+  if (/^en[-_]gb$/i.test(text)) return "English (UK)";
+  if (/^en[-_]us$/i.test(text)) return "English (US)";
   return text;
 }
 
@@ -663,7 +718,9 @@ export function cleanBrandFieldProposals(
       case "goals.objectives": value = cleanObjective(rawValue, proposal.evidenceQuote); break;
       case "audience.motivations": value = cleanMotivations(rawValue); break;
       case "positioning.differentiation": value = cleanDifferentiation(rawValue); break;
-      case "identity.geography": value = cleanGeography(rawValue, vocabulary); break;
+      case "identity.geography": value = cleanGeography(rawValue, [signalText]); break;
+      case "identity.language": value = cleanLanguage(rawValue, signalText); break;
+      case "audience.pains": value = cleanPains(rawValue); break;
       case "identity.offers": value = cleanOffers(rawValue, productHint ? productHint[0]!.toUpperCase() + productHint.slice(1) : undefined, proposal.evidenceQuote ?? rawValue); break;
       case "voice.tone": value = cleanVoiceTone(rawValue, signalText, productHint); break;
       default: value = stripNoise(rawValue);
@@ -697,7 +754,8 @@ export function cleanBrandFieldProposals(
       quoteCandidate = phrases.length ? `${brandName ?? "Brand"} — ${phrases.join("; ")}` : value;
     }
     const evidenceQuote = quoteCandidate && !isHardNoiseText(quoteCandidate)
-      ? correctNearMissSpellings(quoteCandidate.replace(SOCIAL_URL, " ").replace(/\s+/g, " ").trim(), vocabulary, brandName).slice(0, 320) : undefined;
+      ? (() => { const q = correctNearMissSpellings(stripMarkdown(quoteCandidate).replace(SOCIAL_URL, " ").replace(/\s+/g, " ").trim(), vocabulary, brandName);
+          return q.length <= 320 ? q : q.slice(0, 320).replace(/\s+\S*$/, ""); })() : undefined;
     const medium = MEDIUM_INFERRED_FIELDS.has(proposal.fieldKey)
       || ((proposal.fieldKey === "content.visual-direction" || proposal.fieldKey === "content.imagery-direction") && proposal.evidence === "inferred");
     out.push({

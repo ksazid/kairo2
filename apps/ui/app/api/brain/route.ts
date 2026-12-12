@@ -24,6 +24,23 @@ export async function POST(request: Request) {
       return NextResponse.json(activation);
     }
 
+    if (action === "confirm-fields") {
+      // 1-tap confirm-all clean suggestions: sequential saves, final runtime.
+      const list = Array.isArray(body?.fields) ? body.fields.slice(0, 40) : [];
+      if (!list.length) return NextResponse.json({ error: "No clean suggestions to confirm." }, { status: 400 });
+      let activation;
+      for (const item of list as Array<Record<string, unknown>>) {
+        const fieldKey = text(item?.fieldKey, 100);
+        const section = text(item?.section, 40);
+        const value = text(item?.value, 10_000);
+        if (!fieldKey || !section || !value) continue;
+        const expectedVersion = item?.expectedVersion === 0 ? 0 : positiveInteger(item?.expectedVersion);
+        activation = await saveBrandBrainField({ brandId, fieldKey, section, value, ...(expectedVersion !== undefined ? { expectedVersion } : {}) });
+      }
+      if (!activation) return NextResponse.json({ error: "No clean suggestions to confirm." }, { status: 400 });
+      return NextResponse.json(activation);
+    }
+
     if (action === "add-source") {
       const url = publicHttpUrl(body?.url);
       if (!url) return NextResponse.json({ error: "Enter a valid public HTTP(S) URL." }, { status: 400 });
