@@ -2,11 +2,11 @@
 import { useRef, useState } from "react";
 import { STYLE_PRESETS, TEMPLATES, bestTimes, doDont, freePosts, manualDraftFormat, stableRequestId, steerVariant, yesRightSteps, type Steering, type StylePresetId } from "../lib/value-first";
 
-async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string}){
+async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;palette?:{bg:string;fg:string;accent:string}}}){
  const format=manualDraftFormat(input.format);
- const signature=JSON.stringify([input.brandId,input.title,input.caption,format,input.intent??""]);
+ const signature=JSON.stringify([input.brandId,input.title,input.caption,format,input.intent??"",input.template??null]);
  const response=await fetch("/api/content/manual-draft",{method:"POST",headers:{"content-type":"application/json"},
-  body:JSON.stringify({brandId:input.brandId,title:input.title.slice(0,240),caption:input.caption,intent:input.intent??"",audience:"",cta:"",format,mediaAssetIds:[],requestId:stableRequestId(signature)})});
+  body:JSON.stringify({brandId:input.brandId,title:input.title.slice(0,240),caption:input.caption,intent:input.intent??"",audience:"",cta:"",format,mediaAssetIds:[],...(input.template?{template:input.template}:{}),requestId:stableRequestId(signature)})});
  const body=await response.json().catch(()=>null) as {destination?:string;error?:string}|null;
  if(!response.ok||!body?.destination?.startsWith("/content/"))throw new Error(body?.error||"The save could not be confirmed. Retry to check the same draft.");
  return body.destination;
@@ -22,7 +22,7 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,cleanCoun
  async function savePost(p:typeof posts[number]){
   if(!brandId||pending.current||saved[p.template])return;
   pending.current=true;setSaving(p.template);setError("");
-  try{const destination=await saveManualDraft({brandId,title:p.headline,caption:p.caption,format:p.format,intent:`Free post preview · ${p.template}`});
+  try{const destination=await saveManualDraft({brandId,title:p.headline,caption:p.caption,format:p.format,intent:`Free post preview · ${p.template}`,template:{id:p.template,brandName:brandName??"Your brand",headline:p.headline,body:p.caption}});
    setSaved(s=>({...s,[p.template]:destination}));}
   catch(failure){setError(failure instanceof Error?failure.message:"The draft could not be saved.");}
   finally{pending.current=false;setSaving(null);}
@@ -63,7 +63,7 @@ export function TemplatePicker({brandId,brandName}:{brandId?:string;brandName?:s
  async function useVersion(){
   if(!brandId||pending.current)return;
   pending.current=true;setSaving(true);setError("");
-  try{const destination=await saveManualDraft({brandId,title:variant,caption:variant,format,intent:`Template ${template} · ${preset.label}`});
+  try{const destination=await saveManualDraft({brandId,title:variant,caption:variant,format,intent:`Template ${template} · ${preset.label}`,template:{id:template,brandName:brand,headline:variant,body:variant,palette:preset.palette}});
    window.location.assign(destination);}
   catch(failure){setError(failure instanceof Error?failure.message:"The draft could not be saved.");pending.current=false;setSaving(false);}
  }
@@ -71,7 +71,7 @@ export function TemplatePicker({brandId,brandName}:{brandId?:string;brandName?:s
   <header><strong>Create from template</strong><small>Style preset, template, variant steering. Approval stays approve-each by default.</small></header>
   <div className="value-first-chips" role="group" aria-label="Style presets">{STYLE_PRESETS.map(s=><button key={s.id} type="button" aria-pressed={style===s.id} onClick={()=>setStyle(s.id)}>{s.label}</button>)}</div>
   <div className="value-first-chips" role="group" aria-label="Templates">{TEMPLATES.map(([id,label,templateFormat])=><button key={id} type="button" aria-pressed={template===id} onClick={()=>{setTemplate(id);setHistory(h=>[...h,variant]);setVariant(`${label} at ${brand}`);}}>{label} · {templateFormat}</button>)}</div>
-  <article className="value-first-preview" style={{background:preset.palette.bg,color:preset.palette.fg,borderColor:preset.palette.accent}}><small>{template} · {preset.label}</small><strong>{variant}</strong><p>Add your dish photo</p></article>
+  <article className="value-first-preview" style={{background:preset.palette.bg,color:preset.palette.fg,borderColor:preset.palette.accent}}><small>{template} · {preset.label}</small><strong>{variant}</strong><p>Rendered artwork saves with draft · Add your dish photo to replace placeholder</p></article>
   <div className="value-first-chips">
    <button type="button" onClick={()=>steer("more")}>More like this</button>
    <button type="button" onClick={()=>steer("different")}>Something different</button>

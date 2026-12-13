@@ -4,6 +4,7 @@ import{KairoService,type KairoRepository}from"@kairo/domain";
 import type{IdentityVerifier}from"./auth";
 import type{BeginHomeMediaUploadInput,HomeMediaService}from"./home-media";
 import{SimpleCreationService,type StartSimpleCreationInput}from"./simple-creation";
+import{renderTemplateMedia}from"./template-media";
 
 export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
   coreStore:KairoRepository;
@@ -36,7 +37,15 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    if (!a) return;
    const brand = await core.getBrand(a.id, q.params.brandId);
    if (!d.manualDraft) return r.status(503).send({ detail: "Manual draft saving is unavailable." });
-   return r.status(201).send(await d.manualDraft.save(a.id, brand.workspaceId, brand.id, q.body ?? {}));
+   const body={...(q.body??{})};
+   if(body.template!==undefined){
+     if(!d.homeMedia) return r.status(503).send({detail:"Template media rendering is unavailable: private media storage is not configured."});
+     const rendered=await renderTemplateMedia(d.homeMedia,a.id,brand.workspaceId,brand.id,body.template,String(body.requestId??""));
+     body.mediaAssetIds=rendered.mediaAssetIds; delete body.template;
+     const saved=await d.manualDraft.save(a.id,brand.workspaceId,brand.id,body);
+     return r.status(201).send({...saved,templateMedia:{coverMediaId:rendered.coverMediaId,attached:rendered.mediaAssetIds.length>0,format:rendered.format}});
+   }
+   return r.status(201).send(await d.manualDraft.save(a.id, brand.workspaceId, brand.id, body));
  });
  app.get<{Params:{brandId:string}}>("/api/v1/brands/:brandId/home-media",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;await core.getBrand(a.id,q.params.brandId);if(!d.homeMedia)return unavailable(r,q.id);return d.homeMedia.list(a.id,q.params.brandId);});
  app.post<{Params:{brandId:string};Body:BeginHomeMediaUploadInput}>("/api/v1/brands/:brandId/home-media/uploads",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;const b=await core.getBrand(a.id,q.params.brandId);if(!d.homeMedia)return unavailable(r,q.id);return r.status(201).send(await d.homeMedia.begin(a.id,b.workspaceId,b.id,q.body??({}as BeginHomeMediaUploadInput)));});
