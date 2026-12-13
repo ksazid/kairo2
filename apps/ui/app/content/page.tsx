@@ -45,6 +45,6 @@ export default async function ContentPage({ searchParams }: { searchParams: Sear
       </section> : null}
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
     {data.brandId ? <ManualDraftComposer key={data.brandId} brandId={data.brandId}/> : null}
-    <ContentClient initialItems={items} brandId={data.brandId} loadErrors={data.loadErrors} initialSearch={initialSearch(params)}/>
+    <ContentClient initialItems={items} brandId={data.brandId} brandName={data.brandName} loadErrors={data.loadErrors} initialSearch={initialSearch(params)}/>
   </KairoShell>;
 }

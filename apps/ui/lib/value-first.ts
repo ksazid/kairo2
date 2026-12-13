@@ -28,15 +28,32 @@ export function doDont(fields:Array<{fieldKey:string;value:string;state:string}>
   dont:[get("voice.prohibited-wording"),get("boundaries.excluded-topics")].filter(v=>v&&!/no excluded/i.test(v)),
   claims:get("boundaries.claims-to-avoid")};
 }
+export type ManualDraftFormat="image"|"carousel"|"reel";
+export function manualDraftFormat(templateFormat:string):ManualDraftFormat{
+ return templateFormat==="carousel"?"carousel":templateFormat==="reel"?"reel":"image";
+}
+// Deterministic UUIDv4-shaped id from the draft signature: retrying the same
+// save reuses the same requestId, so the manual-draft endpoint stays
+// idempotent and cannot create a duplicate draft.
+export function stableRequestId(signature:string){
+ let h1=0xdeadbeef,h2=0x41c6ce57;
+ for(let i=0;i<signature.length;i++){const c=signature.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677);}
+ const hex=(seed:number)=>{let h=seed;let out="";for(let i=0;i<8;i++){h=Math.imul(h^(h>>>15),2246822507);h^=h>>>13;out+=(h>>>0).toString(16).padStart(8,"0");}return out;};
+ const raw=(hex(h1)+hex(h2)).slice(0,32).split("");
+ raw[12]="4";raw[16]="89ab"[parseInt(raw[16]!,16)%4]!;
+ const s=raw.join("");
+ return `${s.slice(0,8)}-${s.slice(8,12)}-${s.slice(12,16)}-${s.slice(16,20)}-${s.slice(20)}`;
+}
 export function freePosts(brand:string,fields:Array<{fieldKey:string;value:string;state:string}>){
  const confirmed=fields.filter(f=>f.state==="confirmed");
- const product=confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value.split(/[,;]/)[0]?.trim();
+ const products=(confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value??"").split(/[,;]/).map(v=>v.trim()).filter(Boolean);
+ const product=products[0];
  const audience=confirmed.find(f=>/audience/.test(f.fieldKey))?.value;
  if(!product)return[];
  return [
-  {template:"hero-dish",headline:`${product} at ${brand}`,caption:`${product} at ${brand}.${audience?` For ${audience}.`:""}`},
-  {template:"first-time",headline:`First time at ${brand}?`,caption:`Start with ${product} at ${brand}.`},
-  {template:"menu-tour",headline:`A tour of ${brand}`,caption:`Three picks at ${brand}, starting with ${product}.`},
+  {template:"hero-dish",format:"post",headline:`${product} at ${brand}`,caption:`${product} at ${brand}.${audience?` For ${audience}.`:""}`},
+  {template:"first-time",format:"post",headline:`First time at ${brand}?`,caption:`Start with ${product} at ${brand}.`},
+  {template:"menu-tour",format:"carousel",headline:`A tour of ${brand}`,caption:products.length>=3?`Three picks at ${brand}: ${products.slice(0,3).join(", ")}.`:`A first look at ${brand}, starting with ${product}.`},
  ];
 }
 export function yesRightSteps(fields:Array<{fieldKey:string;value:string;state:string}>){
