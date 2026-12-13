@@ -71,7 +71,9 @@
     "./brand-examples": "./src/brand-examples.ts",
     "./weekly-loop": "./src/weekly-loop.ts",
     "./leads-reviews": "./src/leads-reviews.ts",
-    "./relevance-margin": "./src/relevance-margin.ts"
+    "./relevance-margin": "./src/relevance-margin.ts",
+    "./reel-render-job": "./src/reel-render-job.ts",
+    "./competitor-analysis": "./src/competitor-analysis.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

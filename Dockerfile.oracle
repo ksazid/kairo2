@@ -1,0 +1,64 @@
+# Kairo Oracle Reel worker — ARM64 (Oracle Cloud Always Free Ampere A1).
+#
+# Build (on the VM, or anywhere with buildx):
+#   docker buildx build --platform linux/arm64 -f Dockerfile.oracle -t kairo-oracle-worker .
+# Run: see docs/ORACLE-WORKER-MCP-COMPETITOR.md (queue env contract).
+#
+# Free-first stack, all on-box: HyperFrames (pinned) renders the HTML
+# composition in headless Chromium, FFmpeg encodes/muxes, faster-whisper
+# captions, Kokoro-82M voiceover. No paid API, no inbound port: the
+# worker polls the Kairo API over HTTPS.
+
+FROM --platform=linux/arm64 node:24-bookworm-slim AS build
+WORKDIR /app
+COPY . .
+RUN npm ci --no-audit --no-fund --ignore-scripts
+# Bundle the worker entrypoint to a single file (same rolldown approach
+# as apps/api). Domain/worker sources are inlined; no runtime deps.
+RUN node node_modules/rolldown/bin/cli.mjs apps/worker/src/reel-render-main.ts \
+      --file dist/reel-render-main.js --platform node --format esm
+
+FROM --platform=linux/arm64 node:24-bookworm-slim AS runtime
+ARG HYPERFRAMES_VERSION=0.9.70
+ENV NODE_ENV=production \
+    DO_NOT_TRACK=1 \
+    HYPERFRAMES_NO_TELEMETRY=1 \
+    HYPERFRAMES_NO_UPDATE_CHECK=1 \
+    HYPERFRAMES_NO_AUTO_INSTALL=1 \
+    HYPERFRAMES_SKIP_SKILLS=1 \
+    PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium \
+    CHROME_PATH=/usr/bin/chromium \
+    HF_HOME=/var/cache/kairo-models \
+    PYTHONPATH=/opt/kairo-oracle \
+    KAIRO_WORKER_ID=oracle-reel-1 \
+    KAIRO_POLL_INTERVAL_MS=15000 \
+    KAIRO_LEASE_MS=300000
+
+# ffmpeg: encode/mux. chromium: HyperFrames headless render.
+# python3 (bookworm = 3.11, satisfies kokoro <3.13) + espeak-ng for
+# Kokoro phonemisation. fonts-noto: captions/composition text.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ffmpeg chromium python3 python3-venv espeak-ng fonts-noto-core ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Pinned HyperFrames CLI (never npx-latest at render time).
+RUN npm install --global --no-audit --no-fund "hyperframes@${HYPERFRAMES_VERSION}" \
+    && hyperframes --version
+
+# Pinned Python tools in a venv (faster-whisper + Kokoro, see requirements).
+COPY apps/worker/oracle/requirements.txt /opt/kairo-oracle/requirements.txt
+RUN python3 -m venv /opt/kairo-venv \
+    && /opt/kairo-venv/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/kairo-venv/bin/pip install --no-cache-dir -r /opt/kairo-oracle/requirements.txt
+ENV PATH="/opt/kairo-venv/bin:${PATH}"
+COPY apps/worker/oracle/kairo_oracle /opt/kairo-oracle/kairo_oracle
+
+WORKDIR /app
+COPY --from=build /app/dist/reel-render-main.js ./reel-render-main.js
+RUN mkdir -p /var/cache/kairo-models && chown -R node:node /var/cache/kairo-models /app
+USER node
+VOLUME ["/var/cache/kairo-models"]
+# No EXPOSE: pull-only worker, no inbound traffic.
+HEALTHCHECK --interval=60s --timeout=10s --retries=3 \
+  CMD ffmpeg -version >/dev/null && hyperframes --version >/dev/null || exit 1
+CMD ["node", "reel-render-main.js"]

@@ -11,6 +11,7 @@ import { KairoShell } from "../kairo-shell";
 import { InsightsClient } from "./insights-client";
 import { RetryMetricCheck } from "./retry-metric-check";
 import { LeadsReviewsPanel } from "./leads-reviews-panel";
+import { CompetitorPanel } from "./competitor-panel";
 
 export const metadata = { title: "Insights · Kairo" };
 
@@ -59,6 +60,7 @@ export default async function InsightsPage({ searchParams }: { searchParams: Sea
     </section> : null}
     <InsightsClient items={items} brandId={data.brandId} dataState={dataState} liveRows={liveRows} activity={publishingActivity(projected, data.brandId)}/>
     <LeadsReviewsPanel brandName={data.brandName}/>
+    <CompetitorPanel brandName={data.brandName}/>
   </KairoShell>;
 }
 

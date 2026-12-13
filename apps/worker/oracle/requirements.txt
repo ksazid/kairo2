@@ -1,0 +1,6 @@
+# Pinned for the Oracle ARM64 worker image (see Dockerfile.oracle).
+# kokoro 0.9.4 requires Python >=3.10,<3.13 — Debian bookworm ships 3.11.
+faster-whisper==1.2.1
+kokoro==0.9.4
+soundfile==0.13.1
+numpy==2.2.6

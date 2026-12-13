@@ -42,7 +42,9 @@
     "./hunter-shadow-multistage-intelligence": "./src/hunter-shadow-multistage-intelligence.ts",
     "./hunter-shadow-eei-v2": "./src/hunter-shadow-eei-v2.ts",
     "./hunter-shadow-evidence-runner": "./src/hunter-shadow-evidence-runner.ts",
-    "./hunter-shadow-lane-adapters": "./src/hunter-shadow-lane-adapters.ts"
+    "./hunter-shadow-lane-adapters": "./src/hunter-shadow-lane-adapters.ts",
+    "./reel-render-queue": "./src/reel-render-queue.ts",
+    "./reel-render-pipeline": "./src/reel-render-pipeline.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
