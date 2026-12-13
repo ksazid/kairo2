@@ -211,7 +211,7 @@ function Overview({
           {lastPoint ? <div className="insights-chart-tooltip">
             <small>{lastPoint.label}</small>
             <strong>{lastPoint.current}K reach</strong>
-            <span>{sample ? "+31% vs previous" : change}</span>
+            {compare ? <span>{sample ? "+31% vs previous" : change}</span> : null}
           </div> : null}
         </div>
         <footer>{sample
