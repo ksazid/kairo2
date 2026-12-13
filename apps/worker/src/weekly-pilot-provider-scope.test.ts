@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AgentInvocationRequest, AgentRuntimePort, DiscoveryRequest, ModelGatewayRequest } from "@kairo/agent-contracts";
-import { AgentRuntimeError, AgentRuntimeRouter, HermesBridgeRuntime, runWithWeeklyPilotProviderLimits } from "./agent-runtime";
+import { AgentRuntimeError, AgentRuntimeRouter, composeKairoAgentRuntime, DirectModelRuntime, HermesBridgeRuntime, runWithWeeklyPilotProviderLimits } from "./agent-runtime";
 import { OpenAICompatibleModelGateway } from "./model-gateway";
 import { RetryingDiscoverySourceProvider } from "./retrying-discovery-provider";
 
@@ -52,6 +52,69 @@ describe("weekly pilot provider scope", () => {
     }
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("blocks both real runtime transports for a weekly invocation while ordinary routing still uses its fallback", async () => {
+    const validators = { "fixture@1": () => true };
+    const bridgeFetch = vi.fn<typeof fetch>(async () => new Response(null, { status: 503 }));
+    const directFetch = vi.fn<typeof fetch>(async () => Response.json({
+      choices: [{ message: { content: '{"ok":true}' } }],
+      usage: { prompt_tokens: 3, completion_tokens: 2 },
+    }));
+    const bridge = new HermesBridgeRuntime({
+      endpoint: "https://bridge.example.test", serviceToken: "fixture-token", validators, fetchImpl: bridgeFetch,
+    });
+    const direct = new DirectModelRuntime({
+      gateway: new OpenAICompatibleModelGateway({ ...config, fetchImpl: directFetch }),
+      policy: () => request.policy, validators,
+    });
+    // Match server wiring when both runtimes are configured.
+    const runtime = new AgentRuntimeRouter(bridge, direct);
+    await expect(runWithWeeklyPilotProviderLimits(() => runtime.invoke(invocation)))
+      .rejects.toThrow("Hermes is not verified for the weekly pilot");
+    expect(bridgeFetch).not.toHaveBeenCalled();
+    expect(directFetch).not.toHaveBeenCalled();
+
+    await expect(runtime.invoke(invocation)).resolves.toMatchObject({
+      output: { ok: true }, metadata: { runtime: "direct-model" },
+    });
+    expect(bridgeFetch).toHaveBeenCalledTimes(1);
+    expect(directFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses only the explicitly selected direct runtime for the weekly pilot, leaving ordinary fallback unchanged", async () => {
+    const validators = { "fixture@1": () => true };
+    const bridgeFetch = vi.fn<typeof fetch>(async () => new Response(null, { status: 503 }));
+    const directFetch = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({
+        choices: [{ message: { content: '{"ok":true}' } }],
+        usage: { prompt_tokens: 3, completion_tokens: 2 },
+      }));
+    const bridge = new HermesBridgeRuntime({
+      endpoint: "https://bridge.example.test", serviceToken: "fixture-token", validators, fetchImpl: bridgeFetch,
+    });
+    const direct = new DirectModelRuntime({
+      gateway: new OpenAICompatibleModelGateway({ ...config, fetchImpl: directFetch }),
+      policy: () => request.policy, validators,
+    });
+    const off = composeKairoAgentRuntime(bridge, direct, false)!;
+    await expect(runWithWeeklyPilotProviderLimits(() => off.invoke(invocation)))
+      .rejects.toThrow("Hermes is not verified for the weekly pilot");
+    expect(bridgeFetch).not.toHaveBeenCalled();
+    expect(directFetch).not.toHaveBeenCalled();
+
+    const enabled = composeKairoAgentRuntime(bridge, direct, true)!;
+    await expect(runWithWeeklyPilotProviderLimits(() => enabled.invoke(invocation))).rejects.toThrow();
+    expect(directFetch).toHaveBeenCalledTimes(1);
+    expect(directFetch.mock.calls[0]?.[1]?.redirect).toBe("error");
+    expect(bridgeFetch).not.toHaveBeenCalled();
+
+    await expect(enabled.invoke(invocation)).resolves.toMatchObject({
+      output: { ok: true }, metadata: { runtime: "direct-model" },
+    });
+    expect(bridgeFetch).toHaveBeenCalledTimes(1);
+    expect(directFetch).toHaveBeenCalledTimes(2);
   });
 
   it("makes one source attempt after a retryable upstream failure", async () => {
