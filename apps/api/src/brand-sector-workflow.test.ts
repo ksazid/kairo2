@@ -120,7 +120,7 @@ describe("onboarding → canonical sector → Hunter → preview regression", ()
     } finally { await context.app.close(); }
   });
 
-  it("blocks conflicting sectors before any model call and preserves tenant/version checks", async () => {
+  it("owner-confirmed sector stays ready despite competing confirmed fields, preserving tenant/version checks", async () => {
     const context = await setup();
     const { app, brandId } = context;
     try {
@@ -133,14 +133,15 @@ describe("onboarding → canonical sector → Hunter → preview regression", ()
       expect((await put("hospitality")).statusCode).toBe(409);
       const conflict = await put("generic", "identity", auth.authorization, sector.version + 1);
       expect(conflict.statusCode).toBe(200);
-      // Owner-confirmed sector alone must not deadlock on inferred signals:
-      // only a confirmed competing field creates a conflict.
+      // Diar regression: bulk-confirmed scraped fields must not deadlock
+      // an owner-confirmed sector.
       const category = context.bootstrap.json().brain.find((field: { fieldKey: string }) => field.fieldKey === "identity.category");
       const competing = await app.inject({ method: "PUT", url: `/api/v1/brands/${brandId}/brain/identity.category`, headers: auth, payload: { section: "identity", value: "Restaurant dining and hospitality", expectedVersion: category.version } });
       expect(competing.statusCode).toBe(200);
-      const blocked = await app.inject({ method: "POST", url: `/api/v1/brands/${brandId}/recommendations`, headers: auth });
-      expect(blocked.statusCode).toBe(409);
-      expect(blocked.json()).toMatchObject({ code: "hunter_not_ready", gaps: expect.arrayContaining(["sector"]), sectorClassification: { status: "conflicting" } });
+      const activation = await app.inject({ method: "GET", url: `/api/v1/brands/${brandId}/brain/activation`, headers: auth });
+      expect(activation.statusCode).toBe(200);
+      expect(activation.json()).toMatchObject({ sectorClassification: { status: "ready", sectorPackId: "generic" } });
+      expect(activation.json().readiness.gaps).not.toContain("sector");
       expect(context.modelCalls).toBe(0);
     } finally { await app.close(); }
   });

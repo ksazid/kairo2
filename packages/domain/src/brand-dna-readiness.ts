@@ -95,7 +95,7 @@ function gapForField(fieldKey: string): BrandDnaReadinessGap {
 function nextReadinessAction(gaps: readonly BrandDnaReadinessGap[], usable: ReadonlyMap<string, BrandBrainFieldDto>): BrandDnaReadinessAction | undefined {
   const gap = gaps[0];
   if (!gap) return undefined;
-  if (gap === "sector") return { type: "confirm-field", fieldKey: BRAND_SECTOR_FIELD_KEY, prompt: "Review the Brand sector in Brand DNA. Correct conflicting Category, Products & services or Content focus before running Hunter." };
+  if (gap === "sector") return { type: "confirm-field", fieldKey: BRAND_SECTOR_FIELD_KEY, prompt: "Review the Brand sector in Brand DNA. Confirm the primary sector before running Hunter." };
   if (gap === "offerings") return { type: "add-source", acceptedSource: "website", prompt: "Add your website so Kairo can understand your products or services." };
   if (gap === "business") return { type: "add-source", acceptedSource: "public-link", prompt: "Add a public Brand link so Kairo can identify what your business does." };
   if (gap === "audience") return { type: "confirm-field", fieldKey: "audience.primary", prompt: "Who is the primary customer or audience for this Brand?" };

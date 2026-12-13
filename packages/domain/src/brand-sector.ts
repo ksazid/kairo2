@@ -69,25 +69,14 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
   const stored = active.find((field) => field.fieldKey === BRAND_SECTOR_FIELD_KEY && field.section === "identity");
   const selected = stored && isCanonicalSectorPackId(stored.value) ? stored.value : undefined;
 
-  // Only owner-confirmed fields can conflict. Inferred secondary signals
-  // (e.g. "handmade" suggesting fashion-retail on a restaurant Brand) must
-  // never deadlock an owner-confirmed sector, and multiple inferred
-  // candidates with no selection are a confirmation prompt, not a conflict.
-  const confirmedRaw = rawMatches.filter((match) => match.field.state === "confirmed");
-  const confirmedMatchedIds = new Set(confirmedRaw.map((match) => match.id));
-  const confirmedAbsorbed = new Set(ABSORBED_BY.filter(([specialist]) => confirmedMatchedIds.has(specialist)).map(([, parent]) => parent));
-  const confirmedCandidateIds = [...new Set(confirmedRaw.filter((match) => !confirmedAbsorbed.has(match.id)).map((match) => match.id))].sort();
-  const ownerConfirmed = Boolean(selected && stored?.state === "confirmed");
-  const competingConfirmed = ownerConfirmed
-    ? confirmedCandidateIds.filter((id) => id !== selected)
-    : confirmedCandidateIds.length > 1 ? confirmedCandidateIds : [];
-  if (competingConfirmed.length) {
-    return { ...base, status: "conflicting", reason: "Confirmed Brand fields point to a different sector. Correct Category, Products & services or Content focus, or confirm the sector that matches them." };
-  }
   if (selected && stored) {
     if (stored.state === "confirmed") {
-      // Owner decision wins over inferred/ambiguous secondary signals
-      // (handmade, "bike", …); only confirmed competing fields conflict.
+      // The explicit sector decision is authoritative and resolves any
+      // competing signals. Other fields are routinely bulk-confirmed from
+      // scraped suggestions (Diar il-Bniet: handmade/fashion wording on a
+      // restaurant), so letting them override the sector re-created the
+      // deadlock PR #296 tried to fix: sector showed owner-confirmed yet
+      // Find ideas stayed disabled with no action that could clear it.
       return { ...base, status: "ready", sectorPackId: selected, reason: "Owner-confirmed Brand sector." };
     }
     // An inferred ID must still be supported by the current classification evidence.
