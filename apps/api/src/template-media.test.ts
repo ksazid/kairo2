@@ -13,7 +13,7 @@ describe("template media render", () => {
     const a = await renderTemplateMedia(home, "a", "w", "b", input, "req-1", render);
     const b = await renderTemplateMedia(home, "a", "w", "b", input, "req-1", render);
     expect(a.mediaAssetIds).toEqual([a.coverMediaId]); expect(b.coverMediaId).toBe(a.coverMediaId);
-    expect(render.mock.calls[0][2]).toEqual(input.palette);
+    expect(render.mock.calls[0][2].palette).toEqual(input.palette);
     expect(home.saveGeneratedImage.mock.calls[0][3]).toMatchObject({ mimeType: "image/jpeg", bytes: jpeg });
   });
   it("reel renders cover to library but does not attach image as video", async () => {
@@ -24,7 +24,18 @@ describe("template media render", () => {
     await expect(renderTemplateMedia(saver(), "a", "w", "b", { id: "nope", brandName: "X", headline: "Y" }, "r", (async () => jpeg) as any)).rejects.toThrow(/known template/);
     const render = vi.fn(async () => jpeg) as any;
     await renderTemplateMedia(saver(), "a", "w", "b", { id: "hero-dish", brandName: "X", headline: "Y", palette: { bg: "red" } }, "r", render);
-    expect(render.mock.calls[0][2].bg).toMatch(/^#/);
+    expect(render.mock.calls[0][2].palette.bg).toMatch(/^#/);
+  });
+  it("composites owner photo and confirmed brand colours override preset", async () => {
+    const home = { ...saver(), readCarouselPhoto: vi.fn(async () => ({ bytes: new Uint8Array([1,2,3]), mimeType: "image/jpeg" })) } as any;
+    const render = vi.fn(async () => jpeg) as any;
+    await renderTemplateMedia(home, "a", "w", "b",
+      { id: "hero-dish", brandName: "Naan Bar", headline: "Biryani", photoMediaId: "photo-1", palette: { bg: "#ffffff", fg: "#111111", accent: "#222222" } },
+      "req-photo", render, [{ fieldKey: "content.color-direction", value: "#101014, #f4f3ef, #b45309", state: "confirmed" }]);
+    expect(home.readCarouselPhoto).toHaveBeenCalledWith("a", "b", "photo-1", "w");
+    expect(render.mock.calls[0][2].palette).toEqual({ bg: "#101014", fg: "#f4f3ef", accent: "#b45309" });
+    expect(render.mock.calls[0][2].photoDataUri).toMatch(/^data:image\/jpeg;base64,/);
+    expect(render.mock.calls[0][0].media.source).toBe("owner");
   });
   it("real renderer produces JPEG", async () => {
     const out = await renderTemplateMedia(saver(), "a", "w", "b", { id: "menu-tour", brandName: "Naan Bar", headline: "A tour of Naan Bar" }, "req-3");

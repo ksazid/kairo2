@@ -40,7 +40,7 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    const body={...(q.body??{})};
    if(body.template!==undefined){
      if(!d.homeMedia) return r.status(503).send({detail:"Template media rendering is unavailable: private media storage is not configured."});
-     const rendered=await renderTemplateMedia(d.homeMedia,a.id,brand.workspaceId,brand.id,body.template,String(body.requestId??""));
+     const brandFields=await core.listBrandBrain(a.id,brand.id).catch(()=>[]);const rendered=await renderTemplateMedia(d.homeMedia,a.id,brand.workspaceId,brand.id,body.template,String(body.requestId??""),undefined,brandFields);
      body.mediaAssetIds=rendered.mediaAssetIds; delete body.template;
      const saved=await d.manualDraft.save(a.id,brand.workspaceId,brand.id,body);
      return r.status(201).send({...saved,templateMedia:{coverMediaId:rendered.coverMediaId,attached:rendered.mediaAssetIds.length>0,format:rendered.format}});
