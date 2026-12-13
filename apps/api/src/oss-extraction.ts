@@ -732,7 +732,8 @@ export function extractHtmlPage(
   const seenCategories = new Set<string>();
   for (const label of [...navLinks.map((link) => link.text), ...breadcrumbNames]) {
     const key = label.toLowerCase();
-    if (!label || label.length > 80 || GENERIC_NAV_LABELS.has(key) || seenCategories.has(key) || isJunkSegment(label)) {
+    if (!label || label.length > 80 || GENERIC_NAV_LABELS.has(key) || seenCategories.has(key) || isJunkSegment(label)
+      || /\(\s*0\s*\)/.test(label) || /^(?:niet|geen)\b/i.test(label) || /(?:…|\.\.\.)\s*$/.test(label)) {
       continue;
     }
     seenCategories.add(key);

@@ -66,7 +66,7 @@ test("not-ready Brand sees non-actionable sample Discover data with real readine
   await expect(page.getByRole("button", { name: "Sample ideas cannot be used or saved" }).first()).toBeDisabled();
 });
 
-test("Insights stays an explicit sample dashboard until live aggregates exist", async ({ page, request }) => {
+test("Insights shows no sample dashboard for a real Brand until live aggregates exist", async ({ page, request }) => {
   await request.post("http://127.0.0.1:4189/api/v1/workspaces/ws-1/brands", {
     data: { brandName: "Preview Brand" }
   });
@@ -74,10 +74,10 @@ test("Insights stays an explicit sample dashboard until live aggregates exist", 
   await page.goto("/insights?brand=brand-2");
 
   const mode = page.getByRole("status", { name: "Insights data mode" });
-  await expect(mode).toContainText("Insights preview");
-  await expect(mode).toContainText("Sample data");
-  await expect(page.getByText("Preview only")).toBeVisible();
-  await expect(page.getByText("SAMPLE").first()).toBeVisible();
+  await expect(mode).toContainText("No live metrics yet");
+  await expect(mode).not.toContainText("Sample");
+  await expect(page.getByText(/car rental|rental car/i)).toHaveCount(0);
+  await expect(page.getByText("SAMPLE")).toHaveCount(0);
 });
 
 test("Insights switches to normalized live metrics when evidence gate passes", async ({ page, request }) => {

@@ -130,16 +130,17 @@ function AccountPanel({ data, ready, onNotice, onOpenChannels }: { data: Setting
 function WorkspacePanel({ data, onNotice }: { data: SettingsData; onNotice: (message: string) => void }) {
   const workspaceName = data.workspace?.name ?? "No workspace";
   const owner = data.workspace?.role === "owner";
+  const [brandCount, setBrandCount] = useState(data.brands?.length ?? (data.brand ? 1 : 0));
   return <div className={styles.workspacePanel} role="tabpanel">
     <section className={styles.summaryBand}><span><Building2 aria-hidden="true"/></span><div><small>Workspace</small><h2>{workspaceName}</h2><p>{owner ? "Owner access" : data.workspace ? "Member access" : "No active membership"}</p></div><b data-connected={Boolean(data.workspace)}>{data.workspace ? <><CheckCircle2 aria-hidden="true"/>Active</> : "Unavailable"}</b></section>
     <div className={styles.twoColumns}>
       <section className={styles.formPanel}><header><h2>Workspace details</h2><p>Details for this workspace</p></header><ReadOnlyRow icon={UsersRound} label="Workspace name" value={workspaceName}/></section>
       <div>
-        <WorkspaceBilling key={data.workspace?.id ?? "none"} workspaceId={data.workspace?.id} owner={owner}/>
+        <WorkspaceBilling key={data.workspace?.id ?? "none"} workspaceId={data.workspace?.id} owner={owner} brandCount={brandCount}/>
         <section className={styles.formPanel}><header><h2>Workspace ownership</h2><p>Your role: {owner ? "Owner" : data.workspace ? "Member" : "No membership"}</p></header><WorkspaceDataActions data={data}/></section>
       </div>
     </div>
-    <BrandControls data={data} onNotice={onNotice}/>
+    <BrandControls data={data} onNotice={onNotice} onBrandsChange={setBrandCount}/>
     <ReadOnlyFooter text="Workspace details are read-only here."/>
   </div>;
 }

@@ -120,3 +120,19 @@ describe("Brand Discovery Plan", () => {
     expect(repository.versions).toHaveLength(2);
   });
 });
+
+describe("search topics junk", () => {
+  it("never projects (0), NIET, nav or truncated topics/entities", () => {
+    const junky: BrandIntelligenceSnapshot = {
+      ...snapshot,
+      fields: [
+        ...snapshot.fields.filter((f) => f.fieldKey !== "content.preferred-topics"),
+        { fieldKey: "content.preferred-topics", section: "content-strategy", value: "Menu (0), Seasonal menus, NIET, Home, Reviews, Chef stories and", state: "inferred", origin: "source-backed", confidence: { score: .85, level: "high" }, sourceIds: ["source-1"], version: 1, updatedAt: "2026-09-01T10:00:00.000Z" },
+        { fieldKey: "identity.products-services", section: "identity", value: "Starters (0), Chicken Biryani", state: "inferred", origin: "source-backed", confidence: { score: .85, level: "high" }, sourceIds: ["source-1"], version: 1, updatedAt: "2026-09-01T10:00:00.000Z" },
+      ],
+    };
+    const plan = projectInitialBrandDiscoveryPlan(junky);
+    expect(plan.topics.map((t) => t.name)).toEqual(["Seasonal menus"]);
+    expect(JSON.stringify(plan.topics)).not.toMatch(/\(0\)|NIET|Starters/);
+  });
+});

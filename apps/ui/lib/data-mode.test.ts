@@ -36,7 +36,7 @@ describe("Kairo unified data mode", () => {
     expect(result).toMatchObject({ mode: "empty", usesSampleData: false, isLive: false });
   });
 
-  it("marks Insights as collecting while preserving sample values", () => {
+  it("marks Insights as collecting without sample values for a real Brand", () => {
     const result = resolveInsightsDataMode({
       authenticated: true,
       brandId: "brand-1",
@@ -44,8 +44,8 @@ describe("Kairo unified data mode", () => {
       statuses: [{ status: "running", permission: "unknown", freshness: "due" }],
     });
     expect(result.mode).toBe("collecting");
-    expect(result.usesSampleData).toBe(true);
-    expect(result.label).toContain("Sample");
+    expect(result.usesSampleData).toBe(false);
+    expect(result.label).not.toContain("Sample");
   });
 
   it("never calls collected provider metrics live until the live metric adapter is enabled", () => {
@@ -57,7 +57,8 @@ describe("Kairo unified data mode", () => {
     });
     expect(result.mode).toBe("preview");
     expect(result.isLive).toBe(false);
-    expect(result.label).toContain("Sample");
+    expect(result.usesSampleData).toBe(false);
+    expect(result.label).not.toContain("Sample");
   });
 
   it("allows Insights to switch to live once real aggregated metrics are supplied", () => {
@@ -68,5 +69,18 @@ describe("Kairo unified data mode", () => {
       statuses: [{ status: "complete", permission: "granted", freshness: "fresh" }],
     });
     expect(result).toMatchObject({ mode: "live", usesSampleData: false, isLive: true });
+  });
+});
+
+describe("Insights sample data (failure 8)", () => {
+  it("never uses car-rental sample posts for an authenticated Brand, whatever the collection state", () => {
+    for (const statuses of [undefined, [], [{ status: "failed" as const }], [{ status: "complete" as const }]]) {
+      const result = resolveInsightsDataMode({ authenticated: true, brandId: "restaurant-1", hasLiveMetrics: false, statuses });
+      expect(result.usesSampleData).toBe(false);
+      expect(result.label).not.toMatch(/sample/i);
+    }
+  });
+  it("keeps the labelled sample only for unauthenticated preview", () => {
+    expect(resolveInsightsDataMode({ authenticated: false, hasLiveMetrics: false }).usesSampleData).toBe(true);
   });
 });

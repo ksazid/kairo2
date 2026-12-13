@@ -72,7 +72,12 @@ export const offerEvidenceSchema = z.object({
   channel: z.string().trim().min(2),
   observedAt: z.string().min(10),
   url: z.string().url().optional(),
-}).refine((offer) => !/verified buyer|new in|add to (cart|wishlist)|cookie/i.test(offer.name ?? ""), {
+}).refine((offer) => !/verified buyer|new in|add to (cart|wishlist)|cookie/i.test(offer.name ?? "")
+  && !/\(\s*0\s*\)/.test(offer.name ?? "")
+  && !/^(?:niet|geen)\b/i.test((offer.name ?? "").trim())
+  && !/\bNIET\s*$/.test((offer.name ?? "").trim())
+  && !/(?:…|\.\.\.)\s*$/.test((offer.name ?? "").trim())
+  && !/\b(?:and|or|the|of|to|with|for|en|met|van|voor|een|het|de)\s*$/i.test((offer.name ?? "").trim()), {
   message: "junk offer name",
 });
 
@@ -160,7 +165,7 @@ export async function defuddleShadow(html: string, url: string, mainText: string
  * any Brand field (Frank Salt Test8: "JOIN OUR TEAM", cookie-consent
  * why-choose, recruitment voice).
  */
-export const JUNK_SEGMENT = /\b(?:join (?:our|the) team|join us|careers?|vacanc(?:y|ies)|we(?:'re| are) hiring|work with us|cookie(?:s| consent| settings| preferences| policy)?|accept (?:all )?cookies|consent (?:to|preferences)|privacy (?:policy|notice)|terms (?:and|&) conditions|see all (?:properties|products|listings)|skip to (?:main )?content|log ?in|sign ?in|sign ?up|my account|shopping (?:cart|bag)|add to (?:cart|bag|wishlist)|subscribe to (?:our )?newsletter)\b/i;
+export const JUNK_SEGMENT = /\b(?:join (?:our|the) team|join us|careers?|vacanc(?:y|ies)|we(?:'re| are) hiring|work with us|cookie(?:s| consent| settings| preferences| policy)?|accept (?:all )?cookies|consent (?:to|preferences)|privacy (?:policy|notice)|terms (?:and|&) conditions|see all (?:properties|products|listings)|skip to (?:main )?content|log ?in|sign ?in|sign ?up|my account|shopping (?:cart|bag)|add to (?:cart|bag|wishlist)|subscribe to (?:our )?newsletter)\b|\(\s*0\s*\)|^\s*(?:niet|geen)\b|\bNIET\s*$/i;
 
 export function isJunkSegment(value: string): boolean {
   return JUNK_SEGMENT.test(value);

@@ -44,8 +44,47 @@ describe("canonical Brand sector", () => {
     expect(projectBrandIntelligenceProfile(fields).sectorPackId).toBeUndefined();
   });
 
-  it("does not let General bypass specialist evidence", () => {
-    expect(resolveBrandSectorClassification([...duke(), field(BRAND_SECTOR_FIELD_KEY, "generic", "confirmed", [])]).status).toBe("conflicting");
+  it("owner-confirmed General is not deadlocked by inferred specialist evidence", () => {
+    expect(resolveBrandSectorClassification([...duke(), field(BRAND_SECTOR_FIELD_KEY, "generic", "confirmed", [])]))
+      .toMatchObject({ status: "ready", sectorPackId: "generic" });
+  });
+
+  it("owner-confirmed hospitality is not deadlocked by an inferred handmade/fashion signal", () => {
+    const fields = [
+      field("identity.category", "Restaurant and dining"),
+      field("identity.products-services", "Handmade glassware and pottery sold in the dining room"),
+      field("content.pillars", "Seasonal menus and handmade craft stories"),
+      field(BRAND_SECTOR_FIELD_KEY, "hospitality", "confirmed", []),
+    ];
+    expect(resolveBrandSectorClassification(fields)).toMatchObject({ status: "ready", sectorPackId: "hospitality" });
+  });
+
+  it("multiple inferred candidates with no selection need confirmation, not a conflict", () => {
+    const result = resolveBrandSectorClassification([
+      field("identity.category", "Restaurant dining"),
+      field("identity.products-services", "Handmade glassware and pottery"),
+    ]);
+    expect(result.status).toBe("needs-confirmation");
+    expect(result.candidatePackIds).toEqual(["fashion-retail", "hospitality"]);
+  });
+
+  it("conflicting only from confirmed competing fields", () => {
+    // Same signals, but the competing field is owner-confirmed.
+    const fields = [
+      field("identity.category", "Restaurant dining", "confirmed", []),
+      field(BRAND_SECTOR_FIELD_KEY, "fashion-retail", "confirmed", []),
+    ];
+    expect(resolveBrandSectorClassification(fields).status).toBe("conflicting");
+    // Confirmed fields competing with each other, no sector selected yet.
+    expect(resolveBrandSectorClassification([
+      field("identity.category", "Restaurant dining", "confirmed", []),
+      field("identity.products-services", "Handmade glassware", "confirmed", []),
+    ]).status).toBe("conflicting");
+    // Inferred competing signal against a confirmed sector stays ready.
+    expect(resolveBrandSectorClassification([
+      field("identity.category", "Restaurant dining"),
+      field(BRAND_SECTOR_FIELD_KEY, "fashion-retail", "confirmed", []),
+    ])).toMatchObject({ status: "ready", sectorPackId: "fashion-retail" });
   });
 
   it("requires explicit General selection for an unsupported sector", () => {
@@ -57,7 +96,8 @@ describe("canonical Brand sector", () => {
   it("does not infer motorcycles from the ambiguous word bike", () => {
     const fields = [field("identity.products-services", "Bike products")];
     expect(resolveBrandSectorClassification(fields).candidatePackIds).toEqual([]);
-    expect(resolveBrandSectorClassification([...fields, field(BRAND_SECTOR_FIELD_KEY, "generic", "confirmed", [])]).status).toBe("needs-confirmation");
+    // Owner-confirmed Generic is a decision, not re-asked over ambiguous "bike".
+    expect(resolveBrandSectorClassification([...fields, field(BRAND_SECTOR_FIELD_KEY, "generic", "confirmed", [])]).status).toBe("ready");
     expect(resolveBrandSectorClassification([...fields, field(BRAND_SECTOR_FIELD_KEY, "motorcycles", "confirmed", [])]).status).toBe("ready");
     expect(resolveBrandSectorClassification([...fields, field("identity.category", "Bicycle and cycling accessories"), field(BRAND_SECTOR_FIELD_KEY, "generic", "confirmed", [])]).status).toBe("ready");
   });
@@ -78,7 +118,8 @@ describe("canonical Brand sector", () => {
 
   it("rechecks inferred classification when its supporting fields change", () => {
     const fields = [...duke(), field(BRAND_SECTOR_FIELD_KEY, "motorcycles"), { ...field("content.pillars", "Restaurant menus"), version: 2 }];
-    expect(resolveBrandSectorClassification(fields).status).toBe("conflicting");
+    // Inferred evidence moved on: ask the owner, do not deadlock as conflicting.
+    expect(resolveBrandSectorClassification(fields)).toMatchObject({ status: "needs-confirmation", candidatePackIds: ["hospitality"] });
   });
 
   it.each([

@@ -121,7 +121,7 @@ export function InsightsClient({
       <div><strong>{dataState.label}</strong><p>{dataState.message}</p></div>
       {sample
         ? <span><small>Data type</small><b>Sample</b></span>
-        : <span><small>Data type</small><b>Live</b></span>}
+        : <span><small>Data type</small><b>{dataState.isLive ? "Live" : "No live data yet"}</b></span>}
     </section>
 
     <section className="insights-toolbar" aria-label="Insight filters">

@@ -24,7 +24,16 @@ export function RoiPanel({ brandName, seeded }: {
       const saved = window.localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved) as Partial<RoiInput>;
-        setInput(current => ({ ...current, ...parsed }));
+        // Recorded counts only grow: a stale saved 0 (from before any
+        // review was recorded) must not mask the seeded real counts.
+        const recorded = (key: keyof typeof seeded) =>
+          Math.max(Number(parsed[key]) || 0, seeded[key]);
+        setInput(current => ({ ...current, ...parsed,
+          draftsReviewed: recorded("draftsReviewed"),
+          draftsApproved: recorded("draftsApproved"),
+          publishAttempts: recorded("publishAttempts"),
+          publishSucceeded: recorded("publishSucceeded"),
+        }));
       }
     } catch { /* private mode / corrupt value: keep seeded defaults */ }
     setLoaded(true);

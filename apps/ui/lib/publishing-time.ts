@@ -33,6 +33,17 @@ export function publishingZones(current: string): string[] {
   return [...new Set(["UTC", current, ...(Intl.supportedValuesOf?.("timeZone") ?? [])])].sort();
 }
 
+/**
+ * Deterministic starter list, identical on server and browser, so the
+ * Calendar time-zone selector is usable immediately instead of sitting
+ * disabled until hydration. The full browser catalog replaces it after mount.
+ */
+export const initialPublishingZones = [
+  "UTC", "Europe/Malta", "Europe/London", "Europe/Berlin", "Asia/Kolkata",
+  "Asia/Dubai", "America/New_York", "America/Chicago", "America/Los_Angeles",
+  "Australia/Sydney",
+];
+
 export function zonedWallTime(value: Date | string, zone: string): string {
   let formatter = numeric.get(zone);
   if (!formatter) {
@@ -79,4 +90,30 @@ export function publishingTimeError(result: PublishingInstant, now = Date.now())
   if (result.status === "fold") return "This time occurs twice because the clocks change. Choose another time, or switch to UTC to select the exact occurrence.";
   if (result.status !== "ok" || Date.parse(result.iso) <= now) return "Choose a future date and time.";
   return undefined;
+}
+
+/** True only for a wall time that exists once in `zone` and is still ahead. */
+export function isFutureWallSlot(date: string, time: string, zone: string, now = Date.now()): boolean {
+  const result = fromWallTime(`${date}T${time}`, zone);
+  return result.status === "ok" && Date.parse(result.iso) > now;
+}
+
+/**
+ * Next sensible default slot: at least an hour ahead, rounded up to the
+ * hour in the publishing zone. Never returns a past, nonexistent (DST gap)
+ * or ambiguous (DST fold) wall time.
+ */
+export function nextFutureWallSlot(zone: string, now = Date.now()): { date: string; time: string } {
+  let candidate = now + 60 * 60_000;
+  for (let attempt = 0; attempt < 72; attempt += 1) {
+    const wall = zonedWallTime(new Date(candidate), zone);
+    const minutes = Number(wall.slice(14));
+    const rounded = minutes === 0 ? wall : zonedWallTime(new Date(candidate + (60 - minutes) * 60_000), zone);
+    const date = rounded.slice(0, 10);
+    const time = `${rounded.slice(11, 13)}:00`;
+    if (isFutureWallSlot(date, time, zone, now)) return { date, time };
+    candidate += 60 * 60_000;
+  }
+  const fallback = zonedWallTime(new Date(now + 24 * 60 * 60_000), "UTC");
+  return { date: fallback.slice(0, 10), time: "10:00" };
 }

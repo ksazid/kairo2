@@ -13,7 +13,7 @@ import { validateAndDeduplicateBrandBrainProposals } from "./brand-brain-write-g
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification } from "./brand-sector";
 import {
   boundaryClaimPhrases, cleanBrandFieldProposals, evidencedFacts, formatGroupedProducts,
-  isReviewOrCollabText, namedProductBeforePrice, parseCompetitorNames, stripOfferNamePrefix,
+  isReviewOrCollabText, isScraperJunkItem, namedProductBeforePrice, parseCompetitorNames, stripOfferNamePrefix,
 } from "./brand-field-cleanup";
 
 export interface PublicBrandReference {
@@ -539,6 +539,7 @@ export function deepExtractionProposals(
       .replace(/\s+/g, " ");
     const sentences = [...new Set(raw.split(/(?<=[.!?])\s+/).map((s) => s.trim())
       .filter((s) => s.length >= 24 && s.length <= 320 && !isCodeLikeText(s) && !/^(?:products|categories|location|language|offer):/i.test(s)
+        && !/\(\s*0\s*\)/.test(s) && !/^\s*(?:niet|geen)\b/i.test(s)
         && !/\b(?:join (?:our|the) team|join us|careers?|vacanc(?:y|ies)|hiring|cookie|consent|see all (?:properties|products|listings)|skip to content|privacy policy|reviews?,\s*ratings?)\b/i.test(s)
         && !/^#{1,6}\s/.test(s)))];
     const pick = (pattern: RegExp): string | undefined => {
@@ -556,9 +557,9 @@ export function deepExtractionProposals(
     const namedProducts = uniqueText([
       ...(extraction?.products ?? []).map((product) => product.name),
       ...evidence.products,
-    ]).filter((name) => !isCodeLikeText(name));
+    ]).filter((name) => !isCodeLikeText(name) && !isScraperJunkItem(name));
     const categories = uniqueText([...(extraction?.categories ?? []), ...evidence.categories])
-      .filter((name) => !isCodeLikeText(name) && !/^(?:home|contact|about|shop|cart|menu|search|account|log ?in|sign ?in|book(?: an)? appointment|find a doctor|doctors?'? login|patient portal|locations?|contact us|our team|careers?)$/i.test(name)
+      .filter((name) => !isCodeLikeText(name) && !isScraperJunkItem(name) && !/^(?:home|contact|about|shop|cart|menu|search|account|log ?in|sign ?in|book(?: an)? appointment|find a doctor|doctors?'? login|patient portal|locations?|contact us|our team|careers?)$/i.test(name)
         && !/@|https?:|www\./i.test(name)
         && !/\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all|newsletter|subscribe)\b/i.test(name));
     const kindForProducts = websiteAudienceKind(title, raw);
@@ -622,7 +623,8 @@ export function deepExtractionProposals(
         offer.amount, offer.currency, offer.channel, offer.observedAt, offer.url ?? reference.url)),
       ...evidence.offers.map((offer) => cleanUrlsInText(offer)),
       ...textOffers(sentences, reference),
-    ]).slice(0, 4);
+    ]).filter((offer) => !/\(\s*0\s*\)/.test(offer) && !/^\s*(?:niet|geen)\b/i.test(offer)
+      && !isScraperJunkItem(offer.split(/\s*[—–-]\s*/)[0] ?? offer)).slice(0, 4);
     if (offers.length) add("identity", "identity.offers", offers.join("; "), reference.sourceId);
     // Terminology: materials/techniques/product terms present in source.
     const terms = uniqueText([
@@ -678,8 +680,12 @@ export function deepExtractionProposals(
     if ((offers.length || kind === "clinic" || kind === "realestate") && /\b(?:shop|collections?|book|order|menu|appointments?|properties|listings?|GBP|EUR|£|€)\b/i.test(all)) {
       const repeatEvidence = /\b(?:repeat|returning|loyalty|members?|subscri(?:be|ption))\b/i.test(all);
       const objectiveQuote = sentences.find((x) => /\b(?:shop|collections?|book|order online|online store|reserve)\b/i.test(x)) ?? offers[0]!;
+      // Restaurant evidence beats a handmade/craft classification: a
+      // restaurant objective is tables, never "sell products online".
+      const restaurant = kind === "hospitality"
+        || /\b(?:restaurants?|caf[eé]s?|dining|cuisine|takeaway|book a table)\b/i.test(all);
       addInferred("goals", "goals.objectives",
-        kind === "hospitality"
+        restaurant
           ? `Fill tables${repeatEvidence ? " and grow repeat local customers" : ""}`
           : kind === "clinic" ? "Fill appointments and help patients choose care with confidence"
           : kind === "realestate" ? "Generate buyer, seller, landlord and tenant enquiries"
@@ -877,7 +883,13 @@ function extractLocation(text: string): string | undefined {
   // Score localities by address context; a listing page mentioning Valletta
   // in passing must not beat the street address in San Gwann, and a brand
   // with sites in 3+ localities is multi-site, not single-site.
-  const scored = [...new Set(MALTA_LOCALITIES)].map((place) => {
+  // Wrong-location guard: another named country with no Malta evidence
+  // means Malta locality names (Rabat, Victoria…) are not Malta here.
+  const maltaEvidence = /\b(?:Malta|Gozo)\b|\.mt\b/i.test(text);
+  const otherCountry = /\b(?:Netherlands|Nederland|Morocco|Maroc|Belgium|United Kingdom|England|Scotland|Wales|India|Italy|France|Spain|Germany|Ireland|Australia|United States)\b/i.test(text);
+  const ambiguous = new Set(["Victoria", "Rabat", "Paola", "Mosta"]);
+  const scored = (otherCountry && !maltaEvidence ? [] : [...new Set(MALTA_LOCALITIES)]
+    .filter((place) => maltaEvidence || !ambiguous.has(place))).map((place) => {
     let score = 0;
     for (const m of text.matchAll(new RegExp(`\\b${escapeRegExp(place)}\\b`, "gi"))) {
       const ctx = text.slice(Math.max(0, (m.index ?? 0) - 45), (m.index ?? 0) + place.length + 45);
@@ -894,7 +906,7 @@ function extractLocation(text: string): string | undefined {
   if (scored[0] && scored[0].score >= 3) return scored[0].place === "Gozo" ? "Gozo, Malta" : `${scored[0].place}, Malta`;
   const explicit = text.match(/\b(?:based|located|situated|studio|workshop|atelier|flagship|shop|store|made|handmade|designed)\s+in\s+([A-Z][a-z]+(?:\s[A-Z][a-z]+){0,2}(?:,\s*[A-Z][a-z]+(?:\s[A-Z][a-z]+)?)?)/);
   if (explicit?.[1] && !/^(?:our|the|a|an)\b/i.test(explicit[1])) return explicit[1].trim();
-  const cityCountry = text.match(/\b([A-Z][a-z]+(?:\s[A-Z][a-z]+)?,\s*(?:Malta|Gozo|England|Scotland|Wales|United Kingdom|UK|India|Italy|France|Spain|Germany|Ireland))\b/);
+  const cityCountry = text.match(/\b([A-Z][a-z]+(?:\s[A-Z][a-z]+)?,\s*(?:Malta|Gozo|England|Scotland|Wales|United Kingdom|UK|India|Italy|France|Spain|Germany|Ireland|Netherlands|Nederland|Morocco|Belgium))\b/);
   if (cityCountry?.[1]) return cityCountry[1];
   if (/\bMalta\b/.test(text)) return "Malta";
   if (/\bmade in England\b/i.test(text)) return "England";
@@ -964,6 +976,7 @@ function textOffers(
   const date = reference.retrievedAt.slice(0, 10);
   const offers: string[] = [];
   for (const sentence of sentences) {
+    if (/\(\s*0\s*\)/.test(sentence) || /^\s*(?:niet|geen)\b/i.test(sentence) || /\bNIET\b/.test(sentence)) continue;
     const pricedMatches = [...sentence.matchAll(/(€|£|\$|₹|EUR|GBP|USD|INR)\s?(\d[\d,]*(?:\.\d{1,2})?)|(\d[\d,]*(?:\.\d{1,2})?)\s?(€|£|\$|₹|EUR|GBP|USD|INR)(?![A-Za-z])/gi)];
     if (pricedMatches.length) {
       for (const priced of pricedMatches) {
@@ -1233,6 +1246,10 @@ function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKin
   if (/\b(?:hospitals?|clinics?|healthcare|medical cent(?:er|re)|dental|dentists?|physiotherap\w*|patients?|doctors?)\b/i.test(text)
     && /\b(?:hospitals?|clinics?|healthcare|medical|dental|patients?|treatments?|appointments?)\b/i.test(text)) return "clinic";
   if (/\b(?:real estate|estate agents?|estate agency|properties (?:for sale|to let)|property (?:sales|lettings?|management)|lettings?|penthouses?|maisonettes?)\b/i.test(text)) return "realestate";
+  // Explicit restaurant evidence beats secondary handmade/fashion signals
+  // ("handmade pasta" is hospitality, not a craft retailer).
+  if (/\b(?:restaurants?|caf[eé]s?|dining|cuisine|chefs?|takeaway|book a table)\b/i.test(text)
+    && /\b(?:menus?|food|dishes|dining|tables?|reservations?|takeaway|cuisine)\b/i.test(text)) return "hospitality";
   if (/\b(?:womenswear|menswear|fashion designer|designer fashion|clothing collections?|garments?|resort wear|prints? and heritage|satchels?|handbags?|leather (?:bags?|goods)|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|dresses)\b/i.test(text)) return "fashion";
   if (/\b(?:handmade|hand-blown|blown glass|glassware|glassblowing|artisan|craft(?:ed|s)?|pottery|ceramics?)\b/i.test(text)) return "craft";
   if (isOutdoorApparelText(text)) return "outdoor";

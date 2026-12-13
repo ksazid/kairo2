@@ -115,7 +115,10 @@ function truthDimension(input: QualityRubricInput, findings: readonly QualityFin
   const base = { key: "truth" as const, label: "Truth" };
   const truthFindings = findingMatches(findings,
     /stale-evidence|unsupported|truth|claim|invented|prohibited|superlative|numeric|social proof|testimonial|scarcity/i);
-  if (truthFindings.some(isBlocking)) {
+  // Stale / unsupported / invented claims block however the finding was
+  // labelled; an "advisory" severity must not soften them into a pass.
+  if (truthFindings.some((f) => isBlocking(f)
+      || /stale-evidence|unsupported|invented|prohibited/i.test(`${f.code ?? ""} ${f.message}`))) {
     return { ...base, score: 0, basis: "checked",
       reason: "The readiness review found a claim it could not support.",
       fix: "Remove the unsupported claim, or add evidence for it, then check readiness again." };
@@ -131,10 +134,9 @@ function truthDimension(input: QualityRubricInput, findings: readonly QualityFin
         ? `Readiness passed with ${input.editorialClaimCount} recorded claim${input.editorialClaimCount === 1 ? "" : "s"} and no unsupported claims.`
         : "Readiness passed and no unsupported claims were found." };
   }
-  if (input.editorialClaimCount !== undefined && input.editorialClaimCount > 0) {
-    return { ...base, score: 2, basis: "checked",
-      reason: "Every factual claim is cited to supplied evidence." };
-  }
+  // Recorded claims alone do not prove every sentence is supported: an
+  // invented or stale claim may simply not be recorded. Only a passed
+  // readiness review for this exact version earns Truth 2.
   return { ...base, score: null, basis: "needs-human-qa",
     reason: "Not checked yet — run Check readiness so claims are tested against evidence.",
     fix: "Run Check readiness before approving; never publish a price, offer or result Kairo cannot source." };
@@ -349,13 +351,18 @@ export function scoreQualityRubric(input: QualityRubricInput): QualityRubric {
   const verdict: QualityRubric["verdict"] = meetsShipBar ? "meets-ship-bar"
     : checked.length < 7 ? "needs-checks"
       : total >= 9 && truth === 2 ? "close" : "not-ready";
+  // Readiness (the approval gate) and this advisory quality bar are
+  // different things: never say "not ready" about a draft whose readiness
+  // review passed, or the two panels contradict each other.
   const verdictLabel = meetsShipBar
     ? `Meets the ship bar (${total}/14, Truth 2, Hook ${hook}). A person still approves it.`
-    : verdict === "needs-checks"
-      ? `${total}/${checked.length * 2} on checked items. ${7 - checked.length} item${7 - checked.length === 1 ? "" : "s"} still need${7 - checked.length === 1 ? "s" : ""} a check before this can meet the ship bar (11/14, Truth 2, Hook at least 1).`
-      : verdict === "close"
-        ? `${total}/14 — close. Fix the lowest items to reach 11/14 with Truth 2 and Hook at least 1.`
-        : `${total}/14 — not ready yet. The ship bar is 11/14, Truth 2, Hook at least 1.`;
+    : input.reviewStatus === "passed" && truth === 2
+      ? `Readiness passed — this version can be approved. Quality is ${total}/14, below the 11/14 ship bar, so the fixes below are optional improvements, not approval blockers.`
+      : verdict === "needs-checks"
+        ? `${total}/${checked.length * 2} on checked items. ${7 - checked.length} item${7 - checked.length === 1 ? "" : "s"} still need${7 - checked.length === 1 ? "s" : ""} a check before this can meet the ship bar (11/14, Truth 2, Hook at least 1).`
+        : verdict === "close"
+          ? `${total}/14 — close to the quality ship bar. Fix the lowest items to reach 11/14 with Truth 2 and Hook at least 1.`
+          : `${total}/14 — below the quality ship bar (11/14, Truth 2, Hook at least 1). Readiness review decides approval.`;
   return {
     dimensions, total, maxChecked: checked.length * 2, checkedCount: checked.length,
     shipBar: { ...SHIP_BAR }, meetsShipBar, verdict, verdictLabel,

@@ -412,7 +412,9 @@ type OssPage = ReturnType<typeof extractHtmlPage>;
 function buildExtraction(page: OssPage, pageUrl: URL, retrievedAt: string): PublicBrandReference["extraction"] {
   const channel = sourceChannel(pageUrl);
   const productEntities = [...page.structured.products, ...page.structured.menuItems];
-  const products = productEntities.flatMap((entity) => entity.name && stripOfferNamePrefix(entity.name) ? [{
+  const products = productEntities.flatMap((entity) => entity.name && stripOfferNamePrefix(entity.name)
+    && !/\(\s*0\s*\)/.test(entity.name) && !/^(?:niet|geen)\b/i.test(entity.name.trim())
+    && !/(?:…|\.\.\.)\s*$/.test(entity.name.trim()) ? [{
     name: stripOfferNamePrefix(entity.name),
     ...(entity.category ?? entity.section ? { category: entity.category ?? entity.section } : {}),
     ...(entity.description ? { description: entity.description } : {}),
@@ -434,13 +436,18 @@ function buildExtraction(page: OssPage, pageUrl: URL, retrievedAt: string): Publ
   }).slice(0, 30);
   const structuredAddress = [...page.structured.localBusinesses, ...page.structured.organizations]
     .find((entity) => entity.address)?.address;
-  // Wink gazetteer localities write location when structured data has no
-  // address: 3+ sites -> multi-location, else top-scored locality, Malta.
+  // Wink gazetteer localities write location only when structured data has
+  // no address (a structured address in another country always wins) and
+  // Malta itself is evidenced (.mt host or Malta/Gozo in text) — a passing
+  // "Rabat"/"Victoria" elsewhere must not become Malta.
   const localities = findLocalitiesSync(page.text);
-  const location = localities.length >= 3 ? `Malta (multiple locations: ${localities.slice(0, 4).join(", ")})`
-    : structuredAddress ?? (localities.length ? `${localities[0]}, Malta` : undefined);
+  const maltaEvidence = /\.mt$/i.test(pageUrl.hostname) || /\b(?:Malta|Gozo)\b/i.test(page.text);
+  const location = structuredAddress
+    ?? (!maltaEvidence ? undefined
+      : localities.length >= 3 ? `Malta (multiple locations: ${localities.slice(0, 4).join(", ")})`
+      : localities.length ? `${localities[0]}, Malta` : undefined);
   // A Malta brand declaring en-US is English (Malta), not US English.
-  const language = page.language && localities.length && /^en(?:-|$)/i.test(page.language)
+  const language = page.language && maltaEvidence && localities.length && /^en(?:-|$)/i.test(page.language)
     ? "en-MT" : page.language;
   const extraction: NonNullable<PublicBrandReference["extraction"]> = {
     ...(language ? { language } : {}),
@@ -804,7 +811,9 @@ function stripOfferNamePrefix(value: string): string {
 
 /** Nearest capitalised product name before a price; generic labels rejected. */
 export function deriveOfferNameFromContext(context: string): string | undefined {
+  if (/\(\s*0\s*\)/.test(context) || /\bNIET\b/.test(context)) return undefined;
   const beforePrice = context.split(/(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?\d/i)[0] ?? "";
+  if (/^\s*(?:niet|geen)\b/i.test(beforePrice) || /(?:…|\.\.\.)\s*$/.test(beforePrice.trim())) return undefined;
   const candidates = [...beforePrice.matchAll(/\b((?:The\s+)?[A-Z][\p{L}'-]+(?:\s+(?:[A-Z][\p{L}'-]+|in|of|&)){1,5})\b/gu)]
     .map((m) => stripOfferNamePrefix(m[1]!.trim()).replace(/^(?:Bags?|Products?|Items?|Collections?)\s+/i, "").trim())
     .filter((name) => name.split(" ").length >= 2

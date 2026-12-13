@@ -71,13 +71,13 @@ test("golden set covers pilot niches and rubric scoring is honest", () => {
   const truth = invented.rubric.dimensions.find((d) => d.key === "truth");
   assert.ok(truth.score < 2);
   assert.equal(invented.rubric.meetsShipBar, false);
-  // Strong, grounded copy can meet the bar: total >=11, Truth 2, Hook >=1.
+  // Strong copy: Truth stays unscored until readiness passes for that version.
   const strong = scoreDraft(briefs[0], {
     content: "Most weekend riders miss this before every ride.\n" +
       "Check tyre pressure when the tyres are cold, because heat changes the reading.\n" +
       "Save this checklist for your next ride.",
     supportingClaimIds: [briefs[0].claims[0].id],
   });
-  assert.equal(strong.rubric.dimensions.find((d) => d.key === "truth").score, 2);
+  assert.equal(strong.rubric.dimensions.find((d) => d.key === "truth").score, null);
   assert.ok(strong.rubric.dimensions.find((d) => d.key === "hook").score >= 1);
 });

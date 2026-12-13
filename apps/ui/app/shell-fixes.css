@@ -68,6 +68,19 @@
   font-weight: 560;
 }
 
+.brand-menu > .brand-menu-add {
+  min-height: 48px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 10px 10px;
+  color: var(--text);
+  padding: 6px 9px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  font-size: 13px;
+}
+.brand-menu > .brand-menu-add:hover { background: var(--panel-soft); }
 .brand-menu > button > svg {
   width: 16px;
   color: #3a3a3a;

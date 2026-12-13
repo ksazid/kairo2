@@ -5,6 +5,7 @@ import { hasSufficientLiveMetrics } from "../../lib/insights-live";
 import { getInsightsMetricData, getInstagramInsightCollectionStatus } from "../../lib/insights-status";
 import { instagramCollectionEvidence } from "../../lib/instagram-collection-evidence";
 import { publishingActivity } from "../../lib/publishing-activity";
+import { roiSeedFromContent } from "../../lib/insights";
 import { readAuthenticatedPage } from "../../lib/page-auth";
 import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
@@ -62,12 +63,7 @@ export default async function InsightsPage({ searchParams }: { searchParams: Sea
     <InsightsClient items={items} brandId={data.brandId} dataState={dataState} liveRows={liveRows} activity={publishingActivity(projected, data.brandId)}/>
     <LeadsReviewsPanel brandName={data.brandName}/>
     <CompetitorPanel brandName={data.brandName}/>
-    <RoiPanel brandName={data.brandName} seeded={{
-      draftsReviewed: projected.filter(item => item.status !== "draft" && item.status !== "in-review").length,
-      draftsApproved: projected.filter(item => ["approved","scheduled","pending","dispatching","published"].includes(item.status)).length,
-      publishAttempts: projected.filter(item => ["published","failed","unknown","manual-required"].includes(item.status)).length,
-      publishSucceeded: projected.filter(item => item.status === "published").length,
-    }}/>
+    <RoiPanel brandName={data.brandName} seeded={roiSeedFromContent(projected)}/>
   </KairoShell>;
 }
 

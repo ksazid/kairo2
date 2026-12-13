@@ -132,37 +132,37 @@ export function resolveInsightsDataMode(input: {
   const statuses = input.statuses ?? [];
   if (statuses.some((item) => item.permission === "required")) return {
     mode: "unavailable",
-    label: "Insights unavailable · Sample data",
+    label: "Insights unavailable",
     message: "Instagram has not granted access to these performance metrics. Publishing access is separate. Check the Instagram connection in Settings.",
-    usesSampleData: true,
+    usesSampleData: false,
     isLive: false,
   };
   if (statuses.some((item) => item.status === "running" || (item.status === "queued" && item.freshness !== "not-due") || item.freshness === "due" || item.newerAnalyticsAccess)) return {
     mode: "collecting",
-    label: "Collecting live metrics · Sample data",
-    message: "Real performance collection is in progress. Sample values stay visible until enough normalized evidence is available.",
-    usesSampleData: true,
+    label: "Collecting live metrics",
+    message: "Real performance collection is in progress. Kairo shows only your Brand data here — no sample values — until enough normalized evidence is available.",
+    usesSampleData: false,
     isLive: false,
   };
   if (statuses.some((item) => item.status === "failed") && !statuses.some((item) => item.status === "complete")) return {
     mode: "unavailable",
-    label: "Collection failed · Sample data",
-    message: "An Instagram check failed. Review the collection evidence for the affected post; any later checks keep their scheduled times.",
-    usesSampleData: true,
+    label: "Collection failed",
+    message: "An Instagram check failed. Review the collection evidence for the affected post; any later checks keep their scheduled times. No sample data is shown for your Brand.",
+    usesSampleData: false,
     isLive: false,
   };
   if (statuses.some((item) => item.status === "complete")) return {
     mode: "preview",
-    label: "Metrics collected · Sample dashboard",
-    message: "Kairo has collected provider metrics, but the evidence gate is not complete yet. The dashboard stays explicitly sample until enough normalized metrics are available.",
-    usesSampleData: true,
+    label: "Metrics collected · Evidence incomplete",
+    message: "Kairo has collected provider metrics, but the evidence gate is not complete yet, so no performance values are shown until enough normalized metrics are available.",
+    usesSampleData: false,
     isLive: false,
   };
   return {
-    mode: "preview",
-    label: "Insights preview · Sample data",
-    message: "Publish content and connect a supported channel to replace this sample dashboard with live performance data.",
-    usesSampleData: true,
+    mode: "empty",
+    label: "No live metrics yet",
+    message: "Publish content and connect a supported channel to see live performance data for this Brand. Kairo does not show sample posts for a real Brand.",
+    usesSampleData: false,
     isLive: false,
   };
 }

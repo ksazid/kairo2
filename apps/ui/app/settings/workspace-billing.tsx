@@ -24,13 +24,16 @@ const descriptions = {
  * picking a plan below changes nothing on the account. The only checkout is
  * the existing Stripe test-mode flow for enabled test workspaces.
  */
-export function WorkspaceBilling({ workspaceId, owner }: { workspaceId: string | undefined; owner: boolean }) {
+export function WorkspaceBilling({ workspaceId, owner, brandCount = 0 }: { workspaceId: string | undefined; owner: boolean; brandCount?: number }) {
   const [view,setView] = useState<BillingView>();
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   const [version,setVersion] = useState(0);
   const [previewPlanId,setPreviewPlanId] = useState<PlanId>("pilot");
-  const [usage,setUsage] = useState<Usage>({});
+  // Seed Brands from the real active count (duplicates/test Brands included)
+  // so usage never claims 0 of 1 while the workspace holds dozens.
+  const [usage,setUsage] = useState<Usage>({ brands: brandCount });
+  useEffect(() => { setUsage(current => ({ ...current, brands: brandCount })); }, [brandCount]);
   useEffect(() => {
     if (!workspaceId || !owner) return;
     const c = new AbortController();
@@ -85,8 +88,10 @@ export function WorkspaceBilling({ workspaceId, owner }: { workspaceId: string |
     </div>
     <div className={billing.usage}>
       <h3>Usage on {previewPlan.name} (preview)</h3>
-      <p>Type your current usage to see the meters and where a quota would block. This is a local
-        preview only — Kairo does not enforce these quotas or store these numbers yet.</p>
+      <p>Brands starts from your actual {brandCount} active Brand{brandCount === 1 ? "" : "s"} in this
+        workspace (duplicate and test Brands included — archive them under Brands below to bring the
+        count down). Other numbers are typed by you. This is a local preview only — Kairo does not
+        enforce these quotas or store these numbers yet.</p>
       {meters.map(meter => {
         const decision = checkQuota(previewPlan, usage, meter.key);
         return <div key={meter.key} className={billing.meter}>

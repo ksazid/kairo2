@@ -45,7 +45,7 @@ import { contentPreviewHref, contentStatusLabels } from "../../lib/content";
 import { isImmediateCommand, publishingState } from "../../lib/publishing-state";
 
 import { BestTimeChips } from "../value-first-panels";
-import { browserPublishingZone, fromWallTime, normalizePublishingZone, publishingTimeError, publishingZones, readPublishingZone, writePublishingZone, zonedCalendarDate, zonedWallTime } from "../../lib/publishing-time";
+import { browserPublishingZone, fromWallTime, initialPublishingZones, isFutureWallSlot, nextFutureWallSlot, normalizePublishingZone, publishingTimeError, publishingZones, readPublishingZone, writePublishingZone, zonedCalendarDate, zonedWallTime } from "../../lib/publishing-time";
 
 const preferenceKey = "kairo:calendar-view";
 const hourRows = Array.from({ length: 24 }, (_, index) => index);
@@ -68,9 +68,11 @@ export function CalendarClient({ initialItems, brandId, initialNow }: { initialI
   const [zone, setZone] = useState("UTC");
   const [zoneSource, setZoneSource] = useState<"loading" | "browser" | "selected">("loading");
   const [today, setToday] = useState(() => zonedCalendarDate(initialNow, "UTC"));
-  // The server and browser can ship different ICU time-zone lists. Only the
-  // browser catalog should populate this disabled selector after hydration.
-  const zones = useMemo(() => zoneSource === "loading" ? [] : publishingZones(zone), [zone, zoneSource]);
+  // Server and browser ICU lists differ, so start from a deterministic
+  // starter list (selector stays enabled) and expand to the browser
+  // catalog after hydration.
+  const zones = useMemo(() => zoneSource === "loading" ? initialPublishingZones : publishingZones(zone), [zone, zoneSource]);
+  const zonePicked = useRef(false);
   const timeControlsReady = zoneSource !== "loading" && !pending;
   const [channel, setChannel] = useState<CalendarChannel>("all");
   const [campaign, setCampaign] = useState("all");
@@ -84,6 +86,7 @@ export function CalendarClient({ initialItems, brandId, initialNow }: { initialI
 
   useEffect(() => {
     try { setView(normalizeCalendarView(window.localStorage.getItem(preferenceKey))); } catch { /* storage disabled */ }
+    if (zonePicked.current) return; // user already chose before hydration finished
     const preference = readPublishingZone(brandId);
     const date = zonedCalendarDate(new Date(), preference.zone);
     setZone(preference.zone);
@@ -105,6 +108,7 @@ export function CalendarClient({ initialItems, brandId, initialNow }: { initialI
 
   function chooseZone(value: string) {
     if (writing.current) return;
+    zonePicked.current = true;
     const picked = normalizePublishingZone(value);
     const next = picked ?? browserPublishingZone();
     writePublishingZone(brandId, picked);
@@ -127,15 +131,21 @@ export function CalendarClient({ initialItems, brandId, initialNow }: { initialI
     if (zoneSource === "loading" || writing.current) return;
     setError("");
     const local = item.scheduledAt ? zonedWallTime(item.scheduledAt, zone) : undefined;
-    setDrawer({ itemId: item.id, date: local?.slice(0, 10) ?? dateKey(anchor), time: local?.slice(11) ?? "10:00", open: true });
+    const fallback = nextFutureWallSlot(zone);
+    setDrawer({ itemId: item.id, date: local?.slice(0, 10) ?? fallback.date, time: local?.slice(11) ?? fallback.time, open: true });
     setNotice("");
   }
 
-  function openSlot(date: Date, time = "10:00") {
+  function openSlot(date?: Date, time?: string) {
     if (!timeControlsReady || writing.current) return;
     setError("");
-    setDrawer({ date: dateKey(date), time, open: true });
-    setNotice("");
+    // Never open the dialog on a past slot (e.g. "Schedule content" at
+    // 10:00 after 10:00, or a past day): move to the next future slot.
+    const requested = date ? { date: dateKey(date), time: time ?? "10:00" } : undefined;
+    const slot = requested && isFutureWallSlot(requested.date, requested.time, zone)
+      ? requested : nextFutureWallSlot(zone);
+    setDrawer({ date: slot.date, time: slot.time, open: true });
+    setNotice(requested && slot !== requested ? "That time has passed, so Kairo picked the next future slot. You can change it." : "");
   }
 
   async function mutateSchedule(item: CalendarItem, action: "schedule" | "reschedule" | "cancel", scheduledFor?: string) {
@@ -194,15 +204,16 @@ export function CalendarClient({ initialItems, brandId, initialNow }: { initialI
     if (!timeControlsReady || writing.current || !itemId) return;
     const item = items.find(value => value.id === itemId);
     if (!calendarCanSchedule(item)) return;
-    setNotice("");
+    const slot = isFutureWallSlot(dateKey(date), time, zone) ? { date: dateKey(date), time } : nextFutureWallSlot(zone);
+    setNotice(slot.date === dateKey(date) && slot.time === time ? "" : "That time has passed, so Kairo picked the next future slot. You can change it.");
     setError("");
-    setDrawer({ itemId, date: dateKey(date), time, open: true });
+    setDrawer({ itemId, date: slot.date, time: slot.time, open: true });
   }
 
   return <>
     <header className="calendar-page-header">
       <div><h1>Calendar</h1><p>Schedule approved content to a connected account</p></div>
-      <button className="calendar-primary" type="button" disabled={zoneSource === "loading" || pending || !brandId} onClick={() => openSlot(today)}><Plus aria-hidden="true"/>Schedule content</button>
+      <button className="calendar-primary" type="button" disabled={zoneSource === "loading" || pending || !brandId} onClick={() => openSlot()}><Plus aria-hidden="true"/>Schedule content</button>
     </header>
 
     <section className="calendar-toolbar" aria-label="Calendar controls">
@@ -222,7 +233,7 @@ export function CalendarClient({ initialItems, brandId, initialNow }: { initialI
           <button type="button" aria-pressed={channel === "Facebook"} onClick={() => setChannel(channel === "Facebook" ? "all" : "Facebook")} title="Facebook"><Facebook aria-hidden="true"/></button>
           <button type="button" aria-pressed={channel === "all"} onClick={() => setChannel("all")}>All</button>
         </div>
-        <label className="calendar-select"><span className="sr-only">Publishing time zone</span><select aria-label="Publishing time zone" value={zoneSource === "selected" ? zone : ""} disabled={pending || zoneSource === "loading"} onChange={event => chooseZone(event.target.value)}><option value="">{zoneSource === "loading" ? "Loading time zone" : `Browser time zone (${zone})`}</option>{zones.map(value => <option key={value} value={value}>{value}</option>)}</select><ChevronDown aria-hidden="true"/></label>
+        <label className="calendar-select"><span className="sr-only">Publishing time zone</span><select aria-label="Publishing time zone" value={zoneSource === "selected" ? zone : ""} disabled={pending} onChange={event => chooseZone(event.target.value)}><option value="">{zoneSource === "loading" ? "Browser time zone" : `Browser time zone (${zone})`}</option>{zones.map(value => <option key={value} value={value}>{value}</option>)}</select><ChevronDown aria-hidden="true"/></label>
         <label className="calendar-select"><span className="sr-only">Campaign</span><select value={campaign} onChange={(event) => setCampaign(event.target.value)}><option value="all">All campaigns</option>{campaigns.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select><ChevronDown aria-hidden="true"/></label>
       </div>
     </section>
@@ -248,7 +259,7 @@ export function CalendarClient({ initialItems, brandId, initialNow }: { initialI
       </aside>
     </section>
 
-    {drawer.open ? <CalendarDrawer zone={zone} item={selected} drawer={drawer} brandId={brandId} error={error} pending={pending} onChange={setDrawer} onClose={() => { if (!writing.current) setDrawer((current) => ({ ...current, open: false })); }} onSave={saveSchedule} onUnschedule={unscheduleItem} onChooseDraft={(id) => { setError(""); setDrawer((current) => ({ ...current, itemId: id })); }} drafts={items.filter((item) => !item.scheduledAt && !calendarPublishingActivity(item))}/> : null}
+    {drawer.open ? <CalendarDrawer zone={zone} item={selected} drawer={drawer} brandId={brandId} error={error} pending={pending} onChange={setDrawer} onClose={() => { if (!writing.current) setDrawer((current) => ({ ...current, open: false })); }} onSave={saveSchedule} onUnschedule={unscheduleItem} onChooseDraft={(id) => { setError(""); setDrawer((current) => ({ ...current, itemId: id })); }} drafts={items.filter((item) => !item.scheduledAt && !calendarPublishingActivity(item) && calendarCanSchedule(item))}/> : null}
   </>;
 }
 
@@ -272,7 +283,8 @@ function WeekView({ ready, anchor, today, zone, items, onOpen, onOpenSlot, onDro
       }}>
         {hourRows.map((hour) => {
           const time = `${String(hour).padStart(2, "0")}:00`;
-          return <button key={hour} type="button" data-calendar-hour={time} disabled={!ready} aria-label={`Schedule at ${formatHour(hour)} on ${dateKey(day)}`} onClick={() => onOpenSlot(day, time)}/>;
+          const past = !isFutureWallSlot(dateKey(day), time, zone);
+          return <button key={hour} type="button" data-calendar-hour={time} disabled={!ready || past} aria-label={past ? `${formatHour(hour)} on ${dateKey(day)} has passed` : `Schedule at ${formatHour(hour)} on ${dateKey(day)}`} onClick={() => onOpenSlot(day, time)}/>;
         })}
         {itemsForDay(items, day, zone).map((item) => <CalendarBlock key={item.id} ready={ready} zone={zone} item={item} onOpen={onOpen}/>) }
       </div>)}
@@ -287,7 +299,7 @@ function MonthView({ ready, anchor, today, zone, items, onOpen, onOpenSlot, onDr
     <div className="calendar-month-grid">{days.map((day) => {
       const dayItems = itemsForDay(items, day, zone);
       return <article key={dateKey(day)} className={`${day.getUTCMonth() === anchor.getUTCMonth() ? "" : "outside"} ${dateKey(day) === dateKey(today) ? "today" : ""}`} onDragOver={(event) => event.preventDefault()} onDrop={(event) => onDrop(day, "10:00", event.dataTransfer.getData("text/calendar-item"))}>
-        <button className="calendar-month-day" type="button" disabled={!ready} onClick={() => onOpenSlot(day)}>{day.getUTCDate()}</button>
+        <button className="calendar-month-day" type="button" disabled={!ready || dateKey(day) < dateKey(today)} aria-label={dateKey(day) < dateKey(today) ? `${dateKey(day)} has passed` : `Schedule on ${dateKey(day)}`} onClick={() => onOpenSlot(day)}>{day.getUTCDate()}</button>
         <div>{dayItems.slice(0, 3).map((item) => <button key={item.id} type="button" disabled={!ready} draggable={ready && calendarCanSchedule(item)} onDragStart={(event) => event.dataTransfer.setData("text/calendar-item", item.id)} onClick={() => onOpen(item)}><i className={`channel-dot ${item.channel.toLowerCase()}`}/><span>{item.scheduledAt ? zonedWallTime(item.scheduledAt, zone).slice(11) : ""}</span>{item.title} · {item.statusLabel}</button>)}</div>
         {dayItems.length > 3 ? <small>+{dayItems.length - 3} more</small> : null}
       </article>;
@@ -344,8 +356,8 @@ function CalendarDrawer({ item, zone, drawer, brandId, error, pending, onChange,
             <p>Original scheduled time: {formatLongDate(item.publishCommand.scheduledFor, zone)} at {formatTime(item.publishCommand.scheduledFor, zone)} ({zone})</p> : null}
         </section>
         <section><h3>Caption</h3><p>{item.caption}</p></section>
-      </> : <section className="calendar-draft-picker"><h3>Unscheduled drafts</h3>{drafts.map((draft) => <button type="button" key={draft.id} onClick={() => { closeButton.current?.focus(); onChooseDraft(draft.id); }}><img src={draft.image} alt=""/><span><strong>{draft.title}</strong><small>{draft.channel} · {draft.formatLabel}</small></span><ChevronRight aria-hidden="true"/></button>)}</section>}
-      <BestTimeChips onPick={(time)=>onChange({...drawer,time})}/><section className="calendar-schedule-fields"><h3>{item?.scheduledAt ? "Reschedule" : "Schedule"} ({zone})</h3><div><label>Date<input type="date" value={drawer.date} disabled={pending || (!!item && !calendarCanSchedule(item))} onChange={(event) => onChange({ ...drawer, date: event.target.value })}/></label><label>Time<input type="time" value={drawer.time} disabled={pending || (!!item && !calendarCanSchedule(item))} onChange={(event) => onChange({ ...drawer, time: event.target.value })}/></label></div></section>
+      </> : <section className="calendar-draft-picker"><h3>Approved, unscheduled content</h3>{drafts.length ? drafts.map((draft) => <button type="button" key={draft.id} onClick={() => { closeButton.current?.focus(); onChooseDraft(draft.id); }}><img src={draft.image} alt=""/><span><strong>{draft.title}</strong><small>{draft.channel} · {draft.formatLabel}</small></span><ChevronRight aria-hidden="true"/></button>) : <p>No approved unscheduled content yet. Approve a draft in Content first — unapproved drafts cannot be scheduled.</p>}</section>}
+      {!item || calendarCanSchedule(item) ? <BestTimeChips onPick={(time)=>onChange({...drawer,time})}/> : null}<section className="calendar-schedule-fields"><h3>{item?.scheduledAt ? "Reschedule" : "Schedule"} ({zone})</h3><div><label>Date<input type="date" min={zonedWallTime(new Date(), zone).slice(0, 10)} value={drawer.date} disabled={pending || (!!item && !calendarCanSchedule(item))} onChange={(event) => onChange({ ...drawer, date: event.target.value })}/></label><label>Time<input type="time" value={drawer.time} disabled={pending || (!!item && !calendarCanSchedule(item))} onChange={(event) => onChange({ ...drawer, time: event.target.value })}/></label></div></section>
       {item?.publishDestination ? <p>Approved destination: {item.publishDestination}</p> : null}
       {item && !calendarCanSchedule(item) ? <p>{item.scheduleIssue ?? "This publishing request can no longer be moved."}</p> : null}
       {error ? <p className="calendar-drawer-notice" role="alert">{error}</p> : null}

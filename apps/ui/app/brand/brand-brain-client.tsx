@@ -371,13 +371,15 @@ export function BrandBrainClient({ brandId, brandName, activation, initialTab = 
         <p>What Kairo knows about your brand, and what needs your confirmation</p>
       </div>
       <div className="brand-brain-header-actions">
-        <button className="brand-secondary-button" type="button" onClick={reviewSuggestions} disabled={!pending || saving}>
+        <button className="brand-secondary-button" type="button" onClick={reviewSuggestions} disabled={!pending || saving} aria-describedby={!pending && !saving ? "brand-review-disabled-reason" : undefined}>
           <ListChecks aria-hidden="true"/>Review {pending} suggestion{pending === 1 ? "" : "s"}
         </button>
         {/* Single Find ideas action: it lands on Ideas, where the search runs. */}
-        <button className="brand-primary-button" type="button" onClick={() => router.push(`/discover${brandId ? `?brand=${encodeURIComponent(brandId)}` : ""}`)} disabled={saving || !readinessState.canRun || !brandId} title={!readinessState.canRun ? readinessState.detail : undefined}>
+        <button className="brand-primary-button" type="button" onClick={() => router.push(`/discover${brandId ? `?brand=${encodeURIComponent(brandId)}` : ""}`)} disabled={saving || !readinessState.canRun || !brandId} aria-describedby={saving || !readinessState.canRun || !brandId ? "brand-find-ideas-disabled-reason" : undefined}>
           <Play aria-hidden="true" fill="currentColor"/>Find ideas
         </button>
+        {!pending && !saving ? <p id="brand-review-disabled-reason" className="disabled-reason">All suggestions are confirmed.</p> : null}
+        {saving || !readinessState.canRun || !brandId ? <p id="brand-find-ideas-disabled-reason" className="disabled-reason">{saving ? "Saving your brand details…" : !brandId ? "Choose a Brand before finding ideas." : readinessState.detail}</p> : null}
       </div>
     </header>
 

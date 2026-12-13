@@ -377,3 +377,50 @@ describe("Test9 regressions", () => {
     expect(field?.evidenceQuote).not.toMatch(/\s\S{1,3}$/);
   });
 });
+
+describe("scraper garbage is not clean (DIAR failures)", () => {
+  it("rejects (0) count badges and truncated NIET offers, keeps real offers", () => {
+    expect(isNoiseText("Reviews (0)")).toBe(true);
+    const cleaned = cleanBrandFieldProposals([
+      proposal("identity.products-services", "Starters (0), Chicken Biryani, NIET pittig, Naan"),
+      proposal("identity.offers", "NIET geschikt voor kinderen — EUR 12.00 (website · 2026-12-12); Chicken Biryani — EUR 14.95 (website · 2026-12-12); Saté met — EUR 9.50 (website · 2026-12-12); Reviews (0) — EUR 1.00 (website · 2026-12-12)"),
+      proposal("content.pillars", "Menu (0), Seasonal menus, NIET, Home, Chef stories", "content-strategy"),
+    ], { brandName: "Diar Test" });
+    const byKey = (k: string) => cleaned.find((x) => x.fieldKey === k)?.value ?? "";
+    expect(byKey("identity.products-services")).not.toMatch(/\(0\)|NIET/);
+    expect(byKey("identity.products-services")).toContain("Chicken Biryani");
+    expect(byKey("identity.offers")).toContain("Chicken Biryani — EUR 14.95");
+    expect(byKey("identity.offers")).not.toMatch(/NIET|\(0\)|Saté met/);
+    expect(byKey("content.pillars")).toBe("Seasonal menus, Chef stories");
+    expect(dedupeTopics("Reviews (0), Seasonal menus, NIET, Home")).toBe("Seasonal menus");
+  });
+
+  it("wrong-location guard: another country is never rewritten to Malta multi-site", () => {
+    const cleaned = cleanBrandFieldProposals([
+      proposal("identity.geography", "Amsterdam, Netherlands"),
+    ], { brandName: "Diar Test", vocabulary: ["Malta Valletta Sliema Birkirkara Burmarrad restaurant menu"] });
+    expect(cleaned.find((x) => x.fieldKey === "identity.geography")?.value).toBe("Amsterdam, Netherlands");
+    const rabat = cleanBrandFieldProposals([
+      proposal("identity.geography", "Rabat, Morocco"),
+    ], { vocabulary: ["Malta Valletta Sliema Birkirkara"] });
+    expect(rabat.find((x) => x.fieldKey === "identity.geography")?.value).toBe("Rabat, Morocco");
+  });
+
+  it("restaurant objective is fill tables, never sell products online (handmade signal)", () => {
+    const cleaned = cleanBrandFieldProposals([
+      proposal("identity.category", "Restaurant and dining"),
+      proposal("identity.products-services", "Handmade pasta, seasonal menu"),
+      { ...proposal("goals.objectives", "Sell products online", "goals"), evidenceQuote: "Handmade pasta on the seasonal menu, book a table" },
+    ], { brandName: "Diar Test" });
+    expect(cleaned.find((x) => x.fieldKey === "goals.objectives")?.value).toMatch(/Fill tables/);
+    // Deep extraction agrees even when handmade would classify as craft.
+    const deep = deepExtractionProposals([ref(
+      "Diar Restaurant",
+      "Our restaurant serves handmade pasta and a seasonal menu for dining guests. Book a table for dinner in Amsterdam, Netherlands. Chicken Biryani is EUR 14.95 on the menu. Reviews (0) NIET geschikt EUR 12.00.",
+      "https://diar.example/",
+    )]);
+    expect(deep.find((x) => x.fieldKey === "goals.objectives")?.value).toMatch(/Fill tables/);
+    expect(deep.find((x) => x.fieldKey === "identity.geography")?.value).toContain("Netherlands");
+    expect(deep.map((x) => x.value).join(" ")).not.toMatch(/\(0\)|NIET|Sell products online/);
+  });
+});
