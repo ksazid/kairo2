@@ -32,7 +32,7 @@ const formats: Array<{ value: "all" | ContentFormat; label: string; Icon: typeof
 
 const listDefaults = { q: "", bucket: "all", format: "all", view: DEFAULT_LISTING_VIEW, page: "1" };
 
-export function ContentClient({ initialItems, brandId, loadErrors, initialSearch = "" }: { initialItems: ContentItem[]; brandId?: string; loadErrors?: string[]; initialSearch?: string }) {
+export function ContentClient({ initialItems, brandId, brandName, loadErrors, initialSearch = "" }: { initialItems: ContentItem[]; brandId?: string; brandName?: string; loadErrors?: string[]; initialSearch?: string }) {
   const [state, update] = useUrlListState(listDefaults, initialSearch);
   const query = state.q ?? "";
   const bucket = oneOf(state.bucket, ["all", ...contentBuckets.map((item) => item.value)], "all");
@@ -75,7 +75,7 @@ export function ContentClient({ initialItems, brandId, loadErrors, initialSearch
 
     {loadErrors?.length ? <section className="content-load-error" role="alert"><h2>Couldn’t load {loadErrors.join(", ")}</h2><p>Your content is safe — this is not an empty account. Some items or statuses below may be missing or out of date.</p><button type="button" onClick={() => window.location.reload()}>Retry</button></section> : null}
 
-    <TemplatePicker/><section className="content-toolbar" aria-label="Content filters">
+    <TemplatePicker key={brandId ?? "no-brand"} brandId={brandId} brandName={brandName}/><section className="content-toolbar" aria-label="Content filters">
       <label className="content-search"><Search aria-hidden="true"/><input type="search" value={query} onChange={(event) => update({ q: event.target.value, page: "1" }, "replace")} placeholder="Search content…" aria-label="Search Content"/></label>
       <div className="content-status-tabs" role="group" aria-label="Content status"><button type="button" aria-pressed={bucket === "all"} onClick={() => update({ bucket: "all", page: "1" })}>All · {initialItems.length}</button>{contentBuckets.map((item) => <button key={item.value} type="button" aria-pressed={bucket === item.value} onClick={() => update({ bucket: item.value, page: "1" })}>{item.label} · {bucketCounts.get(item.value) ?? 0}</button>)}</div>
       <div className="content-format-tabs" role="group" aria-label="Content format">{formats.map(({ value, label, Icon }) => <button key={value} type="button" aria-pressed={format === value} onClick={() => update({ format: value, page: "1" })}><Icon aria-hidden="true"/>{label}</button>)}</div>
