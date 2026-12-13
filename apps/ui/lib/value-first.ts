@@ -7,8 +7,8 @@ export const STYLE_PRESETS=[
 ] as const;
 export type StylePresetId=typeof STYLE_PRESETS[number]["id"];
 export const TEMPLATES=[
- ["hero-dish","Hero dish","post"],["price-anchor","Price anchor","post"],["weekend-plan","Weekend plan","post"],["first-time","First time here","post"],
- ["menu-tour","Menu tour","carousel"],["three-picks","Three picks","carousel"],["visitor-guide","Visitor guide","carousel"],
+ ["hero-dish","Hero product","post"],["price-anchor","Price anchor","post"],["weekend-plan","Weekend plan","post"],["first-time","First time here","post"],
+ ["menu-tour","Tour","carousel"],["three-picks","Three picks","carousel"],["visitor-guide","Visitor guide","carousel"],
  ["first-bite","First bite","reel"],["kitchen-sounds","Kitchen sounds","reel"],["walk-in","Walk in","reel"],
 ] as const;
 export type Steering="more"|"different"|"calmer";

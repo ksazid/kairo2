@@ -10,7 +10,7 @@ export interface CatalogTemplate {
 const t = (id: string, label: string, format: TemplateFormat, sectors: string[], goal: string, hint: string): CatalogTemplate =>
   ({ id, label, format, sectors, goal, hint });
 export const TEMPLATE_CATALOG: CatalogTemplate[] = [
-  t("hero-dish", "Hero dish", "post", ["restaurant", "retail", "salon"], "Showcase", "One hero product, big and simple"),
+  t("hero-dish", "Hero product", "post", ["restaurant", "retail", "salon"], "Showcase", "One hero product, big and simple"),
   t("price-anchor", "Price anchor", "post", ["restaurant", "retail", "clinic"], "Offer", "Product with a clear, proven price"),
   t("weekend-plan", "Weekend plan", "post", ["restaurant", "hotel", "experience"], "Footfall", "Weekend reason to visit"),
   t("first-time", "First time here", "post", ["restaurant", "salon", "clinic", "fitness"], "New customers", "Welcome first-timers"),
@@ -18,7 +18,7 @@ export const TEMPLATE_CATALOG: CatalogTemplate[] = [
   t("location-pin", "Find us", "post", ["restaurant", "retail", "salon", "clinic"], "Footfall", "Where you are, clearly"),
   t("question-hook", "Question hook", "post", ["restaurant", "fitness", "salon"], "Engagement", "A question worth answering"),
   t("save-this", "Save this", "post", ["restaurant", "hotel", "experience", "retail"], "Saves", "Worth saving for later"),
-  t("menu-tour", "Menu tour", "carousel", ["restaurant", "salon", "clinic", "retail"], "Showcase", "Walk through the range"),
+  t("menu-tour", "Tour", "carousel", ["restaurant", "salon", "clinic", "retail"], "Showcase", "Walk through the range"),
   t("three-picks", "Three picks", "carousel", ["restaurant", "retail", "hotel"], "Showcase", "Three picks, one per slide"),
   t("how-to-order", "How to order", "carousel", ["restaurant", "retail"], "Conversion", "Remove ordering friction"),
   t("dish-story", "Product story", "carousel", ["restaurant", "retail", "experience"], "Trust", "The story behind it"),

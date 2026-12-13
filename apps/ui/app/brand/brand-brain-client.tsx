@@ -480,8 +480,8 @@ function DnaPanel({ fields, editingField, fieldDraft, setFieldDraft, startFieldE
 function To100Panel({ cleanCount, onConfirmAllClean, missingDeep, onSaveGuided, saving, score }: { cleanCount: number; onConfirmAllClean: () => void; missingDeep: ReturnType<typeof missingDeepFields>; onSaveGuided: (fieldKey: string, section: string, value: string) => void; saving: boolean; score: number }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   if (score >= 100 && !cleanCount && !missingDeep.length) return <div className="brand-review-complete"><CheckCircle2 aria-hidden="true"/><span><strong>100% — Brand details complete.</strong><small>Every deep field is present and confirmed.</small></span></div>;
-  return <section className="brand-to100" aria-label="Reach 100 percent">
-    <header><strong>Reach 100%</strong><small>{score}% now. Confirm clean suggestions in 1 tap, then add what only you know — Kairo never invents examples, never-say words or competitors.</small></header>
+  return <section className="brand-to100" aria-label="Improve later">
+    <header><strong>Improve later</strong><small>{score}% now. Optional, never blocking your posts. Confirm clean suggestions in 1 tap, then add what only you know — Kairo never invents examples, never-say words or competitors.</small></header>
     {cleanCount ? <button className="brand-primary-button" type="button" onClick={onConfirmAllClean} disabled={saving} aria-busy={saving}>{saving ? <ProcessingSpark/> : <Check aria-hidden="true"/>}Confirm all {cleanCount} clean suggestion{cleanCount === 1 ? "" : "s"}</button> : null}
     {missingDeep.map((deep) => <div key={deep.fieldKey} className="brand-to100-step">
       <label htmlFor={`to100-${deep.fieldKey}`}><strong>{deep.label}</strong><small>{deep.prompt}</small></label>
