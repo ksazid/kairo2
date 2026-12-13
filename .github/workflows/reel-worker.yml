@@ -1,0 +1,67 @@
+name: Reel worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Job ID
+        required: true
+        default: pilot-1
+        type: string
+      brand:
+        description: Brand name
+        required: true
+        default: Naan Bar
+        type: string
+      headline:
+        description: Headline text
+        required: true
+        default: Hero dish
+        type: string
+      caption:
+        description: Caption text
+        required: false
+        default: ""
+        type: string
+      duration:
+        description: Duration in seconds (5-30)
+        required: true
+        default: "6"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Render reel pilot
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - name: Render reel
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          BRAND: ${{ inputs.brand }}
+          HEADLINE: ${{ inputs.headline }}
+          CAPTION: ${{ inputs.caption }}
+          DURATION: ${{ inputs.duration }}
+        run: node scripts/reel-worker/render.mjs
+      - name: Show manifest
+        run: cat reel-output/manifest.json
+      - name: Upload reel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: reel-${{ inputs.job_id }}
+          path: |
+            reel-output/reel.mp4
+            reel-output/manifest.json
+          if-no-files-found: error
+          retention-days: 7
