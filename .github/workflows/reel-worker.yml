@@ -53,7 +53,7 @@ jobs:
           HEADLINE: ${{ inputs.headline }}
           CAPTION: ${{ inputs.caption }}
           DURATION: ${{ inputs.duration }}
-        run: node scripts/reel-worker/render.mjs
+        run: node scripts/reel-worker-render.mjs
       - name: Show manifest
         run: cat reel-output/manifest.json
       - name: Upload reel artifact
