@@ -33,7 +33,7 @@ const formats: Array<{ value: "all" | ContentFormat; label: string; Icon: typeof
 
 const listDefaults = { q: "", bucket: "all", format: "all", view: DEFAULT_LISTING_VIEW, page: "1" };
 
-export function ContentClient({ initialItems, brandId, brandName, loadErrors, initialSearch = "" }: { initialItems: ContentItem[]; brandId?: string; brandName?: string; loadErrors?: string[]; initialSearch?: string }) {
+export function ContentClient({ initialItems, brandId, brandName, loadErrors, initialSearch = "", createFormat }: { initialItems: ContentItem[]; brandId?: string; brandName?: string; loadErrors?: string[]; initialSearch?: string; createFormat?: string }) {
   const [state, update] = useUrlListState(listDefaults, initialSearch);
   const query = state.q ?? "";
   const bucket = oneOf(state.bucket, ["all", ...contentBuckets.map((item) => item.value)], "all");
@@ -67,13 +67,14 @@ export function ContentClient({ initialItems, brandId, brandName, loadErrors, in
 
   return <>
     <header className="content-page-header">
-      <div><h1>Content</h1><p>What needs you, what is ready, and what is live</p></div>
+      <div><h1>Posts</h1><p>What needs you, what is ready, and what is live</p></div>
       <div className="content-header-actions">
         <ListingViewToggle value={view} onChange={chooseView}/>
         <Link href={brandId ? `/?brand=${encodeURIComponent(brandId)}` : "/"}><Plus aria-hidden="true"/>Create content</Link>
       </div>
     </header>
 
+    <section className="k-card" aria-label="Create post"><h2>Create</h2><p>One standard editor for Post, Reel and Carousel — template suggestions are inside each post.</p><div className="flow-b-actions">{[["image","Create Post"],["reel","Create Reel"],["carousel","Create Carousel"]].map(([v,l])=><Link key={v} className={createFormat===v?"k-btn":"k-btn-secondary"} href={`/content?${brandId?`brand=${encodeURIComponent(brandId)}&`:""}create=${v}`}>{l}</Link>)}</div>{createFormat ? <TemplatePicker key={brandId ?? "no-brand"} brandId={brandId} brandName={brandName}/> : null}</section>
     {loadErrors?.length ? <section className="content-load-error" role="alert"><h2>Couldn’t load {loadErrors.join(", ")}</h2><p>Your content is safe — this is not an empty account. Some items or statuses below may be missing or out of date.</p><button type="button" onClick={() => window.location.reload()}>Retry</button></section> : null}
 
     <section className="content-toolbar" aria-label="Content filters">
@@ -88,8 +89,7 @@ export function ContentClient({ initialItems, brandId, brandName, loadErrors, in
 
     <Pagination window={pageWindow} label="Content pages" noun="content items" onPage={(page) => update({ page: String(page) })}/>
 
-    {/* Drafts first: Template Studio is a creation tool, not the list. */}
-    <TemplatePicker key={brandId ?? "no-brand"} brandId={brandId} brandName={brandName}/>
+    {!createFormat ? <TemplatePicker key={brandId ?? "no-brand"} brandId={brandId} brandName={brandName}/> : null}
   </>;
 }
 

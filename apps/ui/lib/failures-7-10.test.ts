@@ -59,9 +59,9 @@ describe("failure 9: campaigns and content", () => {
     // Ordinary titles are untouched.
     expect(splitCampaignTitle("Malta Summer Rental Guide").title).toBe("Malta Summer Rental Guide");
   });
-  it("Template Studio renders after the drafts list, not before it", () => {
+  it("Create + Template Studio at top in create mode", () => {
     const client = read("../app/content/content-client.tsx");
-    expect(client.indexOf('id="content-list"')).toBeLessThan(client.indexOf("<TemplatePicker"));
+    expect(client.indexOf('Create Post')).toBeLessThan(client.indexOf('id="content-list"')); expect(client).toContain('createFormat ? <TemplatePicker');
   });
 });
 

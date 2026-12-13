@@ -11,10 +11,10 @@ type Source = { campaignId: string; campaignName: string; claimId: string; text:
 const sourceKey = (source: Source) => JSON.stringify([source.campaignId, source.claimId]);
 const blank: Draft = { title: "", caption: "", intent: "", audience: "", cta: "", format: "image" };
 
-export function ManualDraftComposer({ brandId, initial = {}, label = "Write a draft without AI", requireSource = false, openerRef }: { brandId: string; initial?: Partial<Draft>; label?: string; requireSource?: boolean; openerRef?: Ref<HTMLButtonElement> }) {
+export function ManualDraftComposer({ brandId, initial = {}, label = "Write a draft without AI", requireSource = false, openerRef, initialOpen = false }: { brandId: string; initial?: Partial<Draft>; label?: string; requireSource?: boolean; openerRef?: Ref<HTMLButtonElement>; initialOpen?: boolean }) {
   const id = useId();
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(blank);
+  const [open, setOpen] = useState(initialOpen);
+  const [draft, setDraft] = useState({ ...blank, ...initial });
   const [reelPlan, setReelPlan] = useState<ReelPlan>(EMPTY_REEL_PLAN);
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
