@@ -44,6 +44,29 @@ describe("quality rubric", () => {
     expect(rubric.missingFactQuestions.join(" ")).toContain("What evidence supports");
   });
 
+  it("passed readiness is never contradicted by a below-bar quality verdict", () => {
+    const rubric = scoreQualityRubric({ ...strong, caption: "Welcome everyone, here is our post about tyre checks for weekend riders in Malta today. Save this." });
+    expect(rubric.meetsShipBar).toBe(false);
+    expect(rubric.verdictLabel).toContain("Readiness passed");
+    expect(rubric.verdictLabel).toContain("optional improvements, not approval blockers");
+    expect(rubric.verdictLabel).not.toContain("not ready");
+  });
+
+  it("recorded claims without a passed review do not earn Truth 2", () => {
+    for (const reviewStatus of [null, "revision-required"] as const) {
+      const rubric = scoreQualityRubric({ ...strong, reviewStatus, editorialClaimCount: 3 });
+      expect(rubric.dimensions[0]).toMatchObject({ score: null, basis: "needs-human-qa" });
+    }
+  });
+
+  it("stale or invented findings block Truth even when labelled advisory", () => {
+    for (const code of ["stale-evidence", "unsupported-claim"]) {
+      const rubric = scoreQualityRubric({ ...strong, findings: [{ code, severity: "advisory", message: "Needs evidence." }] });
+      expect(rubric.dimensions[0]!.score).toBe(0);
+      expect(rubric.verdictLabel).not.toContain("can be approved");
+    }
+  });
+
   it("generic greeting copy scores low on hook, specificity and usefulness", () => {
     const rubric = scoreQualityRubric({
       caption: "Welcome everyone! We are thrilled to announce our amazing quality service. Check us out!",

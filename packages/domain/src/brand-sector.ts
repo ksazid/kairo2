@@ -69,15 +69,25 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
   const stored = active.find((field) => field.fieldKey === BRAND_SECTOR_FIELD_KEY && field.section === "identity");
   const selected = stored && isCanonicalSectorPackId(stored.value) ? stored.value : undefined;
 
-  if (candidatePackIds.length > 1 || (selected && candidatePackIds.some((id) => id !== selected))) {
-    return { ...base, status: "conflicting", reason: "Brand sector conflicts with Category, Products & services or Content focus. Correct those fields and confirm the sector." };
+  // Only owner-confirmed fields can conflict. Inferred secondary signals
+  // (e.g. "handmade" suggesting fashion-retail on a restaurant Brand) must
+  // never deadlock an owner-confirmed sector, and multiple inferred
+  // candidates with no selection are a confirmation prompt, not a conflict.
+  const confirmedRaw = rawMatches.filter((match) => match.field.state === "confirmed");
+  const confirmedMatchedIds = new Set(confirmedRaw.map((match) => match.id));
+  const confirmedAbsorbed = new Set(ABSORBED_BY.filter(([specialist]) => confirmedMatchedIds.has(specialist)).map(([, parent]) => parent));
+  const confirmedCandidateIds = [...new Set(confirmedRaw.filter((match) => !confirmedAbsorbed.has(match.id)).map((match) => match.id))].sort();
+  const ownerConfirmed = Boolean(selected && stored?.state === "confirmed");
+  const competingConfirmed = ownerConfirmed
+    ? confirmedCandidateIds.filter((id) => id !== selected)
+    : confirmedCandidateIds.length > 1 ? confirmedCandidateIds : [];
+  if (competingConfirmed.length) {
+    return { ...base, status: "conflicting", reason: "Confirmed Brand fields point to a different sector. Correct Category, Products & services or Content focus, or confirm the sector that matches them." };
   }
   if (selected && stored) {
     if (stored.state === "confirmed") {
-      if (selected === "generic" && signals.some((field) => /\bbikes?\b/i.test(field.value))
-        && !signals.some((field) => /\b(?:bicycles?|cycling|mountain[- ]bikes?|e[-\s‑–]?bikes?)\b/i.test(field.value))) {
-        return { ...base, status: "needs-confirmation", reason: "Bike is ambiguous. Confirm whether this Brand covers motorcycles or clarify its Category and Content focus." };
-      }
+      // Owner decision wins over inferred/ambiguous secondary signals
+      // (handmade, "bike", …); only confirmed competing fields conflict.
       return { ...base, status: "ready", sectorPackId: selected, reason: "Owner-confirmed Brand sector." };
     }
     // An inferred ID must still be supported by the current classification evidence.
@@ -88,9 +98,11 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
   return {
     ...base,
     status: candidatePackIds.length ? "needs-confirmation" : "missing",
-    reason: candidatePackIds.length
-      ? "Confirm the suggested Brand sector before running Hunter."
-      : "Choose a Brand sector in Brand DNA before running Hunter. Use General only when no specialist sector applies.",
+    reason: candidatePackIds.length > 1
+      ? "More than one sector fits the suggested Brand details. Confirm the primary sector before running Hunter."
+      : candidatePackIds.length
+        ? "Confirm the suggested Brand sector before running Hunter."
+        : "Choose a Brand sector in Brand DNA before running Hunter. Use General only when no specialist sector applies.",
   };
 }
 

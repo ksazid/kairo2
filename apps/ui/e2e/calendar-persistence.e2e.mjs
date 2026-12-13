@@ -340,7 +340,7 @@ test("Calendar campaign filter switches between each campaign and all drafts", a
   expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
 });
 
-test("Calendar draft picker keeps the selected draft private and View all drafts preserves the brand", async ({ page, request }) => {
+test("Calendar draft picker excludes unapproved drafts and View all drafts preserves the brand", async ({ page, request }) => {
   expect((await request.post("http://127.0.0.1:4189/__e2e/calendar-second-campaign")).ok()).toBe(true);
   await page.goto("/calendar?brand=brand-1");
   const open = page.getByRole("button", { name: "Schedule content", exact: true });
@@ -348,8 +348,9 @@ test("Calendar draft picker keeps the selected draft private and View all drafts
   await open.press("Enter");
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByRole("heading", { name: "Choose content to schedule" })).toBeVisible();
-  await drawer.getByRole("button", { name: /Find better light at a familiar stop/ }).press("Enter");
-  await expect(drawer.getByRole("heading", { name: "Find better light at a familiar stop" })).toBeVisible();
+  // Unapproved drafts are not offered in the schedule dialog at all.
+  await expect(drawer.getByRole("button", { name: /Find better light at a familiar stop/ })).toHaveCount(0);
+  await expect(drawer.getByText(/unapproved drafts cannot be scheduled/)).toBeVisible();
   await expect(drawer.getByRole("button", { name: "Save schedule" })).toBeDisabled();
   await expect(drawer.getByRole("button", { name: "Close", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");

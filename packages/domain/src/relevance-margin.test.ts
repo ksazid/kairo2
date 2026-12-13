@@ -286,9 +286,9 @@ describe("SMB sector packs", () => {
     ]).candidatePackIds).toEqual(["hotels-experiences"]);
   });
 
-  it("still flags a genuine cross-sector overlap for the owner to decide", () => {
+  it("asks the owner to decide a genuine cross-sector overlap (needs-confirmation, not a deadlock)", () => {
     const result = resolveBrandSectorClassification([field("identity.category", "Aesthetic clinic and day spa")]);
-    expect(result.status).toBe("conflicting");
+    expect(result.status).toBe("needs-confirmation");
     expect(result.candidatePackIds).toEqual(["clinics", "salons-spas"]);
   });
 });

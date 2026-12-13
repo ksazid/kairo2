@@ -28,6 +28,17 @@ describe("oss clean fields", () => {
     expect(offers).toHaveLength(1);
     expect(offers[0]?.name).toBe("The Mini");
   });
+  it("zod gate drops (0) and truncated NIET offers", () => {
+    const offers = validateOffers([
+      { name: "Reviews (0)", amount: 1, currency: "EUR", channel: "website", observedAt: "2026-12-12T00:00:00Z" },
+      { name: "NIET geschikt", amount: 12, currency: "EUR", channel: "website", observedAt: "2026-12-12T00:00:00Z" },
+      { name: "Saté met", amount: 9.5, currency: "EUR", channel: "website", observedAt: "2026-12-12T00:00:00Z" },
+      { name: "Chicken Biryani", amount: 14.95, currency: "EUR", channel: "website", observedAt: "2026-12-12T00:00:00Z" },
+    ]);
+    expect(offers.map((o) => o.name)).toEqual(["Chicken Biryani"]);
+    expect(stripJunkSegments("Reviews (0). Seasonal menu with handmade pasta. NIET geschikt voor kinderen.")).toContain("Seasonal menu");
+    expect(stripJunkSegments("Reviews (0). Seasonal menu with handmade pasta. NIET geschikt voor kinderen.")).not.toMatch(/\(0\)|NIET/);
+  });
   it("wink gazetteer finds Malta localities folded", async () => {
     const found = await findLocalities("Our studio in Birkirkara near Sliema and Mellieha, deliveries to Zejtun");
     expect(found).toContain("Birkirkara");

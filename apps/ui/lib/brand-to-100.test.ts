@@ -14,6 +14,20 @@ describe("brand to 100", () => {
     expect(cleanConfirmableFields(fields).map((f) => f.value)).toEqual(["Gift buyers and visitors"]);
   });
 
+  it("confirm-all excludes scraper junk, sector choice and unprovenanced offers", () => {
+    const junk = [
+      { fieldKey: "content.pillars", section: "content-strategy", value: "Menu (0), Seasonal menus", state: "inferred" },
+      { fieldKey: "identity.offers", section: "identity", value: "NIET geschikt — EUR 12.00 (website · 2026-12-12)", state: "inferred" },
+      { fieldKey: "identity.offers", section: "identity", value: "Chicken Biryani — EUR 14.95", state: "inferred" },
+      { fieldKey: "identity.sector-pack-id", section: "identity", value: "hospitality", state: "inferred" },
+      { fieldKey: "identity.products-services", section: "identity", value: "Home, Chicken Biryani", state: "inferred" },
+      { fieldKey: "audience.primary", section: "audience", value: "Diners looking for", state: "inferred" },
+    ];
+    expect(junk.map((f) => isCleanSuggestion(f))).toEqual([false, false, false, false, false, false]);
+    expect(isCleanSuggestion({ fieldKey: "identity.offers", section: "identity", value: "Chicken Biryani — EUR 14.95 (website · 2026-12-12)", state: "inferred" })).toBe(true);
+    expect(cleanConfirmableFields(junk)).toEqual([]);
+  });
+
   it("guided missing lists every absent deep field, none when complete", () => {
     expect(missingDeepFields([])).toHaveLength(DEEP_FIELDS.length);
     const complete = DEEP_FIELDS.map((d) => ({ fieldKey: d.fieldKey, section: d.section, value: "Real owner value", state: "confirmed" }));

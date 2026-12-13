@@ -64,7 +64,7 @@ for (const width of [390, 1366]) {
 
     expect((await request.post(`${api}/api/v1/workspaces/ws-1/brands`, { data: { brandName: "Preview Brand" } })).ok()).toBe(true);
     await page.goto("/insights?brand=brand-2");
-    await expect(page.getByText("Preview only", { exact: true })).toBeVisible();
+    await expect(page.getByText("No matching insight", { exact: true })).toBeVisible();
     await expect(link).toHaveCount(0);
     destination.searchParams.set("brand", "brand-2");
     await page.goto(destination.href);

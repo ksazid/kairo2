@@ -68,3 +68,24 @@ function compact(value: number) {
   return Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(Math.round(value));
 }
 
+
+export type RoiSeedCounts = {
+  draftsReviewed: number;
+  draftsApproved: number;
+  publishAttempts: number;
+  publishSucceeded: number;
+};
+
+/**
+ * Recorded ROI counts from real content. A draft that entered review
+ * ("in-review") has been reviewed, so it counts — excluding it made
+ * "Drafts reviewed" read 0 for brands whose drafts were all in review.
+ */
+export function roiSeedFromContent(items: Pick<ContentItem, "status">[]): RoiSeedCounts {
+  return {
+    draftsReviewed: items.filter(item => item.status !== "draft").length,
+    draftsApproved: items.filter(item => ["approved", "scheduled", "pending", "dispatching", "published"].includes(item.status)).length,
+    publishAttempts: items.filter(item => ["published", "failed", "unknown", "manual-required"].includes(item.status)).length,
+    publishSucceeded: items.filter(item => item.status === "published").length,
+  };
+}

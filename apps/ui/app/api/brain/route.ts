@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { BRAND_PALETTE_ERROR, BRAND_PALETTE_FIELD, normalizeBrandPalette } from "../../../lib/brand-kit";
 import { addBrandBrainSource, refreshBrandBrainSource, saveBrandBrainField, saveBrandDiscoveryTopic, setBrandBrainSourceStatus } from "../../../lib/brand-brain-api";
+import { isCleanSuggestion } from "../../../lib/brand-to-100";
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
@@ -34,6 +35,8 @@ export async function POST(request: Request) {
         const section = text(item?.section, 40);
         const value = text(item?.value, 10_000);
         if (!fieldKey || !section || !value) continue;
+        // Confirm-all excludes junk even if a stale client sent it.
+        if (!isCleanSuggestion({ fieldKey, section, value, state: "inferred" })) continue;
         const expectedVersion = item?.expectedVersion === 0 ? 0 : positiveInteger(item?.expectedVersion);
         activation = await saveBrandBrainField({ brandId, fieldKey, section, value, ...(expectedVersion !== undefined ? { expectedVersion } : {}) });
       }

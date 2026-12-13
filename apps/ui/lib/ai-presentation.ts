@@ -58,6 +58,29 @@ export function presentOpportunityCopy(input: {
   };
 }
 
+/**
+ * Campaign names sometimes arrive as title + description concatenated
+ * ("Weekend Biryani Push\nDrive weekend orders…", "Title: description…",
+ * or the objective appended to the title). Split them so cards show a
+ * title and a separate description instead of one run-on line.
+ */
+export function splitCampaignTitle(name?: string | null, objective?: string | null): { title: string; description?: string } {
+  const raw = (name ?? "").replace(/\r\n?/g, "\n").trim();
+  const cleanObjective = cleanAiText(objective);
+  const cleanName = cleanAiText(raw);
+  if (cleanObjective && cleanName.toLowerCase().endsWith(cleanObjective.toLowerCase())
+      && cleanName.length > cleanObjective.length) {
+    const title = cleanName.slice(0, cleanName.length - cleanObjective.length).replace(/[\s:;,.\-–—]+$/, "").trim();
+    if (title) return { title, description: cleanObjective };
+  }
+  const parts = raw.split(/\n+|\s+[—–-]\s+|:\s+|(?<=[.!?])\s+(?=[A-Z])/).map(part => cleanAiText(part)).filter(Boolean);
+  if (parts.length > 1 && parts[0]!.split(/\s+/).length <= 12) {
+    const description = parts.slice(1).join(" ");
+    if (description.split(/\s+/).length >= (raw.includes("\n") ? 3 : 6)) return { title: parts[0]!, description };
+  }
+  return { title: cleanName };
+}
+
 export function presentCampaignCopy(input: {
   name?: string | null;
   objective?: string | null;
@@ -65,9 +88,13 @@ export function presentCampaignCopy(input: {
   message?: string | null;
   cta?: string | null;
 }) {
+  const split = splitCampaignTitle(input.name, input.objective);
+  const objective = cleanAiText(input.objective);
+  const description = split.description && split.description.toLowerCase() !== objective.toLowerCase()
+    && objective ? objective : split.description ?? input.objective;
   return {
-    name: presentAiText(input.name, "title", "Campaign"),
-    objective: presentAiText(input.objective, "objective", "Build relevant engagement"),
+    name: presentAiText(split.title, "title", "Campaign"),
+    objective: presentAiText(description, "objective", "Build relevant engagement"),
     audience: presentAiText(input.audience, "audience", "Your priority audience"),
     message: presentAiText(input.message, "summary", "A clear Brand message"),
     cta: presentAiText(input.cta, "cta", "Learn more"),
@@ -113,19 +140,32 @@ function sentenceUtility(sentence: string): number {
   return score;
 }
 
+/**
+ * Display truncation that never cuts a word in half: "Ħad-Dingli" must not
+ * become "Ħad…", and a surrogate pair / combining mark is never split.
+ * Backs up to the last word boundary inside the budget.
+ */
+export function truncateDisplayText(value: string, maxChars: number): string {
+  if (value.length <= maxChars) return value;
+  let cut = value.slice(0, maxChars);
+  // Drop a dangling high surrogate or combining marks at the cut point.
+  cut = cut.replace(/[\uD800-\uDBFF]$/, "").replace(/[\u0300-\u036f]+$/, "");
+  const next = value[cut.length];
+  if (next && !/\s/.test(next) && !/\s$/.test(cut)) {
+    const boundary = Math.max(cut.lastIndexOf(" "), cut.lastIndexOf("\n"));
+    if (boundary > 0) cut = cut.slice(0, boundary);
+  }
+  cut = cut.replace(/[\s,:;—-]+$/, "").trimEnd();
+  return cut ? `${cut}…` : "…";
+}
+
 function limitText(value: string, limits: { maxWords: number; maxChars: number }): string {
   const words = value.split(/\s+/).filter(Boolean);
-  let limited = words.length > limits.maxWords
+  const limited = words.length > limits.maxWords
     ? words.slice(0, limits.maxWords).join(" ")
     : value;
-
-  if (limited.length > limits.maxChars) limited = limited.slice(0, limits.maxChars).trimEnd();
-
-  const truncated = limited.length < value.length;
-  limited = limited.replace(/[,:;—-]+$/, "").trim();
-
-  if (!limited) return "";
-  return truncated ? limited + "…" : limited;
+  if (limited.length > limits.maxChars) return truncateDisplayText(limited, limits.maxChars);
+  return limited.length < value.length ? `${limited.replace(/[,:;—-]+$/, "").trim()}…` : limited;
 }
 
 const GENERIC_AI_PHRASES = [

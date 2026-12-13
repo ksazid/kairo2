@@ -15,15 +15,28 @@ export interface BrainFieldLike {
   version?: number;
 }
 
-const JUNK = /\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all (?:properties|products|listings)|reviews?,\s*ratings?|centred on (?:email|phone|contact|login))\b|[\w.+-]+@[\w-]+\.[\w.]+|^#{1,6}\s|…$|\.\.\.$|^(?:e-?mail|phone|contact)\s*,|,\s*(?:e-?mail|phone|contact)\s*(?:,|$)/i;
+const JUNK = /\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all (?:properties|products|listings)|reviews?,\s*ratings?|centred on (?:email|phone|contact|login))\b|[\w.+-]+@[\w-]+\.[\w.]+|^#{1,6}\s|…$|\.\.\.$|^(?:e-?mail|phone|contact)\s*,|,\s*(?:e-?mail|phone|contact)\s*(?:,|$)|\(\s*0\s*\)|^(?:niet|geen)\b|\bNIET\b|https?:\/\/|www\.|\bprice observed\b|\bconfirm before\b/i;
 const PLACEHOLDER = /^(?:not known yet|no evidence yet|unknown|n\/a|none|tbc|to be confirmed|placeholder|coming soon|general audience|target audience|your customers|everyone|anyone)$/i;
+const JUNK_ITEM = /^(?:home|contact(?: us)?|about(?: us)?|menu|search|cart|bag|basket|account|log ?in|sign ?in|sign ?up|reviews?|ratings?|cookie.*|newsletter|subscribe.*|privacy.*|terms.*|checkout|wishlist|new in|sale|shop(?: all| now)?|niet|geen)$/i;
 
 /** A suggestion safe for 1-tap confirm-all: real value, no junk markers. */
 export function isCleanSuggestion(field: BrainFieldLike): boolean {
   const value = field.value?.trim() ?? "";
-  return field.state !== "confirmed" && field.state !== "stale"
-    && value.length >= 3 && !PLACEHOLDER.test(value) && !JUNK.test(value)
-    && !/\bto be confirmed\b/i.test(value);
+  if (field.state === "confirmed" || field.state === "stale") return false;
+  // Sector is an explicit owner choice, never bulk-confirmed.
+  if (field.fieldKey === "identity.sector-pack-id") return false;
+  if (value.length < 3 || PLACEHOLDER.test(value) || JUNK.test(value)
+    || /\bto be confirmed\b/i.test(value)) return false;
+  // Truncated value (dangling conjunction/preposition) is not clean.
+  if (/\b(?:and|or|the|of|to|with|for|en|met|van|voor|een|het|de)\s*$/i.test(value)) return false;
+  // Any junk list item poisons the whole suggestion for bulk confirm.
+  const items = value.split(/[,;]/).map((item) => item.trim()).filter(Boolean);
+  if (items.some((item) => JUNK_ITEM.test(item) || /\(\s*0\s*\)/.test(item)
+    || /^(?:niet|geen)\b/i.test(item) || /(?:…|\.\.\.)\s*$/.test(item))) return false;
+  // Offers are only clean with currency + channel + observed date.
+  if (field.fieldKey === "identity.offers"
+    && !/(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,].*\(\w[\w -]*\s*·\s*\d{4}-\d{2}-\d{2}\)/i.test(value)) return false;
+  return true;
 }
 
 /** Latest clean unconfirmed field per fieldKey, ready to confirm in bulk. */

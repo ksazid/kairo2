@@ -37,7 +37,28 @@ const NOISE_PATTERNS: RegExp[] = [
   // SEO / review-widget titles are not brand facts (Spicee Test9 terminology).
   /\breviews?,\s*ratings?\b/i,
   /\bcentred on (?:email|phone|contact|login|the website)\b/i,
+  // Scraper count badges ("Reviews (0)", "Starters (0)") are UI chrome.
+  /\(\s*0\s*\)/,
+  // Truncated / negated fragments, e.g. a Dutch menu note cut at "NIET".
+  /^\s*(?:niet|geen)\b/i,
+  /\bNIET\s*$/,
+  /(?:…|\.\.\.)\s*$/,
 ];
+
+/** A list item / offer label that is scraper chrome or a truncated fragment. */
+export function isScraperJunkItem(value: string): boolean {
+  const text = value.replace(/\s+/g, " ").trim();
+  if (!text) return true;
+  if (/\(\s*0\s*\)/.test(text)) return true;
+  if (/^(?:niet|geen)\b/i.test(text) || /\bNIET\s*$/.test(text)) return true;
+  if (/(?:…|\.\.\.)\s*$/.test(text)) return true;
+  // Dangling conjunction/preposition = sentence cut mid-phrase.
+  if (/\b(?:and|or|the|of|to|with|for|en|met|van|voor|een|het|de|aan|bij)\s*$/i.test(text)
+    && text.split(" ").length >= 2) return true;
+  // A lone cut-off label ("NIET", "GEEN") is not a name.
+  if (/^(?:NIET|GEEN|MENU|HOME|SEARCH)$/.test(text)) return true;
+  return false;
+}
 
 export function isNoiseText(value: string): boolean {
   const text = value.replace(/\s+/g, " ").trim();
@@ -136,7 +157,9 @@ const TOPIC_FIELDS = new Set(["content.pillars", "content.preferred-topics", "co
 
 /** Dedupe a topic list, dropping near-duplicates ("Collections" vs "New collections"). */
 export function dedupeTopics(value: string): string {
-  const items = value.split(/[,;]/).map((item) => item.trim()).filter(Boolean);
+  const items = value.split(/[,;]/).map((item) => item.trim()).filter(Boolean)
+    .filter((item) => !isScraperJunkItem(item) && !isNoiseText(item)
+      && !/^(?:home|contact(?: us)?|about(?: us)?|menu|search|cart|bag|basket|account|log ?in|sign ?in|reviews?|ratings?|cookie.*|newsletter|subscribe.*)$/i.test(item));
   const kept: string[] = [];
   for (const item of items) {
     const norm = item.toLowerCase().replace(/^(?:new|latest)\s+/, "").replace(/\s+(?:guidance|updates?|stories)$/, "").trim();
@@ -189,7 +212,7 @@ function cleanProductItems(value: string, brandName?: string): string[] {
   const items = value.split(/[,;]/)
     .map((i) => stripOfferNamePrefix(i.trim().replace(/^(?:collections?|categories|products?|services?)\s*:\s*/i, "")).replace(/\s+/g, " "))
     .filter(Boolean)
-    .filter((i) => !NAV_ITEM.test(i) && !/[…]$|\.\.\.$|'\d$/.test(i) && i.length <= 60)
+    .filter((i) => !NAV_ITEM.test(i) && !isScraperJunkItem(i) && !/[…]$|\.\.\.$|'\d$/.test(i) && i.length <= 60)
     .filter((i) => !/\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all|log ?in|sign ?in|my account|newsletter|subscribe)\b/i.test(i))
     .filter((i) => !/^(?:e-?mail|phone|telephone|contact(?: us)?|address|location|opening hours|directions|reviews?|ratings?)$/i.test(i)
       && !/@|https?:|www\.|^#{1,6}\s|\breviews?\b|\bratings?\b/i.test(i))
@@ -339,8 +362,12 @@ const MALTA_PLACES = ["Valletta","Birkirkara","Sliema","St Julian's","San Gwann"
 function cleanGeography(value: string, vocabulary: readonly string[]): string | undefined {
   const text = stripNoise(value); if (!text) return undefined;
   // Evidence listing 3+ Malta localities is multi-site, never single-site
-  // (Frank Salt Mellieha / Saint James Burmarrad, Test9).
-  if (!/multiple locations/i.test(text)) {
+  // (Frank Salt Mellieha / Saint James Burmarrad, Test9). Wrong-location
+  // guard: never rewrite a value that itself names another country, and
+  // never invent Malta from vocabulary alone when the value is elsewhere.
+  const nonMaltaCountry = /\b(?:Netherlands|Nederland|Morocco|Maroc|United Kingdom|UK|England|Scotland|Wales|India|Italy|France|Spain|Germany|Ireland|Belgium|United States|USA|Australia)\b/i.test(text);
+  if (!nonMaltaCountry && !/multiple locations/i.test(text)
+    && (/\b(?:malta|gozo)\b/i.test(text) || MALTA_PLACES.some((place) => new RegExp(`\\b${place.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text)))) {
     const haystack = vocabulary.join(" ");
     const found = MALTA_PLACES.filter((place, index, all) =>
       all.findIndex((x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "") === place.normalize("NFD").replace(/[\u0300-\u036f]/g, "")) === index
@@ -364,7 +391,12 @@ const GENERIC_OFFER_LABEL = /^(?:bags?|products?|items?|collections?|shop|range|
 
 function cleanOffers(value: string, productHint?: string, evidenceQuote?: string): string | undefined {
   if (isHardNoiseText(value)) return undefined;
-  const entries = value.replace(SOCIAL_URL, " ").split(/;\s+(?=(?:[A-Z£€$₹]|GBP|EUR|USD|INR|Price observed))/).map((e) => e.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const entries = value.replace(SOCIAL_URL, " ").split(/;\s+(?=(?:[A-Z£€$₹]|GBP|EUR|USD|INR|Price observed))/).map((e) => e.replace(/\s+/g, " ").trim()).filter(Boolean)
+    // "(0)" count badges and truncated/negated fragments ("NIET …",
+    // "… NIET", dangling "met") are not offers; drop, never relabel them.
+    .filter((entry) => !/\(\s*0\s*\)/.test(entry) && !/^(?:niet|geen)\b/i.test(entry)
+      && !/\bNIET\b[^)]*$/.test(entry.replace(/\([^)]*\)\s*$/, ""))
+      && !/(?:…|\.\.\.)\s*(?:\([^)]*\))?\s*$/.test(entry));
   const cleaned = entries.map((entry) => {
     // Source URL/host is provenance for the evidence quote, never publishable
     // field copy. Keep only concise channel + observed date.
@@ -382,6 +414,7 @@ function cleanOffers(value: string, productHint?: string, evidenceQuote?: string
       ?? text.match(/^(.+?)\s+((?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,].*)$/i);
     if (labelled) {
       const label = stripOfferNamePrefix(labelled[1]!.trim());
+      if (isScraperJunkItem(label)) return "";
       const usable = label && !GENERIC_OFFER_LABEL.test(label) && !isReviewOrCollabText(label)
         && !/^(?:i|my|we)\b/i.test(label) ? label : undefined;
       text = `${usable ?? fallbackName() ?? "Price observed"} — ${labelled[2]}`;
@@ -607,10 +640,18 @@ function cleanLanguage(value: string, signalText: string): string | undefined {
   return text;
 }
 
-function cleanObjective(value: string, evidenceQuote?: string): string | undefined {
+function cleanObjective(value: string, evidenceQuote?: string, signalText = ""): string | undefined {
   let text = stripNoise(value);
   if (!text) return undefined;
   const evidence = evidenceQuote ?? "";
+  // A restaurant objective is tables/orders, never the retail template —
+  // even when "handmade" made the scraper classify it as craft/fashion.
+  const signals = `${signalText} ${evidence}`;
+  if (/\bsell (?:products )?online\b/i.test(text)
+    && /\b(?:restaurants?|caf[eé]s?|dining|menus?|takeaway|book a table|reservations?|diners?)\b/i.test(signals)
+    && !/\b(?:online store|shop online|e-?commerce|merchandise shop)\b/i.test(signals)) {
+    text = /\btakeaway|order/i.test(signals) ? "Fill tables and drive takeaway orders" : "Fill tables";
+  }
   // Unsupported repeat/loyalty claims are stripped, not laundered by a price.
   if (/\brepeat\b/i.test(text) && !/\b(?:repeat|returning|loyalty|members?|subscri(?:be|ption))\b/i.test(evidence)) {
     text = text.replace(/\s+and grow repeat(?: local)? customers/i, "").replace(/\s+and grow repeat\b/i, "").trim();
@@ -715,7 +756,7 @@ export function cleanBrandFieldProposals(
         }
         break;
       }
-      case "goals.objectives": value = cleanObjective(rawValue, proposal.evidenceQuote); break;
+      case "goals.objectives": value = cleanObjective(rawValue, proposal.evidenceQuote, signalText); break;
       case "audience.motivations": value = cleanMotivations(rawValue); break;
       case "positioning.differentiation": value = cleanDifferentiation(rawValue); break;
       case "identity.geography": value = cleanGeography(rawValue, [signalText]); break;
@@ -723,7 +764,9 @@ export function cleanBrandFieldProposals(
       case "audience.pains": value = cleanPains(rawValue); break;
       case "identity.offers": value = cleanOffers(rawValue, productHint ? productHint[0]!.toUpperCase() + productHint.slice(1) : undefined, proposal.evidenceQuote ?? rawValue); break;
       case "voice.tone": value = cleanVoiceTone(rawValue, signalText, productHint); break;
-      default: value = stripNoise(rawValue);
+      default: value = TOPIC_FIELDS.has(proposal.fieldKey)
+        ? dedupeTopics(rawValue) || undefined
+        : stripNoise(rawValue);
     }
     if (!value) continue; // unknown stays unknown
     // Generic retail template must not describe a clinic / agency / service.

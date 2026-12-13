@@ -25,7 +25,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 button, a, input, select, textarea { transition: transform 160ms var(--ease-out), border-color 160ms ease, background-color 160ms ease, color 160ms ease, box-shadow 160ms ease; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
 button:not(:disabled):active, a:active { transform: scale(.98); }
-button:disabled { cursor: not-allowed; }
+button:disabled { cursor: not-allowed; opacity: .5; }
+.disabled-reason { flex-basis: 100%; margin: 0; color: #646464; font-size: 12px; line-height: 1.45; text-align: right; }
 .user-menu-trigger:disabled { opacity: .6; }
 svg { flex: 0 0 auto; }
 
@@ -206,9 +207,10 @@ main { min-width: 0; margin-left: 218px; }
 .discover-page-header > aside span { display: grid; }
 .discover-page-header > aside strong { font-size: 13px; }
 .discover-page-header > aside small { color: var(--muted); font-size: 11px; margin-top: 2px; }
-.discover-header-actions { display: flex; align-items: center; gap: 10px; }
+.discover-header-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .discover-header-actions > button { height: 48px; border: 1px solid #202020; border-radius: 10px; background: #202020; box-shadow: none; color: white; padding: 0 18px; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; }
-.discover-header-actions > button:hover { background: #202020; }
+.discover-header-actions > button:hover:not(:disabled) { background: #202020; }
+.discover-header-actions > button:disabled, .discover-empty button:disabled { opacity: .45; cursor: not-allowed; }
 .discover-header-actions > button svg { width: 17px; }
 .listing-view-toggle { height: 48px; border: 1px solid #ddd5c6; border-radius: 10px; background: #ffffff; padding: 4px; display: flex; align-items: center; gap: 3px; }
 .listing-view-toggle button { height: 38px; border: 0; border-radius: 10px; background: transparent; color: #646464; padding: 0 11px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px; }
@@ -1115,12 +1117,13 @@ main { min-width: 0; margin-left: 218px; }
 .brand-brain-header svg, .brand-section-header svg, .brand-readiness-card header svg, .brand-review-card header svg, .brand-search-plan header svg { width: 17px; }
 .brand-brain-header h1 { margin: 2px 0 3px; font-size: clamp(38px, 3.3vw, 48px); line-height: 1.03; letter-spacing: -.045em; }
 .brand-brain-header p { margin: 0; color: #3a3a3a; font-size: 14px; }
-.brand-brain-header-actions { display: flex; align-items: center; gap: 11px; padding-top: 15px; }
+.brand-brain-header-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 11px; padding-top: 15px; }
 .brand-primary-button, .brand-secondary-button { min-height: 46px; border-radius: 10px; padding: 0 17px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; white-space: nowrap; font-size: 12px; font-weight: 600; }
 .brand-primary-button { border: 1px solid #202020; background: #202020; color: #ffffff; box-shadow: none; }
-.brand-primary-button:hover { background: #202020; }
+.brand-primary-button:hover:not(:disabled) { background: #202020; }
 .brand-secondary-button { border: 1px solid #cfc6b4; background: #ffffff; color: #202020; }
-.brand-secondary-button:hover { border-color: #202020; background: #ffffff; }
+.brand-secondary-button:hover:not(:disabled) { border-color: #202020; background: #ffffff; }
+.brand-primary-button:disabled, .brand-secondary-button:disabled, .brand-brain button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .brand-primary-button svg, .brand-secondary-button svg { width: 16px; }
 .brand-tab-list { min-height: 59px; border-bottom: 1px solid var(--line); display: flex; align-items: stretch; gap: 35px; overflow-x: auto; scrollbar-width: none; }
 .brand-tab-list button { min-width: fit-content; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #3a3a3a; padding: 3px 2px 0; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-size: 13px; }
@@ -2642,4 +2645,29 @@ button, a { text-wrap: balance; }
 @media(max-width:640px){
   .notifications-panel{position:fixed;top:76px;left:14px;right:14px;width:auto;max-height:calc(100dvh - 96px)}
   .timezone-select{width:100%}
+}
+
+/* Failures 7-10: mobile calendar fit, notifications, campaign copy. */
+/* Activity rows have no icon child, so the 24px icon column squeezed their
+   text into vertical single-word lines. */
+.notifications-panel article:not(:has(> svg)) { grid-template-columns: minmax(0, 1fr); }
+.notifications-panel article > div { min-width: 0; }
+.campaign-card h2, .campaign-card h2 + p, .campaign-identity strong { overflow-wrap: anywhere; }
+.campaign-card h2 + p { display: block; margin-top: 6px; line-height: 1.45; }
+@media (max-width: 620px) {
+  /* Whole week fits the phone: Sunday is visible, not clipped off-screen. */
+  .calendar-surface { overflow-x: hidden; }
+  .calendar-week { min-width: 0; width: 100%; }
+  .calendar-week-header, .calendar-week-body { grid-template-columns: 34px repeat(7, minmax(0, 1fr)); }
+  .calendar-week-header strong { min-width: 0; font-size: 12px; }
+  .calendar-week-header strong small { font-size: 10px; }
+  .calendar-time-axis time { padding-right: 4px; font-size: 10px; }
+  .calendar-block { left: 2px; right: 2px; padding: 3px; grid-template-rows: minmax(0, 1fr); min-height: 64px; }
+  .calendar-block > img, .calendar-block em { display: none; }
+  .calendar-block strong { -webkit-line-clamp: 3; font-size: 10px; overflow-wrap: anywhere; }
+  .calendar-block small { font-size: 10px; }
+  .calendar-month-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .calendar-month-grid article { padding: 3px; }
+  .calendar-month-grid article > div button { grid-template-columns: 6px minmax(0, 1fr); }
+  .calendar-month-grid article > div button span { display: none; }
 }

@@ -391,5 +391,23 @@ describe("offer product names", () => {
     expect(deriveOfferNameFromContext("Jenny Verified Buyer The Mini Satchel £250.00")).toBe("The Mini Satchel");
     expect(deriveOfferNameFromContext("New In The Tote Bag £295.00")).toBe("The Tote Bag");
     expect(deriveOfferNameFromContext("Jenny Verified Buyer £250.00")).toBeUndefined();
+    expect(deriveOfferNameFromContext("Reviews (0) Chicken Biryani €14.95")).toBeUndefined();
+    expect(deriveOfferNameFromContext("NIET geschikt €12.00")).toBeUndefined();
+  });
+
+  it("wrong-location guard: structured Dutch address beats Malta gazetteer mentions", async () => {
+    const html = `<html lang="nl"><head><title>Diar Restaurant Amsterdam</title>
+      <script type="application/ld+json">{"@type":"Restaurant","name":"Diar","address":{"@type":"PostalAddress","streetAddress":"Herengracht 1","addressLocality":"Amsterdam","addressCountry":"Netherlands"}}</script></head>
+      <body><nav><a href="/menu">Menu (0)</a><a href="/starters">Starters</a></nav>
+      <main><h1>Diar Restaurant</h1><p>Our restaurant in Amsterdam, Netherlands serves handmade pasta and a seasonal menu.
+      Delivery areas once included Valletta, Sliema and Birkirkara in Malta stories. Chicken Biryani €14.95 on the menu for dining guests.</p></main></body></html>`;
+    const reader = new PublicBrandReferenceHttpReader({
+      resolveHost: publicHost,
+      transport: async () => ({ status: 200, headers: { "content-type": "text/html" }, body: html }),
+    });
+    const reference = await reader.read("https://diar.example/");
+    expect(reference.extraction?.location).toContain("Amsterdam");
+    expect(reference.extraction?.location).not.toContain("multiple locations");
+    expect(reference.extraction?.categories ?? []).not.toContain("Menu (0)");
   });
 });

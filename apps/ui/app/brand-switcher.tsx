@@ -1,6 +1,7 @@
 "use client";
 
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Plus } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { ShellBrandOption } from "../lib/shell-data";
 
@@ -26,7 +27,9 @@ export function BrandSwitcher({
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  const canOpen = authenticated && brands.length > 0;
+  // Openable even with no Brands so "Add Brand" is always discoverable here,
+  // not only buried in the account menu.
+  const canOpen = authenticated;
 
   useEffect(() => {
     function closeOnOutside(event: PointerEvent) {
@@ -45,6 +48,7 @@ export function BrandSwitcher({
 
   function chooseBrand(nextBrandId: string) {
     setOpen(false);
+    if (nextBrandId === "__add_brand__") { window.location.assign("/brands/new"); return; }
     if (!nextBrandId || nextBrandId === brandId) return;
 
     const url = new URL(window.location.href);
@@ -61,8 +65,8 @@ export function BrandSwitcher({
       aria-expanded={open}
       disabled={!canOpen}
       onClick={() => canOpen && setOpen((value) => !value)}
-      aria-label={!authenticated ? "Sign in to switch Brands" : brands.length ? `Switch Brand, current ${brandName}` : "No Brands available"}
-      title={!authenticated ? "Sign in to switch Brands" : brands.length ? "Switch Brand" : "No Brands available"}
+      aria-label={!authenticated ? "Sign in to switch Brands" : brands.length ? `Switch Brand, current ${brandName}` : "Add a Brand"}
+      title={!authenticated ? "Sign in to switch Brands" : brands.length ? "Switch Brand" : "Add a Brand"}
     >
       <span className="brand-avatar">{brandName.slice(0, 1).toUpperCase()}</span>
       <strong>{brandName}</strong>
@@ -73,12 +77,13 @@ export function BrandSwitcher({
       className="brand-mobile-select"
       aria-label="Choose Brand"
       value={brandId ?? ""}
-      disabled={!canOpen}
+      disabled={!authenticated}
       onFocus={() => setOpen(false)}
       onChange={(event) => chooseBrand(event.currentTarget.value)}
     >
       {!brandId ? <option value="" disabled>Choose Brand</option> : null}
       {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
+      {authenticated ? <option value="__add_brand__">+ Add Brand</option> : null}
     </select>
 
     {open ? <div className="brand-menu" role="listbox" aria-label="Choose Brand">
@@ -93,6 +98,9 @@ export function BrandSwitcher({
         <strong>{brand.name}</strong>
         {brand.id === brandId ? <Check aria-hidden="true"/> : null}
       </button>)}
+      <Link href="/brands/new" className="brand-menu-add" onClick={() => setOpen(false)}>
+        <Plus aria-hidden="true"/><strong>Add Brand</strong>
+      </Link>
     </div> : null}
   </div>;
 }

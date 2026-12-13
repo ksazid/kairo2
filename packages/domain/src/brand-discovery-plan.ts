@@ -101,6 +101,20 @@ export class BrandDiscoveryPlanService {
 
 const GENERIC_TOPIC = /^(?:what the brand offers|customer questions|useful advice|relevant updates|brand story|products or services|practical guidance|customer value|brand-relevant topics.*|topics and themes.*)$/i;
 
+/** Scraper chrome must never become a search topic/entity. */
+export function isJunkSearchTopic(value: string): boolean {
+  const text = value.replace(/\s+/g, " ").trim();
+  if (text.length < 3) return true;
+  if (/\(\s*0\s*\)/.test(text)) return true;
+  if (/^(?:niet|geen)\b/i.test(text) || /\bNIET\s*$/.test(text)) return true;
+  if (/(?:…|\.\.\.)\s*$/.test(text)) return true;
+  if (/\b(?:and|or|the|of|to|with|for|en|met|van|voor|een|het|de)\s*$/i.test(text) && text.split(" ").length >= 2) return true;
+  if (/^(?:home|contact(?: us)?|about(?: us)?|menu|search|cart|bag|basket|account|log ?in|sign ?in|sign ?up|reviews?|ratings?|cookie.*|newsletter|subscribe.*|privacy.*|terms.*|checkout|wishlist|new in|sale|shop(?: all| now)?)$/i.test(text)) return true;
+  if (/[\w.+-]+@[\w-]+\.[\w.]+|https?:\/\/|www\.|^#{1,6}\s|\breviews?,\s*ratings?\b|\b(?:join (?:our|the) team|careers?|vacanc|hiring|cookie consent)\b/i.test(text)) return true;
+  if (GENERIC_TOPIC.test(text)) return true;
+  return false;
+}
+
 /**
  * Creates the first persistent-shape Discovery Plan from canonical Brand intelligence.
  * Hunter later consumes the exact planVersion + snapshotVersion pair. Onboarding never
@@ -120,16 +134,17 @@ export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnap
     ...splitList(field("identity.products-services")).slice(0, 3),
     ...splitList(field("content.terminology")).slice(0, 2),
     field("positioning.differentiation").match(/\b(?:handcrafted|handmade) in (?:the )?(?:UK|England|Malta)\b/i)?.[0] ?? "",
-  ]).filter(Boolean);
+  ]).filter((entity) => entity && !isJunkSearchTopic(entity));
   const topics = unique([
     ...splitList(field("content.preferred-topics")),
     ...splitList(field("content.core-topics")),
     ...splitList(field("content.pillars")),
     ...splitList(field("content.authority-areas")),
     ...splitList(field("content.related-topics")),
-  ]).filter((topic) => !GENERIC_TOPIC.test(topic)).slice(0, 6);
+  ]).filter((topic) => !isJunkSearchTopic(topic)).slice(0, 6);
 
-  const fallbackTopics = unique([sector, field("identity.products-services"), field("positioning.value-proposition")]).filter(Boolean).slice(0, 3);
+  const fallbackTopics = unique([sector, ...splitList(field("identity.products-services")), field("positioning.value-proposition")])
+    .filter((topic) => topic && !isJunkSearchTopic(topic)).slice(0, 3);
   const chosen = topics.length ? topics : fallbackTopics;
   const channelClasses = sourceClasses(splitList(field("content.channels")));
 
@@ -147,7 +162,8 @@ export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnap
       priority: index < 3 ? "High" : "Medium",
       audience,
       audienceOrigin: "brand",
-      entities: unique([name, ...brandEntities, geography ? `${name} ${geography}` : ""]).filter(Boolean).slice(0, 6),
+      entities: unique([name, ...brandEntities, geography && !isJunkSearchTopic(geography) ? `${name} ${geography}` : ""])
+        .filter((entity) => entity && !/\(\s*0\s*\)/.test(entity)).slice(0, 6),
       sourceClasses: channelClasses,
     })),
     excludedTopics: unique([

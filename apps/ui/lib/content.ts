@@ -1,7 +1,7 @@
 import type { CampaignDetailView, ChannelAccountView, ContentReviewStatusView, PublishCommandView } from "./api";
 import { normalizePublishableCopy } from "@kairo/domain/publishable-copy";
 import { EMPTY_REEL_PLAN, normalizeReelPlan, type ReelPlan } from "@kairo/domain/reel-plan";
-import { presentAiText } from "./ai-presentation";
+import { presentAiText, splitCampaignTitle, truncateDisplayText } from "./ai-presentation";
 
 import { choosePublishCommand, publishingLabels, publishingState, type PublishingState } from "./publishing-state";
 export { publishingStatusLabel } from "./publishing-state";
@@ -120,7 +120,7 @@ export function toContentItems(details: CampaignDetailView[], reviews: Record<st
     return {
       id: asset.id,
       campaignId: detail.campaign.id,
-      campaignName: presentAiText(detail.campaign.name, "title", "Campaign"),
+      campaignName: presentAiText(splitCampaignTitle(detail.campaign.name, detail.campaign.objective).title, "title", "Campaign"),
       title: presentAiText(asset.topic, "title", "Untitled content"),
       summary: presentAiText(summarize(content), "summary", "Generated content ready for review."),
       caption: normalizePublishableCopy(captionFrom(content)),
@@ -137,7 +137,7 @@ export function toContentItems(details: CampaignDetailView[], reviews: Record<st
       ...(format === "carousel" ? { cardCount: Math.max(carouselPreview?.slideCount ?? 0, libraryMedia.length, 1) } : {}),
       audience: presentAiText(asset.audience, "audience", "Your priority audience"),
       objective: presentAiText(detail.campaign.objective, "objective", "Build relevant engagement"),
-      cta: presentAiText(asset.cta, "cta", "Learn more"),
+      cta: presentAiText(asset.cta, "cta", "Not specified"),
       currentVersion: asset.currentVersion,
       ...(current ? { versionId: current.id } : {}),
       rawChannel: asset.channel,
@@ -319,5 +319,5 @@ function captionFrom(value: string) {
 
 function summarize(value: string) {
   const compact = captionFrom(value);
-  return compact.length > 118 ? `${compact.slice(0, 115).trimEnd()}…` : compact;
+  return truncateDisplayText(compact, 118);
 }

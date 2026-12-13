@@ -133,6 +133,11 @@ describe("onboarding → canonical sector → Hunter → preview regression", ()
       expect((await put("hospitality")).statusCode).toBe(409);
       const conflict = await put("generic", "identity", auth.authorization, sector.version + 1);
       expect(conflict.statusCode).toBe(200);
+      // Owner-confirmed sector alone must not deadlock on inferred signals:
+      // only a confirmed competing field creates a conflict.
+      const category = context.bootstrap.json().brain.find((field: { fieldKey: string }) => field.fieldKey === "identity.category");
+      const competing = await app.inject({ method: "PUT", url: `/api/v1/brands/${brandId}/brain/identity.category`, headers: auth, payload: { section: "identity", value: "Restaurant dining and hospitality", expectedVersion: category.version } });
+      expect(competing.statusCode).toBe(200);
       const blocked = await app.inject({ method: "POST", url: `/api/v1/brands/${brandId}/recommendations`, headers: auth });
       expect(blocked.statusCode).toBe(409);
       expect(blocked.json()).toMatchObject({ code: "hunter_not_ready", gaps: expect.arrayContaining(["sector"]), sectorClassification: { status: "conflicting" } });

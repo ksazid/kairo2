@@ -15,6 +15,7 @@ import {
   Plus,
   Search,
 } from "lucide-react";
+import { truncateDisplayText } from "../../lib/ai-presentation";
 import { contentBucketFor, contentBuckets, contentPreviewHref, filterContent, type ContentBucket, type ContentFormat, type ContentItem } from "../../lib/content";
 import { DEFAULT_LISTING_VIEW, normalizeListingView, type ListingView } from "../../lib/listing-view";
 import { oneOf, pageFromState, paginate } from "../../lib/list-state";
@@ -75,7 +76,7 @@ export function ContentClient({ initialItems, brandId, brandName, loadErrors, in
 
     {loadErrors?.length ? <section className="content-load-error" role="alert"><h2>Couldn’t load {loadErrors.join(", ")}</h2><p>Your content is safe — this is not an empty account. Some items or statuses below may be missing or out of date.</p><button type="button" onClick={() => window.location.reload()}>Retry</button></section> : null}
 
-    <TemplatePicker key={brandId ?? "no-brand"} brandId={brandId} brandName={brandName}/><section className="content-toolbar" aria-label="Content filters">
+    <section className="content-toolbar" aria-label="Content filters">
       <label className="content-search"><Search aria-hidden="true"/><input type="search" value={query} onChange={(event) => update({ q: event.target.value, page: "1" }, "replace")} placeholder="Search content…" aria-label="Search Content"/></label>
       <div className="content-status-tabs" role="group" aria-label="Content status"><button type="button" aria-pressed={bucket === "all"} onClick={() => update({ bucket: "all", page: "1" })}>All · {initialItems.length}</button>{contentBuckets.map((item) => <button key={item.value} type="button" aria-pressed={bucket === item.value} onClick={() => update({ bucket: item.value, page: "1" })}>{item.label} · {bucketCounts.get(item.value) ?? 0}</button>)}</div>
       <div className="content-format-tabs" role="group" aria-label="Content format">{formats.map(({ value, label, Icon }) => <button key={value} type="button" aria-pressed={format === value} onClick={() => update({ format: value, page: "1" })}><Icon aria-hidden="true"/>{label}</button>)}</div>
@@ -86,6 +87,9 @@ export function ContentClient({ initialItems, brandId, brandName, loadErrors, in
     </section>
 
     <Pagination window={pageWindow} label="Content pages" noun="content items" onPage={(page) => update({ page: String(page) })}/>
+
+    {/* Drafts first: Template Studio is a creation tool, not the list. */}
+    <TemplatePicker key={brandId ?? "no-brand"} brandId={brandId} brandName={brandName}/>
   </>;
 }
 
@@ -161,7 +165,7 @@ function ContentMedia({ item }: { item: ContentItem }) {
 
 function captionFirstLine(caption: string) {
   const line = caption.split("\n").find((part) => part.trim())?.trim() ?? "";
-  return line.length > 90 ? `${line.slice(0, 87).trimEnd()}…` : line;
+  return truncateDisplayText(line, 90);
 }
 
 function MediaMarker({ item }: { item: ContentItem }) {
