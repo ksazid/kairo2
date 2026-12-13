@@ -37,11 +37,14 @@ describe("canonical Brand sector", () => {
     expect(resolveBrandSectorClassification([field("identity.category", text), field(BRAND_SECTOR_FIELD_KEY, id)])).toMatchObject({ status: "ready", sectorPackId: id });
   });
 
-  it("blocks conflicting inputs even if an owner previously confirmed a sector", () => {
+  it("owner-confirmed sector resolves competing confirmed fields instead of deadlocking", () => {
+    // Diar il-Bniet regression: bulk-confirmed scraped fields pointed at
+    // another sector while the owner had confirmed hospitality, leaving
+    // Find ideas disabled with no clearing action.
     const fields = [...duke(), field("identity.sector", "AI developer technology", "confirmed", []), field(BRAND_SECTOR_FIELD_KEY, "motorcycles", "confirmed", [])];
-    expect(resolveBrandSectorClassification(fields).status).toBe("conflicting");
-    expect(evaluateBrandDnaReadiness(fields).gaps).toContain("sector");
-    expect(projectBrandIntelligenceProfile(fields).sectorPackId).toBeUndefined();
+    expect(resolveBrandSectorClassification(fields)).toMatchObject({ status: "ready", sectorPackId: "motorcycles" });
+    expect(evaluateBrandDnaReadiness(fields).gaps).not.toContain("sector");
+    expect(projectBrandIntelligenceProfile(fields).sectorPackId).toBe("motorcycles");
   });
 
   it("owner-confirmed General is not deadlocked by inferred specialist evidence", () => {
@@ -68,18 +71,20 @@ describe("canonical Brand sector", () => {
     expect(result.candidatePackIds).toEqual(["fashion-retail", "hospitality"]);
   });
 
-  it("conflicting only from confirmed competing fields", () => {
-    // Same signals, but the competing field is owner-confirmed.
+  it("confirmed competing fields never override an owner-confirmed sector", () => {
     const fields = [
       field("identity.category", "Restaurant dining", "confirmed", []),
-      field(BRAND_SECTOR_FIELD_KEY, "fashion-retail", "confirmed", []),
+      field("identity.products-services", "Handmade glassware and pottery", "confirmed", []),
+      field("content.pillars", "Handmade craft and seasonal menus", "confirmed", []),
+      field(BRAND_SECTOR_FIELD_KEY, "hospitality", "confirmed", []),
     ];
-    expect(resolveBrandSectorClassification(fields).status).toBe("conflicting");
-    // Confirmed fields competing with each other, no sector selected yet.
+    expect(resolveBrandSectorClassification(fields)).toMatchObject({ status: "ready", sectorPackId: "hospitality" });
+    // Confirmed fields competing with each other, no sector selected yet:
+    // a confirmation prompt the owner can resolve, not a conflict deadlock.
     expect(resolveBrandSectorClassification([
       field("identity.category", "Restaurant dining", "confirmed", []),
       field("identity.products-services", "Handmade glassware", "confirmed", []),
-    ]).status).toBe("conflicting");
+    ]).status).toBe("needs-confirmation");
     // Inferred competing signal against a confirmed sector stays ready.
     expect(resolveBrandSectorClassification([
       field("identity.category", "Restaurant dining"),
