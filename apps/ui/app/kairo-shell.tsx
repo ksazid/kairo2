@@ -4,7 +4,6 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import {
   BarChart3,
-  BookOpen,
   BrainCircuit,
   CalendarDays,
   Compass,
@@ -48,7 +47,6 @@ export async function KairoShell({
     { label: "Campaigns" as const, Icon: Megaphone, href: brandId ? `/campaigns?brand=${encodeURIComponent(brandId)}` : "/campaigns" },
     { label: "Calendar" as const, Icon: CalendarDays, href: brandId ? `/calendar?brand=${encodeURIComponent(brandId)}` : "/calendar" },
     { label: "Insights" as const, display: "Results", Icon: BarChart3, href: brandId ? `/insights?brand=${encodeURIComponent(brandId)}` : "/insights" },
-    { label: "Brand Kit" as const, Icon: BookOpen, href: `/brand-kit${discoverQuery}` },
     { label: "Brain" as const, display: "Brand", Icon: BrainCircuit, href: brandId ? `/brand?brand=${encodeURIComponent(brandId)}` : "/brand" },
     { label: "Settings" as const, Icon: Settings2, href: brandId ? `/settings?brand=${encodeURIComponent(brandId)}` : "/settings" },
   ];
@@ -57,11 +55,11 @@ export async function KairoShell({
     <aside className="sidebar">
       <Link className="brand-logo" href={brandId ? `/?brand=${encodeURIComponent(brandId)}` : "/"}><Image src="/kairo-logo.svg" alt="" width="48" height="48" priority/><span>Kairo</span></Link>
       <nav aria-label="Primary navigation">
-        {nav.map(({ label, Icon, href, ...rest }) => <Link key={label} className={`${active === label ? "active" : ""}${["Campaigns", "Brand Kit", "Brain", "Settings"].includes(label) ? " nav-secondary" : ""}`.trim()} data-destination={label} aria-current={active === label ? "page" : undefined} href={href}><Icon aria-hidden="true"/><span>{rest.display ?? label}</span></Link>)}
+        {nav.map(({ label, Icon, href, ...rest }) => <Link key={label} className={`${active === label ? "active" : ""}${["Campaigns", "Settings"].includes(label) ? " nav-secondary" : ""}`.trim()} data-destination={label} aria-current={active === label ? "page" : undefined} href={href}><Icon aria-hidden="true"/><span>{rest.display ?? label}</span></Link>)}
         <details className="nav-more">
-          <summary className={["Campaigns", "Brand Kit", "Brain", "Settings"].includes(active) ? "active" : ""} aria-label="More destinations"><MoreHorizontal aria-hidden="true"/><span>More</span></summary>
+          <summary className={["Campaigns", "Settings"].includes(active) ? "active" : ""} aria-label="More destinations"><MoreHorizontal aria-hidden="true"/><span>More</span></summary>
           <div className="nav-more-panel">
-            {nav.filter(({ label }) => ["Campaigns", "Brand Kit", "Brain", "Settings"].includes(label)).map(({ label, Icon, href, ...rest }) => <Link key={label} className={active === label ? "active" : ""} data-destination={label} aria-current={active === label ? "page" : undefined} href={href}><Icon aria-hidden="true"/><span>{rest.display ?? label}</span></Link>)}
+            {nav.filter(({ label }) => ["Campaigns", "Settings"].includes(label)).map(({ label, Icon, href, ...rest }) => <Link key={label} className={active === label ? "active" : ""} data-destination={label} aria-current={active === label ? "page" : undefined} href={href}><Icon aria-hidden="true"/><span>{rest.display ?? label}</span></Link>)}
           </div>
         </details>
       </nav>
@@ -74,7 +72,7 @@ export async function KairoShell({
         <Notifications key={brandId ?? "none"} brandId={authenticated ? brandId : undefined}/>
         {authenticated ? <UserMenu brandId={brandId} accountName={shell.accountName}/> : <a className="profile auth-profile" href="/auth/login"><span aria-hidden="true">K</span><strong>Sign in</strong></a>}
       </header>
-      <div className={`workspace ${workspaceClassName}`.trim()}><p className="page-purpose">{PAGE_PURPOSE[active]}</p>{children}</div>
+      <div className={`workspace ${workspaceClassName}`.trim()}><p className="page-purpose">{PAGE_PURPOSE[active]}</p>{["Brain","Brand Kit"].includes(active) && <nav className="brand-tabs" aria-label="Brand sections"><Link className={active==="Brain"?"active":""} href={brandId?`/brand?brand=${encodeURIComponent(brandId)}`:"/brand"}>Facts &amp; voice</Link><Link className={active==="Brand Kit"?"active":""} href={`/brand-kit${discoverQuery}`}>Look &amp; photos</Link></nav>}{children}</div>
     </main>
   </div>;
 }

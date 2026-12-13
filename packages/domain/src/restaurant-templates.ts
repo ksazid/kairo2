@@ -29,7 +29,7 @@ const t = (id: string, name: string, format: TemplateFormat, hook: string, slide
   width: 1080, height: format === "post" ? 1350 : format === "carousel" ? 1080 : 1920,
 });
 export const RESTAURANT_TEMPLATES: RestaurantTemplate[] = [
-  t("hero-dish", "Hero dish", "post", "{product} at {brand}", 1, 0),
+  t("hero-dish", "Hero product", "post", "{product} at {brand}", 1, 0),
   t("price-anchor", "Price anchor", "post", "{product} — {price}", 1, 1),
   t("weekend-plan", "Weekend plan", "post", "Weekend = {product}", 1, 2),
   t("first-time", "First time here", "post", "First time at {brand}?", 1, 3),
@@ -37,7 +37,7 @@ export const RESTAURANT_TEMPLATES: RestaurantTemplate[] = [
   t("location-pin", "Find us", "post", "{brand}, {location}", 1, 1),
   t("question-hook", "Question hook", "post", "Craving {product}?", 1, 2),
   t("save-this", "Save this", "post", "Save this for your next {location} meal", 1, 3),
-  t("menu-tour", "Menu tour", "carousel", "A tour of {brand}", 5, 0),
+  t("menu-tour", "Tour", "carousel", "A tour of {brand}", 5, 0),
   t("three-picks", "Three picks", "carousel", "3 picks at {brand}", 4, 1),
   t("how-to-order", "How to order", "carousel", "How to order at {brand}", 4, 2),
   t("dish-story", "Dish story", "carousel", "The story of {product}", 5, 3),

@@ -58,3 +58,12 @@
 }
 
 .page-purpose{margin:0 0 14px;color:var(--muted,#646464);font-size:13px}
+
+/* One CSS system: every page control shares height/radius/focus */
+.workspace button,.workspace input,.workspace select,.workspace textarea{font:inherit}
+.workspace button,.workspace select,.workspace input:not([type=checkbox]):not([type=radio]){min-height:44px;border-radius:999px}
+.workspace button:focus-visible,.workspace a:focus-visible,.workspace input:focus-visible,.workspace select:focus-visible{outline:2px solid var(--k-accent,#ea2804);outline-offset:2px}
+.workspace button:disabled{opacity:.45;cursor:not-allowed}
+.brand-tabs{display:flex;gap:8px;margin:0 0 16px;flex-wrap:wrap}
+.brand-tabs a{min-height:44px;display:inline-flex;align-items:center;padding:0 16px;border:1px solid var(--line,#ddd5c6);border-radius:999px;background:#fff;color:var(--k-ink,#202020);text-decoration:none}
+.brand-tabs a.active{background:var(--k-ink,#202020);color:#fff}
