@@ -1,0 +1,40 @@
+/* Unslop type pass: sentence-case labels, no wide tracking, 12px floor for
+   reading text. Scoped overrides only — layout, spacing and controls are
+   unchanged, so nothing reflows beyond slightly larger secondary text. */
+
+/* Table heads, eyebrows and kickers: was 11px uppercase + tracking. */
+.discover-table-head, .content-table-head, .campaign-table-head,
+.calendar-list-head, .insights-top-head, .brand-field-head,
+.discover-filter-row > label, .calendar-week-header strong small,
+.calendar-month-labels span, .calendar-drawer section h3,
+.brand-grounding-head span, .brand-example-kicker,
+.brand-evidence > small, .brand-topic-details > small,
+.brand-topic-list article small, .onboarding-eyebrow,
+.content-media-fallback {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Dense secondary text: was 11px. Badges/counts inside fixed pills keep
+   their size (they are not reading text). */
+.viral-concept small, .viral-concept em, .create-action > span,
+.draft em, .learning p, .bottom-link, .idea > small,
+.discover-page-header > aside small, .listing-view-toggle button,
+.discover-result-line > span,
+.discover-opportunity-cell small, .discover-reason-cell small,
+.discover-trend-cell small, .discover-format-cell small,
+.discover-reason-cell p, .discover-trend-cell p,
+.discover-confidence-cell small, .discover-channel,
+.discover-card-meta, .discover-preview-meta small,
+.discover-preview-meta p, .discover-evidence span,
+.discover-evidence p, .content-grid-body > p, .content-grid-meta time,
+.content-preview-meta small, .content-preview-panel > header p,
+.social-caption p, .content-ai-assistance > p,
+.content-preview-rail dt, .content-preview-rail dd,
+.quality-rubric-row p, .reel-template p, .value-first small {
+  font-size: 12.5px;
+  line-height: 1.45;
+  letter-spacing: 0;
+}

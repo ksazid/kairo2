@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import "./ui.css";
 import "./shell-fixes.css";
 import "./concept-mockup.css";
+import "./unslop.css";
 
 export const metadata: Metadata = {
   title: "Kairo",
