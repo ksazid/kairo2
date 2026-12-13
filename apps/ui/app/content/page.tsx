@@ -11,7 +11,7 @@ import { ContentClient } from "./content-client";
 
 export const metadata = { title: "Content · Kairo" };
 
-type SearchParams = Promise<{ brand?: string; authError?: string; q?: string; bucket?: string; format?: string; view?: string; page?: string }>;
+type SearchParams = Promise<{ brand?: string; authError?: string; q?: string; bucket?: string; format?: string; view?: string; page?: string; create?: string; idea?: string; link?: string }>;
 
 function initialSearch(params: Record<string, string | undefined>): string {
   const query = new URLSearchParams();
@@ -44,7 +44,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Sear
         </Link>
       </section> : null}
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
-    {data.brandId ? <ManualDraftComposer key={data.brandId} brandId={data.brandId}/> : null}
-    <ContentClient initialItems={items} brandId={data.brandId} brandName={data.brandName} loadErrors={data.loadErrors} initialSearch={initialSearch(params)}/>
+    {data.brandId ? <ManualDraftComposer key={data.brandId} brandId={data.brandId} initialOpen={Boolean(params.create)} label={params.create ? "Standard editor — write or confirm audience, offer and limits" : undefined} initial={{ title: params.idea ?? "", intent: params.link ? `Source link: ${params.link}` : "", format: (["image","reel","carousel"].includes(params.create??"") ? params.create : "image") as "image"|"reel"|"carousel" }}/> : null}
+    <ContentClient initialItems={items} brandId={data.brandId} brandName={data.brandName} loadErrors={data.loadErrors} initialSearch={initialSearch(params)} createFormat={params.create}/>
   </KairoShell>;
 }
