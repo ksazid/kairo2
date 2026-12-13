@@ -1,0 +1,60 @@
+/* One CSS system where applicable: tokens + components defined once.
+   Flow B, Add Brand and guided surfaces reuse these — no per-page
+   restyling of the same control (the misalignment root cause). */
+:root {
+  --k-control-h: 44px;
+  --k-radius: 10px;
+  --k-pill: 999px;
+  --k-gap: 12px;
+  --k-ink: #202020;
+  --k-accent: #ea2804;
+}
+.k-btn, .k-btn-secondary, .k-chip {
+  min-height: var(--k-control-h); border-radius: var(--k-pill);
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 0 18px; font-weight: 600; font-size: 14px; cursor: pointer;
+  border: 1px solid var(--k-ink); text-decoration: none; white-space: nowrap;
+}
+.k-btn { background: var(--k-ink); color: #fff; }
+.k-btn-secondary, .k-chip { background: #fff; color: var(--k-ink); border-color: var(--line, #ddd5c6); }
+.k-btn:disabled, .k-btn-secondary:disabled {
+  background: var(--panel-soft, #f3f0e8); color: var(--muted, #646464);
+  border-color: var(--line, #ddd5c6); cursor: not-allowed; opacity: 1;
+}
+.k-card {
+  border: 1px solid var(--line, #ddd5c6); border-radius: var(--k-radius);
+  background: #fff; padding: 18px; display: grid; gap: var(--k-gap); min-width: 0;
+}
+.k-card h2 { margin: 0; font-size: 19px; letter-spacing: -.02em; }
+.k-card p { margin: 0; color: #3a3a3a; }
+.k-field { display: grid; gap: 7px; font-size: 13px; font-weight: 550; }
+.k-field input {
+  min-height: 48px; border: 1px solid #cfc6b4; border-radius: var(--k-radius);
+  padding: 0 14px; width: 100%; min-width: 0; background: #fff;
+}
+.k-stepper { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.k-stepper li { min-width: 0; }
+.k-stepper a {
+  min-height: var(--k-control-h); border: 1px solid var(--line, #ddd5c6); border-radius: var(--k-radius);
+  background: #fff; padding: 8px 10px; display: flex; gap: 8px; align-items: center; min-width: 0;
+}
+.k-stepper .is-current a { border-color: var(--k-ink); background: var(--panel-soft, #f3f0e8); }
+.k-stepper .is-done a { color: var(--muted, #646464); }
+.k-stepper b {
+  flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%;
+  border: 1px solid var(--k-ink); display: grid; place-items: center; font-size: 12px;
+}
+.k-stepper .is-done b { background: var(--k-ink); color: #fff; }
+.k-stepper span { display: grid; min-width: 0; }
+.k-stepper strong { font-size: 13px; overflow-wrap: anywhere; }
+.k-stepper small { color: var(--muted, #646464); font-size: 12px; overflow-wrap: anywhere; }
+.flow-b { display: grid; gap: 16px; max-width: 880px; margin: 0 auto; min-width: 0; }
+.flow-b h1 { margin: 0; font-size: clamp(28px, 4vw, 40px); letter-spacing: -.04em; line-height: 1.1; }
+.flow-b-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.flow-b-reason { color: var(--muted, #646464); font-size: 13px; }
+@media (max-width: 700px) {
+  .k-stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flow-b-actions .k-btn, .flow-b-actions .k-btn-secondary { flex: 1 1 100%; }
+}
+
+.page-purpose{margin:0 0 14px;color:var(--muted,#646464);font-size:13px}

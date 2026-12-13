@@ -1,0 +1,21 @@
+import { getBrandBrainData } from "../../lib/brand-brain-api";
+import { readAuthenticatedPage } from "../../lib/page-auth";
+import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
+import { KairoShell } from "../kairo-shell";
+import { FlowBClient } from "./flow-b-client";
+
+export const metadata = { title: "Set up · Kairo" };
+type SearchParams = Promise<{ brand?: string; setup?: string }>;
+
+/** Flow B front door after signup. Existing pages stay as the full app. */
+export default async function SetupPage({ searchParams }: { searchParams: SearchParams }) {
+  const params = await searchParams;
+  const data = await readAuthenticatedPage(getBrandBrainData(params.brand), "/setup");
+  if (!data) return <WorkspaceUnavailable/>;
+  return <KairoShell active="Home" authenticated={data.authenticated} brandId={data.brandId} brandName={data.brandName}>
+    {params.setup === "created-needs-enrichment" && data.brandId
+      ? <p role="status">Kairo could not finish reading your link. Confirm what it found below, or <a href={`/brand?brand=${encodeURIComponent(data.brandId)}&section=sources&setup=created-needs-enrichment`}>review the source</a>.</p>
+      : null}
+    <FlowBClient brandId={data.brandId} brandName={data.brandName} fields={data.activation?.brain ?? []}/>
+  </KairoShell>;
+}
