@@ -7,8 +7,10 @@ describe("V2 route authentication", () => {
     expect(loginPath("/discover?brand=brand-1")).toBe("/auth/login?returnTo=%2Fdiscover%3Fbrand%3Dbrand-1");
   });
 
-  it("leaves only authentication and framework assets public", () => {
+  it("leaves only authentication, the landing page and framework assets public", () => {
     expect(isPublicRoute("/auth/login")).toBe(true);
+    expect(isPublicRoute("/welcome")).toBe(true);
+    expect(isPublicRoute("/welcome/extra")).toBe(false);
     expect(isPublicRoute("/_next/static/chunk.js")).toBe(true);
     expect(isPublicRoute("/malta-car.webp")).toBe(true);
     expect(isPublicRoute("/uploads/malta-car.webp")).toBe(false);

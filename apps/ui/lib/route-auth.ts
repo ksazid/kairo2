@@ -15,5 +15,5 @@ const bundledIllustrations = new Set([
 ]);
 
 export function isPublicRoute(pathname: string): boolean {
-  return bundledIllustrations.has(pathname) || pathname === "/auth" || pathname.startsWith("/auth/") || pathname.startsWith("/_next/") || pathname === "/favicon.ico" || pathname === "/robots.txt" || pathname === "/sitemap.xml";
+  return bundledIllustrations.has(pathname) || pathname === "/auth" || pathname.startsWith("/auth/") || pathname.startsWith("/_next/") || pathname === "/welcome" || pathname === "/favicon.ico" || pathname === "/robots.txt" || pathname === "/sitemap.xml";
 }

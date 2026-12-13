@@ -1,0 +1,31 @@
+.sandboxNote { margin: 0; padding: 12px 18px; border-top: 1px solid var(--line-soft, #e7dfcf); font-size: 12px; color: #3a3a3a; }
+.plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 16px 18px; border-top: 1px solid var(--line-soft, #e7dfcf); }
+.planCard { border: 1px solid #cfc6b4; border-radius: 10px; background: #fff; padding: 14px; display: grid; gap: 8px; align-content: start; text-align: left; cursor: pointer; font: inherit; color: #202020; min-width: 0; }
+.planCard[data-selected="true"] { border-color: #202020; box-shadow: 0 0 0 1px #202020; }
+.planCard h3 { margin: 0; font-size: 15px; display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.planCard h3 span { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.planCard p { margin: 0; font-size: 11px; color: #646464; }
+.planCard ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 11px; }
+.planCard li { display: flex; justify-content: space-between; gap: 8px; }
+.planCard li span { color: #646464; }
+.previewTag { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: #646464; }
+.usage { padding: 16px 18px; border-top: 1px solid var(--line-soft, #e7dfcf); display: grid; gap: 12px; }
+.usage h3 { margin: 0; font-size: 14px; }
+.usage > p { margin: 0; font-size: 11px; color: #646464; }
+.meter { display: grid; grid-template-columns: minmax(140px, 1fr) 84px minmax(120px, 2fr); gap: 10px; align-items: center; font-size: 12px; }
+.meter label { display: grid; gap: 2px; min-width: 0; }
+.meter label small { color: #646464; font-size: 11px; }
+.meter input { min-height: 36px; border: 1px solid #cfc6b4; border-radius: 10px; padding: 0 10px; font: inherit; width: 100%; box-sizing: border-box; }
+.bar { height: 8px; border-radius: 999px; background: #efe9db; overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 999px; background: #202020; }
+.bar[data-status="near"] i { background: #b54708; }
+.bar[data-status="over"] i { background: #b42318; }
+.meterNote { grid-column: 1 / -1; font-size: 11px; color: #646464; }
+.meterNote[data-status="near"] { color: #b54708; }
+.meterNote[data-status="over"] { color: #b42318; font-weight: 600; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 18px 16px; }
+@media (max-width: 900px) {
+  .plans { grid-template-columns: 1fr; }
+  .meter { grid-template-columns: minmax(0, 1fr) 76px; }
+  .bar { grid-column: 1 / -1; }
+}

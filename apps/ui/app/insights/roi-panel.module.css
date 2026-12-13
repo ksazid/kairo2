@@ -1,0 +1,24 @@
+.panel { display: grid; gap: 14px; max-width: 720px; margin: 24px auto; padding: 20px; background: #fff; border: 1px solid #ddd5c6; border-radius: 10px; color: #202020; box-sizing: border-box; }
+.panel header h2 { margin: 0; font-size: 20px; }
+.panel header p { margin: 6px 0 0; color: #646464; font-size: 13px; }
+.inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.inputs label { display: grid; gap: 6px; font-size: 13px; min-width: 0; }
+.inputs label small { color: #646464; font-size: 11px; }
+.inputs input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #cfc6b4; border-radius: 10px; font: inherit; box-sizing: border-box; }
+.metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.metrics div { border: 1px solid #e7dfcf; border-radius: 10px; padding: 12px; display: grid; gap: 4px; min-width: 0; }
+.metrics dt { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #646464; }
+.metrics dd { margin: 0; font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
+.metrics dd small { display: block; font-size: 11px; font-weight: 400; color: #646464; margin-top: 2px; }
+.verdict { margin: 0; font-size: 14px; }
+.warning { margin: 0; font-size: 12px; color: #b54708; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions button { min-height: 44px; padding: 10px 16px; border: 1px solid #202020; border-radius: 999px; background: #202020; color: #fff; cursor: pointer; font: inherit; }
+.actions button.secondary { background: #fff; color: #202020; }
+@media (max-width: 900px) {
+  .panel { margin: 16px; padding: 16px; }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .inputs, .metrics { grid-template-columns: 1fr; }
+}
