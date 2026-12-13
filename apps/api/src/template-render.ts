@@ -1,38 +1,133 @@
-/** Satori+Sharp renderer for layered restaurant templates. */
+/** Satori+Sharp renderer: 6 layout archetypes, owner-photo compositing,
+ * brand palette/monogram, de-duplicated copy. Placeholder is a quiet
+ * labelled panel, never a giant empty accent block. */
 import { RESTAURANT_TEMPLATES, type FilledVariant } from "@kairo/domain/restaurant-templates";
 import { clampCopy, type PostCardFont, type SatoriElement } from "./oss-media";
 
+export interface TemplateRenderOptions {
+  palette?: { bg: string; fg: string; accent: string };
+  photoDataUri?: string;
+  photoLabel?: string;
+}
+type Palette = { bg: string; fg: string; accent: string };
 const el = (style: Record<string, string | number>, children?: SatoriElement | SatoriElement[] | string): SatoriElement =>
-  ({ type: "div", props: { style: { boxSizing: "border-box", ...style }, children } });
+  ({ type: "div", props: { style: { boxSizing: "border-box", display: "flex", ...style }, children } });
 const txt = (style: Record<string, string | number>, s: string) =>
-  el({ display: "flex", maxWidth: "100%", overflow: "hidden", overflowWrap: "break-word", ...style }, s);
+  el({ maxWidth: "100%", overflow: "hidden", overflowWrap: "break-word", ...style }, s);
+const img = (src: string, style: Record<string, string | number>): SatoriElement =>
+  ({ type: "img", props: { src, style } } as unknown as SatoriElement);
 
-export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlow", palette?: {bg:string;fg:string;accent:string}): SatoriElement {
-  const tpl = RESTAURANT_TEMPLATES.find((t: {id:string}) => t.id === variant.templateId)!;
-  const { bg, fg, accent } = palette ?? tpl.palette;
-  const headline = clampCopy(variant.slots.headline, 90);
-  return el({
-    display: "flex", flexDirection: "column", width: tpl.width, height: tpl.height,
-    overflow: "hidden", backgroundColor: bg, color: fg, fontFamily, padding: 72, gap: 36,
-  }, [
-    txt({ fontSize: 36, fontWeight: 700, letterSpacing: 2 }, clampCopy(variant.slots.brand, 48)),
-    el({ display: "flex", width: "100%", height: tpl.format === "reel" ? 900 : 520, borderRadius: 32, backgroundColor: accent, alignItems: "center", justifyContent: "center", flexShrink: 0 },
-      txt({ fontSize: 40, fontWeight: 700, color: "#ffffff" }, variant.slots.photo)),
-    txt({ fontSize: headline.length <= 36 ? 92 : 68, fontWeight: 800, lineHeight: 1.08 }, headline),
-    txt({ fontSize: 40, opacity: 0.85 }, clampCopy(variant.slots.body, 160)),
-    ...(variant.slots.price ? [txt({ fontSize: 56, fontWeight: 800, color: accent }, variant.slots.price)] : []),
-    el({ display: "flex", alignSelf: "flex-start", backgroundColor: accent, borderRadius: 999, padding: "20px 44px" },
-      txt({ fontSize: 36, fontWeight: 700, color: "#ffffff" }, clampCopy(variant.slots.cta, 40))),
-    ...(tpl.format === "carousel" ? [txt({ fontSize: 32, color: accent }, `1 / ${tpl.slides}  ›`)] : []),
-    ...(tpl.format === "reel" ? [txt({ fontSize: 36, color: accent }, "▶ Reel · captions on")] : []),
-  ]);
+export function brandInitials(brand: string): string {
+  return brand.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "K";
+}
+export function dedupeBody(headline: string, body: string, brand: string): string {
+  const b = body.trim(); if (!b) return "";
+  const low = b.toLowerCase();
+  if (low === brand.trim().toLowerCase()) return "";
+  if (headline.toLowerCase().includes(low) || low.includes(headline.toLowerCase())) return "";
+  return clampCopy(b, 160);
 }
 
-export async function renderTemplateJpeg(variant: FilledVariant, fonts: readonly PostCardFont[], palette?: {bg:string;fg:string;accent:string}): Promise<Buffer> {
-  const tpl = RESTAURANT_TEMPLATES.find((t: {id:string}) => t.id === variant.templateId)!;
+export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlow", paletteOrOptions?: Palette | TemplateRenderOptions): SatoriElement {
+  const tpl = RESTAURANT_TEMPLATES.find((t: { id: string }) => t.id === variant.templateId)!;
+  const options: TemplateRenderOptions = paletteOrOptions && "bg" in paletteOrOptions
+    ? { palette: paletteOrOptions as Palette } : (paletteOrOptions ?? {});
+  const { bg, fg, accent } = options.palette ?? tpl.palette;
+  const headline = clampCopy(variant.slots.headline, 90);
+  const body = dedupeBody(headline, variant.slots.body, variant.slots.brand);
+  const showBrand = !headline.toLowerCase().includes(variant.slots.brand.trim().toLowerCase());
+  const hs = headline.length <= 28 ? 96 : headline.length <= 48 ? 76 : 60;
+  const photo = options.photoDataUri;
+  const brandRow = el({ flexDirection: "row", alignItems: "center", gap: 24 }, [
+    el({ width: 84, height: 84, borderRadius: 999, backgroundColor: accent, color: "#ffffff", alignItems: "center", justifyContent: "center", flexShrink: 0 },
+      txt({ fontSize: 34, fontWeight: 800 }, brandInitials(variant.slots.brand))),
+    ...(showBrand ? [txt({ fontSize: 38, fontWeight: 700 }, clampCopy(variant.slots.brand, 48))] : []),
+  ]);
+  const cta = el({ alignSelf: "flex-start", backgroundColor: accent, borderRadius: 999, padding: "18px 42px" },
+    txt({ fontSize: 34, fontWeight: 700, color: "#ffffff" }, clampCopy(variant.slots.cta, 40)));
+  const price = variant.slots.price ? txt({ fontSize: 58, fontWeight: 800, color: accent }, variant.slots.price) : null;
+  const footer = tpl.format === "carousel" ? txt({ fontSize: 32, color: accent, fontWeight: 700 }, `1 / ${tpl.slides}  ›`)
+    : tpl.format === "reel" ? txt({ fontSize: 32, color: accent, fontWeight: 700 }, "▶ Reel · captions on") : null;
+  const photoPanel = (height: number): SatoriElement => photo
+    ? img(photo, { width: "100%", height, objectFit: "cover", borderRadius: 32, flexShrink: 0 })
+    : el({ width: "100%", height, borderRadius: 32, flexShrink: 0, alignItems: "flex-end", padding: 36,
+        backgroundImage: `linear-gradient(150deg, ${accent}33, ${accent}14 55%, ${bg})`, border: `2px dashed ${accent}66` },
+      el({ backgroundColor: bg, borderRadius: 999, padding: "12px 28px" },
+        txt({ fontSize: 30, fontWeight: 700, color: accent }, options.photoLabel ?? variant.slots.photo)));
+  const textBlock = (): SatoriElement[] => [
+    txt({ fontSize: hs, fontWeight: 800, lineHeight: 1.05 }, headline),
+    ...(body ? [txt({ fontSize: 40, lineHeight: 1.25, opacity: 0.88 }, body)] : []),
+    ...(price ? [price] : []), cta, ...(footer ? [footer] : []),
+  ];
+  const root = (children: SatoriElement[]) => el({
+    flexDirection: "column", width: tpl.width, height: tpl.height, overflow: "hidden",
+    backgroundColor: bg, color: fg, fontFamily, padding: 72, gap: 36,
+  }, children);
+  const bottomRow = el({ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, [cta, ...(footer ? [footer] : [])]);
+
+  switch (variant.layout ?? tpl.layout) {
+    case "full-bleed":
+      return el({ flexDirection: "column", width: tpl.width, height: tpl.height, overflow: "hidden", backgroundColor: bg, color: fg, fontFamily, position: "relative" }, [
+        photo ? img(photo, { position: "absolute", top: 0, left: 0, width: tpl.width, height: tpl.height, objectFit: "cover" })
+          : el({ position: "absolute", top: 0, left: 0, width: tpl.width, height: tpl.height, backgroundImage: `linear-gradient(160deg, ${accent}40, ${bg} 70%)` }),
+        el({ flexDirection: "column", justifyContent: "space-between", height: "100%", padding: 72, gap: 36 }, [
+          brandRow,
+          el({ flexDirection: "column", gap: 28, backgroundColor: bg, borderRadius: 36, padding: 48 }, textBlock()),
+        ]),
+      ]);
+    case "split":
+      return root([brandRow, photoPanel(tpl.format === "reel" ? 980 : 600),
+        el({ flexDirection: "column", gap: 28, flexGrow: 1, justifyContent: "center" }, textBlock())]);
+    case "editorial":
+      return root([brandRow, el({ width: 160, height: 10, borderRadius: 999, backgroundColor: accent }),
+        el({ flexDirection: "column", gap: 32, flexGrow: 1, justifyContent: "center" }, [
+          txt({ fontSize: hs + 16, fontWeight: 800, lineHeight: 1.02 }, headline),
+          ...(body ? [txt({ fontSize: 44, lineHeight: 1.3, opacity: 0.88 }, body)] : []),
+          ...(price ? [price] : []),
+        ]), bottomRow]);
+    case "price-badge":
+      return root([brandRow,
+        el({ position: "relative", width: "100%", flexShrink: 0 }, [
+          photoPanel(tpl.format === "reel" ? 900 : 560),
+          ...(variant.slots.price ? [el({ position: "absolute", right: 36, bottom: -56, width: 190, height: 190, borderRadius: 999, backgroundColor: accent, alignItems: "center", justifyContent: "center" },
+            txt({ fontSize: 52, fontWeight: 800, color: "#ffffff", textAlign: "center" }, variant.slots.price))] : []),
+        ]),
+        el({ flexDirection: "column", gap: 28, flexGrow: 1, justifyContent: "center" }, [
+          txt({ fontSize: hs, fontWeight: 800, lineHeight: 1.05 }, headline),
+          ...(body ? [txt({ fontSize: 40, opacity: 0.88 }, body)] : []), cta, ...(footer ? [footer] : []),
+        ])]);
+    case "carousel-list": {
+      const items = (body ? body.split(/[,;·]/).map((v) => v.trim()).filter(Boolean) : []).slice(0, 4);
+      return root([brandRow, photoPanel(330),
+        txt({ fontSize: Math.min(hs, 72), fontWeight: 800, lineHeight: 1.05 }, headline),
+        el({ flexDirection: "column", gap: 20, flexGrow: 1 }, items.length
+          ? items.map((item, i) => el({ flexDirection: "row", alignItems: "center", gap: 24 }, [
+              el({ width: 56, height: 56, borderRadius: 999, backgroundColor: accent, alignItems: "center", justifyContent: "center", flexShrink: 0 },
+                txt({ fontSize: 30, fontWeight: 800, color: "#ffffff" }, String(i + 1))),
+              txt({ fontSize: 42, fontWeight: 600 }, clampCopy(item, 60)),
+            ]))
+          : [txt({ fontSize: 40, opacity: 0.88 }, "Swipe for the details →")]),
+        bottomRow]);
+    }
+    case "quote":
+      return root([brandRow,
+        el({ flexDirection: "column", gap: 30, flexGrow: 1, justifyContent: "center", alignItems: "center" }, [
+          txt({ fontSize: 150, fontWeight: 800, color: accent, lineHeight: 0.8 }, "“"),
+          txt({ fontSize: hs, fontWeight: 800, lineHeight: 1.12, textAlign: "center" }, headline),
+          ...(body ? [txt({ fontSize: 40, opacity: 0.88, textAlign: "center" }, body)] : []),
+          ...(price ? [price] : []),
+        ]), bottomRow]);
+    default:
+      return root([brandRow, photoPanel(560),
+        el({ flexDirection: "column", gap: 28, flexGrow: 1, justifyContent: "center" }, textBlock())]);
+  }
+}
+
+export async function renderTemplateJpeg(variant: FilledVariant, fonts: readonly PostCardFont[], paletteOrOptions?: Palette | TemplateRenderOptions): Promise<Buffer> {
+  const tpl = RESTAURANT_TEMPLATES.find((t: { id: string }) => t.id === variant.templateId)!;
   const satori = (await import("satori")).default as never as (e: SatoriElement, o: object) => Promise<string>;
   const sharp = (await import("sharp")).default as never as (b: Buffer) => { jpeg: (o: object) => { toBuffer: () => Promise<Buffer> } };
-  const svg = await satori(buildTemplateElement(variant, fonts[0]?.name, palette), {
+  const svg = await satori(buildTemplateElement(variant, fonts[0]?.name, paletteOrOptions), {
     width: tpl.width, height: tpl.height,
     fonts: fonts.map((f) => ({ name: f.name, data: f.data instanceof ArrayBuffer ? f.data : f.data.buffer.slice(f.data.byteOffset, f.data.byteOffset + f.data.byteLength), weight: f.weight ?? 700, style: "normal" })),
   });

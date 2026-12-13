@@ -26,6 +26,13 @@ describe("restaurant templates", () => {
     const withPrice = { ...naanBar, offers: [{ name: "biryani", price: "€10", channel: "in-store", observedDate: "2026-12-12" }] };
     expect(fillTemplate("price-anchor", withPrice)[0]!.truth.pass).toBe(true);
   });
+  it("six layout archetypes, de-duplicated copy", () => {
+    expect(new Set(RESTAURANT_TEMPLATES.map((t) => t.layout)).size).toBe(6);
+    const v = fillTemplate("hero-dish", naanBar);
+    expect(v[0]!.slots.body).toBe("Valletta, Malta");
+    expect(v[1]!.slots.headline).not.toContain("Naan Bar");
+    expect(v[0]!.caption.match(/Naan Bar/g)).toHaveLength(1);
+  });
   it("media priority owner > stock > placeholder", () => {
     expect(pickMedia("o.jpg", "s.jpg").source).toBe("owner");
     expect(pickMedia(undefined, "s.jpg").source).toBe("stock");

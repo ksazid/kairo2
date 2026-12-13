@@ -7,10 +7,11 @@
  */
 export type TemplateFormat = "post" | "carousel" | "reel";
 export type SlotKind = "headline" | "body" | "price" | "cta" | "photo" | "brand";
+export type TemplateLayout = "full-bleed" | "split" | "editorial" | "price-badge" | "carousel-list" | "quote";
 export interface TemplateLayer { id: string; kind: SlotKind; aiEditable: boolean; }
 export interface RestaurantTemplate {
   id: string; name: string; format: TemplateFormat; hook: string;
-  width: number; height: number; slides: number; layers: TemplateLayer[];
+  width: number; height: number; slides: number; layers: TemplateLayer[]; layout: TemplateLayout;
   palette: { bg: string; fg: string; accent: string };
 }
 const L = (kind: SlotKind, aiEditable = true): TemplateLayer => ({ id: kind, kind, aiEditable });
@@ -21,8 +22,10 @@ const P = [
   { bg: "#fef3c7", fg: "#451a03", accent: "#b45309" },
   { bg: "#ecfdf5", fg: "#022c22", accent: "#047857" },
 ];
+const LAYOUTS: TemplateLayout[] = ["full-bleed", "price-badge", "split", "editorial", "full-bleed", "split", "quote", "editorial"];
 const t = (id: string, name: string, format: TemplateFormat, hook: string, slides = 1, i = 0): RestaurantTemplate => ({
   id, name, format, hook, slides, layers: layers(), palette: P[i % P.length]!,
+  layout: format === "carousel" ? "carousel-list" : LAYOUTS[(id.length + i) % LAYOUTS.length]!,
   width: 1080, height: format === "post" ? 1350 : format === "carousel" ? 1080 : 1920,
 });
 export const RESTAURANT_TEMPLATES: RestaurantTemplate[] = [
@@ -56,7 +59,7 @@ export interface ConfirmedFacts {
 }
 export interface TemplateMedia { source: "owner" | "stock" | "placeholder"; url?: string; label: string; }
 export interface FilledVariant {
-  templateId: string; format: TemplateFormat; variant: number;
+  templateId: string; format: TemplateFormat; variant: number; layout: TemplateLayout;
   slots: Record<SlotKind, string>; media: TemplateMedia;
   caption: string; truth: { pass: boolean; reasons: string[] };
 }
@@ -90,16 +93,16 @@ export function fillTemplate(
   const product = facts.products[0] ?? "";
   const offer = (facts.offers ?? []).find((o) => o.channel && o.observedDate);
   const price = offer ? offer.price : "";
-  const hooks = [tpl.hook, `Try ${product} at ${facts.brandName}`, `${facts.brandName}: ${product}`];
+  const hooks = [tpl.hook, `Try the ${product}`, product ? `${product}, done properly` : tpl.hook];
   return hooks.map((hook, i) => {
     const headline = product ? fill(hook, facts, product, price || "ask us").replace(/^./, (c) => c.toUpperCase()) : facts.brandName;
-    const body = facts.location ? `${facts.brandName} · ${facts.location}` : facts.brandName;
-    const caption = `${headline}. ${body}.`;
+    const body = tpl.format === "carousel" && facts.products.length > 1 ? facts.products.slice(0, 4).join("; ") : facts.location ?? facts.audience ?? "";
+    const caption = body && !headline.toLowerCase().includes(body.toLowerCase()) ? `${headline}. ${body}.` : `${headline}.`;
     const truth = truthGate(`${headline} ${caption} ${price}`, facts);
     if (!product) truth.reasons.push("no confirmed product"), truth.pass = false;
     if (tpl.id === "price-anchor" && !price) truth.reasons.push("no provenanced price"), truth.pass = false;
     return {
-      templateId, format: tpl.format, variant: i + 1, media: pickMedia(media.owner, media.stock),
+      templateId, format: tpl.format, variant: i + 1, layout: tpl.layout, media: pickMedia(media.owner, media.stock),
       slots: { brand: facts.brandName, photo: pickMedia(media.owner, media.stock).label, headline, body, price, cta: "Visit us" },
       caption, truth,
     };

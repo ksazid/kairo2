@@ -1,8 +1,8 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { STYLE_PRESETS, TEMPLATES, bestTimes, doDont, freePosts, manualDraftFormat, stableRequestId, steerVariant, yesRightSteps, type Steering, type StylePresetId } from "../lib/value-first";
 
-async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;palette?:{bg:string;fg:string;accent:string}}}){
+async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;photoMediaId?:string;palette?:{bg:string;fg:string;accent:string}}}){
  const format=manualDraftFormat(input.format);
  const signature=JSON.stringify([input.brandId,input.title,input.caption,format,input.intent??"",input.template??null]);
  const response=await fetch("/api/content/manual-draft",{method:"POST",headers:{"content-type":"application/json"},
@@ -56,14 +56,20 @@ export function TemplatePicker({brandId,brandName}:{brandId?:string;brandName?:s
  const [history,setHistory]=useState<string[]>([]);
  const [saving,setSaving]=useState(false);
  const [error,setError]=useState("");
+ const [photos,setPhotos]=useState<Array<{id:string;name:string;previewRef?:string}>>([]);
+ const [photoId,setPhotoId]=useState("");
  const pending=useRef(false);
  const preset=STYLE_PRESETS.find(s=>s.id===style)!;
+ useEffect(()=>{ if(!brandId)return; let live=true;
+  fetch(`/api/content/media?brandId=${encodeURIComponent(brandId)}`).then(r=>r.ok?r.json():null)
+   .then(d=>{ if(live&&d?.assets) setPhotos(d.assets.filter((a:any)=>a.privateMedia&&a.kind==="image").slice(0,6)); }).catch(()=>{});
+  return ()=>{live=false}; },[brandId]);
  const format=TEMPLATES.find(([id])=>id===template)?.[2]??"post";
  function steer(s:Steering){setHistory(h=>[...h,variant]);setVariant(steerVariant(variant,s,brand));}
  async function useVersion(){
   if(!brandId||pending.current)return;
   pending.current=true;setSaving(true);setError("");
-  try{const destination=await saveManualDraft({brandId,title:variant,caption:variant,format,intent:`Template ${template} · ${preset.label}`,template:{id:template,brandName:brand,headline:variant,body:variant,palette:preset.palette}});
+  try{const destination=await saveManualDraft({brandId,title:variant,caption:variant,format,intent:`Template ${template} · ${preset.label}`,template:{id:template,brandName:brand,headline:variant,body:"",palette:preset.palette,...(photoId?{photoMediaId:photoId}:{})}});
    window.location.assign(destination);}
   catch(failure){setError(failure instanceof Error?failure.message:"The draft could not be saved.");pending.current=false;setSaving(false);}
  }
@@ -71,7 +77,9 @@ export function TemplatePicker({brandId,brandName}:{brandId?:string;brandName?:s
   <header><strong>Create from template</strong><small>Style preset, template, variant steering. Approval stays approve-each by default.</small></header>
   <div className="value-first-chips" role="group" aria-label="Style presets">{STYLE_PRESETS.map(s=><button key={s.id} type="button" aria-pressed={style===s.id} onClick={()=>setStyle(s.id)}>{s.label}</button>)}</div>
   <div className="value-first-chips" role="group" aria-label="Templates">{TEMPLATES.map(([id,label,templateFormat])=><button key={id} type="button" aria-pressed={template===id} onClick={()=>{setTemplate(id);setHistory(h=>[...h,variant]);setVariant(`${label} at ${brand}`);}}>{label} · {templateFormat}</button>)}</div>
-  <article className="value-first-preview" style={{background:preset.palette.bg,color:preset.palette.fg,borderColor:preset.palette.accent}}><small>{template} · {preset.label}</small><strong>{variant}</strong><p>Rendered artwork saves with draft · Add your dish photo to replace placeholder</p></article>
+  {photos.length?<div className="value-first-chips" role="group" aria-label="Your photos">{photos.map(ph=><button key={ph.id} type="button" aria-pressed={photoId===ph.id} onClick={()=>setPhotoId(photoId===ph.id?"":ph.id)}>{photoId===ph.id?"✓ ":""}{ph.name||"Photo"}</button>)}</div>
+   :<small>No Brand photos yet — upload one in Brand media and it composites into the template. Placeholder stays labelled until then.</small>}
+  <article className="value-first-preview" style={{background:preset.palette.bg,color:preset.palette.fg,borderColor:preset.palette.accent}}><small>{template} · {preset.label}{photoId?" · your photo":""}</small><strong>{variant}</strong><p>{photoId?"Your photo composites into the rendered artwork.":"Rendered artwork saves with draft · pick your photo above to replace the placeholder"}</p></article>
   <div className="value-first-chips">
    <button type="button" onClick={()=>steer("more")}>More like this</button>
    <button type="button" onClick={()=>steer("different")}>Something different</button>
