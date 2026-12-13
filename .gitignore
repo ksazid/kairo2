@@ -8,3 +8,6 @@ coverage/
 !.env.example
 *.tsbuildinfo
 artifacts/
+
+# Local-only consent records and participant evidence
+evaluations/wondel-five-skills/private/

@@ -1,0 +1,22 @@
+[
+  {
+    "participantId": "P-REPLACE",
+    "consent": {
+      "status": "pending",
+      "recordedAt": null,
+      "interview": false,
+      "brandContextProcessing": false,
+      "modelProcessing": false,
+      "withdrawn": false,
+      "evidenceId": null,
+      "screenRecording": false,
+      "publicQuoting": false
+    },
+    "rights": {
+      "sourceMaterialsPermission": false
+    },
+    "signalEvidenceIds": [],
+    "brandDataStore": "private-local",
+    "productionPublishingAllowed": false
+  }
+]
