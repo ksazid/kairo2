@@ -341,7 +341,7 @@ export class HomeMediaService {
     } catch { throw new DomainValidationError(error); }
   }
 
-  async saveGeneratedImage(accountId: string, workspaceId: string, brandId: string, input: { name: string; mimeType: string; bytes: Uint8Array }) {
+  async saveGeneratedImage(accountId: string, workspaceId: string, brandId: string, input: { name: string; mimeType: string; bytes: Uint8Array; id?: string }) {
     const fileName = typeof input?.name === "string" ? input.name.trim().slice(0, 240) : "";
     const mimeType = typeof input?.mimeType === "string" ? input.mimeType.trim().toLowerCase() : "";
     const bytes = input?.bytes;
@@ -349,7 +349,8 @@ export class HomeMediaService {
     if (!IMAGE_MIME.has(mimeType)) throw new DomainValidationError("Generated image must be JPEG, PNG, or WebP");
     if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > IMAGE_MAX_BYTES) throw new DomainValidationError("Generated image must be 25 MiB or smaller");
     const createdAt = this.now();
-    const id = randomUUID();
+    const id = input.id ? identifier(input.id, "mediaAssetId") : randomUUID();
+    if (input.id) { const existing = await this.repository.listReady(accountId, brandId, [id]); if (existing[0]?.id === id) return this.toView(existing[0]); }
     const objectKey = privateMediaObjectKey(workspaceId, brandId, id);
     const uploadUrl = await this.uploadSigner.signPut({ objectKey, contentType: mimeType, expiresInSeconds: 300 });
     const response = await this.fetcher(uploadUrl, { method: "PUT", headers: { "content-type": mimeType }, body: Buffer.from(bytes) });

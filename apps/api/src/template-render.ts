@@ -7,9 +7,9 @@ const el = (style: Record<string, string | number>, children?: SatoriElement | S
 const txt = (style: Record<string, string | number>, s: string) =>
   el({ display: "flex", maxWidth: "100%", overflow: "hidden", overflowWrap: "break-word", ...style }, s);
 
-export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlow"): SatoriElement {
+export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlow", palette?: {bg:string;fg:string;accent:string}): SatoriElement {
   const tpl = RESTAURANT_TEMPLATES.find((t: {id:string}) => t.id === variant.templateId)!;
-  const { bg, fg, accent } = tpl.palette;
+  const { bg, fg, accent } = palette ?? tpl.palette;
   const headline = clampCopy(variant.slots.headline, 90);
   return el({
     display: "flex", flexDirection: "column", width: tpl.width, height: tpl.height,
@@ -28,11 +28,11 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
   ]);
 }
 
-export async function renderTemplateJpeg(variant: FilledVariant, fonts: readonly PostCardFont[]): Promise<Buffer> {
+export async function renderTemplateJpeg(variant: FilledVariant, fonts: readonly PostCardFont[], palette?: {bg:string;fg:string;accent:string}): Promise<Buffer> {
   const tpl = RESTAURANT_TEMPLATES.find((t: {id:string}) => t.id === variant.templateId)!;
   const satori = (await import("satori")).default as never as (e: SatoriElement, o: object) => Promise<string>;
   const sharp = (await import("sharp")).default as never as (b: Buffer) => { jpeg: (o: object) => { toBuffer: () => Promise<Buffer> } };
-  const svg = await satori(buildTemplateElement(variant, fonts[0]?.name), {
+  const svg = await satori(buildTemplateElement(variant, fonts[0]?.name, palette), {
     width: tpl.width, height: tpl.height,
     fonts: fonts.map((f) => ({ name: f.name, data: f.data instanceof ArrayBuffer ? f.data : f.data.buffer.slice(f.data.byteOffset, f.data.byteOffset + f.data.byteLength), weight: f.weight ?? 700, style: "normal" })),
   });
