@@ -73,7 +73,8 @@
     "./leads-reviews": "./src/leads-reviews.ts",
     "./relevance-margin": "./src/relevance-margin.ts",
     "./reel-render-job": "./src/reel-render-job.ts",
-    "./competitor-analysis": "./src/competitor-analysis.ts"
+    "./competitor-analysis": "./src/competitor-analysis.ts",
+    "./billing-roi": "./src/billing-roi.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

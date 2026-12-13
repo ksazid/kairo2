@@ -12,6 +12,7 @@ import { InsightsClient } from "./insights-client";
 import { RetryMetricCheck } from "./retry-metric-check";
 import { LeadsReviewsPanel } from "./leads-reviews-panel";
 import { CompetitorPanel } from "./competitor-panel";
+import { RoiPanel } from "./roi-panel";
 
 export const metadata = { title: "Insights · Kairo" };
 
@@ -61,6 +62,12 @@ export default async function InsightsPage({ searchParams }: { searchParams: Sea
     <InsightsClient items={items} brandId={data.brandId} dataState={dataState} liveRows={liveRows} activity={publishingActivity(projected, data.brandId)}/>
     <LeadsReviewsPanel brandName={data.brandName}/>
     <CompetitorPanel brandName={data.brandName}/>
+    <RoiPanel brandName={data.brandName} seeded={{
+      draftsReviewed: projected.filter(item => item.status !== "draft" && item.status !== "in-review").length,
+      draftsApproved: projected.filter(item => ["approved","scheduled","pending","dispatching","published"].includes(item.status)).length,
+      publishAttempts: projected.filter(item => ["published","failed","unknown","manual-required"].includes(item.status)).length,
+      publishSucceeded: projected.filter(item => item.status === "published").length,
+    }}/>
   </KairoShell>;
 }
 
