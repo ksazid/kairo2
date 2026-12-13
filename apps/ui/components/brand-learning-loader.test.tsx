@@ -9,8 +9,8 @@ import {
 } from "./brand-learning-loader";
 
 describe("brand learning loader steps", () => {
-  it("walks Reading site → Learning products → Building Brand Brain and holds on the last step", () => {
-    expect([...BRAND_LEARNING_STEPS]).toEqual(["Reading site", "Learning products", "Building Brand Brain"]);
+  it("walks Reading site → Learning products → Saving your brand facts and holds on the last step", () => {
+    expect([...BRAND_LEARNING_STEPS]).toEqual(["Reading site", "Learning products", "Saving your brand facts"]);
     expect(brandLearningStepIndex(0)).toBe(0);
     expect(brandLearningStepIndex(BRAND_LEARNING_STEP_MS - 1)).toBe(0);
     expect(brandLearningStepIndex(BRAND_LEARNING_STEP_MS)).toBe(1);

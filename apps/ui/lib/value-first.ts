@@ -1,9 +1,9 @@
 export const STYLE_PRESETS=[
- {id:"clean",label:"Clean & Professional",palette:{bg:"#faf7f2",fg:"#1c1a17",accent:"#c2410c"}},
- {id:"bold",label:"Bold & Colorful",palette:{bg:"#1c1a17",fg:"#faf7f2",accent:"#ea580c"}},
- {id:"elegant",label:"Elegant & Minimal",palette:{bg:"#ffffff",fg:"#202020",accent:"#646464"}},
- {id:"playful",label:"Playful & Fun",palette:{bg:"#fef3c7",fg:"#451a03",accent:"#b45309"}},
- {id:"dark",label:"Dark & Premium",palette:{bg:"#101014",fg:"#f4f3ef",accent:"#c2410c"}},
+ {id:"clean",label:"Morning paper",palette:{bg:"#faf7f2",fg:"#1c1a17",accent:"#c2410c"}},
+ {id:"bold",label:"Night market",palette:{bg:"#1c1a17",fg:"#faf7f2",accent:"#ea580c"}},
+ {id:"elegant",label:"Gallery white",palette:{bg:"#ffffff",fg:"#202020",accent:"#646464"}},
+ {id:"playful",label:"Citrus stall",palette:{bg:"#fef3c7",fg:"#451a03",accent:"#b45309"}},
+ {id:"dark",label:"After hours",palette:{bg:"#101014",fg:"#f4f3ef",accent:"#c2410c"}},
 ] as const;
 export type StylePresetId=typeof STYLE_PRESETS[number]["id"];
 export const TEMPLATES=[

@@ -76,9 +76,9 @@ export async function POST(request: Request) {
       return NextResponse.json(activation);
     }
 
-    return NextResponse.json({ error: "Unsupported Brand Brain action." }, { status: 400 });
+    return NextResponse.json({ error: "That brand-details action is not supported." }, { status: 400 });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Kairo could not update Brand Brain." }, { status: 400 });
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Kairo could not update your brand details." }, { status: 400 });
   }
 }
 

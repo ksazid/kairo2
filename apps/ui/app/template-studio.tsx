@@ -1,0 +1,251 @@
+"use client";
+import "./template-studio.css";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { STYLE_PRESETS, steerVariant, type Steering, type StylePresetId } from "../lib/value-first";
+import {
+  BADGE_SHAPES, DEFAULT_LAYERS, FONT_PAIRS, GOALS, SECTORS, STICKERS,
+  brandTemplateKey, filterTemplates, monogram, moveLayer, parseBrandTemplates,
+  stockSearchPhrases, studioCaption, studioIntent, upsertBrandTemplate,
+  type BadgeShape, type FontPairId, type LayerId, type SavedBrandTemplate,
+  type StickerId, type StudioDesign, type StudioLayer,
+} from "../lib/template-studio";
+
+export interface StudioSavePayload {
+  title: string; caption: string; format: string; intent: string;
+  template: { id: string; brandName: string; headline: string; body?: string; photoMediaId?: string; palette: { bg: string; fg: string; accent: string } };
+}
+export interface StudioPhoto { id: string; name: string; previewRef?: string }
+
+export function TemplateStudio({ brandId, brand, photos, onSave }: {
+  brandId?: string; brand: string; photos: StudioPhoto[];
+  onSave: (payload: StudioSavePayload) => Promise<void>;
+}) {
+  const [query, setQuery] = useState("");
+  const [sector, setSector] = useState("");
+  const [goal, setGoal] = useState("");
+  const [formatFilter, setFormatFilter] = useState("");
+  const [templateId, setTemplateId] = useState("hero-dish");
+  const [style, setStyle] = useState<StylePresetId>("clean");
+  const [headline, setHeadline] = useState(`Hero dish at ${brand}`);
+  const [history, setHistory] = useState<string[]>([]);
+  const [body, setBody] = useState("");
+  const [cta, setCta] = useState("Visit us");
+  const [price, setPrice] = useState("");
+  const [badgeText, setBadgeText] = useState("");
+  const [badgeShape, setBadgeShape] = useState<BadgeShape>("pill");
+  const [sticker, setSticker] = useState<StickerId>("none");
+  const [fontPair, setFontPair] = useState<FontPairId>("clean");
+  const [logoMode, setLogoMode] = useState<StudioDesign["logoMode"]>("monogram");
+  const [focalX, setFocalX] = useState(50);
+  const [focalY, setFocalY] = useState(50);
+  const [zoom, setZoom] = useState(1);
+  const [layers, setLayers] = useState<StudioLayer[]>(DEFAULT_LAYERS);
+  const [photoId, setPhotoId] = useState("");
+  const [stockQuery, setStockQuery] = useState("");
+  const [savedName, setSavedName] = useState("");
+  const [brandTemplates, setBrandTemplates] = useState<SavedBrandTemplate[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const pending = useRef(false);
+
+  const gallery = useMemo(() => filterTemplates(query, sector, goal, formatFilter), [query, sector, goal, formatFilter]);
+  const template = gallery.find((x) => x.id === templateId) ?? filterTemplates("", "", "", "").find((x) => x.id === templateId)!;
+  const preset = STYLE_PRESETS.find((s) => s.id === style)!;
+  const fonts = FONT_PAIRS.find((f) => f.id === fontPair)!;
+  const stickerGlyph = STICKERS.find((s) => s.id === sticker)?.glyph ?? "";
+  const photo = photos.find((p) => p.id === photoId);
+  const design: StudioDesign = {
+    templateId, styleId: style, headline, body, cta, price, badgeText, badgeShape,
+    sticker, fontPair, logoMode, focalX, focalY, zoom, layers,
+  };
+
+  useEffect(() => {
+    if (!brandId) { setBrandTemplates([]); return; }
+    try { setBrandTemplates(parseBrandTemplates(window.localStorage.getItem(brandTemplateKey(brandId)))); } catch { setBrandTemplates([]); }
+  }, [brandId]);
+
+  function pickTemplate(id: string, label: string) {
+    setTemplateId(id); setHistory((h) => [...h, headline]); setHeadline(`${label} at ${brand}`);
+  }
+  function steer(s: Steering) { setHistory((h) => [...h, headline]); setHeadline(steerVariant(headline, s, brand)); }
+  function applyDesign(d: StudioDesign) {
+    setTemplateId(d.templateId); setStyle((STYLE_PRESETS.some((s) => s.id === d.styleId) ? d.styleId : "clean") as StylePresetId);
+    setHeadline(d.headline); setBody(d.body); setCta(d.cta); setPrice(d.price);
+    setBadgeText(d.badgeText); setBadgeShape(d.badgeShape); setSticker(d.sticker);
+    setFontPair(d.fontPair); setLogoMode(d.logoMode); setFocalX(d.focalX); setFocalY(d.focalY);
+    setZoom(d.zoom); setLayers(d.layers?.length ? d.layers : DEFAULT_LAYERS);
+  }
+  function saveBrandTemplate() {
+    if (!brandId) return;
+    const name = savedName.trim() || `${template.label} · ${preset.label}`;
+    const next = upsertBrandTemplate(brandTemplates, { name, savedAt: new Date().toISOString(), design });
+    try { window.localStorage.setItem(brandTemplateKey(brandId), JSON.stringify(next)); } catch { /* storage full/blocked: keep in-memory */ }
+    setBrandTemplates(next); setSavedName(""); setNotice(`Saved “${name}” as a brand template on this device.`);
+  }
+  async function useVersion() {
+    if (!brandId || pending.current || !headline.trim()) return;
+    pending.current = true; setSaving(true); setError("");
+    try {
+      await onSave({
+        title: headline, caption: studioCaption(design) || headline, format: template.format,
+        intent: studioIntent(design, preset.label),
+        template: {
+          id: templateId, brandName: brand, headline, body: body || studioCaption(design),
+          palette: preset.palette, ...(photoId ? { photoMediaId: photoId } : {}),
+        },
+      });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "The draft could not be saved.");
+      pending.current = false; setSaving(false);
+    }
+  }
+
+  const layerNode = (id: LayerId) => {
+    switch (id) {
+      case "photo": return <div key={id} className="ts-photo">
+        {photo?.previewRef
+          ? <img src={photo.previewRef} alt="" style={{ objectPosition: `${focalX}% ${focalY}%`, transform: `scale(${zoom})` }} />
+          : <span>{photo ? "Your photo composites into the rendered artwork." : "Photo placeholder — add your own photo, or search stock phrases below (stock is not connected yet)."}</span>}
+      </div>;
+      case "logo": return logoMode === "none" ? null : <span key={id} className="ts-logo">
+        <i style={{ background: preset.palette.accent, color: preset.palette.bg }}>{monogram(brand)}</i>
+        {logoMode === "name" ? brand : null}</span>;
+      case "badge": return badgeText.trim() || stickerGlyph ? <span key={id}
+        className={`ts-badge ts-badge-${badgeShape}`}
+        style={{ background: preset.palette.accent, color: preset.palette.bg }}>
+        {stickerGlyph ? `${stickerGlyph} ` : ""}{badgeText.trim()}</span> : null;
+      case "headline": return <h3 key={id} style={{ fontFamily: fonts.heading }}>{headline || "Headline"}</h3>;
+      case "body": return body.trim() ? <p key={id} style={{ fontFamily: fonts.body }}>{body}</p> : null;
+      case "price": return price.trim() ? <span key={id} className="ts-price">{price.trim()}</span> : null;
+      case "cta": return cta.trim() ? <span key={id} className="ts-cta"
+        style={{ background: preset.palette.fg, color: preset.palette.bg }}>{cta.trim()}</span> : null;
+    }
+  };
+
+  return <div className="ts-studio">
+    <div className="ts-grid">
+      <div className="ts-controls">
+        <fieldset><legend>Find a template</legend>
+          <label>Search templates<input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Try price, weekend, guide…" /></label>
+          <div className="ts-row">
+            <label>Sector<select value={sector} onChange={(e) => setSector(e.target.value)}>
+              <option value="">All sectors</option>{SECTORS.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
+            <label>Goal<select value={goal} onChange={(e) => setGoal(e.target.value)}>
+              <option value="">All goals</option>{GOALS.map((g) => <option key={g} value={g}>{g}</option>)}</select></label>
+            <label>Format<select value={formatFilter} onChange={(e) => setFormatFilter(e.target.value)}>
+              <option value="">All formats</option><option value="post">Post</option>
+              <option value="carousel">Carousel</option><option value="reel">Reel</option></select></label>
+          </div>
+          <div className="ts-gallery" role="group" aria-label="Template gallery">
+            {gallery.map((x) => <button key={x.id} type="button" className="ts-card" aria-pressed={templateId === x.id}
+              onClick={() => pickTemplate(x.id, x.label)}>
+              <strong>{x.label}</strong><small>{x.format} · {x.goal}</small><small>{x.hint}</small>
+              <small>{x.sectors.join(", ")}</small></button>)}
+            {!gallery.length ? <p className="ts-note">No templates match. Clear a filter to see more.</p> : null}
+          </div>
+        </fieldset>
+
+        <fieldset><legend>Words on the post</legend>
+          <label>Headline<input type="text" value={headline} onChange={(e) => setHeadline(e.target.value)} maxLength={240} /></label>
+          <label>Body<textarea value={body} onChange={(e) => setBody(e.target.value)} rows={2} maxLength={300} placeholder="One honest supporting line" /></label>
+          <div className="ts-row">
+            <label>Price (only if proven)<input type="text" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="e.g. €10 in store" /></label>
+            <label>Call to action<input type="text" value={cta} onChange={(e) => setCta(e.target.value)} /></label>
+          </div>
+          <div className="ts-row" role="group" aria-label="Variant steering">
+            <button type="button" className="ts-chip" onClick={() => steer("more")}>More like this</button>
+            <button type="button" className="ts-chip" onClick={() => steer("different")}>Something different</button>
+            <button type="button" className="ts-chip" onClick={() => steer("calmer")}>Calmer</button>
+            <button type="button" className="ts-chip" disabled={!history.length}
+              onClick={() => { setHeadline(history[history.length - 1]!); setHistory((h) => h.slice(0, -1)); }}>Undo</button>
+          </div>
+        </fieldset>
+
+        <fieldset><legend>Style, type and elements</legend>
+          <div className="ts-row" role="group" aria-label="Style presets">
+            {STYLE_PRESETS.map((s) => <button key={s.id} type="button" className="ts-chip"
+              aria-pressed={style === s.id} onClick={() => setStyle(s.id)}>{s.label}</button>)}
+          </div>
+          <div className="ts-row">
+            <label>Font pair<select value={fontPair} onChange={(e) => setFontPair(e.target.value as FontPairId)}>
+              {FONT_PAIRS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select></label>
+            <label>Logo<select value={logoMode} onChange={(e) => setLogoMode(e.target.value as StudioDesign["logoMode"])}>
+              <option value="monogram">Monogram ({monogram(brand)})</option>
+              <option value="name">Monogram + name</option><option value="none">No logo</option></select></label>
+          </div>
+          <div className="ts-row">
+            <label>Badge text<input type="text" value={badgeText} onChange={(e) => setBadgeText(e.target.value)} placeholder="e.g. New, Weekend only" maxLength={40} /></label>
+            <label>Badge shape<select value={badgeShape} onChange={(e) => setBadgeShape(e.target.value as BadgeShape)}>
+              {BADGE_SHAPES.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
+            <label>Sticker<select value={sticker} onChange={(e) => setSticker(e.target.value as StickerId)}>
+              {STICKERS.map((s) => <option key={s.id} value={s.id}>{s.glyph ? `${s.glyph} ` : ""}{s.label}</option>)}</select></label>
+          </div>
+        </fieldset>
+
+        <fieldset><legend>Photo and crop</legend>
+          {photos.length ? <div className="ts-row" role="group" aria-label="Your photos">
+            {photos.map((ph) => <button key={ph.id} type="button" className="ts-chip" aria-pressed={photoId === ph.id}
+              onClick={() => setPhotoId(photoId === ph.id ? "" : ph.id)}>{photoId === ph.id ? "✓ " : ""}{ph.name || "Photo"}</button>)}
+          </div> : <p className="ts-note">No brand photos yet — upload one in Brand media and it composites into the template. The placeholder stays labelled until then.</p>}
+          <div className="ts-row">
+            <label>Focal point ↔ {focalX}%<input type="range" min={0} max={100} value={focalX} onChange={(e) => setFocalX(Number(e.target.value))} /></label>
+            <label>Focal point ↕ {focalY}%<input type="range" min={0} max={100} value={focalY} onChange={(e) => setFocalY(Number(e.target.value))} /></label>
+            <label>Zoom {zoom.toFixed(2)}×<input type="range" min={1} max={2} step={0.05} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label>
+          </div>
+          <label>Stock photo search (not connected — no provider key yet)
+            <input type="search" value={stockQuery} onChange={(e) => setStockQuery(e.target.value)} placeholder="What photo do you need?" /></label>
+          {stockQuery.trim() ? <div className="ts-stock"><p className="ts-note">
+            Stock search is not connected, so Kairo cannot fetch or license photos yet. Use these phrases in your
+            stock library, then upload the licensed file to Brand media:</p>
+            <ul>{stockSearchPhrases(stockQuery, sector).map((p) => <li key={p}>{p}</li>)}</ul></div> : null}
+        </fieldset>
+
+        <fieldset><legend>Layers (top to bottom)</legend>
+          <ol className="ts-layers">
+            {layers.map((layer, i) => <li key={layer.id}>
+              <span>{layer.label}</span>
+              <button type="button" aria-label={`Move ${layer.label} up`} disabled={i === 0}
+                onClick={() => setLayers(moveLayer(layers, layer.id, -1))}>↑</button>
+              <button type="button" aria-label={`Move ${layer.label} down`} disabled={i === layers.length - 1}
+                onClick={() => setLayers(moveLayer(layers, layer.id, 1))}>↓</button>
+              <button type="button" aria-pressed={layer.visible}
+                onClick={() => setLayers(layers.map((l) => l.id === layer.id ? { ...l, visible: !l.visible } : l))}>
+                {layer.visible ? "Shown" : "Hidden"}</button>
+            </li>)}
+          </ol>
+        </fieldset>
+
+        <fieldset><legend>Save as brand template</legend>
+          <div className="ts-row">
+            <label>Template name<input type="text" value={savedName} onChange={(e) => setSavedName(e.target.value)}
+              placeholder={`${template.label} · ${preset.label}`} /></label>
+            <button type="button" className="ts-chip" disabled={!brandId} onClick={saveBrandTemplate}>Save on this device</button>
+          </div>
+          {brandTemplates.length ? <div className="ts-row" role="group" aria-label="Your brand templates">
+            {brandTemplates.map((saved) => <button key={saved.name} type="button" className="ts-chip"
+              onClick={() => { applyDesign(saved.design); setNotice(`Loaded “${saved.name}”.`); }}>{saved.name}</button>)}
+          </div> : <p className="ts-note">Saved brand templates live in this browser (localStorage) for now — they are not shared with your team yet.</p>}
+        </fieldset>
+      </div>
+
+      <div>
+        <article className="ts-preview" aria-label="Template preview"
+          style={{ background: preset.palette.bg, color: preset.palette.fg, borderColor: preset.palette.accent }}>
+          <small>{template.label} · {template.format} · {preset.label}{photoId ? " · your photo" : ""}</small>
+          {layers.filter((l) => l.visible).map((l) => layerNode(l.id))}
+        </article>
+        <p className="ts-note">Preview shows every layer. The saved artwork currently renders headline, body, photo and
+          colours; badge, sticker, font pair, logo and crop are recorded in the draft brief until the renderer catches up.
+          Approval stays approve-each — nothing publishes from here.</p>
+        <div className="ts-row">
+          <button type="button" className="ts-chip" disabled={!brandId || saving || !headline.trim()}
+            aria-busy={saving} onClick={useVersion}>{saving ? "Saving…" : "Use this version"}</button>
+          {!brandId ? <small>Choose a brand first to save drafts.</small> : null}
+        </div>
+        {notice ? <p role="status">{notice}</p> : null}
+        {error ? <p role="alert">{error}</p> : null}
+      </div>
+    </div>
+  </div>;
+}

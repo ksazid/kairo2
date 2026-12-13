@@ -11,7 +11,7 @@ import { KairoSpark } from "./kairo-spark";
  * on a timer and then hold on the final step until the request settles —
  * they describe the work in progress, not measured completion.
  */
-export const BRAND_LEARNING_STEPS = ["Reading site", "Learning products", "Building Brand Brain"] as const;
+export const BRAND_LEARNING_STEPS = ["Reading site", "Learning products", "Saving your brand facts"] as const;
 
 export const BRAND_LEARNING_STEP_MS = 1600;
 
