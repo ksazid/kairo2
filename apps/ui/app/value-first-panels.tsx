@@ -36,6 +36,7 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,cleanCoun
    {s.confirmed||done>i?<b>Yes, that’s right ✓</b>:<button type="button" onClick={()=>{setDone(i+1);if(i===steps.length-1&&cleanCount)onConfirmAll();}}>Yes, that’s right</button>}</div>)}
   {posts.length?<>
    <div className="value-first-posts">{posts.map(p=><article key={p.template}><small>{p.template}</small><strong>{p.headline}</strong><p>{p.caption}</p>
+    {brandId?<a href={`/content?brand=${encodeURIComponent(brandId)}`}>Change design</a>:null}
     {saved[p.template]?<a href={saved[p.template]}>Saved ✓ Open draft</a>
      :<button type="button" disabled={!brandId||saving!==null} aria-busy={saving===p.template} onClick={()=>savePost(p)}>{saving===p.template?"Saving…":"Save as draft"}</button>}
    </article>)}</div>

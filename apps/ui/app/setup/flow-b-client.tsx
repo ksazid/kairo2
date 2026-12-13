@@ -1,0 +1,70 @@
+"use client";
+import Link from "next/link";
+import { useState } from "react";
+import { Check } from "lucide-react";
+import { flowBBlockedReason, flowBSteps, type FlowBField } from "../../lib/flow-b";
+import { cleanConfirmableFields } from "../../lib/brand-to-100";
+import { ValueFirstPanel } from "../value-first-panels";
+
+/** Flow B shell: one job per step, existing engines underneath. */
+export function FlowBClient({ brandId, brandName, fields: initial }: {
+  brandId?: string; brandName?: string;
+  fields: Array<FlowBField & { section: string; version?: number }>;
+}) {
+  const [fields, setFields] = useState(initial);
+  const [notice, setNotice] = useState("");
+  const steps = flowBSteps({ brandId, fields });
+  const reason = flowBBlockedReason({ brandId, fields });
+  const brand = brandId ? `?brand=${encodeURIComponent(brandId)}` : "";
+
+  async function confirmAll() {
+    const clean = cleanConfirmableFields(fields);
+    if (!brandId || !clean.length) return;
+    try {
+      const res = await fetch("/api/brain", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "confirm-fields", brandId, fields: clean.map((f) => ({ fieldKey: f.fieldKey, section: f.section, value: f.value, ...(f.version ? { expectedVersion: f.version } : {}) })) }) });
+      const body = await res.json().catch(() => null) as { brain?: typeof fields; error?: string } | null;
+      if (!res.ok) throw new Error(body?.error ?? "Could not confirm. Try again.");
+      if (body?.brain) setFields(body.brain);
+      setNotice("Confirmed. Your first week is below.");
+    } catch (e) { setNotice(e instanceof Error ? e.message : "Could not confirm. Try again."); }
+  }
+
+  return <div className="flow-b">
+    <header>
+      <h1>{brandName ? `Set up ${brandName}` : "Set up your brand"}</h1>
+      <p>Four short steps. See your posts before you connect anything — nothing publishes without your approval.</p>
+    </header>
+    <ol className="k-stepper" aria-label="Guided setup">
+      {steps.map((s, i) => <li key={s.id} className={`is-${s.state}`}>
+        <Link href={s.href} aria-current={s.state === "current" ? "step" : undefined}>
+          <b aria-hidden="true">{s.state === "done" ? <Check size={14}/> : i + 1}</b>
+          <span><strong>{s.label}</strong><small>{s.hint}</small></span>
+        </Link>
+      </li>)}
+    </ol>
+    {notice ? <p role="status">{notice}</p> : null}
+    {!brandId ? <section className="k-card">
+      <h2>Step 1 — paste your link</h2>
+      <p>Your website or public profile. Kairo learns your audience and offer from it, then shows 3 free posts.</p>
+      <div className="flow-b-actions"><Link className="k-btn" href="/brands/new">Add your brand link</Link></div>
+    </section> : <>
+      <section className="k-card" aria-label="Confirm and first week">
+        <h2>Steps 2–3 — confirm 2 things, see your first week</h2>
+        <p>Template suggestion sits inside each post. Use “Change design” on a post to open Template Studio.</p>
+        <ValueFirstPanel brandId={brandId} brandName={brandName} fields={fields}
+          cleanCount={cleanConfirmableFields(fields).length} onConfirmAll={confirmAll}/>
+        {reason ? <p className="flow-b-reason" role="note">{reason}</p> : null}
+      </section>
+      <section className="k-card" aria-label="Connect last">
+        <h2>Step 4 — connect last, only to publish</h2>
+        <p>Your drafts are safe without connecting. Connect Instagram when you want Kairo to publish approved posts.</p>
+        <div className="flow-b-actions">
+          <Link className="k-btn" href={`/settings${brand}`}>Connect Instagram</Link>
+          <Link className="k-btn-secondary" href={`/${brand}`}>Skip — open This week</Link>
+          <Link className="k-btn-secondary" href={`/brand${brand}`}>All brand facts</Link>
+        </div>
+      </section>
+    </>}
+  </div>;
+}

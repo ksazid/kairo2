@@ -19,6 +19,7 @@ import { BrandSwitcher } from "./brand-switcher";
 import { UserMenu } from "./user-menu";
 import { Notifications } from "./notifications";
 
+const PAGE_PURPOSE: Record<string,string> = { Home:"This week: approve what Kairo made for you.", Discover:"Ideas: pick one idea to turn into a post.", Content:"Posts: review, change design, approve.", Campaigns:"Campaigns: a named set of posts.", Calendar:"Calendar: when approved posts go out.", Insights:"Results: enquiries, leads and what worked.", "Brand Kit":"Brand look: logo, colours and photos.", Brain:"Brand: the facts Kairo writes from.", Settings:"Settings: connect, plan and team." };
 type ActiveDestination = "Home" | "Discover" | "Content" | "Campaigns" | "Calendar" | "Insights" | "Brand Kit" | "Brain" | "Settings";
 
 export async function KairoShell({
@@ -41,14 +42,14 @@ export async function KairoShell({
   const discoverQuery = brandId ? `?brand=${encodeURIComponent(brandId)}` : "";
   const shell = authenticated ? await getShellContext() : { brands: [], accountName: "Account" };
   const nav = [
-    { label: "Home" as const, Icon: HomeIcon, href: brandId ? `/?brand=${encodeURIComponent(brandId)}` : "/" },
+    { label: "Home" as const, display: "This week", Icon: HomeIcon, href: brandId ? `/?brand=${encodeURIComponent(brandId)}` : "/" },
     { label: "Discover" as const, display: "Ideas", Icon: Compass, href: `/discover${discoverQuery}` },
-    { label: "Content" as const, Icon: FileText, href: brandId ? `/content?brand=${encodeURIComponent(brandId)}` : "/content" },
+    { label: "Content" as const, display: "Posts", Icon: FileText, href: brandId ? `/content?brand=${encodeURIComponent(brandId)}` : "/content" },
     { label: "Campaigns" as const, Icon: Megaphone, href: brandId ? `/campaigns?brand=${encodeURIComponent(brandId)}` : "/campaigns" },
     { label: "Calendar" as const, Icon: CalendarDays, href: brandId ? `/calendar?brand=${encodeURIComponent(brandId)}` : "/calendar" },
-    { label: "Insights" as const, Icon: BarChart3, href: brandId ? `/insights?brand=${encodeURIComponent(brandId)}` : "/insights" },
+    { label: "Insights" as const, display: "Results", Icon: BarChart3, href: brandId ? `/insights?brand=${encodeURIComponent(brandId)}` : "/insights" },
     { label: "Brand Kit" as const, Icon: BookOpen, href: `/brand-kit${discoverQuery}` },
-    { label: "Brain" as const, display: "Brand voice & facts", Icon: BrainCircuit, href: brandId ? `/brand?brand=${encodeURIComponent(brandId)}` : "/brand" },
+    { label: "Brain" as const, display: "Brand", Icon: BrainCircuit, href: brandId ? `/brand?brand=${encodeURIComponent(brandId)}` : "/brand" },
     { label: "Settings" as const, Icon: Settings2, href: brandId ? `/settings?brand=${encodeURIComponent(brandId)}` : "/settings" },
   ];
 
@@ -73,7 +74,7 @@ export async function KairoShell({
         <Notifications key={brandId ?? "none"} brandId={authenticated ? brandId : undefined}/>
         {authenticated ? <UserMenu brandId={brandId} accountName={shell.accountName}/> : <a className="profile auth-profile" href="/auth/login"><span aria-hidden="true">K</span><strong>Sign in</strong></a>}
       </header>
-      <div className={`workspace ${workspaceClassName}`.trim()}>{children}</div>
+      <div className={`workspace ${workspaceClassName}`.trim()}><p className="page-purpose">{PAGE_PURPOSE[active]}</p>{children}</div>
     </main>
   </div>;
 }

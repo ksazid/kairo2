@@ -4,6 +4,7 @@ import "./ui.css";
 import "./shell-fixes.css";
 import "./concept-mockup.css";
 import "./unslop.css";
+import "./flow-b.css";
 
 export const metadata: Metadata = {
   title: "Kairo",

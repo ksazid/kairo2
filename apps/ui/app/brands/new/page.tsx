@@ -30,12 +30,12 @@ export default async function NewBrandPage({ searchParams }: { searchParams: Sea
       const message = error instanceof Error ? error.message : "Kairo could not create this Brand.";
       redirect(`/brands/new?error=${encodeURIComponent(message.slice(0, 180))}`);
     }
-    redirect(`/brand?brand=${encodeURIComponent(brandId)}&setup=${enrichmentIncomplete ? "created-needs-enrichment" : "created"}`);
+    redirect(`/setup?brand=${encodeURIComponent(brandId)}&setup=${enrichmentIncomplete ? "created-needs-enrichment" : "created"}`);
   }
 
   return <main className="onboarding-page">
     <section className="onboarding-card" aria-labelledby="new-brand-title">
-      <p className="onboarding-eyebrow">New Brand</p>
+      <ol className="k-stepper" aria-label="Guided setup"><li className="is-current"><a href="/brands/new" aria-current="step"><b>1</b><span><strong>Paste your link</strong><small>No card, no connect yet</small></span></a></li><li className="is-next"><a href="/setup"><b>2</b><span><strong>Confirm 2 things</strong><small>Audience and offer</small></span></a></li><li className="is-next"><a href="/setup"><b>3</b><span><strong>Your first week</strong><small>3 free posts</small></span></a></li><li className="is-next"><a href="/settings"><b>4</b><span><strong>Connect to publish</strong><small>Instagram last</small></span></a></li></ol><p className="onboarding-eyebrow">Step 1 of 4</p>
       <h1 id="new-brand-title">Add your brand</h1>
       <p>Get 3 free posts — no card, no connect yet. Kairo will try to learn what your brand does and who it serves from a public link. You can review what it finds before you start looking for ideas.</p>
       {params.error ? <p className="auth-error" role="alert">{params.error}</p> : null}

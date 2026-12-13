@@ -9,7 +9,7 @@ test("Brand Kit stands beside Brain and persists voice in the shared Brand DNA",
   await expect(page.getByRole("heading", { name: "Brand identity" })).toHaveCount(0);
 
   const sidebar = page.getByRole("navigation", { name: "Primary navigation" });
-  await expect(sidebar.getByRole("link", { name: "Brand voice & facts", exact: true })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "Brand", exact: true })).toBeVisible();
   await sidebar.getByRole("link", { name: "Brand Kit", exact: true }).click();
   await expect(page).toHaveURL(/\/brand-kit\?brand=brand-1$/);
   await page.getByRole("button", { name: "Open Voice", exact: true }).click();
@@ -28,7 +28,7 @@ test("Brand Kit stands beside Brain and persists voice in the shared Brand DNA",
   expect((await save).request().postDataJSON()).toMatchObject({ brandId: "brand-1", fieldKey: "voice.tone", expectedVersion: 1 });
   await expect(page.getByText("Short and practical", { exact: true })).toBeVisible();
 
-  await sidebar.getByRole("link", { name: "Brand voice & facts", exact: true }).click();
+  await sidebar.getByRole("link", { name: "Brand", exact: true }).click();
   await page.getByRole("tab", { name: "Brand details" }).click();
   await expect(page.getByText("Short and practical", { exact: true })).toBeVisible();
 });

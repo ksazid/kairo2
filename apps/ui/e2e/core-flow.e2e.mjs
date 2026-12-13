@@ -25,11 +25,11 @@ test("authenticated core journey stays inside Kairo and uses real page routing",
   await expect(page.getByText(/Showing\s+1\s+of\s+2\s+ideas/i)).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "AI workflows your team can use this week" })).toBeVisible();
 
-  await page.getByRole("link", { name: "Content", exact: true }).click();
+  await page.getByRole("link", { name: "Posts", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Content", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "No content yet" })).toBeVisible();
 
-  await page.getByRole("link", { name: "Brand voice & facts", exact: true }).click();
+  await page.getByRole("link", { name: "Brand", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Brand voice & facts", exact: true })).toBeVisible();
   await expect(page.locator(".topbar .ready-dot")).toHaveText("Ready to find ideas");
 });
