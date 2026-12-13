@@ -2629,3 +2629,5 @@ button, a { text-wrap: balance; }
 .value-first-posts article,.value-first-preview{border:1px solid var(--line,#ddd5c6);border-radius:10px;padding:12px;display:grid;gap:6px}
 .value-first-chips{display:flex;flex-wrap:wrap;gap:8px}.value-first-chips button,.value-first-step button{border:1px solid #202020;border-radius:999px;background:#fff;padding:8px 12px;cursor:pointer}
 .value-first-chips button[aria-pressed="true"]{background:#202020;color:#fff}
+.competitor-panel fieldset { display: grid; gap: 10px; border: 1px solid #ddd5c6; border-radius: 10px; padding: 14px; margin: 0; min-width: 0; }
+.competitor-panel legend { font-weight: 600; padding: 0 6px; }
