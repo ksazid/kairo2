@@ -2,7 +2,7 @@
 .breadcrumb { color: #202020; display: inline-flex; align-items: center; gap: 4px; margin: 0 0 7px 7px; font-size: 12px; }
 .breadcrumb svg { width: 12px; }
 .pageHeader { margin: 0 7px; }
-.pageHeader h1 { margin: 0; font-size: clamp(31px, 2.8vw, 39px); line-height: 1.05; letter-spacing: -.036em; }
+.pageHeader h1 { overflow-wrap:anywhere; margin: 0; font-size: clamp(31px, 2.8vw, 39px); line-height: 1.05; letter-spacing: -.036em; }
 .pageHeader p { margin: 6px 0 0; color: #3a3a3a; font-size: 14px; }
 .tabs { min-height: 59px; border-bottom: 1px solid var(--line); margin-top: 12px; display: flex; align-items: stretch; gap: 38px; overflow-x: auto; scrollbar-width: none; }
 .tabs button { min-width: max-content; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #3a3a3a; padding: 4px 2px 0; cursor: pointer; font-size: 13px; }
@@ -14,11 +14,11 @@
 .runtimeNotice svg { width: 17px; }
 .accountPanel, .workspacePanel, .stackPanel { padding-top: 14px; }
 .identityBand, .summaryBand, .sectionBlock, .formPanel, .providerCard, .providerIntro { border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.88); }
-.identityBand { min-height: 138px; padding: 18px 24px; display: grid; grid-template-columns: 102px 1fr auto; gap: 22px; align-items: center; }
+.identityBand { min-height: 138px; padding: 18px 24px; display: grid; grid-template-columns: 102px minmax(0,1fr) auto; gap: 22px; align-items: center; }
 .profilePhoto { width: 102px; height: 102px; border-radius: 10px; overflow: hidden; position: relative; background: #ffffff; }
 .profilePhoto img { object-fit: cover; object-position: center 27%; }
 .accountInitial { width: 102px; height: 102px; border-radius: 10px; background: var(--panel-soft); color: #202020; display: grid; place-items: center; font-size: 35px; font-weight: 700; }
-.identityBand h2, .summaryBand h2 { margin: 0; font-size: 25px; }
+.identityBand h2, .summaryBand h2 { margin: 0; font-size: clamp(20px,3vw,25px); line-height:1.15; overflow-wrap:anywhere; }
 .identityBand p, .summaryBand p { color: #3a3a3a; margin: 4px 0 12px; }
 .identityBand div:nth-child(2) > span { color: #646464; }
 .identityBand div:nth-child(2) b { border: 1px solid #202020; border-radius: 10px; color: #202020; margin-left: 8px; padding: 4px 10px; font-weight: 500; }
@@ -69,7 +69,7 @@
 .actionBar { min-height: 72px; border-top: 1px solid var(--line); margin-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .actionBar > span { color: #646464; font-size: 11px; }
 .actionBar > div { display: flex; gap: 10px; }
-.summaryBand { min-height: 110px; padding: 18px 22px; display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 15px; }
+.summaryBand { min-height: 110px; padding: 18px 22px; display: grid; grid-template-columns: 52px minmax(0,1fr) auto; align-items: center; gap: 15px; }
 .summaryBand > span { width: 50px; height: 50px; border-radius: 10px; background: #f3f0e8; color: #202020; display: grid; place-items: center; }
 .summaryBand > span svg { width: 25px; }
 .summaryBand small { color: #202020; }
@@ -194,3 +194,6 @@
 .modal label { display: grid; gap: 8px; font-size: 12px; margin-top: 14px; overflow-wrap: anywhere; }
 .modal input { min-height: 42px; border: 1px solid #cfc6b4; border-radius: 10px; padding: 0 12px; font: inherit; width: 100%; box-sizing: border-box; }
 .modalActions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+
+.summaryBand>div,.identityBand>div{min-width:0}
+@media(max-width:560px){.summaryBand{grid-template-columns:44px minmax(0,1fr)}.summaryBand>b{grid-column:2}.identityBand{grid-template-columns:72px minmax(0,1fr)}.identityBand>.outlineButton{grid-column:2;justify-self:start}.profilePhoto,.accountInitial{width:72px;height:72px}}

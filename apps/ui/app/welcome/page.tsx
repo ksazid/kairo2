@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { QUOTA_LABELS, SANDBOX_PLANS, type QuotaKey } from "@kairo/domain/billing-roi";
 import styles from "./welcome.module.css";
+import { cookies } from "next/headers";
 
 export const metadata = {
   title: "Kairo — your AI social media team, you approve",
@@ -12,7 +13,9 @@ export const metadata = {
  * by default, sandbox/indicative pricing, publishing subject to the owner's
  * connected accounts and Meta permissions.
  */
-export default function WelcomePage() {
+export default async function WelcomePage() {
+  const signedIn = Boolean((await cookies()).get("kairo_access_token")?.value);
+  const ctaHref = signedIn ? "/" : "/auth/login";
   return <main className={styles.page}>
     <div className={styles.wrap}>
       <nav className={styles.nav} aria-label="Kairo">
@@ -24,7 +27,7 @@ export default function WelcomePage() {
           <a href="#how">How it works</a>
           <a href="#plans">Pilot plans</a>
           <a href="#honest">Honest limits</a>
-          <Link className={styles.signIn} href="/auth/login">Sign in</Link>
+          <Link className={styles.signIn} href={ctaHref}>{signedIn ? "Open Kairo" : "Sign in"}</Link>
         </div>
       </nav>
 
@@ -35,7 +38,7 @@ export default function WelcomePage() {
           a week of posts, carousels and reels in your voice. Nothing publishes until you tap approve.
           It is not another editor you have to drive, and it never invents your prices or offers.</p>
         <div className={styles.ctas}>
-          <Link className={styles.primary} href="/auth/login">Start the pilot — sign in</Link>
+          <Link className={styles.primary} href={ctaHref}>{signedIn ? "Continue in Kairo" : "Start the pilot — sign in"}</Link>
           <a className={styles.secondary} href="#demo">See how a week works</a>
         </div>
         <p className={styles.ctaNote}>See your first 3 draft posts before connecting any social account.
@@ -73,7 +76,7 @@ export default function WelcomePage() {
           live, what it cost, and how many enquiries you counted. If a draft is generic, you decline it —
           that feedback is the product working, not failing.</p>
         <div className={styles.ctas}>
-          <Link className={styles.primary} href="/auth/login">Try it with your brand</Link>
+          <Link className={styles.primary} href={ctaHref}>{signedIn ? "Open your workspace" : "Try it with your brand"}</Link>
         </div>
       </div>
     </section>
@@ -134,7 +137,7 @@ export default function WelcomePage() {
     <div className={styles.wrap}>
       <footer className={styles.footer}>
         <span>Kairo — AI social media team, you approve.</span>
-        <span><Link href="/auth/login">Sign in</Link> · <a href="#plans">Pilot plans</a></span>
+        <span><Link href={ctaHref}>{signedIn ? "Open Kairo" : "Sign in"}</Link> · <a href="#plans">Pilot plans</a></span>
       </footer>
     </div>
   </main>;

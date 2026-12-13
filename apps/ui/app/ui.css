@@ -2631,3 +2631,15 @@ button, a { text-wrap: balance; }
 .value-first-chips button[aria-pressed="true"]{background:#202020;color:#fff}
 .competitor-panel fieldset { display: grid; gap: 10px; border: 1px solid #ddd5c6; border-radius: 10px; padding: 14px; margin: 0; min-width: 0; }
 .competitor-panel legend { font-weight: 600; padding: 0 6px; }
+
+/* Visual clip/overflow fixes: long names, timezone, notifications. */
+.notifications-panel article div,.notifications-panel header div{min-width:0}
+.notifications-panel article strong,.notifications-panel article p,.notifications-panel article small{overflow-wrap:anywhere}
+.timezone-select{width:min(340px,100%);max-width:100%}
+.timezone-select-control{min-width:0;max-width:100%}
+.timezone-select select{min-width:0;max-width:100%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.content-approval-bar>*{min-width:0}
+@media(max-width:640px){
+  .notifications-panel{position:fixed;top:76px;left:14px;right:14px;width:auto;max-height:calc(100dvh - 96px)}
+  .timezone-select{width:100%}
+}
