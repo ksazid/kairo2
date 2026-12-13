@@ -81,6 +81,43 @@ describe("deterministic publishing adapters", () => {
     });
   });
 
+  it.each([
+    { first: "network", next: 200, reads: 2, recovered: true },
+    { first: 503, next: 200, reads: 2, recovered: true },
+    { first: 503, next: 503, reads: 2, recovered: false },
+    { first: 429, next: 200, reads: 1, recovered: false },
+    { first: 403, next: 200, reads: 1, recovered: false },
+    { first: 503, next: 200, reads: 1, recovered: false, retryAfter: "30" },
+  ] as const)("reconciles an Instagram link without sending the post again: %j", async scenario => {
+    const calls: Array<{ url: string; method: string }> = [];
+    let reads = 0;
+    const permalink = "https://www.instagram.com/p/example/";
+    const adapter = new InstagramProfessionalAdapter(secrets, "v24.0", async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      calls.push({ url, method });
+      if (method === "POST") return Response.json({ id: url.endsWith("/media_publish") ? "media-1" : "container-1" });
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+      const status = reads++ === 0 ? scenario.first : scenario.next;
+      if (status === "network") throw new Error("temporary network failure");
+      if (status === 200) return Response.json({ permalink });
+      return new Response(null, { status, headers: scenario.retryAfter ? { "retry-after": scenario.retryAfter } : undefined });
+    });
+    const result = await adapter.publish({
+      ...base, channel: "instagram", accountRef: "123", credentialRef: "vault://ig",
+      contentType: "image", mediaUrls: ["https://cdn.example.com/image.jpg"],
+    });
+
+    expect(result).toEqual({ status: "published", externalPostId: "media-1", providerCorrelationId: "container-1",
+      ...(scenario.recovered ? { publishedUrl: permalink } : {}) });
+    const root = "https://graph.facebook.com/v24.0";
+    expect(calls).toEqual([
+      { url: root + "/123/media", method: "POST" },
+      { url: root + "/123/media_publish", method: "POST" },
+      ...Array.from({ length: scenario.reads }, () => ({ url: root + "/media-1?fields=permalink", method: "GET" })),
+    ]);
+  });
+
   it("uses the shared channel content limits before provider execution", () => {
     const linkedin = new LinkedInOrganizationAdapter(secrets, "202607");
     const instagram = new InstagramProfessionalAdapter(secrets, "v24.0");
