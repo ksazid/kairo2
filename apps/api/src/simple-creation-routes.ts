@@ -43,7 +43,7 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
      const brandFields=await core.listBrandBrain(a.id,brand.id).catch(()=>[]);const rendered=await renderTemplateMedia(d.homeMedia,a.id,brand.workspaceId,brand.id,body.template,String(body.requestId??""),undefined,brandFields);
      body.mediaAssetIds=rendered.mediaAssetIds; delete body.template;
      const saved=await d.manualDraft.save(a.id,brand.workspaceId,brand.id,body);
-     return r.status(201).send({...saved,templateMedia:{coverMediaId:rendered.coverMediaId,attached:rendered.mediaAssetIds.length>0,format:rendered.format}});
+     return r.status(201).send({...saved,templateMedia:{coverMediaId:rendered.coverMediaId,attached:rendered.mediaAssetIds.length>0,format:rendered.format,engine:rendered.engine,...(rendered.designId?{designId:rendered.designId}:{}),...(rendered.fallbackReason?{fallbackReason:rendered.fallbackReason}:{})}});
    }
    return r.status(201).send(await d.manualDraft.save(a.id, brand.workspaceId, brand.id, body));
  });

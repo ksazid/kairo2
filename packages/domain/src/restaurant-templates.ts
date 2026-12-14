@@ -78,7 +78,7 @@ export function truthGate(text: string, facts: ConfirmedFacts): { pass: boolean;
 export function pickMedia(owner?: string, stock?: string): TemplateMedia {
   if (owner) return { source: "owner", url: owner, label: "Owner photo" };
   if (stock) return { source: "stock", url: stock, label: "Licensed stock" };
-  return { source: "placeholder", label: "Add your dish photo" };
+  return { source: "placeholder", label: "Add your photo" };
 }
 const fill = (s: string, f: ConfirmedFacts, product: string, price: string) =>
   s.replaceAll("{brand}", f.brandName).replaceAll("{product}", product)

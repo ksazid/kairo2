@@ -36,6 +36,7 @@ export async function POST(request: Request) {
     if (typeof data?.campaignId !== "string" || typeof data?.assetId !== "string") throw new Error();
     return NextResponse.json({
       destination: `/content/${encodeURIComponent(data.campaignId)}/${encodeURIComponent(data.assetId)}?brand=${encodeURIComponent(brandId)}`,
+      ...(data.templateMedia ? { templateMedia: data.templateMedia } : {}),
     }, { status: 201 });
   } catch {
     return NextResponse.json({ error: "Kairo could not confirm the save. Retry to check the same draft." }, { status: 502 });

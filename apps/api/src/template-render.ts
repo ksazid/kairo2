@@ -59,9 +59,14 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
     ...(body ? [txt({ fontSize: 40, lineHeight: 1.25, opacity: 0.88 }, body)] : []),
     ...(price ? [price] : []), cta, ...(footer ? [footer] : []),
   ];
+  // Grid-crop safety: carousel sides crop in profile grid; reel centre
+  // square crops top/bottom. Keep brand/headline inside the visible crop.
+  const padX = tpl.format === "carousel" ? 150 : 72;
+  const padTop = tpl.format === "reel" ? 470 : 72;
   const root = (children: SatoriElement[]) => el({
     flexDirection: "column", width: tpl.width, height: tpl.height, overflow: "hidden",
-    backgroundColor: bg, color: fg, fontFamily, padding: 72, gap: 36,
+    backgroundColor: bg, color: fg, fontFamily,
+    paddingTop: padTop, paddingBottom: 72, paddingLeft: padX, paddingRight: padX, gap: 36,
   }, children);
   const bottomRow = el({ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, [cta, ...(footer ? [footer] : [])]);
 
@@ -70,13 +75,13 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
       return el({ flexDirection: "column", width: tpl.width, height: tpl.height, overflow: "hidden", backgroundColor: bg, color: fg, fontFamily, position: "relative" }, [
         photo ? img(photo, { position: "absolute", top: 0, left: 0, width: tpl.width, height: tpl.height, objectFit: "cover" })
           : el({ position: "absolute", top: 0, left: 0, width: tpl.width, height: tpl.height, backgroundImage: `linear-gradient(160deg, ${accent}40, ${bg} 70%)` }),
-        el({ flexDirection: "column", justifyContent: "space-between", height: "100%", padding: 72, gap: 36 }, [
+        el({ flexDirection: "column", justifyContent: "space-between", height: "100%", paddingTop: padTop, paddingBottom: 72, paddingLeft: padX, paddingRight: padX, gap: 36 }, [
           brandRow,
           el({ flexDirection: "column", gap: 28, backgroundColor: bg, borderRadius: 36, padding: 48 }, textBlock()),
         ]),
       ]);
     case "split":
-      return root([brandRow, photoPanel(tpl.format === "reel" ? 980 : 600),
+      return root([brandRow, photoPanel(tpl.format === "reel" ? 560 : 600),
         el({ flexDirection: "column", gap: 28, flexGrow: 1, justifyContent: "center" }, textBlock())]);
     case "editorial":
       return root([brandRow, el({ width: 160, height: 10, borderRadius: 999, backgroundColor: accent }),
@@ -88,7 +93,7 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
     case "price-badge":
       return root([brandRow,
         el({ position: "relative", width: "100%", flexShrink: 0 }, [
-          photoPanel(tpl.format === "reel" ? 900 : 560),
+          photoPanel(tpl.format === "reel" ? 560 : 560),
           ...(variant.slots.price ? [el({ position: "absolute", right: 36, bottom: -56, width: 190, height: 190, borderRadius: 999, backgroundColor: accent, alignItems: "center", justifyContent: "center" },
             txt({ fontSize: 52, fontWeight: 800, color: "#ffffff", textAlign: "center" }, variant.slots.price))] : []),
         ]),
