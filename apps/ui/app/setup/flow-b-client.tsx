@@ -48,7 +48,7 @@ export function FlowBClient({ brandId, brandName, fields: initial }: {
       <h2>Step 1 — link, and Instagram if you like</h2>
       <p>Paste your website link and Kairo learns your Brand DNA from it. Or connect Instagram first: Kairo analyses only your last 12 authorised posts — voice, pillars, formats and best performers. No scraping, ever.</p>
       <p>Prefer not to connect? The website route works on its own; connecting is required later only to publish.</p>
-      <div className="flow-b-actions"><Link className="k-btn" href="/brands/new">Add your brand link</Link><Link className="k-btn-secondary" href="/settings">Connect Instagram (optional)</Link></div>
+      <div className="flow-b-actions"><Link className="k-btn" href="/brands/new">Add your brand link</Link><Link className="k-btn-secondary" href="/brands/new?connect=instagram">Connect Instagram (optional)</Link></div>
     </section> : <>
       <section className="k-card" aria-label="Confirm and first week">
         <h2>Steps 2–3 — confirm 2 things, see your first week</h2>
@@ -61,7 +61,7 @@ export function FlowBClient({ brandId, brandName, fields: initial }: {
         <h2>Step 4 — connect only to publish</h2>
         <p>Your drafts are safe without connecting. If you connected Instagram earlier, Kairo already used your last 12 authorised posts for Brand DNA; connect now only if you want Kairo to publish approved posts.</p>
         <div className="flow-b-actions">
-          <Link className="k-btn" href={`/settings${brand}`}>Connect Instagram</Link>
+          <a className="k-btn" href={`/channels/instagram/start?brand=${encodeURIComponent(brandId)}&returnTo=${encodeURIComponent(`/setup?brand=${brandId}`)}`}>Connect Instagram</a>
           <Link className="k-btn-secondary" href={`/${brand}`}>Skip — open This week</Link>
           <Link className="k-btn-secondary" href={`/brand${brand}`}>All brand facts</Link>
         </div>

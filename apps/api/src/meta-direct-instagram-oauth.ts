@@ -98,7 +98,7 @@ export class MetaDirectInstagramOAuthClient implements DirectInstagramOAuthPort 
     profileUrl.searchParams.set("fields", "id,user_id,username,name,biography,website,profile_picture_url,followers_count,media_count");
     const mediaUrl = new URL(`https://graph.instagram.com/${graph(this.graphVersion)}/${id}/media`);
     mediaUrl.searchParams.set("fields", "id,caption,media_type,media_product_type,permalink,media_url,thumbnail_url,timestamp,like_count,comments_count");
-    mediaUrl.searchParams.set("limit", "25");
+    mediaUrl.searchParams.set("limit", "12");
     const [profileResponse, mediaResponse] = await Promise.all([
       this.fetchImpl(profileUrl, { headers: { authorization: `Bearer ${token}` } }),
       this.fetchImpl(mediaUrl, { headers: { authorization: `Bearer ${token}` } }),
@@ -116,7 +116,7 @@ export class MetaDirectInstagramOAuthClient implements DirectInstagramOAuthPort 
       ...optionalHttps(profile.profile_picture_url, "profilePictureUrl"),
       ...optionalCount(profile.followers_count, "followersCount"),
       ...optionalCount(profile.media_count, "mediaCount"),
-      recentMedia: (Array.isArray(media.data) ? media.data : []).slice(0, 25).flatMap((value) => mediaItem(value)),
+      recentMedia: (Array.isArray(media.data) ? media.data : []).slice(0, 12).flatMap((value) => mediaItem(value)),
       retrievedAt: new Date().toISOString(),
     };
   }

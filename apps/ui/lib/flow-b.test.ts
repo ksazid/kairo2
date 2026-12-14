@@ -21,7 +21,7 @@ describe("flow B", () => {
   it("connect is last and never auto-done", () => {
     const steps = flowBSteps({ brandId: "b1", fields: confirmed });
     expect(steps.map((s) => s.state)).toEqual(["done", "done", "done", "current"]);
-    expect(steps[3]?.href).toContain("/settings?brand=b1");
+    expect(steps[3]?.href).toContain("/channels/instagram/start?brand=b1");
     expect(flowBBlockedReason({ brandId: "b1", fields: confirmed })).toBeUndefined();
   });
   it("missing facts give a plain reason, not a dead button", () => {

@@ -87,7 +87,9 @@ export function safeV2ChannelsHref(value: string | null | undefined, brandId: st
   if (!value || !value.startsWith("/") || value.startsWith("//")) return fallback;
   try {
     const parsed = new URL(value, "https://kairo.local");
-    return parsed.pathname === "/settings" && parsed.searchParams.get("tab") === "channels" && parsed.searchParams.get("brand") === brandId
+    const channels = parsed.pathname === "/settings" && parsed.searchParams.get("tab") === "channels";
+    const setup = parsed.pathname === "/setup";
+    return (channels || setup) && parsed.searchParams.get("brand") === brandId
       ? `${parsed.pathname}${parsed.search}${parsed.hash}`
       : fallback;
   } catch {
