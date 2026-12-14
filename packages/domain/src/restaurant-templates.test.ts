@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RESTAURANT_TEMPLATES, TEMPLATE_POOL_COUNTS, fillTemplate, truthGate, pickMedia } from "./restaurant-templates";
+import { RESTAURANT_TEMPLATES, TEMPLATE_POOL_COUNTS, fillTemplate, truthGate, pickMedia, splitChecklistItems } from "./restaurant-templates";
 
 const naanBar = {
   brandName: "Naan Bar Malta",
@@ -38,6 +38,16 @@ describe("restaurant templates", () => {
     expect(v[0]!.slots.body).toBe("Valletta, Malta");
     expect(v[1]!.slots.headline).not.toContain("Naan Bar");
     expect(v[0]!.caption.match(/Naan Bar/g)).toHaveLength(1);
+  });
+  it("checklist separators: bullet, pipe, newline, numbered prefixes", () => {
+    expect(splitChecklistItems("Tyre pressure \u2022 Chain \u2022 Lights \u2022 Fuel"))
+      .toEqual(["Tyre pressure", "Chain", "Lights", "Fuel"]);
+    expect(splitChecklistItems("Tyres | Chain | Lights")).toEqual(["Tyres", "Chain", "Lights"]);
+    expect(splitChecklistItems("Tyres\nChain\nLights")).toEqual(["Tyres", "Chain", "Lights"]);
+    expect(splitChecklistItems("1. Tyres\n2) Chain\n- Lights\n\u2022 Fuel"))
+      .toEqual(["Tyres", "Chain", "Lights", "Fuel"]);
+    expect(splitChecklistItems("Tyres; Chain, Lights \u00b7 Fuel; Extra"))
+      .toEqual(["Tyres", "Chain", "Lights", "Fuel"]);
   });
   it("media priority owner > stock > placeholder", () => {
     expect(pickMedia("o.jpg", "s.jpg").source).toBe("owner");

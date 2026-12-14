@@ -11,7 +11,7 @@
  * public https URLs, so private owner/AI photos never leave Kairo. The
  * adapter composites the photo into `photoRect` after export instead.
  */
-import { RESTAURANT_TEMPLATES, type FilledVariant } from "@kairo/domain/restaurant-templates";
+import { RESTAURANT_TEMPLATES, splitChecklistItems, type FilledVariant } from "@kairo/domain/restaurant-templates";
 
 export interface CanvixStep { tool: string; args: Record<string, unknown>; }
 export interface CanvixDesignPlan {
@@ -112,7 +112,7 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
   y += layout === "myth-fact" ? 392 : lines(headline, CW, layout === "editorial" ? hs + 16 : hs) * Math.round(hs * 1.18) + (layout === "proof" ? 84 : 28);
   if (body) {
     const items = layout === "carousel-list" || layout === "checklist" || layout === "lead-magnet"
-      ? body.split(/[,;·]/).map((v) => v.trim()).filter(Boolean).slice(0, 4) : [];
+      ? splitChecklistItems(body) : [];
     if (items.length) {
       // 2-column checklist so a square carousel cover stays filled, not sparse,
       // and never collides with the bottom CTA pill.

@@ -149,7 +149,7 @@ describe("visual acceptance (grid crop, reuse, placeholder)", () => {
   it("carousel plan keeps brand/headline/CTA inside grid side-crop (x 135..945)", () => {
     const plan = buildCanvixDesignPlan(
       { ...variant, templateId: "menu-tour", format: "carousel", layout: "carousel-list",
-        slots: { ...variant.slots, headline: "Duke 390 pre-ride checklist", body: "Tyres; Chain; Lights; Fuel" } },
+        slots: { ...variant.slots, headline: "Duke 390 pre-ride checklist", body: "Tyre pressure \u2022 Chain \u2022 Lights \u2022 Fuel" } },
       { palette });
     for (const step of plan.steps) {
       const x = Number(step.args.x ?? 0), w = Number(step.args.width ?? 0);
@@ -158,10 +158,11 @@ describe("visual acceptance (grid crop, reuse, placeholder)", () => {
     }
     const texts = plan.steps.filter((s) => s.tool === "add_text").map((s) => s.args.text);
     expect(texts).toContain("DukeMan Studio");
-    expect(texts).toContain("Tyres");
+    expect(texts).toContain("Tyre pressure");
+    expect(texts).toContain("Chain");
     expect(plan.photoRect!.height).toBeGreaterThanOrEqual(240);
     const ctaStep = plan.steps.find((s) => s.args.text === "Save this")!;
-    const lastItem = plan.steps.filter((s) => ["Tyres","Chain","Lights","Fuel"].includes(String(s.args.text))).at(-1)!;
+    const lastItem = plan.steps.filter((s) => ["Tyre pressure","Chain","Lights","Fuel"].includes(String(s.args.text))).at(-1)!;
     expect(Number(lastItem.args.y) + 76).toBeLessThanOrEqual(Number(ctaStep.args.y));
   });
   it("reel plan keeps brand + photo + headline inside centre-square grid crop (y 420..1500)", () => {
@@ -201,7 +202,7 @@ describe("template pool geometry (all 38, grid-crop safe)", () => {
     for (const tpl of RESTAURANT_TEMPLATES) {
       const plan = buildCanvixDesignPlan(
         { ...variant, templateId: tpl.id, format: tpl.format, layout: tpl.layout,
-          slots: { ...variant.slots, badge: tpl.badge, body: "Tyres; Chain; Lights; Fuel" } },
+          slots: { ...variant.slots, badge: tpl.badge, body: "Tyre pressure \u2022 Chain \u2022 Lights \u2022 Fuel" } },
         { palette: tpl.palette });
       const texts = plan.steps.filter((s) => s.tool === "add_text");
       expect(texts.map((s) => s.args.text)).toContain(tpl.badge);
