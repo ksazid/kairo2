@@ -3,7 +3,7 @@ import type { InstagramRecentMedia, InstagramSourceIntelligence } from "./instag
 const STOP_WORDS = new Set(["about","after","again","also","and","are","been","before","but","can","for","from","have","how","into","its","just","more","new","not","our","out","that","the","their","this","was","what","when","where","which","who","will","with","you","your"]);
 
 export function analyzeInstagramSource(media: InstagramRecentMedia[]): InstagramSourceIntelligence {
-  const sample = media.slice(0, 25);
+  const sample = media.slice(0, 12);
   const patterns: InstagramSourceIntelligence["patterns"] = [];
   if (sample.length) {
     const types = group(sample, (item) => normalizedType(item));

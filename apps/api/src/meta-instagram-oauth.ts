@@ -66,7 +66,7 @@ export class MetaInstagramOAuthClient implements MetaInstagramOAuthPort {
     profileUrl.searchParams.set("fields", "id,username,name,biography,website,profile_picture_url,followers_count,media_count");
     const mediaUrl = new URL(`https://graph.facebook.com/${graph(this.graphVersion)}/${encodeURIComponent(id)}/media`);
     mediaUrl.searchParams.set("fields", "id,caption,media_type,media_product_type,permalink,media_url,thumbnail_url,timestamp,like_count,comments_count");
-    mediaUrl.searchParams.set("limit", "25");
+    mediaUrl.searchParams.set("limit", "12");
     const pageUrl = pageRef ? new URL(`https://graph.facebook.com/${graph(this.graphVersion)}/${encodeURIComponent(numericId(pageRef))}`) : undefined;
     pageUrl?.searchParams.set("fields", "category,about,website,phone,emails");
     const [profileResponse, mediaResponse, pageResponse] = await Promise.all([
@@ -79,7 +79,7 @@ export class MetaInstagramOAuthClient implements MetaInstagramOAuthPort {
     const profile = await json(profileResponse) as Record<string, unknown>;
     const page = pageResponse?.ok ? await json(pageResponse) as Record<string, unknown> : {};
     const mediaPayload = await json(mediaResponse) as { data?: unknown };
-    const recentMedia = (Array.isArray(mediaPayload.data) ? mediaPayload.data : []).slice(0, 25).flatMap((item) => {
+    const recentMedia = (Array.isArray(mediaPayload.data) ? mediaPayload.data : []).slice(0, 12).flatMap((item) => {
       if (!item || typeof item !== "object") return [];
       const row = item as Record<string, unknown>;
       const mediaId = safeString(row.id, 200); if (!mediaId) return [];

@@ -25,7 +25,7 @@ export function flowBSteps(input: { brandId?: string; fields: FlowBField[] }): F
     ["link", "Link + Instagram (optional)", "Website link, or connect Instagram to analyse your last 12 authorised posts", "/brands/new"],
     ["confirm", "Confirm 2 things", "Audience and offer — “Yes, that’s right”", `/setup${brand}`],
     ["week", "Your first week", "3 free posts, template inside each post", `/setup${brand}`],
-    ["connect", "Connect to publish", "Required only to publish — skip it and use the website route", `/settings${brand}`],
+    ["connect", "Connect to publish", "Only if you did not connect at step 1 — required only to publish", input.brandId ? `/channels/instagram/start?brand=${encodeURIComponent(input.brandId)}&returnTo=${encodeURIComponent(`/setup?brand=${input.brandId}`)}` : "/brands/new?connect=instagram"],
   ];
   const current = order.find(([id]) => !done[id])?.[0] ?? "connect";
   return order.map(([id, label, hint, href]) => ({

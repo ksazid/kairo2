@@ -85,3 +85,21 @@ label:has(>input[type=checkbox]){display:flex;align-items:center;gap:10px}
 @media(max-width:700px){.week-queue-card{align-items:stretch;flex-direction:column}.week-queue-card .k-btn-secondary{width:100%}}
 
 .week-queue-card .k-btn-secondary{box-sizing:border-box}
+
+/* Unslop onboarding→This week (2026-12-14): one control system, real targets */
+.onboarding-connect{display:flex!important;gap:12px;align-items:flex-start;border:1px solid var(--line,#ddd5c6);border-radius:var(--k-radius);padding:14px;background:var(--panel-soft,#f3f0e8);cursor:pointer}
+.onboarding-connect input[type=checkbox]{width:22px;height:22px;min-height:22px;flex:0 0 auto;margin-top:2px;accent-color:var(--k-ink)}
+.onboarding-connect span{display:grid;gap:4px}
+.onboarding-connect small{color:#3a3a3a;font-size:13px;line-height:1.45;font-weight:400}
+.onboarding-card .onboarding-form>button{border-radius:var(--k-pill);min-height:var(--k-control-h)}
+.onboarding-card>a{min-height:var(--k-control-h)}
+.week-queue h1{margin:0;font-size:26px;letter-spacing:-.03em;line-height:1.15}
+.week-queue h2{font-size:17px}
+.hero h2{margin:0;font-size:clamp(28px,4vw,40px);letter-spacing:-.04em;line-height:1.1}
+.bottom-grid article>header a,.bottom-link{min-height:44px;display:inline-flex;align-items:center;padding:0 6px}
+.viral-input button:disabled{opacity:.75;color:#3a3a3a}
+.viral-input .k-field{min-width:0}
+.viral-input .k-field input{width:100%}
+@media(max-width:700px){.viral-input{grid-template-columns:minmax(0,1fr)}.viral-input button{width:100%}}
+
+.onboarding-connect input[type=checkbox]{align-self:start}
