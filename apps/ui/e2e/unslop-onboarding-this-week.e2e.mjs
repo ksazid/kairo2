@@ -280,3 +280,92 @@ for (const width of [320, 390, 540, 834, 1366]) {
     }
   });
 }
+
+for (const width of [320, 390, 540]) {
+  test(`fix3 checkbox rows, helper width, template cards at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    // Onboarding helper spans the form, no double gap.
+    await page.goto("/brands/new");
+    const help = await page.evaluate(() => {
+      const h = document.querySelector(".onboarding-help").getBoundingClientRect();
+      const f = document.querySelector(".onboarding-form").getBoundingClientRect();
+      const url = document.querySelector('input[name="publicSourceUrl"]').getBoundingClientRect();
+      return { ratio: h.width / f.width, gap: h.top - url.bottom, overflow: document.documentElement.scrollWidth - innerWidth };
+    });
+    expect(help.ratio).toBeGreaterThan(0.95);
+    expect(help.gap).toBeLessThanOrEqual(12);
+    expect(help.overflow).toBeLessThanOrEqual(0);
+    // Settings alert checkboxes: 22px box centred on the label first line.
+    await page.goto("/settings?brand=brand-1");
+    await page.waitForTimeout(600);
+    const rows = await page.evaluate(() =>
+      [...document.querySelectorAll('input[type="checkbox"]')]
+        .filter((b) => b.getBoundingClientRect().height > 0 && b.closest("label")?.textContent.trim())
+        .map((b) => {
+          const br = b.getBoundingClientRect(), lr = b.closest("label").getBoundingClientRect();
+          const range = document.createRange();
+          const text = [...b.closest("label").childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+          let lineCentre = lr.top + lr.height / 2;
+          if (text) { range.selectNodeContents(text); const tr = range.getBoundingClientRect(); lineCentre = tr.top + tr.height / 2; }
+          return { boxH: br.height, rowH: lr.height, delta: Math.abs((br.top + br.height / 2) - lineCentre),
+            display: getComputedStyle(b.closest("label")).display };
+        }));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) {
+      expect(r.boxH).toBeLessThanOrEqual(24);
+      expect(r.rowH).toBeGreaterThanOrEqual(44);
+      expect(r.delta).toBeLessThanOrEqual(4);
+      expect(r.display).toBe("flex");
+    }
+    // Template Studio: every sublabel inside its button, equal row heights.
+    await page.goto("/content?brand=brand-1");
+    await page.waitForTimeout(800);
+    const tpl = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll(".ts-card")];
+      return {
+        count: cards.length,
+        clipped: cards.filter((c) => {
+          const b = c.getBoundingClientRect();
+          return [...c.querySelectorAll("strong, small")].some((s) => s.getBoundingClientRect().bottom > b.bottom - 4);
+        }).length,
+        heightsByTop: Object.values(cards.reduce((acc, c) => {
+          const b = c.getBoundingClientRect();
+          (acc[Math.round(b.top)] ??= []).push(Math.round(b.height)); return acc;
+        }, {})),
+      };
+    });
+    expect(tpl.count).toBeGreaterThan(0);
+    expect(tpl.clipped).toBe(0);
+    for (const heights of tpl.heightsByTop) expect(new Set(heights).size).toBe(1);
+    // Pagination geometry (stub list is empty, so render the component's
+    // exact markup into the page and measure the shared CSS).
+    const pag = await page.evaluate(() => {
+      const host = document.querySelector(".workspace");
+      const footer = document.createElement("footer");
+      footer.className = "content-pagination";
+      footer.innerHTML = `<span>Showing 1–12 of 60 content items</span><nav aria-label="Content pages">
+        <button type="button" aria-label="Previous page">‹</button>
+        ${[1,2,3,4,5].map((n) => `<button type="button" class="${n === 1 ? "active" : ""}">${n}</button>`).join("")}
+        <button type="button" aria-label="Next page">›</button></nav>`;
+      host.appendChild(footer);
+      const btns = [...footer.querySelectorAll("button")].map((b) => {
+        const r = b.getBoundingClientRect();
+        return { top: Math.round(r.top), left: Math.round(r.left), right: Math.round(r.right),
+          w: Math.round(r.width), h: Math.round(r.height), bg: getComputedStyle(b).backgroundImage };
+      });
+      const nav = footer.querySelector("nav").getBoundingClientRect();
+      footer.remove();
+      return { btns, navLeft: Math.round(nav.left), navRight: Math.round(nav.right) };
+    });
+    for (const b of pag.btns) { expect(b.h).toBeGreaterThanOrEqual(44); expect(b.w).toBeGreaterThanOrEqual(44); }
+    expect(pag.btns[1].bg).toContain("rgba(234, 40, 4"); // active page, red tint
+    const tops = [...new Set(pag.btns.map((b) => b.top))];
+    if (width >= 540) { // 7x44px targets + gaps cannot fit one row below ~430px
+      expect(tops.length).toBe(1); // one row: Previous, 1-5, Next
+    } else {
+      expect(tops.length).toBe(2); // balanced grid, Next anchored at the end
+      expect(pag.btns.at(-1).right).toBe(pag.navRight);
+      expect(pag.btns.filter((b) => b.top === tops[0]).length).toBe(4);
+    }
+  });
+}

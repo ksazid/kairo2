@@ -9,14 +9,18 @@
 .ts-controls input[type="text"],.ts-controls input[type="search"],.ts-controls textarea,.ts-controls select{border:1px solid var(--line,#ddd5c6);border-radius:8px;padding:8px 10px;font:inherit;font-size:14px;font-weight:400;background:#fff;color:inherit;width:100%;box-sizing:border-box}
 .ts-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .ts-row label{flex:1 1 140px}
-.ts-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:8px;max-height:340px;overflow:auto;align-content:start;padding:2px;scroll-padding:8px}
-.ts-card{border:1px solid var(--line,#ddd5c6);border-radius:10px;background:#fff;padding:10px;text-align:left;cursor:pointer;display:grid;gap:3px;font:inherit;min-width:0;align-content:start;overflow-wrap:anywhere}
-.ts-card strong{font-size:14px}.ts-card small{font-size:12px;color:#646464}
+.ts-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));grid-auto-rows:minmax(96px,auto);gap:8px;max-height:360px;overflow:auto;align-content:start;padding:2px;scroll-padding:8px}
+/* Button-as-grid sized rows to the 44px control minimum and let the
+   sublabels overflow through the bottom border. Flex column + full
+   row height keeps title and every sublabel inside, equal per row. */
+.ts-card{border:1px solid var(--line,#ddd5c6);border-radius:10px;background:#fff;padding:12px;text-align:left;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:3px;font:inherit;min-width:0;height:100%;min-height:96px;line-height:1.35;overflow-wrap:anywhere;box-sizing:border-box}
+.ts-card strong{font-size:14px;line-height:1.3}.ts-card small{font-size:12px;line-height:1.35;color:#646464}
+.workspace .ts-card{min-height:96px}
 .ts-card[aria-pressed="true"]{border-color:#202020;box-shadow:inset 0 0 0 1px #202020}
 .ts-layers{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .ts-layers li{display:flex;align-items:center;gap:8px;border:1px solid var(--line,#ddd5c6);border-radius:8px;padding:6px 10px;font-size:13px}
 .ts-layers li span{flex:1}
-.ts-layers button,.ts-chip{border:1px solid #202020;border-radius:999px;background:#fff;padding:6px 11px;cursor:pointer;font:inherit;font-size:13px;color:inherit}
+.ts-layers button,.ts-chip{border:1px solid #202020;border-radius:999px;background:#fff;padding:6px 11px;min-height:44px;cursor:pointer;font:inherit;font-size:13px;color:inherit}
 .ts-chip[aria-pressed="true"]{background:#202020;color:#fff}
 .ts-layers button:disabled{opacity:.35;cursor:default}
 .ts-preview{border:2px solid;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;min-height:340px;overflow:hidden;min-width:0;overflow-wrap:anywhere}

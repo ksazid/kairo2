@@ -160,8 +160,8 @@ export function CarouselStudio({ brandId, campaignId, assetId, contentVersion, c
       : loadState === "error" ? <><p role="alert">Kairo could not load Carousel Studio. The existing slides have not been changed.</p><button type="button" onClick={() => { setLoadState("loading"); setLoadAttempt(value => value + 1); }}>Reload Carousel Studio</button></>
        : loadState === "empty" ? <fieldset disabled={busy}>
         <legend>Carousel template</legend>
-        <label style={{ display: "block" }}><input type="radio" name="carousel-template" checked={templateId === "kairo-brand"} onChange={() => setTemplateId("kairo-brand")} /> Classic (default)</label>
-        <label style={{ display: "block" }}><input type="radio" name="carousel-template" checked={templateId === "kairo-editorial-v1"} onChange={() => setTemplateId("kairo-editorial-v1")} /> Editorial Cards</label>
+        <label><input type="radio" name="carousel-template" checked={templateId === "kairo-brand"} onChange={() => setTemplateId("kairo-brand")} /> Classic (default)</label>
+        <label><input type="radio" name="carousel-template" checked={templateId === "kairo-editorial-v1"} onChange={() => setTemplateId("kairo-editorial-v1")} /> Editorial Cards</label>
         <p>Editorial Cards uses larger type and numbered layouts in your Brand colors. Add an optional photo from your Brand media after starting. This template applies when there is no prior slide set.</p>
         <button type="button" onClick={() => void run("bootstrap", templateId === "kairo-brand" ? {} : { templateId })}>Start carousel slides</button>
       </fieldset> : null
@@ -191,7 +191,7 @@ export function CarouselStudio({ brandId, campaignId, assetId, contentVersion, c
       {review.importAvailable ? <fieldset style={{minWidth:0}} disabled={busy || hasPendingEdits || hasNewSlide}>
         <legend>Import registered originals</legend>
         <p>These slides stay private. Approval and publishing are separate.</p>
-        {review.slides.map((slide,index)=><label key={slide.id} style={{display:"block"}}>
+        {review.slides.map((slide,index)=><label key={slide.id}>
           Original JPEG for slide {index+1}<input type="file" accept="image/jpeg" style={{maxWidth:"100%"}} onChange={event=>{
             const file=event.target.files?.[0];
             setOriginals(previous=>{
