@@ -183,10 +183,10 @@ export function TemplateStudio({ brandId, brand, photos, onSave }: {
           </div>
         </fieldset>
 
-        <fieldset><legend>Photo and crop</legend>
+        <fieldset><legend>Replace image</legend><p className="ts-note">Swap the picture without changing layout, headline or brand: your photo (best for real dishes), AI image labelled as AI, or stock once a provider is connected. Crop with focal point and zoom below.</p>
           {photos.length ? <div className="ts-row" role="group" aria-label="Your photos">
             {photos.map((ph) => <button key={ph.id} type="button" className="ts-chip" aria-pressed={photoId === ph.id}
-              onClick={() => setPhotoId(photoId === ph.id ? "" : ph.id)}>{photoId === ph.id ? "✓ " : ""}{ph.name || "Photo"}</button>)}
+              onClick={() => setPhotoId(photoId === ph.id ? "" : ph.id)}>{photoId === ph.id ? "✓ In use: " : "Use: "}{ph.name || "Photo"}</button>)}
           </div> : <p className="ts-note">No brand photos yet — upload one in Brand media and it composites into the template. The placeholder stays labelled until then.</p>}
           <div className="ts-row">
             <label>Focal point ↔ {focalX}%<input type="range" min={0} max={100} value={focalX} onChange={(e) => setFocalX(Number(e.target.value))} /></label>

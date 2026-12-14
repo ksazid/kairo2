@@ -67,3 +67,19 @@
 .brand-tabs{display:flex;gap:8px;margin:0 0 16px;flex-wrap:wrap}
 .brand-tabs a{min-height:44px;display:inline-flex;align-items:center;padding:0 16px;border:1px solid var(--line,#ddd5c6);border-radius:999px;background:#fff;color:var(--k-ink,#202020);text-decoration:none}
 .brand-tabs a.active{background:var(--k-ink,#202020);color:#fff}
+
+/* This week alignment (audit 2026-12-13): queue cards, equal Create controls */
+.week-dates{font-size:13px;font-weight:600;color:var(--muted,#646464);text-transform:none}
+.week-queue-list{display:grid;gap:10px}
+.week-queue-card{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--line,#ddd5c6);border-radius:var(--k-radius);padding:12px 14px;min-width:0}
+.week-queue-card>div{display:grid;gap:6px;min-width:0}
+.week-queue-card strong{overflow-wrap:anywhere;line-height:1.35}
+.week-status{justify-self:start;font-size:12px;font-weight:600;background:var(--panel-soft,#f3f0e8);border:1px solid var(--line,#ddd5c6);border-radius:999px;padding:3px 10px;color:#3a3a3a}
+.format-tabs a,.format-tabs button{min-height:51px;border:1px solid #ddd5c6;border-radius:999px;background:#fff;color:#202020;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 18px;font-size:16px;font-weight:600;text-decoration:none;min-width:0}
+.format-tabs a svg,.format-tabs button svg{width:22px;flex:0 0 auto}
+.format-tabs a:hover,.format-tabs button:hover{border-color:#202020}
+.workspace button:disabled{opacity:.65;color:#3a3a3a}
+.discover-row{scroll-snap-type:x mandatory}
+.discover-row>*{scroll-snap-align:start}
+label:has(>input[type=checkbox]){display:flex;align-items:center;gap:10px}
+@media(max-width:700px){.week-queue-card{align-items:stretch;flex-direction:column}.week-queue-card .k-btn-secondary{width:100%}}
