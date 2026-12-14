@@ -103,3 +103,30 @@ label:has(>input[type=checkbox]){display:flex;align-items:center;gap:10px}
 @media(max-width:700px){.viral-input{grid-template-columns:minmax(0,1fr)}.viral-input button{width:100%}}
 
 .onboarding-connect input[type=checkbox]{align-self:start}
+
+/* Unslop follow-up (2026-12-14): production-verified misalignment fixes */
+/* 1. Step cards: equal height per row, balanced text, no orphans */
+.k-stepper{grid-auto-rows:1fr;align-items:stretch}
+.k-stepper li{display:flex;min-width:0}
+.k-stepper a{flex:1 1 auto;height:100%;box-sizing:border-box;align-items:flex-start}
+.k-stepper b{margin-top:1px}
+.k-stepper strong,.k-stepper small{text-wrap:balance;overflow-wrap:normal;line-height:1.35}
+/* 2+3. More ideas: readable Trending pill, spaced metadata */
+.idea i,.idea i:last-child{color:#fff;background:#14532d;padding:0 9px;gap:5px;font-weight:600}
+.idea>small{display:flex;align-items:center;gap:7px;margin-top:10px;line-height:1.4}
+.idea>small b{color:#14532d;font-weight:650}
+.idea-3>small b{color:#7c4a03}
+@media(max-width:700px){
+  /* Peek the next card + visible scrollbar = clear carousel affordance */
+  .discover-row{grid-template-columns:repeat(3,min(74%,262px));overflow-x:auto;scroll-padding-inline:2px;padding:2px 2px 12px;scrollbar-width:thin;scrollbar-color:#b8ab90 transparent}
+  .discover-row::-webkit-scrollbar{height:6px}
+  .discover-row::-webkit-scrollbar-thumb{background:#b8ab90;border-radius:999px}
+  .discover-row::-webkit-scrollbar-track{background:transparent}
+}
+/* 4. Bottom-nav clearance: last controls clear the fixed nav, and
+      scroll-into-view rests above it (scroll-padding + scroll-margin) */
+@media(max-width:620px){
+  html{scroll-padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+  .workspace{padding-bottom:calc(112px + env(safe-area-inset-bottom))}
+  .week-queue-card,.week-queue-card a,.bottom-grid article,.discover-row{scroll-margin-bottom:calc(88px + env(safe-area-inset-bottom))}
+}

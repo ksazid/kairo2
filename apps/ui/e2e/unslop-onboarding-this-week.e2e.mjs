@@ -36,3 +36,55 @@ test("This week: one h1, visible labels, disabled reasons, no duplicate setup ca
     [...document.querySelectorAll(".format-tabs a, .format-tabs button")].map((e) => Math.round(e.getBoundingClientRect().height)));
   expect(new Set(heights).size).toBe(1);
 });
+
+for (const width of [320, 390, 540]) {
+  test(`step cards equal height per row at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/brands/new");
+    const rows = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll(".k-stepper a")].map((e) => {
+        const r = e.getBoundingClientRect();
+        return { top: Math.round(r.top), height: Math.round(r.height) };
+      });
+      const byRow = {};
+      for (const c of cards) (byRow[c.top] ??= []).push(c.height);
+      return Object.values(byRow);
+    });
+    expect(rows.length).toBeGreaterThan(0);
+    for (const heights of rows) expect(new Set(heights).size).toBe(1);
+  });
+}
+
+test("This week: Trending contrast, carousel peek, bottom-nav clearance", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?brand=brand-1");
+  const checks = await page.evaluate(() => {
+    const pill = document.querySelector(".idea i");
+    const row = document.querySelector(".discover-row");
+    const cs = pill ? getComputedStyle(pill) : null;
+    const cards = row ? [...row.children].map((e) => e.getBoundingClientRect()) : [];
+    const rowRect = row?.getBoundingClientRect();
+    return {
+      pillColor: cs?.color, pillBg: cs?.backgroundColor,
+      scrollbar: row ? getComputedStyle(row).scrollbarWidth : null,
+      peek: cards.length > 1 && rowRect ? cards[1].left < rowRect.right && cards[1].right > rowRect.right : null,
+      workspacePadBottom: parseFloat(getComputedStyle(document.querySelector(".workspace")).paddingBottom),
+    };
+  });
+  // White text on dark green (was lime-on-green, unreadable).
+  expect(checks.pillColor).toBe("rgb(255, 255, 255)");
+  expect(checks.pillBg).toBe("rgb(20, 83, 45)");
+  expect(checks.scrollbar).not.toBe("none");
+  if (checks.peek !== null) expect(checks.peek).toBe(true);
+  // Fixed nav is 66px; page bottom padding must clear it with room to spare.
+  expect(checks.workspacePadBottom).toBeGreaterThanOrEqual(100);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForTimeout(300);
+  const clearance = await page.evaluate(() => {
+    const nav = document.querySelector(".sidebar").getBoundingClientRect();
+    const els = [...document.querySelectorAll(".workspace a, .workspace button")].filter((e) => e.getBoundingClientRect().height > 0);
+    const last = els[els.length - 1]?.getBoundingClientRect();
+    return { navTop: nav.top, lastBottom: last?.bottom };
+  });
+  expect(clearance.lastBottom).toBeLessThanOrEqual(clearance.navTop);
+});
