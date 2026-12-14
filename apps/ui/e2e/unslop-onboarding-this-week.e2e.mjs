@@ -88,3 +88,58 @@ test("This week: Trending contrast, carousel peek, bottom-nav clearance", async 
   });
   expect(clearance.lastBottom).toBeLessThanOrEqual(clearance.navTop);
 });
+
+test("original theme restored: red tints, gradient primary, 15px cards, 10px controls", async ({ page }) => {
+  await page.setViewportSize({ width: 540, height: 1170 });
+  await page.goto("/brands/new");
+  const onboarding = await page.evaluate(() => {
+    const current = document.querySelector(".k-stepper .is-current a");
+    const num = document.querySelector(".k-stepper .is-current b");
+    const submit = document.querySelector(".onboarding-form > button");
+    const card = document.querySelector(".onboarding-card");
+    const cs = (e) => (e ? getComputedStyle(e) : null);
+    return {
+      stepBg: cs(current)?.backgroundImage, stepBorder: cs(current)?.borderColor,
+      numBg: cs(num)?.backgroundColor, numColor: cs(num)?.color,
+      submitBg: cs(submit)?.backgroundImage, submitBorder: cs(submit)?.borderColor,
+      submitRadius: cs(submit)?.borderRadius, cardRadius: cs(card)?.borderRadius,
+    };
+  });
+  expect(onboarding.stepBg).toContain("rgba(234, 40, 4");
+  expect(onboarding.stepBorder).toBe("rgb(234, 40, 4)");
+  expect(onboarding.numBg).toBe("rgb(192, 31, 0)");
+  expect(onboarding.numColor).toBe("rgb(255, 255, 255)");
+  expect(onboarding.submitBg).toContain("linear-gradient");
+  expect(onboarding.submitBorder).toBe("rgb(234, 40, 4)");
+  expect(onboarding.submitRadius).toBe("10px");
+  expect(onboarding.cardRadius).toBe("15px");
+
+  await page.goto("/?brand=brand-1");
+  const week = await page.evaluate(() => {
+    const dates = document.querySelector(".week-dates");
+    const status = document.querySelector(".week-status");
+    const queueCard = document.querySelector(".week-queue-card");
+    const create = document.querySelector(".format-tabs a, .format-tabs button");
+    const navActive = document.querySelector(".sidebar nav a.active");
+    const cs = (e) => (e ? getComputedStyle(e) : null);
+    return {
+      datesColor: cs(dates)?.color,
+      statusBg: cs(status)?.backgroundColor, statusColor: cs(status)?.color,
+      statusRadius: cs(status)?.borderRadius,
+      queueRadius: cs(queueCard)?.borderRadius,
+      createRadius: cs(create)?.borderRadius,
+      navBg: cs(navActive)?.backgroundImage,
+      overflow: document.documentElement.scrollWidth - innerWidth,
+    };
+  });
+  expect(week.datesColor).toBe("rgb(192, 31, 0)");
+  if (week.statusBg) {
+    expect(week.statusBg).toBe("rgba(234, 40, 4, 0.09)");
+    expect(week.statusColor).toBe("rgb(192, 31, 0)");
+    expect(week.statusRadius).toBe("999px");
+  }
+  if (week.queueRadius) expect(week.queueRadius).toBe("15px");
+  expect(week.createRadius).toBe("10px");
+  expect(week.navBg).toContain("rgba(234, 40, 4");
+  expect(week.overflow).toBeLessThanOrEqual(0);
+});
