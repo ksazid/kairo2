@@ -1,9 +1,16 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { DomainValidationError } from "@kairo/domain";
-import { RESTAURANT_TEMPLATES, type FilledVariant } from "@kairo/domain/restaurant-templates";
+import {
+  RESTAURANT_TEMPLATES, truthGate,
+  type ConfirmedFacts, type ConfirmedOffer, type FilledVariant,
+} from "@kairo/domain/restaurant-templates";
 import type { HomeMediaService } from "./home-media";
 import { renderTemplateJpeg } from "./template-render";
+import {
+  canvixConfigFromEnv, renderCanvixTemplateJpeg,
+  type CanvixConfig, type FetchImpl,
+} from "./canvix-adapter";
 
 const hex = /^#[0-9a-f]{6}$/i;
 let fonts: Promise<Array<{name:string;data:Uint8Array;weight:number}>> | undefined;
@@ -18,14 +25,68 @@ function loadFonts() {
   return fonts;
 }
 
-/** Render template JPEG into Brand library; returns media id to attach (post/carousel). Reel: cover only, not attachable as video. */
+export type BrandField = { fieldKey: string; value: string; state: string };
+
+const CHANNELS = ["instagram", "facebook", "bolt", "wolt", "website", "in-store", "in store", "menu", "whatsapp"];
+const DATE_RE = /\b(\d{4}-\d{2}-\d{2}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4})\b/i;
+const PRICE_RE = /[€$£]\s?\d+(?:[.,]\d{2})?/g;
+
+/** Confirmed facts only — unconfirmed/suggested fields never fill a slot. */
+export function confirmedFactsFromBrandFields(brand: string, brandFields: BrandField[]): ConfirmedFacts {
+  const confirmed = brandFields.filter((f) => f.state === "confirmed" && f.value.trim());
+  const get = (key: string) => confirmed.find((f) => f.fieldKey === key)?.value.trim() ?? "";
+  const products = get("identity.products-services").split(/[,;\n]/).map((v) => v.trim()).filter(Boolean);
+  const offers: ConfirmedOffer[] = [];
+  for (const line of get("identity.offers").split(/\n|;/)) {
+    const channel = CHANNELS.find((c) => line.toLowerCase().includes(c));
+    const date = line.match(DATE_RE)?.[1];
+    for (const price of line.match(PRICE_RE) ?? []) {
+      if (channel && date) offers.push({ name: line.trim().slice(0, 80), price: price.replace(/\s/g, ""), channel, observedDate: date });
+    }
+  }
+  return {
+    brandName: brand, products, offers,
+    location: get("identity.geography") || undefined,
+    audience: get("audience.primary") || undefined,
+    confirmedText: confirmed.map((f) => f.value).join(" "),
+  };
+}
+
+function prohibitedPhrases(brandFields: BrandField[]): string[] {
+  return brandFields
+    .filter((f) => f.state === "confirmed" &&
+      ["voice.prohibited-wording", "boundaries.claims-to-avoid", "boundaries.excluded-topics"].includes(f.fieldKey))
+    .flatMap((f) => f.value.split(/[,;\n]/).map((v) => v.trim().toLowerCase()).filter((v) => v.length > 2));
+}
+
+export interface TemplateRenderDeps {
+  /** Explicit config for tests; undefined = read env, null = Canvix disabled. */
+  canvixConfig?: CanvixConfig | null;
+  fetchImpl?: FetchImpl;
+  renderCanvix?: typeof renderCanvixTemplateJpeg;
+}
+export interface TemplateMediaResult {
+  mediaAssetIds: string[]; coverMediaId: string; format: string;
+  engine: "canvix" | "satori"; designId?: string; fallbackReason?: string;
+}
+
+/**
+ * Render template JPEG into Brand library; returns media id to attach
+ * (post/carousel). Reel: cover only, not attachable as video.
+ *
+ * Truth gate runs BEFORE either engine: unsupported claims, prices without
+ * channel+date provenance, and owner-prohibited wording are rejected, never
+ * rendered. Canvix renders when configured; any Canvix failure falls back
+ * to Satori+Sharp and the result says so honestly via engine/fallbackReason.
+ */
 export async function renderTemplateMedia(
   homeMedia: Pick<HomeMediaService, "saveGeneratedImage"> & Partial<Pick<HomeMediaService, "readCarouselPhoto">>,
   accountId: string, workspaceId: string, brandId: string,
   raw: unknown, requestId: string,
   render: typeof renderTemplateJpeg = renderTemplateJpeg,
-  brandFields: Array<{ fieldKey: string; value: string; state: string }> = [],
-): Promise<{ mediaAssetIds: string[]; coverMediaId: string; format: string }> {
+  brandFields: BrandField[] = [],
+  deps: TemplateRenderDeps = {},
+): Promise<TemplateMediaResult> {
   if (!raw || typeof raw !== "object") throw new DomainValidationError("Template details are required.");
   const t = raw as Record<string, unknown>;
   const template = RESTAURANT_TEMPLATES.find((x) => x.id === t.id);
@@ -37,30 +98,75 @@ export async function renderTemplateMedia(
   const brand = text(t.brandName, "Brand name", 120);
   const headline = text(t.headline, "Headline", 240);
   const body = typeof t.body === "string" ? t.body.slice(0, 300) : brand;
+  const cta = typeof t.cta === "string" && t.cta.trim() ? t.cta.trim().slice(0, 40) : "Visit us";
+  const price = typeof t.price === "string" ? t.price.trim().slice(0, 24) : "";
+  const imageSource = ["owner", "ai", "stock", "placeholder"].includes(String(t.imageSource))
+    ? String(t.imageSource) : undefined;
   const p = (t.palette ?? {}) as Record<string, unknown>;
   let palette = [p.bg, p.fg, p.accent].every((v) => typeof v === "string" && hex.test(v))
     ? { bg: p.bg as string, fg: p.fg as string, accent: p.accent as string } : template.palette;
   const brandColours = (brandFields.find((f) => f.fieldKey === "content.color-direction" && f.state === "confirmed")?.value ?? "")
     .match(/#[0-9a-f]{6}/gi) ?? [];
   if (brandColours.length) palette = { bg: brandColours[0]!, fg: brandColours[1] ?? palette.fg, accent: brandColours[2] ?? brandColours[0]! };
+
+  // ── Truth gate (before render, both engines) ──────────────────────────
+  const facts = confirmedFactsFromBrandFields(brand, brandFields);
+  const gateText = `${headline} ${body} ${cta} ${price}`;
+  const truth = truthGate(gateText, facts);
+  for (const phrase of prohibitedPhrases(brandFields)) {
+    if (gateText.toLowerCase().includes(phrase)) truth.reasons.push(`prohibited wording: ${phrase}`);
+  }
+  if (truth.reasons.length) {
+    throw new DomainValidationError(
+      `Template copy did not pass the truth gate: ${truth.reasons.join("; ")}. ` +
+      "Confirm the fact in Brand, or remove the claim/price (prices need channel + date).");
+  }
+
   const photoMediaId = typeof t.photoMediaId === "string" && t.photoMediaId.trim() ? t.photoMediaId.trim().slice(0, 200) : "";
+  if (photoMediaId.startsWith("template-")) {
+    throw new DomainValidationError("That image is previously rendered template artwork, not a photo. Choose a real owner photo so an old headline cannot be reused.");
+  }
   let photoDataUri: string | undefined;
+  let photoBytes: Uint8Array | undefined;
   if (photoMediaId) {
     if (!homeMedia.readCarouselPhoto) throw new DomainValidationError("Owner photo compositing is unavailable.");
     const photo = await homeMedia.readCarouselPhoto(accountId, brandId, photoMediaId, workspaceId);
+    photoBytes = photo.bytes;
     photoDataUri = `data:${photo.mimeType};base64,${Buffer.from(photo.bytes).toString("base64")}`;
   }
+  const source = imageSource ?? (photoDataUri ? "owner" : "placeholder");
+  const label = source === "ai" ? "AI image" : source === "owner" ? "Owner photo"
+    : source === "stock" ? "Licensed stock" : "Add your photo";
   const variant: FilledVariant = {
     templateId: template.id, format: template.format, variant: 1, layout: template.layout,
-    media: photoDataUri ? { source: "owner", label: "Owner photo" } : { source: "placeholder", label: "Add your dish photo" },
-    slots: { brand, photo: photoDataUri ? "Owner photo" : "Add your dish photo", headline, body, price: "", cta: "Visit us" },
+    media: { source: source === "ai" ? "placeholder" : source as FilledVariant["media"]["source"], label },
+    slots: { brand, photo: label, headline, body, price, cta },
     caption: headline, truth: { pass: true, reasons: [] },
   };
-  const jpeg = await render(variant, await loadFonts(), { palette, photoDataUri });
+
+  let jpeg: Buffer | undefined;
+  let engine: "canvix" | "satori" = "satori";
+  let designId: string | undefined;
+  let fallbackReason: string | undefined;
+  const canvixConfig = deps.canvixConfig === undefined ? canvixConfigFromEnv() : deps.canvixConfig;
+  if (canvixConfig) {
+    try {
+      const rendered = await (deps.renderCanvix ?? renderCanvixTemplateJpeg)(
+        variant, { palette, imageSource: source, photoBytes }, canvixConfig, deps.fetchImpl);
+      jpeg = rendered.jpeg; designId = rendered.designId; engine = "canvix";
+    } catch (error) {
+      fallbackReason = error instanceof Error ? error.message.slice(0, 200) : "Canvix render failed";
+    }
+  }
+  if (!jpeg) jpeg = await render(variant, await loadFonts(), { palette, photoDataUri });
   if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new Error("Template render did not produce a JPEG.");
-  const id = `template-${createHash("sha256").update(JSON.stringify([brandId, requestId, template.id, headline, palette, photoMediaId, template.layout])).digest("hex").slice(0, 40)}`;
+  const id = `template-${createHash("sha256").update(JSON.stringify([brandId, requestId, template.id, headline, palette, photoMediaId, template.layout, engine])).digest("hex").slice(0, 40)}`;
   const saved = await homeMedia.saveGeneratedImage(accountId, workspaceId, brandId, {
     id, name: `${template.name} — ${headline}.jpg`.slice(0, 240), mimeType: "image/jpeg", bytes: jpeg,
   });
-  return { mediaAssetIds: template.format === "reel" ? [] : [saved.id], coverMediaId: saved.id, format: template.format };
+  return {
+    mediaAssetIds: template.format === "reel" ? [] : [saved.id], coverMediaId: saved.id,
+    format: template.format, engine, ...(designId ? { designId } : {}),
+    ...(fallbackReason ? { fallbackReason } : {}),
+  };
 }

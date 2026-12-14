@@ -12,7 +12,7 @@ import {
 
 export interface StudioSavePayload {
   title: string; caption: string; format: string; intent: string;
-  template: { id: string; brandName: string; headline: string; body?: string; photoMediaId?: string; palette: { bg: string; fg: string; accent: string } };
+  template: { id: string; brandName: string; headline: string; body?: string; cta?: string; price?: string; imageSource?: string; photoMediaId?: string; palette: { bg: string; fg: string; accent: string } };
 }
 export interface StudioPhoto { id: string; name: string; previewRef?: string }
 
@@ -26,7 +26,7 @@ export function TemplateStudio({ brandId, brand, photos, onSave }: {
   const [formatFilter, setFormatFilter] = useState("");
   const [templateId, setTemplateId] = useState("hero-dish");
   const [style, setStyle] = useState<StylePresetId>("clean");
-  const [headline, setHeadline] = useState(`Hero dish at ${brand}`);
+  const [headline, setHeadline] = useState(`Hero product at ${brand}`);
   const [history, setHistory] = useState<string[]>([]);
   const [body, setBody] = useState("");
   const [cta, setCta] = useState("Visit us");
@@ -60,6 +60,7 @@ export function TemplateStudio({ brandId, brand, photos, onSave }: {
     sticker, fontPair, logoMode, focalX, focalY, zoom, layers,
   };
 
+  useEffect(() => { if (!photoId && photos.length) setPhotoId(photos[0]!.id); }, [photos, photoId]);
   useEffect(() => {
     if (!brandId) { setBrandTemplates([]); return; }
     try { setBrandTemplates(parseBrandTemplates(window.localStorage.getItem(brandTemplateKey(brandId)))); } catch { setBrandTemplates([]); }
@@ -92,6 +93,8 @@ export function TemplateStudio({ brandId, brand, photos, onSave }: {
         intent: studioIntent(design, preset.label),
         template: {
           id: templateId, brandName: brand, headline, body: body || studioCaption(design),
+          cta, ...(price.trim() ? { price: price.trim() } : {}),
+          imageSource: photoId ? "owner" : "placeholder",
           palette: preset.palette, ...(photoId ? { photoMediaId: photoId } : {}),
         },
       });
@@ -183,7 +186,7 @@ export function TemplateStudio({ brandId, brand, photos, onSave }: {
           </div>
         </fieldset>
 
-        <fieldset><legend>Replace image</legend><p className="ts-note">Swap the picture without changing layout, headline or brand: your photo (best for real dishes), AI image labelled as AI, or stock once a provider is connected. Crop with focal point and zoom below.</p>
+        <fieldset><legend>Replace image</legend><p className="ts-note">Swap the picture without changing layout, headline or brand: your photo (best for real products and places), AI image labelled as AI, or stock once a provider is connected. Crop with focal point and zoom below.</p>
           {photos.length ? <div className="ts-row" role="group" aria-label="Your photos">
             {photos.map((ph) => <button key={ph.id} type="button" className="ts-chip" aria-pressed={photoId === ph.id}
               onClick={() => setPhotoId(photoId === ph.id ? "" : ph.id)}>{photoId === ph.id ? "✓ In use: " : "Use: "}{ph.name || "Photo"}</button>)}
@@ -235,8 +238,10 @@ export function TemplateStudio({ brandId, brand, photos, onSave }: {
           <small>{template.label} · {template.format} · {preset.label}{photoId ? " · your photo" : ""}</small>
           {layers.filter((l) => l.visible).map((l) => layerNode(l.id))}
         </article>
-        <p className="ts-note">Preview shows every layer. The saved artwork currently renders headline, body, photo and
-          colours; badge, sticker, font pair, logo and crop are recorded in the draft brief until the renderer catches up.
+        <p className="ts-note">Preview shows every layer. Saved artwork renders headline, body, photo, colours and CTA
+          as a designed template — with Canvix when it is configured, otherwise Kairo’s built-in renderer.
+          Copy passes the truth gate first: unsupported claims and prices without channel + date are rejected, not rendered.
+          Badge, sticker, font pair, logo and crop are recorded in the draft brief until the renderer catches up.
           Approval stays approve-each — nothing publishes from here.</p>
         <div className="ts-row">
           <button type="button" className="ts-chip" disabled={!brandId || saving || !headline.trim()}

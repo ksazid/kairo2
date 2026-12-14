@@ -1,0 +1,131 @@
+/**
+ * Kairo-owned Canvix template designs (layered, editable).
+ *
+ * Canvix (MIT, pinned pilot commit d0c249a) supplies the design engine only.
+ * The layouts, slots and copy below are Kairo's own template JSON mapped from
+ * the existing Satori layouts, so no bundled Canvix templates/fonts/media are
+ * redistributed. Slots are filled ONLY from a truth-gated FilledVariant —
+ * this module never invents copy, prices or claims.
+ *
+ * The photo slot is a reserved rectangle: Canvix add_image only accepts
+ * public https URLs, so private owner/AI photos never leave Kairo. The
+ * adapter composites the photo into `photoRect` after export instead.
+ */
+import { RESTAURANT_TEMPLATES, type FilledVariant } from "@kairo/domain/restaurant-templates";
+
+export interface CanvixStep { tool: string; args: Record<string, unknown>; }
+export interface CanvixDesignPlan {
+  name: string; width: number; height: number;
+  background: { kind: "solid"; color: string };
+  photoRect: { x: number; y: number; width: number; height: number } | null;
+  steps: CanvixStep[];
+}
+export interface CanvixPlanOptions {
+  palette: { bg: string; fg: string; accent: string };
+  /** owner | ai | stock | placeholder — AI must stay visibly labelled. */
+  imageSource?: string;
+  hasPhoto?: boolean;
+}
+
+const clampText = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`);
+export function brandInitials(brand: string): string {
+  return brand.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "K";
+}
+
+export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPlanOptions): CanvixDesignPlan {
+  const tpl = RESTAURANT_TEMPLATES.find((t) => t.id === variant.templateId);
+  if (!tpl) throw new Error(`unknown template ${variant.templateId}`);
+  const { bg, fg, accent } = options.palette;
+  const W = tpl.width, H = tpl.height;
+  // Grid-crop safety: square carousels crop sides in the profile grid
+  // (visible x 135..945), reels crop to the centre square (y 420..1500).
+  // Keep brand/headline/CTA inside the crop so the template reads in grid.
+  const M = tpl.format === "carousel" ? 150 : 72, CW = W - M * 2;
+  const brandY = tpl.format === "reel" ? 470 : 64;
+  const headline = clampText(variant.slots.headline.trim(), 90);
+  const body = variant.slots.body && variant.slots.body.trim().toLowerCase() !== variant.slots.brand.trim().toLowerCase()
+    ? clampText(variant.slots.body.trim(), 160) : "";
+  const brand = clampText(variant.slots.brand.trim(), 48);
+  const cta = clampText(variant.slots.cta.trim() || "Visit us", 40);
+  const price = variant.slots.price.trim();
+  const layout = variant.layout ?? tpl.layout;
+  const steps: CanvixStep[] = [];
+  const shape = (args: Record<string, unknown>) => steps.push({ tool: "add_shape", args });
+  const text = (args: Record<string, unknown>) => steps.push({ tool: "add_text", args: { fontFamily: "Poppins", align: "left", ...args } });
+
+  // Brand row: monogram disc + brand name — present on every layout so the
+  // rendered post visibly reads as a designed template, not a plain photo.
+  shape({ shape: "ellipse", x: M, y: brandY, width: 84, height: 84, fill: accent });
+  text({ text: brandInitials(brand), x: M, y: brandY + 20, width: 84, fontSize: 34, bold: true, color: "#ffffff", align: "center" });
+  text({ text: brand, x: M + 108, y: brandY + 18, width: CW - 108, fontSize: 38, bold: true, color: fg });
+  shape({ shape: "rect", x: M, y: brandY + 112, width: 160, height: 10, fill: accent, cornerRadius: 5 });
+
+  const photoH = tpl.format === "reel" ? 560 : layout === "carousel-list" ? 240 : 520;
+  const photoY = brandY + 156;
+  const showPhoto = layout !== "quote" && layout !== "editorial";
+  const photoRect = showPhoto ? { x: M, y: photoY, width: CW, height: photoH } : null;
+  if (photoRect) {
+    shape({ shape: "rect", ...photoRect, fill: accent, cornerRadius: 32 });
+    if (!options.hasPhoto) {
+      text({
+        text: options.imageSource === "ai" ? "AI image" : variant.slots.photo || "Add your photo",
+        x: M + 36, y: photoY + photoH - 84, width: CW - 72, fontSize: 32, bold: true, color: "#ffffff",
+      });
+    }
+  }
+
+  const hs = tpl.format === "carousel" ? 64 : headline.length <= 28 ? 92 : headline.length <= 48 ? 74 : 60;
+  const lines = (text: string, width: number, fontSize: number) =>
+    Math.max(1, Math.ceil(text.length / Math.max(8, width / (fontSize * 0.58))));
+  let y = showPhoto ? photoY + photoH + 56 : brandY + 256;
+  if (layout === "quote") {
+    text({ text: "“", x: M, y: brandY + 236, width: CW, fontSize: 150, bold: true, color: accent, align: "center" });
+    y = brandY + 436;
+  }
+  text({
+    text: headline, x: M, y, width: CW, fontSize: layout === "editorial" ? hs + 16 : hs,
+    bold: true, color: fg, align: layout === "quote" ? "center" : "left",
+  });
+  y += lines(headline, CW, layout === "editorial" ? hs + 16 : hs) * Math.round(hs * 1.18) + 28;
+  if (body) {
+    const items = layout === "carousel-list"
+      ? body.split(/[,;·]/).map((v) => v.trim()).filter(Boolean).slice(0, 4) : [];
+    if (items.length) {
+      // 2-column checklist so a square carousel cover stays filled, not sparse,
+      // and never collides with the bottom CTA pill.
+      items.forEach((item, i) => {
+        const colX = M + (i % 2) * Math.round(CW / 2), rowY = y + Math.floor(i / 2) * 76;
+        shape({ shape: "ellipse", x: colX, y: rowY, width: 52, height: 52, fill: accent });
+        text({ text: String(i + 1), x: colX, y: rowY + 7, width: 52, fontSize: 28, bold: true, color: "#ffffff", align: "center" });
+        text({ text: clampText(item, 24), x: colX + 72, y: rowY + 4, width: Math.round(CW / 2) - 72, fontSize: 38, bold: true, color: fg });
+      });
+      y += Math.ceil(items.length / 2) * 76 + 16;
+    } else {
+      text({ text: body, x: M, y, width: CW, fontSize: 40, color: fg, align: layout === "quote" ? "center" : "left" });
+      y += lines(body, CW, 40) * 54 + 24;
+    }
+  }
+  if (tpl.format === "carousel" && !body) {
+    text({ text: "Swipe for the details →", x: M, y, width: CW, fontSize: 42, bold: true, color: accent });
+  }
+  if (price) {
+    // Price slot only ever carries a truth-gated, provenanced price.
+    shape({ shape: "ellipse", x: W - M - 210, y: Math.min(y, H - 330), width: 190, height: 190, fill: accent });
+    text({ text: price, x: W - M - 210, y: Math.min(y, H - 330) + 62, width: 190, fontSize: 52, bold: true, color: "#ffffff", align: "center" });
+  }
+
+  // CTA pill + format footer anchored to the bottom edge.
+  const ctaW = Math.min(CW, 120 + cta.length * 22);
+  shape({ shape: "rect", x: M, y: H - 168, width: ctaW, height: 84, fill: accent, cornerRadius: 42 });
+  text({ text: cta, x: M, y: H - 146, width: ctaW, fontSize: 34, bold: true, color: "#ffffff", align: "center" });
+  const footer = tpl.format === "carousel" ? `1 / ${tpl.slides}  ›`
+    : tpl.format === "reel" ? "▶ Reel · captions on" : "";
+  if (footer) text({ text: footer, x: W - M - 320, y: H - 146, width: 320, fontSize: 32, bold: true, color: accent, align: "right" });
+  // AI label with a real photo is drawn by the adapter AFTER compositing the
+  // photo into photoRect, otherwise the photo would cover the label.
+
+  return {
+    name: `${brand} — ${tpl.name}`.slice(0, 80), width: W, height: H,
+    background: { kind: "solid", color: bg }, photoRect, steps,
+  };
+}

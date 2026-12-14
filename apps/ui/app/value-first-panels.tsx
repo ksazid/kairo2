@@ -4,14 +4,14 @@ import { bestTimes, doDont, freePosts, manualDraftFormat, stableRequestId, yesRi
 import { TemplateStudio, type StudioPhoto, type StudioSavePayload } from "./template-studio";
 import { WhatsAppIntake } from "./whatsapp-intake";
 
-async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;photoMediaId?:string;palette?:{bg:string;fg:string;accent:string}}}){
+async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;cta?:string;price?:string;imageSource?:string;photoMediaId?:string;palette?:{bg:string;fg:string;accent:string}}}){
  const format=manualDraftFormat(input.format);
  const signature=JSON.stringify([input.brandId,input.title,input.caption,format,input.intent??"",input.template??null]);
  const response=await fetch("/api/content/manual-draft",{method:"POST",headers:{"content-type":"application/json"},
   body:JSON.stringify({brandId:input.brandId,title:input.title.slice(0,240),caption:input.caption,intent:input.intent??"",audience:"",cta:"",format,mediaAssetIds:[],...(input.template?{template:input.template}:{}),requestId:stableRequestId(signature)})});
- const body=await response.json().catch(()=>null) as {destination?:string;error?:string}|null;
+ const body=await response.json().catch(()=>null) as {destination?:string;error?:string;templateMedia?:{engine?:string;fallbackReason?:string}}|null;
  if(!response.ok||!body?.destination?.startsWith("/content/"))throw new Error(body?.error||"The save could not be confirmed. Retry to check the same draft.");
- return body.destination;
+ return {destination:body.destination,engine:body.templateMedia?.engine,fallbackReason:body.templateMedia?.fallbackReason};
 }
 
 export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,cleanCount}:{brandId?:string;brandName?:string;fields:Array<{fieldKey:string;value:string;state:string}>;onConfirmAll:()=>void;cleanCount:number}){
@@ -24,8 +24,8 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,cleanCoun
  async function savePost(p:typeof posts[number]){
   if(!brandId||pending.current||saved[p.template])return;
   pending.current=true;setSaving(p.template);setError("");
-  try{const destination=await saveManualDraft({brandId,title:p.headline,caption:p.caption,format:p.format,intent:`Free post preview · ${p.template}`,template:{id:p.template,brandName:brandName??"Your brand",headline:p.headline,body:p.caption}});
-   setSaved(s=>({...s,[p.template]:destination}));}
+  try{const {destination,engine}=await saveManualDraft({brandId,title:p.headline,caption:p.caption,format:p.format,intent:`Free post preview · ${p.template}`,template:{id:p.template,brandName:brandName??"Your brand",headline:p.headline,body:p.caption}});
+   setSaved(s=>({...s,[p.template]:engine?`${destination}&engine=${engine}`:destination}));}
   catch(failure){setError(failure instanceof Error?failure.message:"The draft could not be saved.");}
   finally{pending.current=false;setSaving(null);}
  }
@@ -56,12 +56,12 @@ export function TemplatePicker({brandId,brandName}:{brandId?:string;brandName?:s
  const [photos,setPhotos]=useState<StudioPhoto[]>([]);
  useEffect(()=>{ if(!brandId)return; let live=true;
   fetch(`/api/content/media?brandId=${encodeURIComponent(brandId)}`).then(r=>r.ok?r.json():null)
-   .then(d=>{ if(live&&d?.assets) setPhotos(d.assets.filter((a:any)=>a.privateMedia&&a.kind==="image").slice(0,6)); }).catch(()=>{});
+   .then(d=>{ if(live&&d?.assets) setPhotos(d.assets.filter((a:any)=>a.privateMedia&&a.kind==="image"&&!String(a.id).startsWith("template-")).slice(0,6)); }).catch(()=>{});
   return ()=>{live=false}; },[brandId]);
  async function saveStudio(payload:StudioSavePayload){
   if(!brandId)throw new Error("Choose a brand first to save drafts.");
-  const destination=await saveManualDraft({brandId,title:payload.title,caption:payload.caption,format:payload.format,intent:payload.intent,template:payload.template});
-  window.location.assign(destination);
+  const {destination,engine}=await saveManualDraft({brandId,title:payload.title,caption:payload.caption,format:payload.format,intent:payload.intent,template:payload.template});
+  window.location.assign(engine?`${destination}&engine=${engine}`:destination);
  }
  async function saveBrief(input:{title:string;caption:string;intent:string}){
   if(!brandId)throw new Error("Choose a brand first to save drafts.");
