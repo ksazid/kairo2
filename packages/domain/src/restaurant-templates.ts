@@ -93,6 +93,14 @@ export const TEMPLATE_POOL_COUNTS = {
   carousel: RESTAURANT_TEMPLATES.filter((x) => x.format === "carousel").length,
   reel: RESTAURANT_TEMPLATES.filter((x) => x.format === "reel").length,
 };
+/** Split checklist body copy into items. Separators: comma, semicolon,
+ * middle dot, bullet •, pipe, newline. Leading list markers (1. 2) - •)
+ * are stripped so numbered/bulleted copy renders as clean items. */
+export function splitChecklistItems(body: string, max = 4): string[] {
+  return body.split(/[,;·•|\n]/)
+    .map((v) => v.trim().replace(/^(?:\d+[.)]|[-*•])\s*/, "").trim())
+    .filter(Boolean).slice(0, max);
+}
 export interface ConfirmedOffer { name: string; price: string; channel?: string; observedDate?: string; }
 export interface ConfirmedFacts {
   brandName: string; products: string[]; offers?: ConfirmedOffer[];

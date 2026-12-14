@@ -1,7 +1,7 @@
 /** Satori+Sharp renderer: pool layout archetypes, owner-photo compositing,
  * brand palette/monogram, de-duplicated copy. Placeholder is a quiet
  * labelled panel, never a giant empty accent block. */
-import { RESTAURANT_TEMPLATES, type FilledVariant } from "@kairo/domain/restaurant-templates";
+import { RESTAURANT_TEMPLATES, splitChecklistItems, type FilledVariant } from "@kairo/domain/restaurant-templates";
 import { clampCopy, type PostCardFont, type SatoriElement } from "./oss-media";
 
 export interface TemplateRenderOptions {
@@ -105,7 +105,7 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
           ...(body ? [txt({ fontSize: 40, opacity: 0.88 }, body)] : []), cta, ...(footer ? [footer] : []),
         ])]);
     case "carousel-list": {
-      const items = (body ? body.split(/[,;·]/).map((v) => v.trim()).filter(Boolean) : []).slice(0, 4);
+      const items = body ? splitChecklistItems(body) : [];
       return root([brandRow, photoPanel(240),
         txt({ fontSize: Math.min(hs, 56), fontWeight: 800, lineHeight: 1.05, color: fg }, headline),
         el({ flexDirection: "column", gap: 20, flexGrow: 1 }, items.length
