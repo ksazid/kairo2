@@ -116,6 +116,12 @@ export async function renderTemplateMedia(
   for (const phrase of prohibitedPhrases(brandFields)) {
     if (gateText.toLowerCase().includes(phrase)) truth.reasons.push(`prohibited wording: ${phrase}`);
   }
+  if (template.slotRules.includes("proof-evidence")
+      && !/(review|testimonial|rated|star|quote)/i.test(facts.confirmedText ?? ""))
+    truth.reasons.push("proof template needs review/testimonial evidence");
+  if (template.slotRules.includes("event-date-evidence")
+      && !/\b(\d{4}-\d{2}-\d{2}|\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4})\b/i.test(facts.confirmedText ?? ""))
+    truth.reasons.push("countdown template needs a confirmed event date");
   if (truth.reasons.length) {
     throw new DomainValidationError(
       `Template copy did not pass the truth gate: ${truth.reasons.join("; ")}. ` +
@@ -140,7 +146,7 @@ export async function renderTemplateMedia(
   const variant: FilledVariant = {
     templateId: template.id, format: template.format, variant: 1, layout: template.layout,
     media: { source: source === "ai" ? "placeholder" : source as FilledVariant["media"]["source"], label },
-    slots: { brand, photo: label, headline, body, price, cta },
+    slots: { brand, photo: label, headline, body, price, cta, badge: template.badge },
     caption: headline, truth: { pass: true, reasons: [] },
   };
 

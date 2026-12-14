@@ -44,3 +44,19 @@ Postgres. Render/Fly starter tiers are roughly $7/month each for service
 and database; a single Hetzner CX22-class VPS (~€4–5/month) can run both.
 Verify current pricing before committing. No per-render or AI-provider
 cost: Kairo never calls Canvix `generate_design`.
+
+## Template pool + Brand DNA (dynamic)
+
+Pool: 38 Kairo-owned templates (16 Post 1080×1350, 12 Carousel 1080×1080,
+10 Reel cover 1080×1920), 14 layouts, each with goal, sectors, badge,
+server-safe font pair (Poppins/Inter/Montserrat, DejaVu-aliased in the
+Canvix container) and slot rules. Studio gallery shows real-render
+thumbnails (`apps/ui/public/template-pool/`, regenerate with
+`POOL_PROOF=1 npx vitest run apps/api/src/template-pool-proof.test.ts`).
+
+Dynamic Brand DNA (`packages/domain/src/brand-template-dna.ts`):
+confirmed Brand Brain + Brand Kit → `selectTemplatesForBrand` scores the
+pool by goal/sector/photo/proof/price availability → `fillTemplateWithDna`
+fills slots in brand voice, CTA by objective, palette from brand colours,
+price/badge only with provenance → truth gate → Canvix creates a per-brand
+layered design from the pool JSON. Unconfirmed fields never enter DNA.

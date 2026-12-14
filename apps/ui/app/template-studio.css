@@ -39,3 +39,4 @@
 .wa-panel{display:grid;gap:12px}
 .wa-panel label{display:grid;gap:4px;font-size:12px;font-weight:600}
 .wa-panel input,.wa-panel textarea,.wa-panel select{border:1px solid var(--line,#ddd5c6);border-radius:8px;padding:8px 10px;font:inherit;font-size:14px;font-weight:400;background:#fff;color:inherit;width:100%;box-sizing:border-box}
+.ts-card img{width:100%;height:auto;aspect-ratio:4/5;object-fit:cover;border-radius:8px;display:block}

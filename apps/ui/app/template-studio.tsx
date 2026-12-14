@@ -130,7 +130,7 @@ export function TemplateStudio({ brandId, brand, photos, onSave }: {
     <div className="ts-grid">
       <div className="ts-controls">
         <fieldset><legend>Find a template</legend>
-          <label>Search templates<input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Try price, weekend, guide…" /></label>
+          <label>Search templates<input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Try checklist, myth, proof, countdown…" /></label>
           <div className="ts-row">
             <label>Sector<select value={sector} onChange={(e) => setSector(e.target.value)}>
               <option value="">All sectors</option>{SECTORS.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
@@ -143,6 +143,7 @@ export function TemplateStudio({ brandId, brand, photos, onSave }: {
           <div className="ts-gallery" role="group" aria-label="Template gallery">
             {gallery.map((x) => <button key={x.id} type="button" className="ts-card" aria-pressed={templateId === x.id}
               onClick={() => pickTemplate(x.id, x.label)}>
+              <img src={`/template-pool/${x.id}.svg`} alt="" loading="lazy" width={270} height={338} />
               <strong>{x.label}</strong><small>{x.format} · {x.goal}</small><small>{x.hint}</small>
               <small>{x.sectors.join(", ")}</small></button>)}
             {!gallery.length ? <p className="ts-note">No templates match. Clear a filter to see more.</p> : null}

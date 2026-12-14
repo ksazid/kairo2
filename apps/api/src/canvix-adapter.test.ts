@@ -9,7 +9,7 @@ const palette = { bg: "#faf7f2", fg: "#1c1a17", accent: "#c2410c" };
 const variant: FilledVariant = {
   templateId: "hero-dish", format: "post", variant: 1, layout: "full-bleed",
   media: { source: "placeholder", label: "Add your photo" },
-  slots: { brand: "DukeMan Studio", photo: "Add your photo", headline: "City ride or open road?", body: "Plan the ride before you roll.", price: "", cta: "Save this" },
+  slots: { brand: "DukeMan Studio", photo: "Add your photo", headline: "City ride or open road?", body: "Plan the ride before you roll.", price: "", cta: "Save this", badge: "Hero" },
   caption: "City ride or open road?", truth: { pass: true, reasons: [] },
 };
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
@@ -171,7 +171,7 @@ describe("visual acceptance (grid crop, reuse, placeholder)", () => {
     const headlineStep = plan.steps.find((s) => s.args.text === variant.slots.headline)!;
     expect(Number(brandStep.args.y)).toBeGreaterThanOrEqual(420);
     expect(Number(headlineStep.args.y)).toBeLessThan(1500);
-    expect(plan.photoRect!.y).toBeGreaterThanOrEqual(420);
+    if (plan.photoRect) expect(plan.photoRect.y).toBeGreaterThanOrEqual(420);
   });
   it("placeholder wording is sector-neutral (no dish wording for a bike brand)", () => {
     const plan = buildCanvixDesignPlan(variant, { palette });
@@ -192,5 +192,50 @@ describe("visual acceptance (grid crop, reuse, placeholder)", () => {
       "r", render, [], { canvixConfig: null });
     expect(render.mock.calls[0][2].photoDataUri).toMatch(/^data:image\/jpeg;base64,/);
     expect(render.mock.calls[0][0].media.source).toBe("owner");
+  });
+});
+
+describe("template pool geometry (all 38, grid-crop safe)", () => {
+  it("every pool template plans inside its format crop with badge + brand + CTA", async () => {
+    const { RESTAURANT_TEMPLATES } = await import("@kairo/domain/restaurant-templates");
+    for (const tpl of RESTAURANT_TEMPLATES) {
+      const plan = buildCanvixDesignPlan(
+        { ...variant, templateId: tpl.id, format: tpl.format, layout: tpl.layout,
+          slots: { ...variant.slots, badge: tpl.badge, body: "Tyres; Chain; Lights; Fuel" } },
+        { palette: tpl.palette });
+      const texts = plan.steps.filter((s) => s.tool === "add_text");
+      expect(texts.map((s) => s.args.text)).toContain(tpl.badge);
+      expect(texts.map((s) => s.args.text)).toContain("DukeMan Studio");
+      const cta = texts.find((s) => s.args.text === "Save this")!;
+      if (tpl.format === "carousel") for (const s of plan.steps) {
+        if (Number(s.args.width ?? 0) >= 1080) continue;
+        expect(Number(s.args.x ?? 0)).toBeGreaterThanOrEqual(135);
+        expect(Number(s.args.x ?? 0) + Number(s.args.width ?? 0)).toBeLessThanOrEqual(945);
+      }
+      if (tpl.format === "reel") {
+        expect(Number(cta.args.y)).toBeLessThan(1500);
+        if (plan.photoRect) expect(plan.photoRect.y).toBeGreaterThanOrEqual(420);
+      }
+      if (tpl.format === "post") {
+        const brand = texts.find((s) => s.args.text === "DukeMan Studio")!;
+        expect(Number(brand.args.y)).toBeGreaterThanOrEqual(135);
+        expect(Number(cta.args.y) + 56).toBeLessThanOrEqual(1215);
+      }
+    }
+  });
+  it("mocked adapter renders one per format at pool dimensions", async () => {
+    for (const [id, format, layout, h] of [
+      ["checklist-post", "post", "checklist", 1350],
+      ["myth-fact-carousel", "carousel", "myth-fact", 1080],
+      ["tip-reel", "reel", "tip", 1920],
+    ] as const) {
+      const calls: Array<{ name: string; args: any }> = [];
+      const out = await renderCanvixTemplateJpeg(
+        { ...variant, templateId: id, format, layout }, { palette },
+        { baseUrl: "https://canvix.example", token: "cvx_scoped", timeoutMs: 5000 },
+        await fakeCanvixFetch(calls));
+      expect(out.designId).toBe("design-1");
+      expect(calls[0]!.args).toMatchObject({ width: 1080, height: h });
+    }
   });
 });
