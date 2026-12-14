@@ -41,8 +41,8 @@
 .sectionBlock > header, .formPanel > header { padding: 16px 18px 13px; }
 .sectionBlock > header h2, .formPanel > header h2, .providerCard h2, .providerIntro h2 { margin: 0; font-size: 17px; }
 .sectionBlock > header p, .formPanel > header p, .providerCard p, .providerIntro p { color: #646464; margin: 4px 0 0; font-size: 11px; }
-.editableRow, .actionRow, .toggleRow, .deliveryRow, .inlineField, .selectRow { min-height: 62px; border-top: 1px solid var(--line-soft); padding: 9px 18px; display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 10px; }
-.editableRow > svg, .actionRow > svg, .toggleRow > svg { width: 20px; color: #3a3a3a; }
+.editableRow, .actionRow, .toggleRow, .deliveryRow, .inlineField, .selectRow { min-height: 62px; border-top: 1px solid var(--line-soft); padding: 9px 18px; display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 10px; }
+.editableRow > svg, .actionRow > svg, .toggleRow > svg { width: 38px; height: 38px; padding: 9px; box-sizing: border-box; border-radius: 10px; background: #f3f0e8; color: #c01f00; }
 .editableRow > span, .actionRow > span, .toggleRow > span, .deliveryRow > span, .inlineField > span { min-width: 0; display: grid; }
 .editableRow strong, .actionRow strong, .toggleRow strong, .deliveryRow strong, .inlineField strong { font-size: 12px; font-weight: 540; }
 .editableRow small, .actionRow small, .toggleRow small, .deliveryRow small, .inlineField small { color: #646464; margin-top: 3px; font-size: 11px; }
@@ -56,7 +56,7 @@
 .editableRow > div, .inlineField > div { display: flex; gap: 4px; }
 .editableRow > div button:first-child, .inlineField > div button:first-child { color: #202020; }
 .toggleRow { cursor: pointer; }
-.toggleRow[data-delivery="true"] { grid-template-columns: 26px minmax(0, 1fr) 41px 118px; }
+.toggleRow[data-delivery="true"] { grid-template-columns: 40px minmax(0, 1fr) 41px 118px; }
 .toggleRow[data-delivery="true"] select { min-width: 0; width: 118px; border: 0; background-color: transparent; padding-inline: 5px; font-size: 11px; }
 .switch { width: 41px; height: 22px; border: 0; border-radius: 999px; background: #f3f0e8; padding: 2px; cursor: pointer; transition: background .18s ease; }
 .switch > span { width: 18px; height: 18px; border-radius: 50%; background: #ffffff; display: block; transition: transform .18s ease; }
@@ -108,7 +108,7 @@
 .providerGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .providerCard { min-height: 280px; padding: 18px; }
 .providerCard > header { display: flex; justify-content: space-between; align-items: center; }
-.providerCard > header span { width: 42px; height: 42px; border-radius: 10px; background: #f3f0e8; color: #202020; display: grid; place-items: center; }
+.providerCard > header span { width: 42px; height: 42px; border-radius: 10px; background: #f3f0e8; color: #c01f00; display: grid; place-items: center; }
 .providerCard > header span svg { width: 22px; }
 .providerCard > header b { color: #3a3a3a; font-size: 11px; }
 .providerCard > header b[data-good="true"] { color: var(--lime); }
@@ -146,7 +146,7 @@
   .identityBand { grid-template-columns: 78px 1fr; padding: 15px; }
   .profilePhoto, .accountInitial { width: 76px; height: 76px; }
   .identityBand > button { grid-column: 1 / -1; width: 100%; }
-  .toggleRow[data-delivery="true"] { grid-template-columns: 26px minmax(0, 1fr) 41px; }
+  .toggleRow[data-delivery="true"] { grid-template-columns: 40px minmax(0, 1fr) 41px; }
   .toggleRow[data-delivery="true"] select { grid-column: 2 / 4; width: 100%; }
   .channelList { overflow-x: auto; }
   .channelList article { min-width: 750px; }
@@ -197,3 +197,5 @@
 
 .summaryBand>div,.identityBand>div{min-width:0}
 @media(max-width:560px){.summaryBand{grid-template-columns:44px minmax(0,1fr)}.summaryBand>b{grid-column:2}.identityBand{grid-template-columns:72px minmax(0,1fr)}.identityBand>.outlineButton{grid-column:2;justify-self:start}.profilePhoto,.accountInitial{width:72px;height:72px}}
+
+.page input[type="checkbox"] { accent-color: #c01f00; }

@@ -133,7 +133,7 @@ export function AccountAlertPreferences() {
       try { setPrefs(await send({action:"alerts",...prefs}));setMessage("In-app alert preferences saved.");window.dispatchEvent(new Event("kairo-alert-preferences-changed")); }
       catch (failure) { setError(failure instanceof Error ? failure.message : "Preferences could not be saved."); }
       finally { setBusy(false); }
-    }}>{names.map(([key,label]) => <label key={key} style={{display:"block"}}><input type="checkbox" checked={prefs[key]} disabled={busy} onChange={event => setPrefs({...prefs,[key]:event.target.checked})}/> {label}</label>)}<button type="submit" className={styles.outlineButton} disabled={busy}>Save alert preferences</button></form>
+    }}>{names.map(([key,label]) => <label key={key} style={{display:"block"}}><input type="checkbox" checked={prefs[key]} disabled={busy} onChange={event => setPrefs({...prefs,[key]:event.target.checked})}/> {label}</label>)}<button type="submit" className={styles.primaryButton} disabled={busy}>Save alert preferences</button></form>
     : !error ? <p role="status">Loading preferences…</p> : null}
     {message ? <p role="status">{message}</p> : null}{error ? <p role="alert">{error}</p> : null}
   </div>;

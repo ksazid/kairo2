@@ -240,3 +240,100 @@ label:has(>input[type=checkbox]){display:flex;align-items:center;gap:10px}
 .guided-gaps li a:hover{border-color:var(--red);color:var(--red-deep)}
 .actions .create-button{background:var(--primary-bg);border:1px solid var(--red);color:#fff;box-shadow:var(--primary-shadow)}
 .actions .create-button:hover:not(:disabled){background:var(--primary-bg-hover)}
+
+/* Theme production defects fix (2026-12-14): verified live after #305 */
+/* Campaign is a <button>, others are links; a :last-child rule in ui.css
+   overrode the red icon colour for Campaign only. */
+.format-tabs button:last-child svg{color:var(--red-deep)}
+/* Queue: mockup intent is top item primary, rest outline */
+.week-queue-list .week-queue-card:first-child .k-btn-secondary{
+  background:var(--primary-bg);border:1px solid var(--red);color:#fff;box-shadow:var(--primary-shadow)}
+.week-queue-list .week-queue-card:first-child .k-btn-secondary:hover{background:var(--primary-bg-hover)}
+.week-queue-card .k-btn-secondary{border-color:var(--red-border);color:var(--k-ink)}
+.week-queue-card .k-btn-secondary:hover{border-color:var(--red);color:var(--red-deep)}
+/* More ideas metadata breathing room */
+.idea>small{gap:10px}
+.idea>small b{letter-spacing:.01em}
+/* Ideas badges: was dark-on-dark (ink on charcoal, lime on green) */
+.discover-badges i{background:var(--green-deep);color:#fff;font-weight:600}
+.discover-badges i:last-child{background:#e2f3e8;color:var(--green-deep);box-shadow:inset 0 0 0 1px rgba(20,83,45,.35)}
+.discover-badges i svg{color:inherit}
+/* Disabled Find new ideas: readable, reason already rendered beside it */
+.discover-header-actions>button:disabled,.discover-empty button:disabled{
+  opacity:1;background:var(--panel-soft,#f3f0e8);border:1px solid var(--line,#ddd5c6);
+  color:#3a3a3a;box-shadow:none;cursor:not-allowed}
+.disabled-reason{color:#3a3a3a}
+/* Checkboxes use theme red, not browser blue */
+.workspace input[type=checkbox],.onboarding-card input[type=checkbox]{accent-color:var(--red-deep)}
+/* Readiness action (e.g. Confirm your sector) is an action, not success */
+.discovery-readiness-notice>a{color:var(--red-deep);font-weight:600}
+/* Orphan wraps in helper/intro copy */
+.onboarding-card>p,.onboarding-help,.discover-page-header p,.discovery-readiness-notice p{
+  text-wrap:balance;max-width:62ch}
+/* Step cards: all four equal, not just per row */
+@media(max-width:700px){.k-stepper a{min-height:108px}}
+@media(max-width:620px){
+  /* 7 visible destinations (6 links + More) in a 6-column grid pushed
+     More onto a clipped second row below the bar. */
+  .sidebar nav{grid-template-columns:repeat(7,minmax(0,1fr))}
+  .sidebar nav a,.nav-more summary{font-size:10.5px;padding-inline:1px}
+  .nav-more summary.active{
+    background:linear-gradient(110deg,var(--red-tint-strong),var(--red-tint));
+    border-color:var(--red-border);color:var(--red-deep);box-shadow:none}
+  .nav-more summary.active svg{color:var(--red-deep)}
+}
+
+/* ONE CONTROL STANDARD (Unslop deep audit 2026-12-14)
+   Tokens: height 44px min touch · radius controls 10 / cards 15 / pills
+   chips+status only · padding 0 16 · font 14/600 buttons, 13/600 tabs+chips
+   icon 18px gap 8 · primary charcoal gradient+red border · secondary white
+   selected red tint/deep red · disabled readable bone/#3a3a3a · red focus.
+   Deviations found: header link-buttons 26px, bell 42px, pagination 39px,
+   text-action links 16-24px, mixed 8/999 radii on controls, pale disabled. */
+:root{--ctl-h:44px;--ctl-pad:0 16px;--ctl-font:14px;--ctl-icon:18px;--ctl-gap:8px}
+/* Links-as-buttons + header actions share the button standard */
+.content-header-actions>a,.campaigns-header-actions>a,.discover-header-actions>a,
+.content-header-actions>button,.campaigns-header-actions>button,.discover-header-actions>button{
+  min-height:var(--ctl-h);display:inline-flex;align-items:center;justify-content:center;
+  gap:var(--ctl-gap);padding:var(--ctl-pad);border-radius:var(--radius-control);
+  font-size:var(--ctl-font);font-weight:600;text-decoration:none;box-sizing:border-box}
+.content-header-actions>a svg,.campaigns-header-actions>a svg,
+.content-header-actions>button svg,.campaigns-header-actions>button svg,
+.discover-header-actions>button svg{width:var(--ctl-icon);height:var(--ctl-icon);flex:0 0 auto}
+/* Icon buttons + pagination meet touch target */
+.bell{min-width:var(--ctl-h);min-height:var(--ctl-h)}
+.content-pagination button{width:var(--ctl-h);height:var(--ctl-h);border-radius:var(--radius-control)}
+.content-pagination button.active{
+  background:linear-gradient(110deg,var(--red-tint-strong),var(--red-tint));
+  border-color:var(--red);color:var(--red-deep);font-weight:600;box-shadow:none}
+/* Text-action links are real targets, deep-red, centred */
+.workspace section>header a,.bottom-grid article>header a,.discover>header a,
+.brand-discovery-status a,.learning a,.insights-top-content>header a{
+  min-height:var(--ctl-h);display:inline-flex;align-items:center;gap:6px;
+  color:var(--red-deep);font-weight:550;text-decoration:none}
+/* Inputs/selects/textarea share height, radius, padding, font */
+.workspace input:not([type=checkbox]):not([type=radio]),.workspace select{
+  min-height:var(--ctl-h);border-radius:var(--radius-control);padding:0 14px;font-size:14px}
+.workspace textarea{border-radius:var(--radius-control);padding:12px 14px;font-size:14px;line-height:1.45}
+.workspace input[type=checkbox],.workspace input[type=radio]{
+  width:22px;height:22px;flex:0 0 auto;accent-color:var(--red-deep)}
+/* Tabs/chips/filter toggles: one font, selected = red tint */
+.discover-pills button,.content-status-tabs button,.content-format-tabs button,
+.campaigns-status-tabs button,.insights-tabs button,.brand-tab-list button{
+  min-height:var(--ctl-h);font-size:13px;font-weight:600}
+.discover-pills button{border-radius:var(--k-pill);padding:0 16px}
+.content-status-tabs button,.content-format-tabs button,
+.campaigns-status-tabs button{border-radius:var(--radius-control)}
+/* Disabled is readable everywhere (reason text sits beside it) */
+.workspace button:disabled{opacity:1;background:var(--panel-soft,#f3f0e8);
+  color:#3a3a3a;border-color:var(--line,#ddd5c6);cursor:not-allowed;box-shadow:none}
+.workspace input:disabled,.workspace select:disabled,.workspace textarea:disabled{
+  background:var(--panel-soft,#f3f0e8);color:#3a3a3a}
+/* Focus ring on every interactive element */
+.workspace a:focus-visible,.workspace button:focus-visible,.workspace input:focus-visible,
+.workspace select:focus-visible,.workspace textarea:focus-visible,.workspace summary:focus-visible{
+  outline:2px solid var(--red);outline-offset:2px}
+/* Icon+label centring in shared buttons */
+.k-btn svg,.k-btn-secondary svg{width:var(--ctl-icon);height:var(--ctl-icon);flex:0 0 auto}
+/* No page may scroll horizontally; inner carousels keep their own scroll */
+html,body{overflow-x:clip}
