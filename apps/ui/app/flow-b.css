@@ -83,3 +83,5 @@
 .discover-row>*{scroll-snap-align:start}
 label:has(>input[type=checkbox]){display:flex;align-items:center;gap:10px}
 @media(max-width:700px){.week-queue-card{align-items:stretch;flex-direction:column}.week-queue-card .k-btn-secondary{width:100%}}
+
+.week-queue-card .k-btn-secondary{box-sizing:border-box}
