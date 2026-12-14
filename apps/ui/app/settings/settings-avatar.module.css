@@ -1,5 +1,5 @@
 .page { min-width: 0; }
-.breadcrumb { color: #202020; display: inline-flex; align-items: center; gap: 4px; margin: 0 0 4px 10px; font-size: 12px; }
+.breadcrumb { color: #c01f00; display: inline-flex; align-items: center; gap: 4px; margin: 0 0 4px 10px; font-size: 12px; }
 .breadcrumb svg { width: 12px; }
 .header { margin: 0 10px; }
 .header h1 { margin: 0; font-size: clamp(32px, 3vw, 42px); line-height: 1.04; letter-spacing: -.042em; }
@@ -19,17 +19,17 @@
 .settingsNav { min-height: 49px; border-bottom: 1px solid var(--line); margin: 0; display: flex; align-items: stretch; gap: 26px; overflow-x: auto; scrollbar-width: none; }
 .settingsNav button { min-width: max-content; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #3a3a3a; padding: 6px 0 0; cursor: pointer; font-size: 11px; }
 .settingsNav button:hover { color: #202020; }
-.settingsNav button[aria-pressed="true"] { border-bottom-color: #ea2804; color: #202020; }
+.settingsNav button[aria-pressed="true"] { border-bottom-color: #ea2804; color: #c01f00; font-weight: 600; }
 .srStatus, .hiddenInput { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .identityGrid { margin-top: 14px; display: grid; grid-template-columns: minmax(430px, .9fr) minmax(520px, 1.15fr); gap: 14px; }
 .identityPanel, .qualityPanel, .choicePanel, .voiceLayout > section, .reviewPanel, .createdState { border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.88); }
 .identityPanel, .qualityPanel { min-width: 0; min-height: 588px; padding: 17px 18px; }
 .identityPanel h2, .qualityPanel h2, .choicePanel h2, .voiceLayout h2, .reviewPanel h2, .createdState h2 { margin: 0; font-size: 18px; line-height: 1.2; }
 .uploadBox { min-height: 243px; border: 1px dashed #a89e8c; border-radius: 10px; margin-top: 17px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; cursor: pointer; }
-.uploadBox:hover { border-color: #202020; background: var(--panel-soft); }
-.uploadBox > svg { width: 48px; height: 48px; color: #202020; stroke-width: 1.6; }
+.uploadBox:hover { border-color: #ea2804; background: rgba(234,40,4,.03); }
+.uploadBox > svg { width: 48px; height: 48px; color: #c01f00; stroke-width: 1.6; }
 .uploadBox > strong { margin-top: 14px; font-size: 14px; }
-.uploadBox > button, .videoRow > button { min-height: 38px; border: 1px solid #202020; border-radius: 10px; background: transparent; color: #202020; padding: 0 22px; cursor: pointer; font-size: 12px; }
+.uploadBox > button, .videoRow > button { min-height: 38px; border: 1px solid #ea2804; border-radius: 10px; background: transparent; color: #c01f00; padding: 0 22px; cursor: pointer; font-size: 12px; }
 .uploadBox > button { margin-top: 12px; }
 .uploadBox > p { max-width: 360px; margin: 13px 0 0; color: #646464; font-size: 12px; line-height: 1.45; }
 .videoRow { min-height: 62px; border: 1px solid #cfc6b4; border-radius: 10px; margin-top: 12px; padding: 8px 12px; display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 10px; }
@@ -75,10 +75,10 @@
 .identityFooter label small:last-child { grid-column: 1 / -1; margin-top: 4px; }
 .identityFooter > div, .stepActions, .createdState section > div:last-child { display: flex; align-items: center; gap: 10px; }
 .primaryButton, .secondaryButton { min-height: 44px; border-radius: 10px; padding: 0 20px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; font-size: 12px; font-weight: 550; }
-.primaryButton { border: 1px solid #202020; background: #202020; color: white; box-shadow: none; }
-.primaryButton:hover { background: #202020; }
+.primaryButton { border: 1px solid #ea2804; background: linear-gradient(110deg, #3a3a3a, #202020); color: white; box-shadow: inset 0 1px 0 rgba(255,255,255,.17), 0 10px 28px rgba(32,32,32,.12); }
+.primaryButton:hover { background: linear-gradient(110deg, rgba(234,40,4,.16), rgba(234,40,4,.06)), linear-gradient(110deg, #3a3a3a, #202020); }
 .secondaryButton { border: 1px solid #cfc6b4; background: #ffffff; color: #202020; }
-.secondaryButton:hover { border-color: #202020; background: #ffffff; }
+.secondaryButton:hover { border-color: #ea2804; background: #ffffff; }
 .primaryButton svg, .secondaryButton svg { width: 15px; }
 .page button:disabled { opacity: .45; cursor: not-allowed; }
 .inlineNotice { position: absolute; left: 29px; bottom: -4px; color: #92580a; display: flex; align-items: center; gap: 6px; margin: 0; font-size: 11px; }
@@ -95,7 +95,7 @@
 .choiceGroup legend { margin-bottom: 10px; color: #3a3a3a; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
 .choiceGroup > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
 .choiceGroup button { min-height: 74px; border: 1px solid #cfc6b4; border-radius: 10px; background: #ffffff; color: #3a3a3a; display: flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; }
-.choiceGroup button[data-selected="true"] { border-color: #ea2804; background: var(--panel-soft); color: #202020; }
+.choiceGroup button[data-selected="true"] { border-color: #ea2804; background: linear-gradient(110deg, rgba(234,40,4,.14), rgba(234,40,4,.09)); color: #c01f00; }
 .choiceGroup button svg { width: 16px; color: #3a3a3a; }
 .stepActions { margin-top: 36px; justify-content: flex-end; }
 .voiceLayout > section:first-child { min-height: 500px; padding: 60px; display: flex; flex-direction: column; justify-content: center; text-align: center; }
@@ -104,8 +104,8 @@
 .voiceChoices { min-height: 500px; padding: 24px; }
 .voiceChoices > button { width: 100%; min-height: 92px; border: 1px solid #cfc6b4; border-radius: 10px; background: #ffffff; color: #202020; padding: 16px; display: grid; grid-template-columns: 34px 1fr 22px; align-items: center; gap: 12px; text-align: left; cursor: pointer; }
 .voiceChoices > button + button { margin-top: 12px; }
-.voiceChoices > button[data-selected="true"] { border-color: #ea2804; background: var(--panel-soft); }
-.voiceChoices > button > svg:first-child { width: 29px; color: #202020; }
+.voiceChoices > button[data-selected="true"] { border-color: #ea2804; background: linear-gradient(110deg, rgba(234,40,4,.14), rgba(234,40,4,.09)); }
+.voiceChoices > button > svg:first-child { width: 29px; color: #c01f00; }
 .voiceChoices > button > svg:last-child { width: 18px; color: #3a3a3a; opacity: 0; }
 .voiceChoices > button[data-selected="true"] > svg:last-child { opacity: 1; }
 .voiceChoices span { display: grid; }

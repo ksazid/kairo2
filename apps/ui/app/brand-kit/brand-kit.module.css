@@ -1,4 +1,4 @@
-.tab[data-current="true"] { border-bottom-color: #ea2804; color: #202020; }
+.tab[data-current="true"] { border-bottom-color: #ea2804; color: #c01f00; font-weight: 600; }
 .panelNote { padding: 14px 18px; border-top: 1px solid var(--line-soft); color: #3a3a3a; font-size: 12px; }
 .field { grid-template-columns: 26px minmax(0, 1fr) auto; gap: 12px; }
 .field .value { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }

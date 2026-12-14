@@ -130,3 +130,113 @@ label:has(>input[type=checkbox]){display:flex;align-items:center;gap:10px}
   .workspace{padding-bottom:calc(112px + env(safe-area-inset-bottom))}
   .week-queue-card,.week-queue-card a,.bottom-grid article,.discover-row{scroll-margin-bottom:calc(88px + env(safe-area-inset-bottom))}
 }
+
+/* Original theme restored (2026-12-14, approved mockup
+   kairo-theme-restored-mockup): original palette/tints/gradient/shape
+   as shared tokens, mapped onto existing components. Layout, control
+   heights and alignment fixes above are unchanged. */
+:root{
+  --red:#ea2804; --red-deep:#c01f00; --green:#2b9a66; --green-deep:#14532d;
+  --red-tint:rgba(234,40,4,.09); --red-tint-strong:rgba(234,40,4,.14);
+  --red-border:rgba(234,40,4,.35);
+  --radius-card:15px; --radius-control:10px;
+  --primary-bg:linear-gradient(110deg,#3a3a3a,#202020);
+  --primary-bg-hover:linear-gradient(110deg,rgba(234,40,4,.16),rgba(234,40,4,.06)),linear-gradient(110deg,#3a3a3a,#202020);
+  --primary-shadow:inset 0 1px 0 rgba(255,255,255,.17),0 10px 28px rgba(32,32,32,.12);
+  --k-radius-card:15px;
+}
+/* Shape: cards 15px, controls 10px, pills only for chips/status */
+.workspace button,.workspace select,.workspace input:not([type=checkbox]):not([type=radio]){border-radius:var(--radius-control)}
+.k-btn,.k-btn-secondary{border-radius:var(--radius-control)}
+.k-chip,.week-status,.discover-pills button,.reel-plan-chip,.idea i,.draft small,
+.recommend-head>div span,.hero-image>small,.discover-badges i,.discover-channel,
+.campaign-card-media .campaign-status{border-radius:var(--k-pill)}
+.k-card,.week-queue-card,.onboarding-card,.onboarding-connect,.idea,
+.bottom-grid>article,.recommendation,.viral-strip,.discover-card,.content-grid-card,
+.campaign-overview,.campaign-content-set,.campaign-schedule,.campaign-publish-actions,
+.content-next-step,.content-schedule-confirmation{border-radius:var(--radius-card)}
+.k-stepper a{border-radius:var(--radius-card)}
+/* Primary: charcoal gradient, red border, inset highlight, soft shadow */
+.k-btn,.onboarding-form>button,.onboarding-card form>button,
+.discover-header-actions>button,.content-header-actions>a,.campaigns-header-actions>a,
+.brand-primary-button,.calendar-primary,.content-approval-bar button.approve,
+.campaign-publish-actions button.publish{
+  background:var(--primary-bg);border:1px solid var(--red);color:#fff;box-shadow:var(--primary-shadow)}
+.k-btn:hover:not(:disabled),.onboarding-form>button:hover:not(:disabled),
+.onboarding-card form>button:hover:not(:disabled),
+.discover-header-actions>button:hover:not(:disabled),.content-header-actions>a:hover,
+.campaigns-header-actions>a:hover,.brand-primary-button:hover:not(:disabled),
+.calendar-primary:hover:not(:disabled),.content-approval-bar button.approve:hover:not(:disabled),
+.campaign-publish-actions button.publish:hover:not(:disabled){background:var(--primary-bg-hover)}
+.campaign-publish-actions button.publish small{color:#f3d9d2}
+.k-btn:disabled,.brand-primary-button:disabled{background:var(--panel-soft,#f3f0e8);border-color:var(--line,#ddd5c6);color:var(--muted,#646464);box-shadow:none}
+/* Secondary/outline: white, hairline, red border on hover */
+.k-btn-secondary,.brand-secondary-button,.viral-input button,.actions>a,
+.content-actions>a,.discover-card-actions>a,.format-tabs a,.format-tabs button{
+  background:#fff;border:1px solid var(--line,#ddd5c6);color:var(--k-ink)}
+.k-btn-secondary:hover:not(:disabled),.brand-secondary-button:hover:not(:disabled),
+.viral-input button:hover:not(:disabled),.actions>a:hover,.content-actions>a:hover,
+.discover-card-actions>a:hover:not(:disabled){border-color:var(--red);background:#fff}
+.format-tabs a svg,.format-tabs button svg{color:var(--red-deep)}
+.format-tabs a:hover,.format-tabs button:hover{border-color:var(--red);background:linear-gradient(120deg,var(--red-tint),#fff)}
+.format-tabs button[data-active="true"]{border-color:var(--red);background:linear-gradient(120deg,var(--red-tint-strong),var(--red-tint));color:var(--red-deep)}
+/* Selected nav/tabs/chips: red tint, deep-red text */
+.sidebar nav a.active,.nav-more summary.active{
+  background:linear-gradient(110deg,var(--red-tint-strong),var(--red-tint));
+  border-color:var(--red-border);color:var(--text);box-shadow:none}
+.sidebar nav a.active svg,.nav-more summary.active svg{color:var(--red-deep)}
+.brand-tabs a{border-radius:var(--radius-control)}
+.brand-tabs a.active{background:linear-gradient(110deg,var(--red-tint-strong),var(--red-tint));border-color:var(--red);color:var(--red-deep);font-weight:600}
+.brand-tab-list button[aria-selected="true"]{border-bottom-color:var(--red);color:var(--red-deep);font-weight:600}
+.brand-tab-list button span{background:var(--red-deep)}
+.discover-pills button:hover,.discover-pills button[aria-pressed="true"]{
+  border-color:var(--red);background:linear-gradient(110deg,var(--red-tint-strong),var(--red-tint));color:var(--red-deep)}
+.discover-pills button span{background:var(--red-deep)}
+.listing-view-toggle button[aria-pressed="true"],
+.content-status-tabs button[aria-pressed="true"],.content-format-tabs button[aria-pressed="true"],
+.campaigns-status-tabs button[aria-pressed="true"]{
+  background:linear-gradient(110deg,var(--red-tint-strong),var(--red-tint));color:var(--red-deep);
+  box-shadow:inset 0 0 0 1px var(--red-border);font-weight:600}
+.insights-tabs button[aria-pressed="true"],.insights-tabs button[aria-selected="true"]{
+  background:linear-gradient(110deg,var(--red-tint-strong),var(--red-tint));color:var(--red-deep)}
+.k-chip[aria-pressed="true"],.k-chip.selected{
+  background:linear-gradient(110deg,var(--red-tint-strong),var(--red-tint));border-color:var(--red);color:var(--red-deep)}
+/* Stepper current + onboarding */
+.k-stepper .is-current a{background:linear-gradient(110deg,var(--red-tint-strong),var(--red-tint));border-color:var(--red)}
+.k-stepper .is-current b{background:var(--red-deep);border-color:var(--red-deep);color:#fff}
+.onboarding-eyebrow{color:var(--red-deep);font-weight:600}
+.onboarding-connect input[type=checkbox]{accent-color:var(--red-deep)}
+.onboarding-form input:focus{border-color:var(--red);box-shadow:var(--focus-ring)}
+.onboarding-card>a{color:var(--red-deep);font-weight:550}
+/* This week + status pills */
+.week-dates,.k-card p.week-dates{color:var(--red-deep)}
+.week-status{background:var(--red-tint);border:1px solid var(--red-border);color:var(--red-deep)}
+.draft small{background:var(--red-tint);color:var(--red-deep)}
+.recommend-head h2 svg,.bottom-grid article>header h2 svg{color:var(--red-deep)}
+.recommend-head>div span{border-color:var(--red-border);background:var(--red-tint);color:var(--red-deep)}
+.bottom-grid article>header a,.bottom-link,.classic-link{color:var(--red-deep)}
+.classic-link:hover{border-color:var(--red);background:var(--panel-hover,#ede7da)}
+.learning>b{color:var(--red-deep)}
+.brand-avatar{color:var(--red-deep)}
+.bell b{background:var(--red-deep)}
+.discover-row{scrollbar-color:var(--red) transparent}
+.discover-row::-webkit-scrollbar-thumb{background:var(--red)}
+/* Ideas/Posts/Brand icon accents + links */
+.content-format-badge svg,.campaign-badges svg{color:var(--red-deep)}
+.content-next-step,.content-schedule-confirmation{background:linear-gradient(120deg,var(--red-tint),var(--panel-soft,#f3f0e8))}
+.onboarding-card .onboarding-form>button{border-radius:var(--radius-control)}
+.format-tabs a,.format-tabs button{border-radius:var(--radius-control)}
+.first-post-guide,.first-post-steps li,.guided-flow ol,.guided-gaps{border-radius:var(--radius-card)}
+.first-post-progress>span{background:linear-gradient(90deg,var(--red-deep),var(--red))}
+.first-post-steps li.is-next{background:linear-gradient(120deg,var(--red-tint),var(--panel-soft,#f3f0e8));border-color:var(--red-border)}
+.first-post-steps li.is-next .first-post-marker{background:var(--red-deep);border-color:var(--red-deep);color:#fff}
+.first-post-steps a{background:var(--primary-bg);border:1px solid var(--red);color:#fff;box-shadow:var(--primary-shadow)}
+.first-post-steps a:hover{background:var(--primary-bg-hover)}
+.first-post-steps li.is-done a{background:#fff;color:var(--text);border-color:var(--line);box-shadow:none}
+.first-post-steps li.is-done a:hover{border-color:var(--red);background:#fff}
+.first-post-skip:hover{border-color:var(--red)}
+.guided-flow li.is-current>a{background:linear-gradient(110deg,var(--red-tint-strong),var(--red-tint));box-shadow:inset 0 0 0 1px var(--red-border)}
+.guided-flow li.is-current .guided-flow-number{background:var(--red-deep);border-color:var(--red-deep);color:#fff}
+.guided-gaps li a:hover{border-color:var(--red);color:var(--red-deep)}
+.actions .create-button{background:var(--primary-bg);border:1px solid var(--red);color:#fff;box-shadow:var(--primary-shadow)}
+.actions .create-button:hover:not(:disabled){background:var(--primary-bg-hover)}
