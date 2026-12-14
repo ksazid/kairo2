@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RESTAURANT_TEMPLATES, fillTemplate, truthGate, pickMedia } from "./restaurant-templates";
+import { RESTAURANT_TEMPLATES, TEMPLATE_POOL_COUNTS, fillTemplate, truthGate, pickMedia } from "./restaurant-templates";
 
 const naanBar = {
   brandName: "Naan Bar Malta",
@@ -8,8 +8,14 @@ const naanBar = {
   confirmedText: "Indian restaurant in Valletta",
 };
 describe("restaurant templates", () => {
-  it("has 20 templates across post/carousel/reel with layered slots", () => {
-    expect(RESTAURANT_TEMPLATES).toHaveLength(20);
+  it("pool: 38 templates, 16 post / 12 carousel / 10 reel, layered slots", () => {
+    expect(TEMPLATE_POOL_COUNTS).toEqual({ total: 38, post: 16, carousel: 12, reel: 10 });
+    expect(new Set(RESTAURANT_TEMPLATES.map((t) => t.id)).size).toBe(38);
+    for (const tpl of RESTAURANT_TEMPLATES) {
+      expect(tpl.goal).toBeTruthy(); expect(tpl.sectors.length).toBeGreaterThan(0);
+      expect(tpl.slotRules).toContain("photo-replaceable");
+      expect(["Poppins", "Inter", "Montserrat"]).toContain(tpl.fontPair.heading);
+    }
     for (const f of ["post", "carousel", "reel"]) expect(RESTAURANT_TEMPLATES.some((t) => t.format === f)).toBe(true);
     expect(RESTAURANT_TEMPLATES[0]!.layers.map((l) => l.kind)).toContain("photo");
   });
@@ -26,8 +32,8 @@ describe("restaurant templates", () => {
     const withPrice = { ...naanBar, offers: [{ name: "biryani", price: "€10", channel: "in-store", observedDate: "2026-12-12" }] };
     expect(fillTemplate("price-anchor", withPrice)[0]!.truth.pass).toBe(true);
   });
-  it("six layout archetypes, de-duplicated copy", () => {
-    expect(new Set(RESTAURANT_TEMPLATES.map((t) => t.layout)).size).toBe(6);
+  it("14 layout archetypes, de-duplicated copy", () => {
+    expect(new Set(RESTAURANT_TEMPLATES.map((t) => t.layout)).size).toBe(14);
     const v = fillTemplate("hero-dish", naanBar);
     expect(v[0]!.slots.body).toBe("Valletta, Malta");
     expect(v[1]!.slots.headline).not.toContain("Naan Bar");
@@ -36,5 +42,18 @@ describe("restaurant templates", () => {
   it("media priority owner > stock > placeholder", () => {
     expect(pickMedia("o.jpg", "s.jpg").source).toBe("owner");
     expect(pickMedia(undefined, "s.jpg").source).toBe("stock");
+  });
+});
+
+describe("pool truth rules", () => {
+  it("proof template fails without review evidence, passes with it", () => {
+    expect(fillTemplate("testimonial-proof", naanBar)[0]!.truth.pass).toBe(false);
+    const withProof = { ...naanBar, confirmedText: "Review quote: lovely naan, rated 5 star" };
+    expect(fillTemplate("testimonial-proof", withProof)[0]!.truth.pass).toBe(true);
+  });
+  it("countdown fails without confirmed date; discount needs provenance", () => {
+    expect(fillTemplate("countdown-event", naanBar)[0]!.truth.pass).toBe(false);
+    expect(truthGate("50% off biryani", naanBar).pass).toBe(false);
+    expect(truthGate("Customers love our 5-star biryani", naanBar).pass).toBe(false);
   });
 });

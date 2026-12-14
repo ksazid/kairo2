@@ -41,7 +41,7 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
   // (visible x 135..945), reels crop to the centre square (y 420..1500).
   // Keep brand/headline/CTA inside the crop so the template reads in grid.
   const M = tpl.format === "carousel" ? 150 : 72, CW = W - M * 2;
-  const brandY = tpl.format === "reel" ? 470 : 64;
+  const brandY = tpl.format === "reel" ? 470 : tpl.format === "post" ? 150 : 64; // post grid crop y135..1215
   const headline = clampText(variant.slots.headline.trim(), 90);
   const body = variant.slots.body && variant.slots.body.trim().toLowerCase() !== variant.slots.brand.trim().toLowerCase()
     ? clampText(variant.slots.body.trim(), 160) : "";
@@ -51,25 +51,37 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
   const layout = variant.layout ?? tpl.layout;
   const steps: CanvixStep[] = [];
   const shape = (args: Record<string, unknown>) => steps.push({ tool: "add_shape", args });
-  const text = (args: Record<string, unknown>) => steps.push({ tool: "add_text", args: { fontFamily: "Poppins", align: "left", ...args } });
+  const text = (args: Record<string, unknown>) => steps.push({ tool: "add_text", args: { fontFamily: tpl.fontPair.body, align: "left", ...args } });
+  const heading = (args: Record<string, unknown>) => text({ fontFamily: tpl.fontPair.heading, ...args });
 
   // Brand row: monogram disc + brand name — present on every layout so the
   // rendered post visibly reads as a designed template, not a plain photo.
   shape({ shape: "ellipse", x: M, y: brandY, width: 84, height: 84, fill: accent });
   text({ text: brandInitials(brand), x: M, y: brandY + 20, width: 84, fontSize: 34, bold: true, color: "#ffffff", align: "center" });
-  text({ text: brand, x: M + 108, y: brandY + 18, width: CW - 108, fontSize: 38, bold: true, color: fg });
+  heading({ text: brand, x: M + 108, y: brandY + 18, width: CW - 380, fontSize: 38, bold: true, color: fg });
+  const badge = clampText(variant.slots.badge?.trim() || tpl.badge, 24);
+  shape({ shape: "rect", x: W - M - 264, y: brandY + 8, width: 264, height: 64, fill: accent, cornerRadius: 32 });
+  text({ text: badge, x: W - M - 264, y: brandY + 22, width: 264, fontSize: 28, bold: true, color: "#ffffff", align: "center" });
   shape({ shape: "rect", x: M, y: brandY + 112, width: 160, height: 10, fill: accent, cornerRadius: 5 });
 
-  const photoH = tpl.format === "reel" ? 560 : layout === "carousel-list" ? 240 : 520;
+  const photoH = tpl.format === "reel" ? 440 : layout === "carousel-list" || layout === "checklist" ? 240 : tpl.format === "carousel" ? 300 : 420;
   const photoY = brandY + 156;
-  const showPhoto = layout !== "quote" && layout !== "editorial";
-  const photoRect = showPhoto ? { x: M, y: photoY, width: CW, height: photoH } : null;
+  const showPhoto = !["quote", "editorial", "myth-fact"].includes(layout);
+  const halfW = Math.round((CW - 24) / 2);
+  const photoRect = !showPhoto ? null
+    : layout === "before-after" ? { x: M + halfW + 24, y: photoY, width: halfW, height: photoH }
+    : { x: M, y: photoY, width: CW, height: photoH };
+  if (layout === "before-after") {
+    shape({ shape: "rect", x: M, y: photoY, width: halfW, height: photoH, fill: accent, cornerRadius: 32 });
+    text({ text: "BEFORE", x: M, y: photoY + photoH - 64, width: halfW, fontSize: 32, bold: true, color: "#ffffff", align: "center" });
+    text({ text: "AFTER →", x: M + halfW + 24, y: photoY + photoH + 8, width: halfW, fontSize: 28, bold: true, color: accent, align: "center" });
+  }
   if (photoRect) {
     shape({ shape: "rect", ...photoRect, fill: accent, cornerRadius: 32 });
     if (!options.hasPhoto) {
       text({
         text: options.imageSource === "ai" ? "AI image" : variant.slots.photo || "Add your photo",
-        x: M + 36, y: photoY + photoH - 84, width: CW - 72, fontSize: 32, bold: true, color: "#ffffff",
+        x: photoRect.x + 24, y: photoY + photoH - 84, width: photoRect.width - 48, fontSize: 32, bold: true, color: "#ffffff",
       });
     }
   }
@@ -82,13 +94,24 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
     text({ text: "“", x: M, y: brandY + 236, width: CW, fontSize: 150, bold: true, color: accent, align: "center" });
     y = brandY + 436;
   }
-  text({
-    text: headline, x: M, y, width: CW, fontSize: layout === "editorial" ? hs + 16 : hs,
+  if (layout === "announcement") shape({ shape: "rect", x: M, y: y - 18, width: CW, height: 16, fill: accent, cornerRadius: 8 });
+  if (layout === "proof") text({ text: "★★★★★", x: M, y: y - 8, width: CW, fontSize: 44, bold: true, color: accent });
+  if (layout === "countdown") {
+    shape({ shape: "ellipse", x: W - M - 200, y: y - 24, width: 200, height: 200, fill: accent });
+    text({ text: badge, x: W - M - 200, y: y + 52, width: 200, fontSize: 30, bold: true, color: "#ffffff", align: "center" });
+  }
+  if (layout === "myth-fact") {
+    shape({ shape: "rect", x: M, y: y - 24, width: CW, height: 300, fill: accent, cornerRadius: 32 });
+    text({ text: "MYTH", x: M + 40, y: y + 8, width: CW - 80, fontSize: 34, bold: true, color: "#ffffff" });
+    heading({ text: headline, x: M + 40, y: y + 64, width: CW - 80, fontSize: 58, bold: true, color: "#ffffff" });
+    text({ text: "FACT", x: M, y: y + 316, width: CW, fontSize: 34, bold: true, color: accent });
+  } else heading({
+    text: headline, x: M, y: layout === "proof" ? y + 56 : y, width: layout === "countdown" ? CW - 224 : CW, fontSize: layout === "editorial" ? hs + 16 : hs,
     bold: true, color: fg, align: layout === "quote" ? "center" : "left",
   });
-  y += lines(headline, CW, layout === "editorial" ? hs + 16 : hs) * Math.round(hs * 1.18) + 28;
+  y += layout === "myth-fact" ? 392 : lines(headline, CW, layout === "editorial" ? hs + 16 : hs) * Math.round(hs * 1.18) + (layout === "proof" ? 84 : 28);
   if (body) {
-    const items = layout === "carousel-list"
+    const items = layout === "carousel-list" || layout === "checklist" || layout === "lead-magnet"
       ? body.split(/[,;·]/).map((v) => v.trim()).filter(Boolean).slice(0, 4) : [];
     if (items.length) {
       // 2-column checklist so a square carousel cover stays filled, not sparse,
@@ -116,11 +139,16 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
 
   // CTA pill + format footer anchored to the bottom edge.
   const ctaW = Math.min(CW, 120 + cta.length * 22);
-  shape({ shape: "rect", x: M, y: H - 168, width: ctaW, height: 84, fill: accent, cornerRadius: 42 });
-  text({ text: cta, x: M, y: H - 146, width: ctaW, fontSize: 34, bold: true, color: "#ffffff", align: "center" });
+  const ctaY = tpl.format === "reel" ? 1400 : tpl.format === "post" ? H - 210 : H - 168;
+  shape({ shape: "rect", x: M, y: ctaY, width: ctaW, height: 72, fill: accent, cornerRadius: 36 });
+  text({ text: cta, x: M, y: ctaY + 16, width: ctaW, fontSize: 34, bold: true, color: "#ffffff", align: "center" });
+  if (tpl.format === "reel") { // fill full frame below grid crop, caption-safe
+    shape({ shape: "rect", x: 0, y: 1620, width: W, height: 300, fill: accent });
+    text({ text: brand, x: M, y: 1736, width: CW, fontSize: 40, bold: true, color: "#ffffff", align: "center" });
+  }
   const footer = tpl.format === "carousel" ? `1 / ${tpl.slides}  ›`
     : tpl.format === "reel" ? "▶ Reel · captions on" : "";
-  if (footer) text({ text: footer, x: W - M - 320, y: H - 146, width: 320, fontSize: 32, bold: true, color: accent, align: "right" });
+  if (footer) text({ text: footer, x: W - M - 320, y: ctaY + 16, width: 320, fontSize: 32, bold: true, color: accent, align: "right" });
   // AI label with a real photo is drawn by the adapter AFTER compositing the
   // photo into photoRect, otherwise the photo would cover the label.
 

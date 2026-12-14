@@ -1,4 +1,4 @@
-/** Satori+Sharp renderer: 6 layout archetypes, owner-photo compositing,
+/** Satori+Sharp renderer: pool layout archetypes, owner-photo compositing,
  * brand palette/monogram, de-duplicated copy. Placeholder is a quiet
  * labelled panel, never a giant empty accent block. */
 import { RESTAURANT_TEMPLATES, type FilledVariant } from "@kairo/domain/restaurant-templates";
@@ -54,9 +54,9 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
         backgroundImage: `linear-gradient(150deg, ${accent}33, ${accent}14 55%, ${bg})`, border: `2px dashed ${accent}66` },
       el({ backgroundColor: bg, borderRadius: 999, padding: "12px 28px" },
         txt({ fontSize: 30, fontWeight: 700, color: accent }, options.photoLabel ?? variant.slots.photo)));
-  const textBlock = (): SatoriElement[] => [
-    txt({ fontSize: hs, fontWeight: 800, lineHeight: 1.05 }, headline),
-    ...(body ? [txt({ fontSize: 40, lineHeight: 1.25, opacity: 0.88 }, body)] : []),
+  const textBlock = (ink = fg): SatoriElement[] => [
+    txt({ fontSize: hs, fontWeight: 800, lineHeight: 1.05, color: ink }, headline),
+    ...(body ? [txt({ fontSize: 40, lineHeight: 1.25, opacity: 0.88, color: ink }, body)] : []),
     ...(price ? [price] : []), cta, ...(footer ? [footer] : []),
   ];
   // Grid-crop safety: carousel sides crop in profile grid; reel centre
@@ -70,14 +70,17 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
   }, children);
   const bottomRow = el({ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, [cta, ...(footer ? [footer] : [])]);
 
-  switch (variant.layout ?? tpl.layout) {
+  const layoutKey = ({ checklist: "carousel-list", "lead-magnet": "carousel-list", proof: "quote",
+    "before-after": "split", announcement: "editorial", countdown: "price-badge",
+    "myth-fact": "editorial", tip: "split" } as Record<string, string>)[variant.layout ?? tpl.layout]
+    ?? variant.layout ?? tpl.layout;
+  switch (layoutKey) {
     case "full-bleed":
       return el({ flexDirection: "column", width: tpl.width, height: tpl.height, overflow: "hidden", backgroundColor: bg, color: fg, fontFamily, position: "relative" }, [
-        photo ? img(photo, { position: "absolute", top: 0, left: 0, width: tpl.width, height: tpl.height, objectFit: "cover" })
-          : el({ position: "absolute", top: 0, left: 0, width: tpl.width, height: tpl.height, backgroundImage: `linear-gradient(160deg, ${accent}40, ${bg} 70%)` }),
+        ...(photo ? [img(photo, { position: "absolute", top: 0, left: 0, width: tpl.width, height: tpl.height, objectFit: "cover" })] : []),
         el({ flexDirection: "column", justifyContent: "space-between", height: "100%", paddingTop: padTop, paddingBottom: 72, paddingLeft: padX, paddingRight: padX, gap: 36 }, [
           brandRow,
-          el({ flexDirection: "column", gap: 28, backgroundColor: bg, borderRadius: 36, padding: 48 }, textBlock()),
+          el({ flexDirection: "column", gap: 28, backgroundColor: fg, borderRadius: 36, padding: 48 }, textBlock(bg)),
         ]),
       ]);
     case "split":
@@ -98,13 +101,13 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
             txt({ fontSize: 52, fontWeight: 800, color: "#ffffff", textAlign: "center" }, variant.slots.price))] : []),
         ]),
         el({ flexDirection: "column", gap: 28, flexGrow: 1, justifyContent: "center" }, [
-          txt({ fontSize: hs, fontWeight: 800, lineHeight: 1.05 }, headline),
+          txt({ fontSize: hs, fontWeight: 800, lineHeight: 1.05, color: fg }, headline),
           ...(body ? [txt({ fontSize: 40, opacity: 0.88 }, body)] : []), cta, ...(footer ? [footer] : []),
         ])]);
     case "carousel-list": {
       const items = (body ? body.split(/[,;·]/).map((v) => v.trim()).filter(Boolean) : []).slice(0, 4);
-      return root([brandRow, photoPanel(330),
-        txt({ fontSize: Math.min(hs, 72), fontWeight: 800, lineHeight: 1.05 }, headline),
+      return root([brandRow, photoPanel(240),
+        txt({ fontSize: Math.min(hs, 56), fontWeight: 800, lineHeight: 1.05, color: fg }, headline),
         el({ flexDirection: "column", gap: 20, flexGrow: 1 }, items.length
           ? items.map((item, i) => el({ flexDirection: "row", alignItems: "center", gap: 24 }, [
               el({ width: 56, height: 56, borderRadius: 999, backgroundColor: accent, alignItems: "center", justifyContent: "center", flexShrink: 0 },
@@ -128,6 +131,14 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
   }
 }
 
+export async function renderTemplateSvg(variant: FilledVariant, fonts: readonly PostCardFont[], paletteOrOptions?: Palette | TemplateRenderOptions): Promise<string> {
+  const tpl = RESTAURANT_TEMPLATES.find((t: { id: string }) => t.id === variant.templateId)!;
+  const satori = (await import("satori")).default as never as (e: SatoriElement, o: object) => Promise<string>;
+  return satori(buildTemplateElement(variant, fonts[0]?.name, paletteOrOptions), {
+    width: tpl.width, height: tpl.height,
+    fonts: fonts.map((f) => ({ name: f.name, data: f.data instanceof ArrayBuffer ? f.data : f.data.buffer.slice(f.data.byteOffset, f.data.byteOffset + f.data.byteLength), weight: f.weight ?? 700, style: "normal" })),
+  });
+}
 export async function renderTemplateJpeg(variant: FilledVariant, fonts: readonly PostCardFont[], paletteOrOptions?: Palette | TemplateRenderOptions): Promise<Buffer> {
   const tpl = RESTAURANT_TEMPLATES.find((t: { id: string }) => t.id === variant.templateId)!;
   const satori = (await import("satori")).default as never as (e: SatoriElement, o: object) => Promise<string>;

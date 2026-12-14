@@ -13,14 +13,14 @@ const design: StudioDesign = {
 };
 
 describe("template studio catalog", () => {
-  it("covers all 20 backend-known templates with sector/goal tags", () => {
-    expect(TEMPLATE_CATALOG).toHaveLength(20);
-    expect(new Set(TEMPLATE_CATALOG.map((x) => x.id)).size).toBe(20);
+  it("covers all 38 backend-known pool templates with sector/goal tags", () => {
+    expect(TEMPLATE_CATALOG).toHaveLength(38);
+    expect(new Set(TEMPLATE_CATALOG.map((x) => x.id)).size).toBe(38);
     expect(TEMPLATE_CATALOG.every((x) => x.sectors.length && x.goal)).toBe(true);
   });
   it("searches and filters by sector, goal and format", () => {
     expect(filterTemplates("price", "", "", "").map((x) => x.id)).toContain("price-anchor");
-    expect(filterTemplates("", "clinic", "", "").every((x) => x.sectors.includes("clinic"))).toBe(true);
+    expect(filterTemplates("", "clinic", "", "").every((x) => x.sectors.includes("clinic") || x.sectors.includes("all"))).toBe(true);
     expect(filterTemplates("", "", "Footfall", "reel").map((x) => x.id)).toEqual(["walk-in"]);
     expect(filterTemplates("zzzz", "", "", "")).toEqual([]);
   });

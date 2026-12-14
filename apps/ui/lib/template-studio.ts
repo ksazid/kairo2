@@ -30,6 +30,24 @@ export const TEMPLATE_CATALOG: CatalogTemplate[] = [
   t("plate-up", "Making of", "reel", ["restaurant", "retail", "salon"], "Trust", "Watch it come together"),
   t("walk-in", "Walk in", "reel", ["restaurant", "hotel", "salon", "clinic"], "Footfall", "Walk through the door"),
   t("order-this", "Order this", "reel", ["restaurant", "retail"], "Conversion", "Direct call to order"),
+  t("checklist-post", "Checklist", "post", ["all", "bike-auto", "fitness", "clinic", "real-estate"], "Checklist", "Numbered checks worth saving"),
+  t("before-after", "Before / after", "post", ["salon", "clinic", "fitness", "real-estate", "bike-auto"], "Before-after", "Two panels, honest progress"),
+  t("announcement", "Announcement", "post", ["all", "restaurant", "retail", "salon"], "Announcement", "New thing, clearly announced"),
+  t("tip-of-day", "Tip of the day", "post", ["all", "fitness", "bike-auto", "clinic"], "Tip", "One useful tip"),
+  t("myth-fact", "Myth / fact", "post", ["all", "clinic", "fitness", "bike-auto"], "Myth-fact", "Myth panel, fact answer"),
+  t("testimonial-proof", "Customer proof", "post", ["all", "salon", "clinic", "real-estate"], "Proof", "Only with real review evidence"),
+  t("countdown-event", "Countdown / event", "post", ["all", "restaurant", "hotel", "experience"], "Countdown", "Save the date (confirmed date only)"),
+  t("lead-magnet", "Free guide", "post", ["all", "fitness", "clinic", "real-estate"], "Lead magnet", "Free guide checklist"),
+  t("checklist-carousel", "Checklist carousel", "carousel", ["all", "bike-auto", "fitness", "clinic"], "Checklist", "Swipeable numbered checks"),
+  t("before-after-carousel", "Before / after carousel", "carousel", ["salon", "clinic", "fitness", "real-estate", "bike-auto"], "Before-after", "Before, during, after"),
+  t("myth-fact-carousel", "Myth / fact carousel", "carousel", ["all", "clinic", "fitness"], "Myth-fact", "Three myths, answered"),
+  t("proof-carousel", "Proof carousel", "carousel", ["all", "salon", "real-estate"], "Proof", "Evidence slides only"),
+  t("lead-magnet-carousel", "Guide carousel", "carousel", ["all", "fitness", "clinic", "real-estate"], "Lead magnet", "Starter guide, slide by slide"),
+  t("tip-reel", "Quick tip reel", "reel", ["all", "fitness", "bike-auto"], "Tip", "60-second tip cover"),
+  t("myth-fact-reel", "Myth / fact reel", "reel", ["all", "clinic", "fitness", "bike-auto"], "Myth-fact", "Stop believing this"),
+  t("countdown-reel", "Countdown reel", "reel", ["all", "restaurant", "hotel", "experience"], "Countdown", "Counting down (confirmed date)"),
+  t("proof-reel", "Proof reel", "reel", ["all", "salon", "fitness"], "Proof", "Real results, evidenced"),
+  t("checklist-reel", "Checklist reel", "reel", ["all", "bike-auto", "fitness"], "Checklist", "Check these first"),
 ];
 export const SECTORS = [...new Set(TEMPLATE_CATALOG.flatMap((x) => x.sectors))].sort();
 export const GOALS = [...new Set(TEMPLATE_CATALOG.map((x) => x.goal))].sort();
@@ -37,7 +55,7 @@ export const GOALS = [...new Set(TEMPLATE_CATALOG.map((x) => x.goal))].sort();
 export function filterTemplates(query: string, sector: string, goal: string, format: string): CatalogTemplate[] {
   const q = query.trim().toLowerCase();
   return TEMPLATE_CATALOG.filter((x) =>
-    (!sector || x.sectors.includes(sector)) &&
+    (!sector || x.sectors.includes(sector) || x.sectors.includes("all")) &&
     (!goal || x.goal === goal) &&
     (!format || x.format === format) &&
     (!q || `${x.label} ${x.id} ${x.goal} ${x.hint} ${x.sectors.join(" ")}`.toLowerCase().includes(q)));
