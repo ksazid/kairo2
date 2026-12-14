@@ -14,6 +14,16 @@ function stableBrandPath(pathname: string) {
   return "/";
 }
 
+export function dedupeBrands(brands: ShellBrandOption[], currentId?: string): ShellBrandOption[] {
+  const seen = new Set<string>(); const out: ShellBrandOption[] = [];
+  for (const b of brands) {
+    const key = b.name.trim().toLowerCase();
+    if (seen.has(key) && b.id !== currentId) continue;
+    seen.add(key); out.push(b);
+  }
+  return out;
+}
+
 export function BrandSwitcher({
   authenticated,
   brandId,
@@ -26,6 +36,7 @@ export function BrandSwitcher({
   brands: ShellBrandOption[];
 }) {
   const [open, setOpen] = useState(false);
+  const visibleBrands = dedupeBrands(brands, brandId);
   const rootRef = useRef<HTMLDivElement>(null);
   // Openable even with no Brands so "Add Brand" is always discoverable here,
   // not only buried in the account menu.
@@ -82,12 +93,12 @@ export function BrandSwitcher({
       onChange={(event) => chooseBrand(event.currentTarget.value)}
     >
       {!brandId ? <option value="" disabled>Choose Brand</option> : null}
-      {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
+      {visibleBrands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
       {authenticated ? <option value="__add_brand__">+ Add Brand</option> : null}
     </select>
 
     {open ? <div className="brand-menu" role="listbox" aria-label="Choose Brand">
-      {brands.map((brand) => <button
+      {visibleBrands.map((brand) => <button
         key={brand.id}
         type="button"
         role="option"

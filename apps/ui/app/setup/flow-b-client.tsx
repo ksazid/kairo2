@@ -33,7 +33,7 @@ export function FlowBClient({ brandId, brandName, fields: initial }: {
   return <div className="flow-b">
     <header>
       <h1>{brandName ? `Set up ${brandName}` : "Set up your brand"}</h1>
-      <p>Four short steps. See your posts before you connect anything — nothing publishes without your approval.</p>
+      <p>Link first, Instagram optional. See 3 posts for your week before publishing — nothing publishes without your approval.</p>
     </header>
     <ol className="k-stepper" aria-label="Guided setup">
       {steps.map((s, i) => <li key={s.id} className={`is-${s.state}`}>
@@ -45,9 +45,10 @@ export function FlowBClient({ brandId, brandName, fields: initial }: {
     </ol>
     {notice ? <p role="status">{notice}</p> : null}
     {!brandId ? <section className="k-card">
-      <h2>Step 1 — paste your link</h2>
-      <p>Your website or public profile. Kairo learns your audience and offer from it, then shows 3 free posts.</p>
-      <div className="flow-b-actions"><Link className="k-btn" href="/brands/new">Add your brand link</Link></div>
+      <h2>Step 1 — link, and Instagram if you like</h2>
+      <p>Paste your website link and Kairo learns your Brand DNA from it. Or connect Instagram first: Kairo analyses only your last 12 authorised posts — voice, pillars, formats and best performers. No scraping, ever.</p>
+      <p>Prefer not to connect? The website route works on its own; connecting is required later only to publish.</p>
+      <div className="flow-b-actions"><Link className="k-btn" href="/brands/new">Add your brand link</Link><Link className="k-btn-secondary" href="/settings">Connect Instagram (optional)</Link></div>
     </section> : <>
       <section className="k-card" aria-label="Confirm and first week">
         <h2>Steps 2–3 — confirm 2 things, see your first week</h2>
@@ -57,8 +58,8 @@ export function FlowBClient({ brandId, brandName, fields: initial }: {
         {reason ? <p className="flow-b-reason" role="note">{reason}</p> : null}
       </section>
       <section className="k-card" aria-label="Connect last">
-        <h2>Step 4 — connect last, only to publish</h2>
-        <p>Your drafts are safe without connecting. Connect Instagram when you want Kairo to publish approved posts.</p>
+        <h2>Step 4 — connect only to publish</h2>
+        <p>Your drafts are safe without connecting. If you connected Instagram earlier, Kairo already used your last 12 authorised posts for Brand DNA; connect now only if you want Kairo to publish approved posts.</p>
         <div className="flow-b-actions">
           <Link className="k-btn" href={`/settings${brand}`}>Connect Instagram</Link>
           <Link className="k-btn-secondary" href={`/${brand}`}>Skip — open This week</Link>
