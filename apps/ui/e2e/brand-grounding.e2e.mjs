@@ -26,10 +26,10 @@ for (const width of [1366, 390, 320]) {
 
     const geometry = await panel.evaluate((el) => {
       const box = el.getBoundingClientRect();
-      const spills = [...el.querySelectorAll(".brand-grounding-sources li, .brand-grounding-fields li, .brand-example, .brand-examples-tabs button, .brand-grounding-actions button")]
+      const spills = [...el.querySelectorAll(".brand-grounding-sources li, .brand-grounding-status, .brand-grounding-fields li, .brand-example, .brand-examples-tabs button, .brand-grounding-actions button")]
         .map((node) => node.getBoundingClientRect())
         .filter((r) => r.width > 0 && (r.left < box.left - 1 || r.right > box.right + 1)).length;
-      return { spills, panelWidth: box.width };
+      const textSpills=[...el.querySelectorAll(".brand-grounding-status")].filter(n=>n.scrollWidth>n.clientWidth+1).length; return { spills: spills+textSpills, panelWidth: box.width };
     });
     expect(geometry.spills).toBe(0);
     expect(geometry.panelWidth).toBeLessThanOrEqual(width);

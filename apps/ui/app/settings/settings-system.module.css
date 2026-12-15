@@ -88,7 +88,9 @@
 .stackPanel { display: grid; gap: 14px; }
 .panelHeader { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .channelList article, .memberList article { min-height: 76px; border-top: 1px solid var(--line-soft); padding: 11px 18px; display: grid; align-items: center; gap: 13px; }
-.channelList article { grid-template-columns: 42px minmax(180px, 1fr) 105px 170px 82px; }
+.channelList article { grid-template-columns: 42px minmax(0, 1fr) auto auto auto auto; }
+.channelList article > div { min-width: 0; overflow-wrap: anywhere; }
+.channelList article > small { overflow-wrap: anywhere; }
 .channelList article > span { width: 40px; height: 40px; border-radius: 10px; background: #f3f0e8; color: #c01f00; display: grid; place-items: center; }
 .channelList article > span svg { width: 21px; }
 .channelList article > div, .memberList article > div { display: grid; }
@@ -97,7 +99,7 @@
 .channelList article > b[data-connected="true"] { color: var(--lime); }
 .channelList label { display: flex; align-items: center; justify-content: space-between; gap: 9px; color: #646464; font-size: 11px; }
 .emptyState { border-top: 1px solid var(--line-soft); color: #646464; margin: 0; padding: 22px 18px; font-size: 11px; }
-.rowButton { min-height: 34px; padding: 0 11px; }
+.rowButton { min-height: 44px; padding: 0 16px; font-size: 13px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; max-width: 100%; box-sizing: border-box; }
 .rowButton:disabled { opacity: .45; cursor: default; }
 .selectRow { grid-template-columns: 1fr auto; }
 .selectRow > span { font-size: 11px; }
@@ -184,8 +186,9 @@
   .selectRow select { min-width: 0; width: 100%; }
 }
 @media (max-width: 900px) {
+  .channelList article { grid-template-columns: 42px minmax(0, 1fr) auto; }
   .channelList article > small { grid-column: 2; margin-top: 0; align-self: center; }
-  .channelList article > a, .channelList article > button { grid-column: 3; justify-self: end; }
+  .channelList article > a, .channelList article > button { grid-column: 2 / -1; justify-self: start; }
 }
 .modalBackdrop { position: fixed; inset: 0; z-index: 80; background: rgba(32,32,32,.45); display: grid; place-items: center; padding: 18px; }
 .modal { width: min(440px, 100%); max-height: calc(100dvh - 36px); overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: #202020; padding: 20px; box-shadow: 0 18px 50px rgba(32,32,32,.22); }

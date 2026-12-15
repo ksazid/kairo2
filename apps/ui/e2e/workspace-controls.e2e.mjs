@@ -141,3 +141,19 @@ test("opening Channels does not start an Instagram connection before Connect is 
   await page.waitForTimeout(1000);
   expect(startRequests).toEqual([]);
 });
+
+for (const width of [320, 390, 1366]) {
+  test(`channel Disconnect geometry at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/settings?tab=channels&brand=brand-1");
+    await expect(page.getByRole("heading", { name: "Connected channels", exact: true })).toBeVisible();
+    const geo = await page.evaluate(() => {
+      const btns=[...document.querySelectorAll("button,a")].filter(n=>/^(Disconnect|View)$/.test(n.textContent.trim()));
+      return { overflow: document.documentElement.scrollWidth-innerWidth,
+        bad: btns.filter(n=>{const r=n.getBoundingClientRect();const card=n.closest("article,section");const c=card?.getBoundingClientRect();
+          return r.height<44||n.scrollWidth>n.clientWidth+1||(c&&(r.left<c.left-1||r.right>c.right+1));}).map(n=>n.textContent.trim()) };
+    });
+    expect(geo.overflow).toBeLessThanOrEqual(0);
+    expect(geo.bad).toEqual([]);
+  });
+}
