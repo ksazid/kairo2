@@ -8,8 +8,13 @@
  */
 
 import {
-  crossBrandName, isMenuNavHeading, isNavActionItem, isTruncatedClaim, isValidAudienceValue,
+  crossBrandName, isMenuNavHeading, isNavActionItem, isTruncatedClaim,
 } from "@kairo/domain/brand-field-cleanup";
+import {
+  hasJunkOfferEntry, hasUnsupportedSpecificOffer, isJunkBrandListItem, isJunkVoiceValue,
+  isValidCoreAudienceValue, isValidCoreCategoryValue, isValidCoreOfferValue,
+  looksTruncatedBrandValue,
+} from "@kairo/domain/brand-grounding";
 
 export interface BrainFieldLike {
   fieldKey: string;
@@ -40,14 +45,33 @@ export function isCleanSuggestion(field: BrainFieldLike, contextFields: readonly
   if (field.fieldKey === "identity.sector-pack-id") return false;
   if (value.length < 3 || PLACEHOLDER.test(value) || JUNK.test(value)
     || /\bto be confirmed\b/i.test(value)) return false;
-  // Truncated value (dangling conjunction/preposition) is not clean.
-  if (/\b(?:and|or|the|of|to|with|for|en|met|van|voor|een|het|de)\s*$/i.test(value)) return false;
+  // Truncated value (ellipsis, dangling word, mid-word cap cut) is not clean.
+  if (looksTruncatedBrandValue(value)) return false;
   // Any junk list item poisons the whole suggestion for bulk confirm.
   const items = value.split(/[,;]/).map((item) => item.trim()).filter(Boolean);
   if (items.some((item) => JUNK_ITEM.test(item) || isNavActionItem(item) || /\(\s*0\s*\)/.test(item)
     || /^(?:niet|geen)\b/i.test(item) || /(?:…|\.\.\.)\s*$/.test(item))) return false;
-  // Audience must be a people segment, not an about/hero blurb.
-  if (field.fieldKey === "audience.primary" && !isValidAudienceValue(value)) return false;
+  // Audience must be a people segment, not an about/hero blurb or a
+  // scraped Nevertheless sentence / verb-phrase junk.
+  if (field.fieldKey === "audience.primary" && !isValidCoreAudienceValue(value)) return false;
+  // Category/sector must name a business type, not a person ("Baker").
+  if (["identity.category", "identity.sector", "identity.subsector"].includes(field.fieldKey)) {
+    const context = contextFields.filter((other) => other.fieldKey !== field.fieldKey)
+      .map((other) => other.value).join(" ");
+    if (!isValidCoreCategoryValue(value, context)) return false;
+  }
+  // Products/terminology: any occupation/abstract/nav noun poisons bulk confirm.
+  if (["identity.products-services", "content.terminology"].includes(field.fieldKey)
+    && value.split(/[,;\n]/).some((item) => isJunkBrandListItem(item.trim()))) return false;
+  // Voice centred on a keyword noun is leakage, not voice.
+  if (field.fieldKey.startsWith("voice.") && isJunkVoiceValue(value)) return false;
+  // Invented specific offers (afternoon tea with no provenance, no
+  // evidence-field mention and no menu set) never bulk-confirm.
+  const evidenceContext = contextFields
+    .filter((other) => ["identity.description", "identity.category", "content.terminology",
+      "voice.vocabulary", "voice.examples", "identity.geography"].includes(other.fieldKey))
+    .map((other) => other.value).join(" ");
+  if (hasUnsupportedSpecificOffer(value, evidenceContext)) return false;
   // Menu/nav headings are not signature phrases.
   if (field.fieldKey === "voice.vocabulary"
     && value.split(";").some((part) => isMenuNavHeading(part.trim()))) return false;
@@ -81,9 +105,11 @@ export function isCleanSuggestion(field: BrainFieldLike, contextFields: readonly
     if (field.fieldKey === "positioning.value-proposition"
       && /\b(?:keep and gift|homeware|handmade pieces people)\b/i.test(value)) return false;
   }
-  // Offers are only clean with currency + channel + observed date.
+  // Offers are only clean with currency + channel + observed date,
+  // a real named item, and no junk-noun entries.
   if (field.fieldKey === "identity.offers"
-    && !/(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,].*\(\w[\w -]*\s*·\s*\d{4}-\d{2}-\d{2}\)/i.test(value)) return false;
+    && (!isValidCoreOfferValue(value) || hasJunkOfferEntry(value)
+      || !/(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,].*\(\w[\w -]*\s*·\s*\d{4}-\d{2}-\d{2}\)/i.test(value))) return false;
   return true;
 }
 

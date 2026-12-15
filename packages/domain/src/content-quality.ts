@@ -1,5 +1,6 @@
 import type { CriticFinding, CriticResult } from "./review";
 import { isMarketingAdvisoryFinding, marketingGuardrailFindings } from "./marketing-frameworks";
+import { truncateAtWordBoundary } from "./brand-grounding";
 
 /**
  * Deterministic content-quality policy.
@@ -51,7 +52,7 @@ const FACT_KEYS = [
 
 function clean(value: string | undefined, max: number): string | undefined {
   const text = value?.replace(/\s+/g, " ").trim();
-  return text ? text.slice(0, max) : undefined;
+  return text ? truncateAtWordBoundary(text, max) : undefined;
 }
 
 function confirmed(fields: readonly BrandEvidenceField[], key: string): string | undefined {
@@ -83,7 +84,7 @@ export function approvedExamples(value: string | undefined): string[] {
   let total = 0;
   for (const part of parts) {
     if (examples.length >= 5 || total >= 2_500) break;
-    const example = part.slice(0, Math.min(600, 2_500 - total));
+    const example = truncateAtWordBoundary(part, Math.min(600, 2_500 - total));
     examples.push(example);
     total += example.length;
   }
@@ -114,8 +115,8 @@ export function buildReviewEvidence(
     ctaRequired: Boolean(intendedCta && objectiveRequiresCta),
     hasVoiceEvidence: Boolean(tone || vocabulary || examples.length),
     brandVoice: {
-      ...(tone ? { tone: tone.slice(0, 600) } : {}),
-      ...(vocabulary ? { vocabulary: vocabulary.slice(0, 600) } : {}),
+      ...(tone ? { tone: truncateAtWordBoundary(tone, 600) } : {}),
+      ...(vocabulary ? { vocabulary: truncateAtWordBoundary(vocabulary, 600) } : {}),
       prohibitedWording: [
         ...parsePhraseList(confirmed(all, "voice.prohibited-wording")),
         ...parsePhraseList(confirmed(all, "boundaries.claims-to-avoid")),
@@ -124,7 +125,7 @@ export function buildReviewEvidence(
     },
     approvedFacts: FACT_KEYS.flatMap((key) => {
       const value = confirmed(all, key);
-      return value ? [value.slice(0, 600)] : [];
+      return value ? [truncateAtWordBoundary(value, 600)] : [];
     }),
   };
 }
@@ -163,7 +164,7 @@ export function boundedBrandContext(
   let used = 0;
   for (const field of usable) {
     if (used >= budgetChars) break;
-    const value = field.value.trim().slice(0, Math.min(1_200, budgetChars - used));
+    const value = truncateAtWordBoundary(field.value, Math.min(1_200, budgetChars - used));
     if (!value) continue;
     selected.push({ fieldKey: field.fieldKey, state: field.state, value });
     used += value.length;

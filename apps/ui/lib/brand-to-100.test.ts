@@ -71,3 +71,31 @@ describe("brand to 100", () => {
     expect(missingDeepFields(complete.slice(1)).map((d) => d.fieldKey)).toEqual([DEEP_FIELDS[0]!.fieldKey]);
   });
 });
+
+describe("Ta' Nenu confirm-clean exclusion", () => {
+  it("junk audience/offer/category, invented afternoon tea and truncated fields are not clean", () => {
+    const fields = [
+      { fieldKey: "identity.description", section: "identity", value: "A traditional Maltese restaurant in Valletta serving ftira and rabbit", state: "inferred" },
+      { fieldKey: "identity.category", section: "identity", value: "Baker", state: "inferred" },
+      { fieldKey: "audience.primary", section: "audience", value: "Nevertheless, whether you visit Valletta for lunch or dinner, locals and tourists looking for a reason to linger will find the old bakery oven still warm.", state: "inferred" },
+      { fieldKey: "identity.offers", section: "identity", value: "baker, entertainment, pastries", state: "inferred" },
+      { fieldKey: "identity.products-services", section: "identity", value: "Afternoon tea, pastries, ftira", state: "inferred" },
+      { fieldKey: "content.pillars", section: "content-strategy", value: "Afternoon tea, traditional dishes", state: "inferred" },
+      { fieldKey: "voice.tone", section: "voice", value: "Warm voice centred on baker", state: "inferred" },
+      { fieldKey: "positioning.value-proposition", section: "positioning", value: "Traditional Maltese cooking in the heart of Valletta for locals and tourists who come back for ftira and rabbit every single wee".slice(0, 120), state: "inferred" },
+    ];
+    const cleanKeys = cleanConfirmableFields(fields).map((f) => f.fieldKey);
+    for (const key of ["identity.category", "audience.primary", "identity.offers",
+      "identity.products-services", "content.pillars", "voice.tone", "positioning.value-proposition"]) {
+      expect(cleanKeys).not.toContain(key);
+    }
+    // Real values still bulk-confirm.
+    const good = [
+      { fieldKey: "identity.category", section: "identity", value: "Traditional Maltese restaurant", state: "inferred" },
+      { fieldKey: "audience.primary", section: "audience", value: "Locals and tourists looking for traditional Maltese food in Valletta", state: "inferred" },
+      { fieldKey: "identity.offers", section: "identity", value: "Ftira — EUR 8.00 (website · 2026-12-15)", state: "inferred" },
+      { fieldKey: "identity.products-services", section: "identity", value: "Ftira, rabbit, traditional Maltese dishes", state: "inferred" },
+    ];
+    expect(cleanConfirmableFields(good)).toHaveLength(good.length);
+  });
+});

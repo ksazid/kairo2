@@ -13,8 +13,9 @@ import { validateAndDeduplicateBrandBrainProposals } from "./brand-brain-write-g
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification } from "./brand-sector";
 import {
   boundaryClaimPhrases, cleanBrandFieldProposals, crossBrandName, evidencedFacts, formatGroupedProducts,
-  isMenuNavHeading, isNavActionItem, isReviewOrCollabText, isScraperJunkItem, isValidAudienceValue,
-  namedProductBeforePrice, parseCompetitorNames, stripOfferNamePrefix,
+  hasRestaurantEvidence, isJunkOfferItem, isMenuNavHeading, isNavActionItem, isReviewOrCollabText,
+  isScraperJunkItem, isValidAudienceValue, namedProductBeforePrice, parseCompetitorNames,
+  restaurantCategoryFromEvidence, stripOfferNamePrefix, unevidencedSectorDefaults,
 } from "./brand-field-cleanup";
 
 export interface PublicBrandReference {
@@ -521,17 +522,20 @@ export function deepExtractionProposals(
   const usedSentences = new Set<string>();
   const seenValues = new Set<string>();
   const add = (section: BrandBrainSection, fieldKey: string, value: string | undefined, sourceId: string) => {
-    const clean = value ? cleanUrlsInText(value).replace(/\s+/g, " ").trim().slice(0, 900) : undefined;
+    const rawClean = value ? cleanUrlsInText(value).replace(/\s+/g, " ").trim() : undefined;
+    // Never truncate mid-word: cut at the last word boundary.
+    const clean = rawClean && rawClean.length > 900
+      ? rawClean.slice(0, 900).replace(/\s+\S*$/, "").trim() : rawClean;
     if (!clean || clean.length < 4 || isCodeLikeText(clean)) return;
     const key = clean.toLowerCase();
     if (seenValues.has(key)) return;
     seenValues.add(key);
-    proposals.push({ section, fieldKey, value: clean, sourceIds: [sourceId], evidence: "quote-derived", evidenceQuote: clean.slice(0, 320) });
+    proposals.push({ section, fieldKey, value: clean, sourceIds: [sourceId], evidence: "quote-derived", evidenceQuote: wordBoundary(clean, 320) });
   };
   const addInferred = (section: BrandBrainSection, fieldKey: string, value: string, quote: string, sourceId: string) => {
     const key = value.toLowerCase();
     if (seenValues.has(key)) return; seenValues.add(key);
-    proposals.push({ section, fieldKey, value, sourceIds: [sourceId], evidence: "inferred", evidenceQuote: quote.slice(0, 320), confidence: "medium" });
+    proposals.push({ section, fieldKey, value, sourceIds: [sourceId], evidence: "inferred", evidenceQuote: wordBoundary(quote, 320), confidence: "medium" });
   };
   for (const reference of references) {
     const title = reference.title ?? "";
@@ -555,25 +559,30 @@ export function deepExtractionProposals(
 
     // Concrete products: structured names, evidence lines, nav categories,
     // then product phrases actually present in the source text.
+    // Offers come from menu/product evidence, not keyword nouns:
+    // structured "Baker / Entertainment / Pastries" keyword lists are
+    // junk without menu evidence in the prose (Ta' Nenu).
     const namedProducts = uniqueText([
       ...(extraction?.products ?? []).map((product) => product.name),
       ...evidence.products,
-    ]).filter((name) => !isCodeLikeText(name) && !isScraperJunkItem(name) && !isNavActionItem(name));
+    ]).filter((name) => !isCodeLikeText(name) && !isScraperJunkItem(name) && !isNavActionItem(name)
+      && !isJunkOfferItem(name, all));
     const categories = uniqueText([...(extraction?.categories ?? []), ...evidence.categories])
-      .filter((name) => !isCodeLikeText(name) && !isScraperJunkItem(name) && !isNavActionItem(name) && !/^(?:home|contact|about|shop|cart|menu|search|account|log ?in|sign ?in|book(?: an)? appointment|find a doctor|doctors?'? login|patient portal|locations?|contact us|our team|careers?)$/i.test(name)
+      .filter((name) => !isCodeLikeText(name) && !isScraperJunkItem(name) && !isNavActionItem(name)
+      && !isJunkOfferItem(name, all) && !/^(?:home|contact|about|shop|cart|menu|search|account|log ?in|sign ?in|book(?: an)? appointment|find a doctor|doctors?'? login|patient portal|locations?|contact us|our team|careers?)$/i.test(name)
         && !/@|https?:|www\./i.test(name)
         && !/\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all|newsletter|subscribe)\b/i.test(name));
     const kindForProducts = websiteAudienceKind(title, raw);
     const productTerms = presentPhrases(all, [
       ...PRODUCT_PHRASES,
-      ...(kindForProducts === "editorial" ? ["news", "music", "food", "sport", "shows"] : []),
+      ...(kindForProducts === "editorial" ? ["news", "music", "food", "sport", "shows", "entertainment", "culture", "lifestyle"] : []),
       ...(kindForProducts === "mobility" || kindForProducts === "rental"
         ? ["motorcycle rides", "ownership notes", "maintenance advice", "motorcycle maintenance"] : []),
     ]);
     const navLike = /^(?:new in|new arrivals|shop.*|sale|bestsellers?|men'?s|women'?s|collections?|gift cards?|autumn.*|spring.*)$/i;
     const usableName = (name: string) => stripOfferNamePrefix(name);
     const concreteProducts = uniqueText([...namedProducts, ...categories, ...productTerms.filter((term) => term !== "handmade")].map(usableName))
-      .filter((name) => name && !navLike.test(name) && !isNavActionItem(name) && !/[…]$|'\d$/.test(name)
+      .filter((name) => name && !navLike.test(name) && !isNavActionItem(name) && !isJunkOfferItem(name, all) && !/[…]$|'\d$/.test(name)
         && !/\b(?:log ?in|sign ?in|appointment|portal)\b|@/i.test(name)).slice(0, 12);
     if (concreteProducts.length) {
       // Collections vs categories vs named products, split and deduped:
@@ -584,7 +593,7 @@ export function deepExtractionProposals(
       const categoryNames = uniqueText([...categories, ...productTerms.filter((term) => term !== "handmade")].map(usableName))
         .filter((name) => name && !/\bcollection\b/i.test(name) && !navLike.test(name));
       add("identity", "identity.products-services",
-        formatGroupedProducts({ collections: collectionNames, categories: categoryNames, products: namedOnly }, undefined, concreteProducts)
+        formatGroupedProducts({ collections: collectionNames, categories: categoryNames, products: namedOnly }, undefined, concreteProducts, all)
         ?? concreteProducts.join(", "), reference.sourceId);
     }
     // Category / sector from concrete signals (fashion bags beat "craft").
@@ -624,7 +633,8 @@ export function deepExtractionProposals(
     // date and a clean URL — a price without channel+date is not quotable.
     const offers = uniqueText([
       ...(extraction?.offers ?? [])
-        .filter((offer) => !offer.name || !isNavActionItem(stripOfferNamePrefix(offer.name)))
+        .filter((offer) => !offer.name || (!isNavActionItem(stripOfferNamePrefix(offer.name))
+          && !isJunkOfferItem(stripOfferNamePrefix(offer.name), all)))
         .map((offer) => formatOffer(
         (offer.name && !/^(?:bags?|products?|items?|collections?)$/i.test(stripOfferNamePrefix(offer.name))
           ? stripOfferNamePrefix(offer.name) || undefined : undefined)
@@ -635,7 +645,8 @@ export function deepExtractionProposals(
       ...textOffers(sentences, reference),
     ]).filter((offer) => !/\(\s*0\s*\)/.test(offer) && !/^\s*(?:niet|geen)\b/i.test(offer)
       && !isScraperJunkItem(offer.split(/\s*[—–-]\s*/)[0] ?? offer)
-      && !isNavActionItem(offer.split(/\s*[—–-]\s*/)[0] ?? offer)).slice(0, 4);
+      && !isNavActionItem(offer.split(/\s*[—–-]\s*/)[0] ?? offer)
+      && !isJunkOfferItem(offer.split(/\s*[—–-]\s*/)[0] ?? offer, all)).slice(0, 4);
     if (offers.length) add("identity", "identity.offers", offers.join("; "), reference.sourceId);
     // Terminology: materials/techniques/product terms present in source.
     const terms = uniqueText([
@@ -743,7 +754,7 @@ export function deepExtractionProposals(
       const quote = sentences.find((x) => /\b(?:bakery|bistro|restaurant|menu|interior|guests?)\b/i.test(x)
         && !crossBrandName(x, cleanBrandTitle(title), domainToken)) ?? title;
       addInferred("content-strategy", "content.visual-direction",
-        /\bbaker(?:y|ies)|bistros?\b/i.test(all)
+        !hasRestaurantEvidence(all) && /\bbaker(?:y|ies)\b/i.test(all) && /\bbistros?\b/i.test(all)
           ? "Warm bakery and bistro interior, fresh bakes and plated dishes in natural light"
           : "Warm dining interior, plated dishes and menu close-ups in natural light",
         quote, reference.sourceId);
@@ -776,6 +787,7 @@ export function deepExtractionProposals(
   return proposals;
 }
 
+function wordBoundary(value: string, max: number): string { if (value.length<=max) return value; const cut=value.slice(0,max); const i=cut.lastIndexOf(' '); return (i>max*0.6?cut.slice(0,i):cut).replace(/[\s,;:.]+$/,''); }
 const FASHION_PHRASES = [
   "satchels", "satchel", "handbags", "handbag", "leather bags", "leather bag",
   "tote bags", "crossbody bags", "crossbody", "clutch bags", "clutches",
@@ -790,15 +802,16 @@ const PRODUCT_PHRASES = [
   ...FASHION_PHRASES, ...CRAFT_PHRASES,
   "glassware sets", "candleholders", "lanterns", "tumblers", "vases", "jewellery", "lighting",
   "biryani", "nihari", "karahi", "halwa puri", "naan", "thali", "dal tadka", "curries", "grills",
+  "traditional maltese dishes", "maltese dishes", "ftira", "rabbit",
   "seasonal menu", "restaurant menu", "dining experiences",
-  "afternoon tea", "sunday roast", "bistro menus", "bistro menu", "bakery", "bistro",
-  "patisserie", "viennoiserie", "croissants", "sourdough", "pastries", "brunch", "cakes",
+  "afternoon tea", "sunday roast", "bistro menus", "bistro menu",
+  "patisserie", "viennoiserie", "croissants", "sourdough", "brunch",
   "outdoor clothing", "jackets", "fleece", "packs", "gear",
   "car rental", "vehicle rental", "online booking", "vehicle fleet",
   "motorcycle maintenance", "motorcycle ownership", "riding advice",
   "product planning", "issue tracking", "software delivery", "programming language",
   "developer tooling", "documentation", "database system", "open source", "software teams",
-  "local news", "culture", "lifestyle", "entertainment", "community stories",
+  "local news", "community stories",
   "leather wallets", "purses", "belts", "scarves", "shoes", "footwear",
   "healthcare", "medical care", "dental care", "physiotherapy", "health screening", "treatments", "patient care",
   "residential sales", "lettings", "commercial property", "property management", "properties for sale", "properties to let",
@@ -810,6 +823,7 @@ const TERMINOLOGY_PHRASES = [
   "lampwork", "fusion techniques", "bubble range", "riviera tumblers",
   "maltese tile prints", "tile prints", "heritage prints", "prints",
   "biryani", "nihari", "karahi", "halwa puri", "naan", "thali", "dal tadka", "tandoor",
+  "traditional maltese dishes", "ftira", "rabbit",
   ...FASHION_PHRASES, ...CRAFT_PHRASES,
 ];
 
@@ -896,7 +910,8 @@ function parseEvidenceLines(raw: string): EvidenceLines {
     value ? value.split(separator).map((item) => item.trim().replace(/[.;]+$/, "")).filter(Boolean).slice(0, 20) : [];
   const offers = [...raw.matchAll(/Offer:\s*([^]*?\))\./gi)]
     .map((match) => match[1]!.trim()).filter(Boolean).slice(0, 6);
-  const location = grab("Location")?.split(/(?<=[.!?])\s/)[0]?.replace(/[.;]+$/, "").slice(0, 120);
+  const locationText = grab("Location")?.split(/(?<=[.!?])\s/)[0]?.replace(/[.;]+$/, "");
+  const location = locationText ? wordBoundary(locationText, 120) : undefined;
   const language = grab("Language")?.match(/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*/i)?.[0];
   return {
     products: list(grab("Products"), /;/),
@@ -1053,10 +1068,27 @@ function mergeDeepProposals(base: BrandBrainProposal[], references: Array<Public
     // sector-derived template audience, only to be dropped in cleanup.
     if (deep.fieldKey === "audience.primary" && !isValidAudienceValue(deep.value)) continue;
     const existing = byField.get(deep.fieldKey);
-    // Quote-derived deep values replace missing, placeholder, template or
-    // repetitive existing values; richer model proposals are kept.
+    // Quote-derived deep values replace missing, placeholder, template,
+    // repetitive or junk existing values; richer model proposals are kept.
+    // Junk = a baker/bakery category against restaurant evidence, an
+    // all-keyword-noun offer list, an invalid audience, voice centred on
+    // a junk noun, or topics carrying unevidenced sector defaults — deep
+    // menu evidence must displace those, not be blocked by them.
+    const evidenceText = references.flatMap((reference) => [reference.title ?? "", reference.excerpt]).join(" ");
+    const junkExisting = existing !== undefined && (
+      (["identity.category", "identity.sector", "identity.subsector"].includes(deep.fieldKey)
+        && /\b(?:baker|bakery|bistro)\b/i.test(existing.value) && !/\brestaurant\b/i.test(existing.value)
+        && hasRestaurantEvidence(evidenceText))
+      || (["identity.products-services", "identity.offers"].includes(deep.fieldKey)
+        && existing.value.split(/[,;]/).map((item) => item.trim().split(/\s*[—–-]\s*/)[0] ?? item)
+          .filter(Boolean).every((item) => isJunkOfferItem(item, evidenceText) || isNavActionItem(item)))
+      || (deep.fieldKey === "audience.primary" && !isValidAudienceValue(existing.value))
+      || (deep.fieldKey === "voice.tone" && /\bcentred on (?:baker|entertainment|pastries)\b/i.test(existing.value))
+      || (["content.pillars", "content.preferred-topics"].includes(deep.fieldKey)
+        && unevidencedSectorDefaults(existing.value, evidenceText).length > 0)
+    );
     const repetitive = existing && base.filter((p) => p.value.trim().toLowerCase() === existing.value.trim().toLowerCase()).length > 1;
-    if (!existing || repetitive || existing.evidence === "template" || isPlaceholderBrandValue(existing.value)) {
+    if (!existing || repetitive || junkExisting || existing.evidence === "template" || isPlaceholderBrandValue(existing.value)) {
       if (existing) values.delete(existing.value.trim().toLowerCase());
       if (!values.has(deep.value.trim().toLowerCase())) {
         byField.set(deep.fieldKey, deep);
@@ -1092,7 +1124,7 @@ function fallbackProposals(references: Array<PublicBrandReference & { sourceId: 
       : isSubstack ? "Public newsletter"
         : isGithub ? "Public GitHub repository"
           : "Public Brand website");
-  const excerpt = reference.excerpt.trim().replace(/\s+/g, " ").slice(0, 800);
+  const excerpt = wordBoundary(reference.excerpt.trim().replace(/\s+/g, " "), 800);
   const sourceIds = [reference.sourceId];
   if (isSocial) return [
     { section: "identity", fieldKey: "identity.description", value: excerpt ? `${title}. ${excerpt}` : title, sourceIds },
@@ -1137,7 +1169,7 @@ function fallbackProposals(references: Array<PublicBrandReference & { sourceId: 
 
 function cleanBrandTitle(title: string): string {
   // SEO titles repeat across fields ("Mdina Glass Malta | Blown Glass | …").
-  return title.split(/[|·–—]/)[0]!.trim().slice(0, 80) || title.slice(0, 80);
+  return wordBoundary(title.split(/[|·–—]/)[0]!.trim(), 80) || wordBoundary(title, 80);
 }
 
 function conciseWebsiteDescription(title: string, excerpt: string): string {
@@ -1156,24 +1188,37 @@ function conciseWebsiteDescription(title: string, excerpt: string): string {
       && !isReviewOrCollabText(sentence));
   const description = sentences.find((sentence) =>
     /\b(?:handcrafted|handmade|hand-stitched|heritage|since (?:18|19|20)\d{2}|founded|established|family[- ]run)\b/i.test(sentence))
-    ?? sentences[0] ?? normalized.slice(0, 260);
+    ?? sentences[0] ?? wordBoundary(normalized, 260);
+  // Title-stripped sentence fragment ("is a traditional Maltese
+  // restaurant…") rejoins the brand name as a sentence, not "Brand. is…".
   const text = seoTitle || description.toLowerCase().startsWith(brand.toLowerCase())
-    ? description : `${brand}. ${description}`;
-  return text.slice(0, 320).replace(/\s+([,.;:!?])/g, "$1").trim();
+    ? description
+    : /^(?:is|are|was|were|has|have|offers|serves)\b/i.test(description)
+      ? `${brand} ${description}` : `${brand}. ${description}`;
+  return (text.length > 320 ? text.slice(0, 320).replace(/\s+\S*$/, "") : text)
+    .replace(/\s+([,.;:!?])/g, "$1").trim();
 }
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+// Menu/dish evidence only: venue types (bakery, bistro) and keyword
+// nouns (pastries, cakes, coffee) are not offers (Ta' Nenu).
 const FOOD_PHRASES = [
+  "traditional maltese dishes", "maltese dishes", "ftira", "rabbit",
   "afternoon tea", "sunday roast", "bistro menus", "bistro menu", "seasonal menu",
-  "restaurant menu", "bakery", "bistro", "patisserie", "pâtisserie", "viennoiserie",
-  "croissants", "sourdough", "pastries", "brunch", "breakfast", "lunch", "cakes", "coffee",
+  "restaurant menu", "patisserie", "pâtisserie", "viennoiserie",
+  "croissants", "sourdough", "brunch", "breakfast", "lunch",
 ];
 
 function foodKindLabel(title: string, excerpt: string): string {
   const text = `${title} ${excerpt}`;
+  // Restaurant evidence outranks a baker/bakery mention (Ta' Nenu is a
+  // traditional Maltese restaurant, not "Baker"); a craft bakery &
+  // bistro without restaurant evidence keeps its label (Manouche).
+  const restaurant = restaurantCategoryFromEvidence(text);
+  if (restaurant) return restaurant;
   const bakery = /\bbaker(?:y|ies)\b/i.test(text);
   const bistro = /\bbistros?\b/i.test(text);
   if (bakery && bistro) return /\bcraft\b/i.test(text) ? "Craft bakery & bistro" : "Bakery & bistro";
@@ -1223,7 +1268,16 @@ function deriveWebsitePositioning(title: string, excerpt: string): string {
   if (kind === "rental") return `${title} provides vehicle rental, booking and mobility services for customers and fleets.`;
   if (kind === "mobility") return `${title} provides vehicle, mobility or ownership value for drivers and riders.`;
   if (kind === "software") return `${title} provides software capabilities, documentation and ecosystem resources for developers and technical teams.`;
-  if (kind === "hospitality") { const label = foodKindLabel(title, excerpt).toLowerCase(); const french = /\bfrench\b/i.test(`${title} ${excerpt}`); const terms = presentPhrases(`${title} ${excerpt}`, ["afternoon tea", "sunday roast", "seasonal menu", "bistro menus"]); return `${cleanBrandTitle(title)} is a ${french ? "French " : ""}${label}${terms.length ? ` serving ${terms.join(", ")}` : " serving food, menus and dining experiences"} for diners and guests.`; }
+  if (kind === "hospitality") {
+    const text = `${title} ${excerpt}`;
+    const label = foodKindLabel(title, excerpt).toLowerCase();
+    const french = /\bfrench\b/i.test(text) && !/traditional maltese/i.test(label);
+    const terms = presentPhrases(text, ["traditional maltese dishes", "ftira", "rabbit", "afternoon tea", "sunday roast", "seasonal menu", "bistro menus"])
+      .filter((term) => !label.includes(term));
+    const people = /\blocals?\b/i.test(text) && /\btourists?\b/i.test(text) ? "locals and tourists" : "diners and guests";
+    return `${cleanBrandTitle(title)} is a ${french ? "French " : ""}${label}${terms.length ? ` serving ${terms.join(", ")}` : " serving food, menus and dining experiences"} for ${people}.`
+      .replace(/\bmaltese\b/gi, "Maltese");
+  }
   if (kind === "clinic") return `${cleanBrandTitle(title)} provides healthcare, treatments and patient care.`;
   if (kind === "realestate") return `${cleanBrandTitle(title)} helps buyers, sellers, landlords and tenants with property in its market.`;
   if (kind === "craft") return `${cleanBrandTitle(title)} makes handmade pieces people keep and gift — each one slightly different.`;
@@ -1243,12 +1297,52 @@ function deriveWebsiteAudience(title: string, excerpt: string): string {
       return "Product and engineering teams that plan projects, track work and ship software";
     return "Software developers, learners and technical teams using the language, tools or platform";
   }
-  if (kind === "hospitality") return /\bbaker(?:y|ies)|bistros?\b/i.test(`${title} ${excerpt}`) ? "Diners, guests, families and locals looking for bakery, bistro and seasonal menu experiences" : "Diners, guests and customers looking for food, menus or restaurant experiences";
+  if (kind === "hospitality") {
+    const text = `${title} ${excerpt}`;
+    const people = ([
+      ["locals", /\blocals?\b/i], ["tourists", /\btourists?\b/i], ["diners", /\bdiners?\b/i],
+      ["guests", /\bguests?\b/i], ["families", /\bfamil(?:y|ies)\b/i],
+      ["visitors", /\bvisitors?\b/i], ["customers", /\bcustomers?\b/i],
+    ] as const).filter(([, pattern]) => pattern.test(text.replace(/\bguest rooms?\b/gi, " "))).map(([name]) => name);
+    const audience = people.length ? titleCase(people.slice(0, 4).join(", ")) : "Diners, guests and customers";
+    // Only evidenced food terms: no bakery/bistro/afternoon-tea template
+    // leakage into a traditional restaurant's audience (Ta' Nenu), while
+    // a bakery & bistro with evidenced afternoon tea keeps it (Manouche).
+    const terms = presentPhrases(text, ["traditional maltese dishes", "ftira", "rabbit", "afternoon tea", "sunday roast", "seasonal menu", "bistro menus"]);
+    const venue = /\bbaker(?:y|ies)\b/i.test(text) && /\bbistros?\b/i.test(text) && !hasRestaurantEvidence(text)
+      ? ["bakery and bistro menus"] : [];
+    const looking = [...venue, ...terms].slice(0, 4);
+    return `${audience} looking for ${looking.length ? looking.join(", ") : "food, menus or restaurant experiences"}`;
+  }
   if (kind === "clinic") return "Patients and families looking for trusted healthcare, treatments and clear guidance";
   if (kind === "realestate") return "Buyers, sellers, landlords and tenants looking for property guidance and listings";
   if (kind === "craft") return "Gift buyers and homeware shoppers looking for handmade pieces with a story";
   if (kind === "fashion") { const terms = presentPhrases(`${title} ${excerpt}`, FASHION_PHRASES); return terms.length ? `Shoppers looking for ${terms.slice(0, 4).join(", ")}` : "Shoppers looking for designer fashion, distinctive prints and heritage-inspired collections"; }
   return "Primary audience to be confirmed from public source evidence";
+}
+
+/**
+ * Hospitality content focus from evidenced items only. Afternoon tea,
+ * Sunday roast, bistro and fresh bakes appear only when the source
+ * evidences them — the Manouche template must not leak into a
+ * traditional Maltese restaurant (Ta' Nenu), and Manouche itself keeps
+ * its evidenced afternoon tea / Sunday roast / bakery & bistro menus.
+ */
+function hospitalityTopics(title: string, excerpt: string, mode: "pillars" | "topics"): string {
+  const text = `${title} ${excerpt}`;
+  const items: string[] = [];
+  if (/\bbaker(?:y|ies)\b/i.test(text) && /\bbistros?\b/i.test(text) && !hasRestaurantEvidence(text)) {
+    items.push("Bakery and bistro menus");
+  }
+  for (const term of presentPhrases(text, [
+    "traditional maltese dishes", "ftira", "rabbit", "afternoon tea", "sunday roast", "seasonal menu",
+  ])) items.push(mode === "topics" ? `${titleCase(term)} highlights` : titleCase(term));
+  if (mode === "topics" && /\b(?:fresh bakes|baked (?:every day|daily)|bakes are)\b/i.test(text)) items.push("Fresh bakes");
+  if (!items.length && /\bmenus?\b/i.test(text)) items.push("Menus");
+  if (mode === "pillars" && /\bfood\b/i.test(text)) items.push("Food");
+  items.push(mode === "pillars" ? "Dining experiences" : "Dining guidance");
+  if (mode === "topics" && items.length < 3) items.push("Restaurant updates");
+  return items.slice(0, 5).join(", ");
 }
 
 function deriveWebsitePillars(title: string, excerpt: string): string {
@@ -1260,7 +1354,7 @@ function deriveWebsitePillars(title: string, excerpt: string): string {
     : "Software development, programming tutorials, documentation, releases and community updates";
   if (kind === "rental") return "Vehicle selection, rental booking guidance, mobility and fleet updates";
   if (kind === "mobility") return "Vehicles, ownership guidance, driving or riding insights and mobility updates";
-  if (kind === "hospitality") return /\bbaker(?:y|ies)|bistros?\b/i.test(`${title} ${excerpt}`) ? "Bakery and bistro menus, seasonal dishes, afternoon tea and dining experiences" : "Menus, food, dining experiences, customer guidance and venue updates";
+  if (kind === "hospitality") return hospitalityTopics(title, excerpt, "pillars");
   if (kind === "clinic") return "Preventive care, treatment guidance, patient questions and clinic updates";
   if (kind === "realestate") return "New listings, buying and renting guidance, neighbourhood living and market updates";
   if (kind === "craft") return "Maker process, choosing handmade pieces, care guidance and gifting";
@@ -1277,7 +1371,7 @@ function deriveWebsitePreferredTopics(title: string, excerpt: string): string {
     : "Programming capabilities, developer tutorials, documentation, releases and ecosystem news";
   if (kind === "rental") return "Vehicle availability, rental booking, trip planning, mobility guidance and fleet updates";
   if (kind === "mobility") return "Vehicle features, ownership, maintenance, driving or riding guidance and mobility news";
-  if (kind === "hospitality") return /\bbaker(?:y|ies)|bistros?\b/i.test(`${title} ${excerpt}`) ? "Seasonal menus, fresh bakes, afternoon tea, Sunday roast and dining guidance" : "Menus, seasonal food, dining guidance, customer questions and restaurant updates";
+  if (kind === "hospitality") return hospitalityTopics(title, excerpt, "topics");
   if (kind === "clinic") return "Health screening, treatment explainers, patient questions and appointment guidance";
   if (kind === "realestate") return "Properties for sale and to let, area guides, buying and renting guidance";
   if (kind === "craft") return "Handmade process, choosing and caring for pieces, gifting occasions and new collections";
@@ -1306,8 +1400,8 @@ function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKin
   // Explicit food evidence beats secondary handmade/fashion signals
   // ("handmade pasta" and "craft bakery & bistro" are hospitality,
   // not craft retailers — Manouche was misread as homeware retail).
-  if (/\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|brasseries?|patisserie|pâtisserie|eater(?:y|ies)|dining|cuisine|chefs?|takeaway|book a table|afternoon tea|sunday roast)\b/i.test(text)
-    && /\b(?:menus?|food|dishes|dining|tables?|reservations?|takeaway|cuisine|baked|bakes?|pastries|bread|guests?|breakfast|brunch|lunch|coffee|tea|roast)\b/i.test(text)) return "hospitality";
+  if (/\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|brasseries?|patisserie|pâtisserie|eater(?:y|ies)|dining|cuisine|chefs?|takeaway|book a table|afternoon tea|sunday roast|traditional\s+(?:maltese\s+)?(?:dishes|cuisine))\b/i.test(text)
+    && /\b(?:menus?|food|dishes|dining|tables?|reservations?|takeaway|cuisine|baked|bakes?|pastries|bread|guests?|breakfast|brunch|lunch|coffee|tea|roast|ftira|rabbit)\b/i.test(text)) return "hospitality";
   if (/\b(?:womenswear|menswear|fashion designer|designer fashion|clothing collections?|garments?|resort wear|prints? and heritage|satchels?|handbags?|leather (?:bags?|goods)|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|dresses)\b/i.test(text)) return "fashion";
   if (/\b(?:handmade|hand-blown|blown glass|glassware|glassblowing|artisan|craft(?:ed|s)?|pottery|ceramics?)\b/i.test(text)) return "craft";
   if (isOutdoorApparelText(text)) return "outdoor";

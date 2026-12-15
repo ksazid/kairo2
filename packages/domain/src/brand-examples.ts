@@ -8,6 +8,8 @@
  * sound like once research is confirmed, before any draft is created.
  */
 
+import { truncateAtWordBoundary } from "./brand-grounding";
+
 type FieldLike = { fieldKey: string; value: string; state: string };
 
 export type BrandExample = {
@@ -27,7 +29,7 @@ const NEGATIVE_VALUE = /^(?:no|none|not|never)\b[^.]*\b(?:confirmed|offers?|pric
 
 function confirmed(fields: readonly FieldLike[], key: string): string | undefined {
   const field = fields.find((item) => item.fieldKey === key && item.state === "confirmed" && item.value.trim());
-  const value = field?.value.replace(/\s+/g, " ").trim().slice(0, 400);
+  const value = field ? truncateAtWordBoundary(field.value, 400) : undefined;
   // Owner instructions such as "No confirmed offers in this test; do not
   // publish prices" are guardrails, not copy. Never leak them into examples.
   if (!value || NEGATIVE_VALUE.test(value)) return undefined;
@@ -38,7 +40,7 @@ function firstPhrase(value: string | undefined): string | undefined {
   if (!value) return undefined;
   const phrase = value.split(/[;\n•·]/)[0]?.split(/,(?=\s)/)[0]?.trim()
     .replace(/^(?:collections?|categories|products?|services?)\s*:\s*/i, "");
-  return phrase && phrase.length <= 120 ? phrase : value.slice(0, 120);
+  return phrase && phrase.length <= 120 ? phrase : truncateAtWordBoundary(value, 120);
 }
 
 export function brandExamplePosts(

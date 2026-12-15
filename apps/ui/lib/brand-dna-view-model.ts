@@ -207,8 +207,11 @@ function summarize(value: string, max: number): string {
   const clipped = value.slice(0, max + 1);
   const sentence = clipped.match(/^(.{80,}?[.!?])(?:\s|$)/)?.[1];
   if (sentence) return sentence;
-  const safe = clipped.slice(0, max).replace(/\s+\S*$/, "").trim();
-  return `${safe || value.slice(0, max).trim()}…`;
+  const safe = clipped.slice(0, max).replace(/\s+\S*$/, "").trim()
+    .replace(/\s+(?:and|or|the|of|to|with|for)$/i, "").trim();
+  // No word boundary in budget (one long token): ellipsis only, never a
+  // mid-word fragment presented as a summary.
+  return safe ? `${safe}…` : "…";
 }
 
 function normalize(value: string): string {

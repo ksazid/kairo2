@@ -2,8 +2,18 @@ import type { BrandBrainFieldDto, BrandDnaReadinessAction, BrandDnaReadinessGap,
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification } from "./brand-sector";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
 import {
-  crossBrandName, isMenuNavHeading, isNavActionItem, isTruncatedClaim, isValidAudienceValue,
+  crossBrandName, isMenuNavHeading, isNavActionItem, isTruncatedClaim,
 } from "./brand-field-cleanup";
+import {
+  hasJunkOfferEntry, isJunkVoiceValue, isValidCoreAudienceValue, isValidCoreCategoryValue,
+  isValidCoreOfferValue, isValidCoreProductsValue, looksTruncatedBrandValue,
+} from "./brand-grounding";
+
+export {
+  hasJunkOfferEntry, hasUnsupportedSpecificOffer, isJunkBrandListItem, isJunkVoiceValue,
+  isValidCoreAudienceValue, isValidCoreCategoryValue, isValidCoreOfferValue,
+  isValidCoreProductsValue, looksTruncatedBrandValue, truncateAtWordBoundary,
+} from "./brand-grounding";
 
 
 const FIELD_KEYS = {
@@ -33,20 +43,18 @@ export interface BrandDnaReadinessOptions {
 function isUsableInferredField(field: BrandBrainFieldDto, allFields: readonly BrandBrainFieldDto[]): boolean {
   if (field.state === "confirmed") return true;
   const value = field.value.trim();
+  // Mid-word truncated inferred values never count toward readiness.
+  if (looksTruncatedBrandValue(value)) return false;
   switch (field.fieldKey) {
     case "audience.primary":
-      return isValidAudienceValue(value);
+      return isValidCoreAudienceValue(value);
     case "identity.products-services":
-    case "content.terminology": {
-      const items = value.split(/[,;]/).map((item) => item.trim()
-        .replace(/^(?:collections?|categories|products?|services?)\s*:\s*/i, "")).filter(Boolean);
-      return items.length > 0 && items.some((item) => !isNavActionItem(item));
-    }
-    case "identity.offers": {
-      const entries = value.split(/;\s*/).map((entry) => entry.trim()).filter(Boolean);
-      return entries.length > 0 && entries.some((entry) =>
-        !isNavActionItem(entry.split(/\s*[—–-]\s*/)[0] ?? entry));
-    }
+    case "content.terminology":
+      return isValidCoreProductsValue(value);
+    case "identity.offers":
+      return isValidCoreOfferValue(value);
+    case "voice.tone":
+      return !isJunkVoiceValue(value);
     case "voice.vocabulary":
       return value.split(";").some((part) => part.trim() && !isMenuNavHeading(part.trim()));
     case "content.visual-direction":
@@ -69,17 +77,45 @@ function isUsableInferredField(field: BrandBrainFieldDto, allFields: readonly Br
     case "identity.category":
     case "identity.sector":
     case "identity.subsector": {
-      // Wrong-sector craft/homeware category when other fields prove food.
+      // Person-noun ("Baker") and wrong-sector categories never count.
       const otherText = allFields.filter((other) => other.fieldKey !== field.fieldKey)
         .map((other) => other.value).join(" ");
-      if (/\b(?:bakery|bakeries|bistro|restaurant|caf[eé]|afternoon tea|sunday roast|bistro menus?)\b/i.test(otherText)
-        && /\b(?:handmade craft|craft producer|retail\s*\/\s*craft|homeware)\b/i.test(value)
-        && !/\b(?:glassware|pottery|ceramics|satchels?|handbags?)\b/i.test(otherText)) return false;
-      return true;
+      return isValidCoreCategoryValue(value, otherText);
     }
     default:
       return true;
   }
+}
+
+function invalidCoreGroups(fields: readonly BrandBrainFieldDto[]): Set<BrandDnaReadinessGap> {
+  const invalid = new Set<BrandDnaReadinessGap>();
+  // Only the latest version per fieldKey counts: a superseded junk
+  // version must not cap a brand the owner/extraction already fixed.
+  const latest = new Map<string, BrandBrainFieldDto>();
+  for (const field of fields) {
+    const current = latest.get(field.fieldKey);
+    if (!current || stateRank(field.state) > stateRank(current.state)
+      || (field.state === current.state && field.updatedAt > current.updatedAt)) latest.set(field.fieldKey, field);
+  }
+  for (const field of latest.values()) {
+    if (field.state !== "inferred" || !field.value.trim() || isPlaceholderBrandValue(field.value)) continue;
+    const value = field.value.trim();
+    if (field.fieldKey === "audience.primary" && !isValidCoreAudienceValue(value)) invalid.add("audience");
+    if ((field.fieldKey === "identity.offers" && (!isValidCoreOfferValue(value) || hasJunkOfferEntry(value)))
+      || (field.fieldKey === "identity.products-services" && !isValidCoreProductsValue(value))) invalid.add("offerings");
+    if (["identity.category", "identity.sector", "identity.subsector"].includes(field.fieldKey)) {
+      const otherText = fields.filter((other) => other.fieldKey !== field.fieldKey)
+        .map((other) => other.value).join(" ");
+      if (!isValidCoreCategoryValue(value, otherText)) invalid.add("business");
+    }
+    // A truncated core field is invalid core, not just unusable.
+    if (looksTruncatedBrandValue(value)) {
+      if (field.fieldKey === "audience.primary") invalid.add("audience");
+      if (field.fieldKey === "identity.offers" || field.fieldKey === "identity.products-services") invalid.add("offerings");
+      if (["identity.category", "identity.sector", "identity.subsector"].includes(field.fieldKey)) invalid.add("business");
+    }
+  }
+  return invalid;
 }
 
 export function evaluateBrandDnaReadiness(fields: readonly BrandBrainFieldDto[], options: BrandDnaReadinessOptions = {}): BrandDnaReadinessResponse {
@@ -91,6 +127,11 @@ export function evaluateBrandDnaReadiness(fields: readonly BrandBrainFieldDto[],
     if (!current || stateRank(field.state) > stateRank(current.state) || (field.state === current.state && field.updatedAt > current.updatedAt)) usable.set(field.fieldKey, field);
   }
 
+  // Present-but-invalid core fields (inferred audience / offerings /
+  // category junk) force their gap and cap the score, even when a
+  // sibling field would otherwise cover the group. Ta' Nenu scored
+  // 65% with a Nevertheless audience, noun-list offers and "Baker".
+  const invalidCore = invalidCoreGroups(fields);
   const gaps: BrandDnaReadinessGap[] = [];
   const classification = resolveBrandSectorClassification(fields, options.activeSourceIds);
   for (const gap of Object.keys(FIELD_KEYS) as BrandDnaReadinessGap[]) {
@@ -99,11 +140,12 @@ export function evaluateBrandDnaReadiness(fields: readonly BrandBrainFieldDto[],
       if (classification.status !== "ready") gaps.push(gap);
       continue;
     }
-    if (!FIELD_KEYS[gap].some((key) => usable.has(key))) gaps.push(gap);
+    if (!FIELD_KEYS[gap].some((key) => usable.has(key)) || invalidCore.has(gap)) gaps.push(gap);
   }
 
   const total = options.geographyRequired ? 8 : 7;
-  const score = Math.round(((total - gaps.length) / total) * 100);
+  const cap = invalidCore.size >= 3 ? 39 : invalidCore.size === 2 ? 49 : invalidCore.size === 1 ? 59 : 100;
+  const score = Math.min(cap, Math.round(((total - gaps.length) / total) * 100));
   // Only readiness fields count. Previously every field mapped to a gap
   // (unknown keys defaulted to "business"), so confirming many manual
   // fields collapsed coverage from 100% to ~10%. Owner-confirmed fields
@@ -126,8 +168,9 @@ export function evaluateBrandDnaReadiness(fields: readonly BrandBrainFieldDto[],
   const rawIntelligenceScore = Math.round(score * 0.5 + evidenceCoverage * 0.2 + confidence * 0.1 + deepCoverage * 0.2);
   // Hunter blocked (sector unknown) with no valid audience is not
   // two-thirds ready, however many deep fields were scraped.
-  const brandIntelligenceScore = gaps.includes("sector") && gaps.includes("audience")
-    ? Math.min(rawIntelligenceScore, 49) : rawIntelligenceScore;
+  const brandIntelligenceScore = Math.min(cap,
+    gaps.includes("sector") && gaps.includes("audience")
+      ? Math.min(rawIntelligenceScore, 49) : rawIntelligenceScore);
   const nextAction = nextReadinessAction(gaps, usable);
   // Generation requires a different, stricter set than idea search (see
   // validateBrandDnaForGeneration). Report it separately so "ready" for

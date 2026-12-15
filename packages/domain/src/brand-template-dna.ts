@@ -17,6 +17,7 @@ import {
   type ConfirmedFacts, type ConfirmedOffer, type FilledVariant,
   type RestaurantTemplate, type TemplateFormat, type TemplateGoal, type TemplateSector,
 } from "./restaurant-templates";
+import { truncateAtWordBoundary } from "./brand-grounding";
 
 export interface BrandDna {
   brandName: string;
@@ -62,7 +63,7 @@ export function dnaFromBrandFields(brandName: string, fields: DnaField[], kit: B
     const channel = CHANNELS.find((c) => line.toLowerCase().includes(c));
     const date = line.match(DATE_RE)?.[1];
     for (const price of line.match(/[€$£]\s?\d+(?:[.,]\d{2})?/g) ?? [])
-      if (channel && date) offers.push({ name: line.trim().slice(0, 80), price: price.replace(/\s/g, ""), channel, observedDate: date });
+      if (channel && date) offers.push({ name: truncateAtWordBoundary(line.trim(), 80), price: price.replace(/\s/g, ""), channel, observedDate: date });
   }
   const colours = [...kit.colours, ...(get("content.color-direction").match(/#[0-9a-f]{6}/gi) ?? [])];
   return {
@@ -132,7 +133,7 @@ export function fillTemplateWithDna(templateId: string, dna: BrandDna): DnaVaria
     const body = variant.slots.body || dna.pillars[0] || dna.audience || "";
     const slots = {
       ...variant.slots,
-      body: voice && !body.toLowerCase().includes(voice.toLowerCase()) ? `${body}${body ? " — " : ""}${voice}`.slice(0, 160) : body,
+      body: voice && !body.toLowerCase().includes(voice.toLowerCase()) ? truncateAtWordBoundary(`${body}${body ? " — " : ""}${voice}`, 160) : body,
       cta: CTA_BY_OBJECTIVE[dna.objective ?? ""] ?? variant.slots.cta,
       badge: tpl.badge,
       price: tpl.slotRules.includes("price-channel-date") ? variant.slots.price : "",
