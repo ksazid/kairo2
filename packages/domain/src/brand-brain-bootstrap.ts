@@ -1389,7 +1389,7 @@ function deriveWebsiteOfferings(title: string, excerpt: string): string {
   if (kind === "cleaning") { const terms = cleaningServicesFromEvidence(`${title} ${excerpt}`); return terms.length ? titleCase(terms.slice(0, 6).join(", ")) : "Professional cleaning services"; }
   if (kind === "clinic") return "Medical, clinic and healthcare services, treatments and patient care";
   if (kind === "realestate") return "Residential sales, lettings, commercial property and property management";
-  if (kind === "craft") { const terms = presentPhrases(`${title} ${excerpt}`, [...CRAFT_PHRASES, "vases", "candleholders", "tumblers", "jewellery"]); return terms.length ? titleCase(terms.slice(0, 5).join(", ")) : "Handmade craft products, including glassware, vases and gift pieces sold online and in outlets"; }
+  if (kind === "craft") { const terms = presentPhrases(`${title} ${excerpt}`, [...CRAFT_PHRASES.filter((t) => t !== "lampwork" && t !== "glassblowing"), "vases", "candleholders", "tumblers", "jewellery"]); return terms.length ? titleCase(terms.slice(0, 5).join(", ")) : "Handmade craft products, including glassware, vases and gift pieces sold online and in outlets"; }
   if (kind === "fashion") { const terms = presentPhrases(`${title} ${excerpt}`, FASHION_PHRASES); return terms.length ? titleCase(terms.slice(0, 5).join(", ")) : "Designer fashion collections, garments and accessories sold online and in stores"; }
   return "Products or services described on the Brand website — confirm the exact range";
 }

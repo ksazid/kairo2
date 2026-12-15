@@ -147,6 +147,17 @@ describe("sector-appropriate first-week framing (no hero/visit/tour for services
     expect(posts.map((p) => p.label)).toEqual(["Expert insight", "Start here", "Guide"]);
     noRetailFraming(posts);
   });
+  it("clinic with inferred sector: insight/guide for patients, never hero-dish/visit", () => {
+    const posts = freePosts("DaVinci Clinic", [
+      { fieldKey: "identity.sector", value: "Salons / Spas", state: "inferred" },
+      { fieldKey: "identity.category", value: "Dermatology clinic", state: "inferred" },
+      { fieldKey: "audience.primary", value: "Patients looking for dermatology care", state: "confirmed" },
+      { fieldKey: "identity.products-services", value: "Dermatology consultations, Skin treatments", state: "confirmed" },
+    ]);
+    expect(posts.map((p) => p.template)).toEqual(["tip-of-day", "question-hook", "checklist-carousel"]);
+    expect(posts[0]?.headline).toContain("patients");
+    noRetailFraming(posts);
+  });
   it("restaurant and retail keep hero/visit/tour framing", () => {
     const restaurant = freePosts("Manouche", [
       { fieldKey: "identity.sector", value: "Restaurants / Hospitality", state: "confirmed" },

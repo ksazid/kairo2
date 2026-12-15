@@ -53,7 +53,9 @@ export function enrichContinueItems(
     const base = `/content/${encodeURIComponent(asset.campaignId)}/${encodeURIComponent(asset.assetId)}?brand=${encodeURIComponent(brandId)}`;
     return {
       ...item,
-      title: asset.title?.trim() || item.title,
+      // Preserve the saved draft/campaign title exactly; the asset topic
+      // must not rename it in the queue.
+      title: item.title,
       context: asset.statusLabel ?? item.context,
       ...(asset.thumbnailUrl ? { thumbnailUrl: asset.thumbnailUrl } : {}),
       ...(asset.formatLabel ? { formatLabel: asset.formatLabel } : {}),

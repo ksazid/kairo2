@@ -14,6 +14,8 @@ import {
   Settings2,
 } from "lucide-react";
 import { getShellContext } from "../lib/shell-data";
+import { readBrandDiscoveryActivation } from "../lib/brand-brain-api";
+import { describeDiscoveryReadiness } from "../lib/discovery-readiness";
 import { BrandSwitcher } from "./brand-switcher";
 import { UserMenu } from "./user-menu";
 import { Notifications } from "./notifications";
@@ -40,6 +42,15 @@ export async function KairoShell({
 }) {
   const discoverQuery = brandId ? `?brand=${encodeURIComponent(brandId)}` : "";
   const shell = authenticated ? await getShellContext() : { brands: [], accountName: "Account" };
+  // Single readiness source of truth: every page (This week, Posts/
+  // Studio, Brand, Calendar…) shows the same activation-derived label.
+  // Pages may pass it when already loaded; otherwise the shell loads it.
+  // Never fall back to an invented "Brand ready".
+  const readiness = discoveryReadiness ?? describeDiscoveryReadiness({
+    authenticated, brandId,
+    activation: await readBrandDiscoveryActivation(authenticated, brandId),
+    pathname: "/",
+  });
   const nav = [
     { label: "Home" as const, display: "This week", Icon: HomeIcon, href: brandId ? `/?brand=${encodeURIComponent(brandId)}` : "/" },
     { label: "Discover" as const, display: "Ideas", Icon: Compass, href: `/discover${discoverQuery}` },
@@ -67,7 +78,7 @@ export async function KairoShell({
     <main>
       <header className="topbar">
         <BrandSwitcher authenticated={authenticated} brandId={brandId} brandName={brandName} brands={shell.brands}/>
-        <span className={`ready-dot${discoveryReadiness?.canRun ? " is-ready" : ""}`}><i aria-hidden="true"/>{discoveryReadiness?.label ?? (authenticated ? (brandId ? "Brand ready" : "Choose a brand") : "Preview mode")}</span>
+        <span className={`ready-dot${readiness.canRun ? " is-ready" : ""}`}><i aria-hidden="true"/>{readiness.label}</span>
         <div className="top-spacer"/>
         <Notifications key={brandId ?? "none"} brandId={authenticated ? brandId : undefined}/>
         {authenticated ? <UserMenu brandId={brandId} accountName={shell.accountName}/> : <a className="profile auth-profile" href="/auth/login"><span aria-hidden="true">K</span><strong>Sign in</strong></a>}

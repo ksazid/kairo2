@@ -574,7 +574,10 @@ export function hasFragmentTail(value: string): boolean {
 export function isTruncatedClaim(value: string): boolean {
   const text = value.replace(/\s+/g, " ").trim();
   return hasFragmentTail(text) || /(?:…|\.\.\.)\s*$/.test(text)
-    || /\b(?:and|or|the|of|to|with|for|a|an|in|on|are|is|by|from|that|which)\s*$/i.test(text);
+    || /\b(?:and|or|the|of|to|with|for|a|an|in|on|are|is|by|from|that|which)\s*$/i.test(text)
+    // Cap-cut clause tail: "…gift buyers and visitors with a store"
+    // (Mdina Glass) — a facility noun dangling after with a/an.
+    || /\bwith an?\s+(?:store|shop|outlet|location|website|studio|workshop)\s*$/i.test(text);
 }
 
 /**
@@ -857,7 +860,30 @@ export function cleanProductsServices(value: string, brandName?: string, evidenc
     const services = hotelServicesFromEvidence(evidenceText);
     return services.length ? services.map((x) => x[0]!.toUpperCase() + x.slice(1)).join(", ") : "Suites and stays";
   }
-  const items = cleanProductItems(value, brandName, evidenceText);
+  let items = cleanProductItems(value, brandName, evidenceText)
+    // Techniques are not offers (lampwork/glassblowing describe how, not
+    // what is sold), however evidenced.
+    .filter((i) => !/^(?:lampwork|glassblowing|fusion techniques?)$/i.test(i));
+  // Offer evidence verification: when source evidence is available, an
+  // item must actually appear in it (singular/plural tolerant) — an
+  // unverified jewellery/tumblers list item is dropped, not confirmed.
+  if (evidenceText.trim()) {
+    const evidence = ` ${evidenceText.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+    const evidenced = items.filter((item) => {
+      const name = item.toLowerCase().replace(/^(?:the)\s+/, "").replace(/[^a-z0-9]+/g, " ").trim();
+      if (!name) return false;
+      if (/\bcollection$/i.test(item) && /^[A-Z]/.test(item)) return true; // named collection
+      const variants = [name, name.replace(/ies$/, "y"), name.replace(/s$/, ""), `${name}s`];
+      if (variants.some((v) => evidence.includes(` ${v} `) || evidence.includes(` ${v}s `))) return true;
+      // Token-level: "Motorcycle ownership" evidenced by "Motorcycle
+      // rides, ownership notes" — every significant token present.
+      const tokens = name.split(" ").filter((t) => t.length > 2);
+      return tokens.length > 1 && tokens.every((t) => evidence.includes(` ${t} `) || evidence.includes(` ${t}s `) || evidence.includes(` ${t.replace(/s$/, "")} `));
+    });
+    // Only narrow when at least one item verifies; a wholly unmatched
+    // list keeps the honest suggestion for owner review.
+    if (evidenced.length) items = evidenced;
+  }
   return formatGroupedProducts(groupProductItems(items), brandName, items, evidenceText);
 }
 
@@ -1128,7 +1154,8 @@ export function namedProductBeforePrice(text: string): string | undefined {
 const FOOD_SIGNAL = /\b(?:bakery|bakeries|bistro|restaurant|caf[eé]|brasserie|patisserie|pâtisserie|dining|menus?|afternoon tea|sunday roast|brunch|takeaway|cuisine|diners?|ftira|rabbit|traditional maltese)\b/i;
 
 function cleanAudience(value: string, signalText = "", evidenceText = ""): string | undefined {
-  const text = stripNoise(value.replace(/^read more\s*/i, ""));
+  const salvaged = value.replace(/\s+with an?\s+(?:store|shop|outlet|location|website|studio|workshop)\b.*$/i, "").trim();
+  const text = stripNoise((salvaged.length >= 12 ? salvaged : value).replace(/^read more\s*/i, ""));
   if (!text) return undefined;
   // Professional services beat mobility/retail leakage: an audit, tax
   // and advisory firm serves businesses and finance leaders, never

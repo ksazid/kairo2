@@ -15,6 +15,15 @@ describe("shared Discovery readiness", () => {
     expect(blocked).toMatchObject({ state: "needs-review", canRun: false, action: { href: "/brand?brand=brand%20%2F1&section=dna#brand-brain" } });
   });
 
+  it("needs-review names remaining groups after audience/offer Yes", () => {
+    const blocked = describeDiscoveryReadiness({ ...base, activation: {
+      ...ready, hunterReady: false, status: "needs-review",
+      weakFields: ["positioning.value-proposition", "content.pillars"],
+    } });
+    expect(blocked.detail).toContain("Audience and offer are saved");
+    expect(blocked.detail).toContain("positioning and content topics");
+  });
+
   it("turns missing context into concrete next steps", () => {
     const blocked = describeDiscoveryReadiness({ ...base, activation: {
       ...ready, status: "needs-enrichment", hunterReady: false,

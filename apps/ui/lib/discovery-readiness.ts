@@ -1,6 +1,6 @@
 import type { BrandBrainActivationInput } from "./brand-brain-view-model";
 
-type ActivationReadiness = Pick<BrandBrainActivationInput, "hunterReady" | "status" | "sectorClassification" | "readiness">;
+type ActivationReadiness = Pick<BrandBrainActivationInput, "hunterReady" | "status" | "sectorClassification" | "readiness"> & Partial<Pick<BrandBrainActivationInput, "weakFields">>;
 export type DiscoveryReadiness = {
   state: "preview" | "no-brand" | "unavailable" | "ready" | "needs-review" | "needs-enrichment";
   label: string;
@@ -20,7 +20,7 @@ export function describeDiscoveryReadiness(input: {
   authenticated: boolean;
   brandId?: string;
   activation?: ActivationReadiness;
-  pathname: "/" | "/brand" | "/discover" | "/settings";
+  pathname: string;
 }): DiscoveryReadiness {
   const { authenticated, brandId, activation, pathname } = input;
   if (!authenticated) return {
@@ -44,8 +44,20 @@ export function describeDiscoveryReadiness(input: {
     return name ? [name] : [];
   });
   const needsSector = Boolean(sector && sector.status !== "ready");
+  // Needs-review (no gaps, weak groups): name the exact groups still to
+  // confirm — after Yes on audience/offer it must not read as if those
+  // confirmations did nothing (Mdina Glass).
+  const fieldGroups: Record<string, string> = {
+    "identity.description": "what your brand does", "identity.category": "what your brand does",
+    "identity.products-services": "products or services", "identity.offers": "products or services",
+    "audience.primary": "audience", "positioning.value-proposition": "positioning",
+    "content.pillars": "content topics", "boundaries.excluded-topics": "content boundaries",
+    "identity.geography": "location", "identity.sector": "brand sector",
+  };
+  const reviewNames = [...new Set((activation.weakFields ?? []).flatMap((f) => fieldGroups[f] ? [fieldGroups[f]!] : []))];
   const detail = needsSector && sector ? sector.reason
     : gaps.length ? `Add or confirm ${new Intl.ListFormat("en").format(gaps)} before finding ideas.`
+    : reviewNames.length ? `Audience and offer are saved. Confirm ${new Intl.ListFormat("en").format(reviewNames)} before finding ideas.`
     : "Confirm the outstanding brand detail fields before finding ideas.";
   return {
     state: needsReview ? "needs-review" : "needs-enrichment",
