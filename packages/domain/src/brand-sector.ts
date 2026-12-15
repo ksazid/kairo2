@@ -136,6 +136,19 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
       absorbed.add("hospitality");
     }
   }
+  // Estate-agency evidence absorbs hotel/fashion leakage from property
+  // listings (hotel properties for sale); a boutique-hotel core keeps it.
+  if (matchedIds.has("real-estate")) {
+    const signalText = signals.map((field) => field.value).join(" ");
+    const coreText = signals.filter((f) => ["identity.category", "identity.products-services", "identity.sector"].includes(f.fieldKey))
+      .map((f) => f.value).join(" ");
+    if (/\b(?:estate agency|estate agents?|real estate)\b/i.test(signalText)
+      && /\b(?:properties for sale|property sales|lettings?|residential sales)\b/i.test(signalText)) {
+      if (matchedIds.has("hotels-experiences") && !/\b(?:boutique hotels?|guest ?houses?)\b/i.test(coreText)) absorbed.add("hotels-experiences");
+      if (matchedIds.has("fashion-retail") && !/\b(?:womenswear|menswear|dresses|clothing|fashion)\b/i.test(coreText)) absorbed.add("fashion-retail");
+      if (matchedIds.has("hospitality") && !/\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|cuisine)\b/i.test(coreText)) absorbed.add("hospitality");
+    }
+  }
   const matches = rawMatches.filter((match) => !absorbed.has(match.id));
   const candidatePackIds = [...new Set(matches.map((match) => match.id))].sort();
   const evidenceFieldKeys = [...new Set(matches.map((match) => match.field.fieldKey))].sort();
