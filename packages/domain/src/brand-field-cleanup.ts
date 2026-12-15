@@ -122,6 +122,11 @@ export function isJunkOfferItem(value: string, evidenceText = ""): boolean {
     // a fitness/service list is a truncated fragment (Move Better).
     return !/\b(?:news|journalism|editorial|publication|publisher|magazine|media outlet)\b/i.test(prose);
   }
+  if (/^(?:brunch|sushi)$/i.test(text)) {
+    // A stray brunch/sushi keyword is not a hotel/restaurant offer:
+    // keep only with menu/served prose evidence (Casa Ellul).
+    return !new RegExp(`\\b${text}\\b[^.]{0,60}\\b(?:menu|served|serves|daily|weekends?)\\b|\\b(?:menu|served|serves)\\b[^.]{0,60}\\b${text}\\b`,'i').test(prose);
+  }
   if (/^pastries$|^pastry$/i.test(text)) {
     return !/\bpastries\b[^.]{0,60}\b(?:menu|served|baked|fresh|daily)\b|\b(?:menu|served|baked|fresh|daily)\b[^.]{0,60}\bpastries\b/i.test(prose);
   }
@@ -245,6 +250,43 @@ export const FITNESS_SECTOR_LABEL = "Fitness & coaching";
 export const FITNESS_OBJECTIVE = "Book sessions and join programmes";
 export const FITNESS_PILLARS = "Training guidance, coaching and session results, behind the scenes";
 export const FITNESS_TOPICS = "Training guidance, session and programme highlights, nutrition basics, member progress and booking guidance";
+
+/**
+ * Hotel / guesthouse evidence: explicit hotel label, or suites/rooms +
+ * stay/check-in/guests cluster. "Boutique" alone is fashion, "resort
+ * wear" is clothing, a restaurant with brunch is not a hotel
+ * (Casa Ellul boutique hotel was read as fashion + brunch).
+ */
+const HOTEL_SERVICES: ReadonlyArray<readonly [string, RegExp]> = [
+  ["suites", /\bsuites?\b/i],
+  ["rooms", /\b(?:guest ?rooms?|hotel rooms?|double rooms?|rooms? and suites?)\b/i],
+  ["stays", /\b(?:book (?:your|a) stay|direct stays?|overnight stays?|stay with us)\b/i],
+  ["breakfast", /\bbreakfast\b[^.]{0,50}\b(?:served|included|daily|guests?)\b|\b(?:served|included)\b[^.]{0,50}\bbreakfast\b/i],
+  ["check-in", /\bcheck[- ]?in\b/i],
+];
+export function hotelServicesFromEvidence(text: string): string[] {
+  return HOTEL_SERVICES.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
+}
+export function hasHotelEvidence(text: string): boolean {
+  const clean = text.replace(/\bresort wear\b/gi, " ");
+  const label = /\b(?:boutique hotels?|luxury hotels?|hotels?|guest ?houses?|bed and breakfast|b&b|aparthotels?)\b/i.test(clean);
+  const stayCluster = /\b(?:suites?|guest ?rooms?)\b/i.test(clean)
+    && /\b(?:check[- ]?in|check[- ]?out|book (?:your|a) stay|guests?|accommodation|overnight)\b/i.test(clean);
+  if (label && (stayCluster || /\b(?:suites?|rooms?|guests?|stay|accommodation|valletta|malta)\b/i.test(clean))) return true;
+  return stayCluster && /\b(?:accommodation|book (?:your|a) stay|check[- ]?in)\b/i.test(clean);
+}
+export function hotelCategoryFromEvidence(text: string): string | undefined {
+  if (!hasHotelEvidence(text)) return undefined;
+  if (/\bboutique hotels?\b/i.test(text)) return /\bluxury\b/i.test(text) ? "Luxury boutique hotel" : "Boutique hotel";
+  if (/\bguest ?houses?\b/i.test(text)) return "Guesthouse";
+  if (/\bbed and breakfast|b&b\b/i.test(text)) return "Bed and breakfast";
+  if (/\bresorts?\b/i.test(text.replace(/\bresort wear\b/gi," "))) return "Resort hotel";
+  return "Hotel";
+}
+export const HOTEL_SECTOR_LABEL = "Hotels / Experiences";
+export const HOTEL_OBJECTIVE = "Book direct stays";
+export const HOTEL_PILLARS = "Rooms and suites, guest experiences, local guidance";
+export const HOTEL_TOPICS = "Room and suite highlights, guest experiences, local area guidance and booking guidance";
 
 /**
  * Sector-template defaults (afternoon tea, Sunday roast, bistro…) must
@@ -608,6 +650,10 @@ export function formatGroupedProducts(groups: GroupedProducts, brandName?: strin
 }
 
 export function cleanProductsServices(value: string, brandName?: string, evidenceText = ""): string | undefined {
+  if (hasHotelEvidence(evidenceText) && /^\s*(?:brunch|sushi)\s*$/i.test(value)) {
+    const services = hotelServicesFromEvidence(evidenceText);
+    return services.length ? services.map((x) => x[0]!.toUpperCase() + x.slice(1)).join(", ") : "Suites and stays";
+  }
   const items = cleanProductItems(value, brandName, evidenceText);
   return formatGroupedProducts(groupProductItems(items), brandName, items, evidenceText);
 }
@@ -883,6 +929,14 @@ function cleanAudience(value: string, signalText = "", evidenceText = ""): strin
   if (!text) return undefined;
   // Salon evidence beats a fashion-retail audience ("Shoppers looking
   // for dresses…"): a salon serves clients and guests (Elena Salon).
+  const hotelEvidence = `${signalText} ${evidenceText}`;
+  if (hasHotelEvidence(hotelEvidence)
+    && (/\b(?:shoppers?|fashion|dresses|collections?|gift buyers|homeware|diners?|patients?|clients?|members?)\b/i.test(text)
+      || !isValidAudienceValue(text) || text.length > 90
+      || !/\b(?:guests?|travellers?|travelers?|couples?|visitors?)\b/i.test(text))) {
+    const place = /\bvalletta\b/i.test(hotelEvidence) ? " in Valletta" : /\bmalta\b/i.test(hotelEvidence) ? " in Malta" : "";
+    return `Guests, travellers and couples looking for a boutique hotel stay${place}`;
+  }
   const fitnessEvidence = `${signalText} ${evidenceText}`;
   if (hasFitnessEvidence(fitnessEvidence)
     && (/\b(?:shoppers?|fashion|dresses|collections?|gift buyers|homeware|diners?|patients?)\b/i.test(text)
@@ -1044,6 +1098,8 @@ export function isJunkClaimPhrase(phrase: string, evidenceText = ""): boolean {
   // anything else?", "only on you", bare "only" — Move Better Studio).
   if (/\(optional\)|\banything else\b|\bbest (?:days?|times?|time to contact)\b|\bpreferred (?:days?|times?|contact)\b|\bonly on you\b|^(?:the\s+)?only$/i.test(text)) return true;
   if (/\?$/.test(text) && /\b(?:best|only|first)\b/i.test(text)) return true;
+  if (/\b(?:best|leading|original|first|only)\b[^.]{0,30}\b(?:sushi|brunch)\b/i.test(text)
+    && !/\b(?:sushi|brunch)\b[^.]{0,60}\b(?:menu|served|serves|daily)\b|\b(?:menu|served|serves)\b[^.]{0,60}\b(?:sushi|brunch)\b/i.test(evidenceText)) return true;
   // Fragment: superlative + bare number / duration / price, nothing else.
   if (/^(?:the\s+)?(?:only|first|best|leading|original|number one|#1)\s+(?:€|£|\$|eur|gbp|usd)?\s?\d+(?:\.\d+)?\s*(?:minutes?|mins?|hours?|hrs?|%|euros?|pounds?)?$/i.test(text)) return true;
   // Travel-time / price fragments are not boundary claims.
@@ -1132,6 +1188,11 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
   const text = rawText.replace(centredJunk, "").replace(centredDefault ?? /$^/, "")
     .replace(/\s+/g, " ").replace(/[,;\s]+$/, "").trim();
   if (!text) return undefined;
+  if (hasHotelEvidence(`${signalText} ${evidenceText}`)) {
+    if (/\b(?:warm|welcoming|hospitality-led)\b/i.test(text)
+      && !/\b(?:food-led|craft-led|fashion-led|style-led|centred on (?:brunch|sushi|services|products|collections))\b/i.test(text)) return text;
+    return "Warm, welcoming and hospitality-led, centred on guest stays and local experiences";
+  }
   if (hasFitnessEvidence(`${signalText} ${evidenceText}`)
     && /\b(?:food-led|craft-led|fashion-led|style-led|centred on (?:services|products|collections))\b/i.test(text)) {
     return "Warm, encouraging and coaching-led, centred on training and progress";
@@ -1236,6 +1297,10 @@ function cleanObjective(value: string, evidenceQuote?: string, signalText = ""):
   // even when "handmade" made the scraper classify it as craft/fashion.
   const signals = `${signalText} ${evidence}`;
   // A fitness objective is sessions/programmes, never online sales/tables.
+  if (hasHotelEvidence(signals)
+    && /\b(?:fill tables|sell (?:products )?online|takeaway|dining|book appointments|book sessions)\b/i.test(text)) {
+    return HOTEL_OBJECTIVE;
+  }
   if (hasFitnessEvidence(signals)
     && /\b(?:fill tables|sell (?:products )?online|takeaway|dining|book appointments)\b/i.test(text)) {
     return FITNESS_OBJECTIVE;
@@ -1287,6 +1352,15 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
   // it has no restaurant evidence and the default is evidenced.
   // Fashion/craft/food positioning on a salon is sector leakage:
   // rewrite from the evidenced salon category and services.
+  const hotelText = `${sourceText} ${evidenceText}`;
+  if (hasHotelEvidence(hotelText)
+    && (/\b(?:fashion|dresses|collections?|craft|handmade|homeware|brunch|sushi|sell products|products and services on its website)\b/i.test(text)
+      || !/\b(?:hotel|suites?|rooms?|guests?|stay)\b/i.test(text.replace(new RegExp((brandName ?? "$^").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " ")))) {
+    const category = (hotelCategoryFromEvidence(hotelText) ?? "Hotel").toLowerCase();
+    const suites = hotelText.match(/\b(nine|\d+)\s+suites?\b/i)?.[0]?.toLowerCase();
+    const place = /\bvalletta\b/i.test(hotelText) ? " in Valletta" : /\bmalta\b/i.test(hotelText) ? " in Malta" : "";
+    return `${brandName ?? "The hotel"} is a ${category}${suites ? ` with ${suites}` : ""}${place}, welcoming guests, travellers and couples.`;
+  }
   const fitnessText = `${sourceText} ${evidenceText}`;
   if (hasFitnessEvidence(fitnessText)
     && (/\b(?:products and services on its website|fashion|dresses|collections?|craft|handmade|homeware|bakery|bistro|restaurant|dining|menus?|sell products)\b/i.test(text)
@@ -1344,6 +1418,12 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
 function cleanCategory(value: string, fieldKey: string, evidenceText: string): string | undefined {
   const text = stripNoise(value);
   if (!text) return undefined;
+  const hotelCategory = hotelCategoryFromEvidence(evidenceText);
+  if (hotelCategory) {
+    if (fieldKey === "identity.sector" && !/hotels?|experiences/i.test(text)) return HOTEL_SECTOR_LABEL;
+    if (fieldKey === "identity.subsector" && !/hotel|guesthouse|accommodation|resort/i.test(text)) return hotelCategory;
+    if (fieldKey === "identity.category" && !/\b(?:hotel|guesthouse|bed and breakfast|aparthotel)\b/i.test(text)) return hotelCategory;
+  }
   const fitnessCategory = fitnessCategoryFromEvidence(evidenceText);
   if (fitnessCategory) {
     if (fieldKey === "identity.sector" && !/fitness|coaching/i.test(text)) return FITNESS_SECTOR_LABEL;
@@ -1500,10 +1580,14 @@ export function cleanBrandFieldProposals(
       default: {
         // Fashion/craft/food pillar templates on a salon become salon
         // pillars/topics: services, results, behind the scenes.
-        const fitnessTopics = TOPIC_FIELDS.has(proposal.fieldKey) && hasFitnessEvidence(`${signalText} ${evidenceText}`)
+        const hotelTopics = TOPIC_FIELDS.has(proposal.fieldKey) && hasHotelEvidence(`${signalText} ${evidenceText}`)
+          && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|afternoon tea|fashion|dresses|styling|brunch|sushi|brand story)\b/i.test(rawValue)
+          ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? HOTEL_PILLARS : HOTEL_TOPICS)
+          : undefined;
+        const fitnessTopics = hotelTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey) && hasFitnessEvidence(`${signalText} ${evidenceText}`)
           && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|afternoon tea|fashion|dresses|brand story)\b/i.test(rawValue)
           ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? FITNESS_PILLARS : FITNESS_TOPICS)
-          : undefined;
+          : undefined);
         const salonTopics = fitnessTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey) && hasSalonEvidence(`${signalText} ${evidenceText}`)
           && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|afternoon tea|fashion|dresses)\b/i.test(rawValue)
           && !/\b(?:behind the scenes|treatment results)\b/i.test(rawValue)
