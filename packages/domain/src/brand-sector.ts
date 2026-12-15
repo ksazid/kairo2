@@ -117,6 +117,21 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
       absorbed.add("hospitality");
     }
   }
+  // Education absorbs student-accommodation leakage: host families,
+  // residence and hotel options for students do not make a language
+  // school a hotel (ESE Malta). An explicit hotel core keeps ambiguity.
+  if (matchedIds.has("education")) {
+    const signalText = signals.map((field) => field.value).join(" ");
+    const coreText = signals.filter((f) => ["identity.category", "identity.products-services", "identity.sector"].includes(f.fieldKey))
+      .map((f) => f.value).join(" ");
+    const schoolEvidence = /\b(?:language school|school of (?:english|languages?)|english school|schools?|colleges?|universit(?:y|ies))\b/i.test(signalText)
+      && /\b(?:courses?|lessons?|students?|learners?|teachers?)\b/i.test(signalText);
+    if (schoolEvidence) {
+      if (matchedIds.has("hotels-experiences") && !/\b(?:boutique hotels?|guest ?houses?)\b/i.test(coreText)) absorbed.add("hotels-experiences");
+      if (matchedIds.has("hospitality") && !/\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|cuisine|ftira)\b/i.test(coreText)) absorbed.add("hospitality");
+      if (matchedIds.has("real-estate") && !/\b(?:estate agency|estate agents?|real estate)\b/i.test(coreText)) absorbed.add("real-estate");
+    }
+  }
   // Hotel evidence absorbs fashion/hospitality leakage: "boutique",
   // collections/styling pillars or stray brunch on a boutique hotel
   // with suites/stay evidence do not create a conflict (Casa Ellul).

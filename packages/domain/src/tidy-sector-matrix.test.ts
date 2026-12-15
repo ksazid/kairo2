@@ -93,6 +93,7 @@ const MATRIX: ReadonlyArray<{ name: string; title: string; excerpt: string; sect
   { name: "H Test", title: "Casa Example", excerpt: "Small luxury boutique hotel with nine suites in Valletta, Malta. Guests, travellers and couples book direct stays; check-in from 3pm, breakfast served daily for guests.", sector: /hotels/i, pack: "hotels-experiences", audience: /guests|travellers/i, forbidden: /estate agency|shoppers|homeowners/i },
   { name: "RE Test", title: "Perry Example", excerpt: "Family-run Malta estate agency since 1981 in Sliema. Residential sales, commercial sales and lettings for buyers, sellers, landlords and tenants. Search properties for sale and book a viewing.", sector: /real estate/i, pack: "real-estate", audience: /buyers/i, forbidden: /boutique hotel stay|homeowners and households|fill tables/i },
   { name: "C Test", title: "Tidy Example", excerpt: EXCERPT, sector: /home services/i, pack: "home-services", audience: /homeowners/i, forbidden: /estate agency|listings|fill tables/i },
+  { name: "E Test", title: "ESE Example", excerpt: "European School of English in St Julian's, Malta. Learn English with General English, Intensive English and private lessons for students and learners. Student accommodation includes host families and hotel options; couples can stay together while studying.", sector: /education/i, pack: "education", audience: /students|learners/i, forbidden: /boutique hotel stay|hospitality-led|guest stays|coupled/i },
 ];
 
 describe("sector template matrix (cross-leakage)", () => {

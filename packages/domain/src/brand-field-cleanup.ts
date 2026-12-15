@@ -368,6 +368,50 @@ export const CLEANING_PILLARS = "Cleaning services, before and after results, pr
 export const CLEANING_TOPICS = "Cleaning service guidance, before and after results, seasonal deep-clean reminders and booking guidance";
 
 /**
+ * Education evidence: school/courses/students/learn cluster. Student
+ * accommodation, host families and hotel options are where learners
+ * sleep, not what the brand is — they must not turn a language school
+ * into a boutique hotel (ESE Malta). A hotel with a cookery class or a
+ * salon training day is not a school: a school/course label plus a
+ * learner cluster is required.
+ */
+const EDUCATION_SERVICES: ReadonlyArray<readonly [string, RegExp]> = [
+  ["General English", /\bgeneral english\b/i],
+  ["Intensive English", /\bintensive (?:english|courses?)\b/i],
+  ["Long-Term General English", /\blong[- ]term (?:general )?english\b/i],
+  ["private lessons", /\bprivate (?:english )?(?:lessons?|tuition)\b/i],
+  ["business English", /\bbusiness english\b/i],
+  ["exam preparation", /\b(?:exam|test) preparation\b/i],
+  ["English courses", /\benglish courses?\b/i],
+  ["language courses", /\blanguage courses?\b/i],
+  ["junior programmes", /\bjunior (?:programmes?|programs?|courses?)\b/i],
+  ["online lessons", /\bonline (?:lessons?|classes|courses?)\b/i],
+];
+export function educationServicesFromEvidence(text: string): string[] {
+  return EDUCATION_SERVICES.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
+}
+export function hasEducationEvidence(text: string): boolean {
+  const services = educationServicesFromEvidence(text);
+  const label = /\b(?:language school|school of (?:english|languages?)|english school|education(?:al)? (?:centre|center|institute)|training (?:institute|centre|center)|colleges?|universit(?:y|ies)|schools?)\b/i.test(text);
+  const learnerCluster = /\b(?:students?|learners?|teachers?|lessons?|courses?|enrol\w*|learn (?:english|a language)|study(?:ing)? (?:english|abroad))\b/i.test(text);
+  if (label && learnerCluster && (services.length >= 1 || /\b(?:courses?|lessons?|students?|learners?)\b/i.test(text))) return true;
+  // Course cluster without the word school (course-provider sites).
+  return services.length >= 2 && /\b(?:students?|learners?|enrol\w*)\b/i.test(text);
+}
+export function educationCategoryFromEvidence(text: string): string | undefined {
+  if (!hasEducationEvidence(text)) return undefined;
+  if (/\b(?:school of english|english school|learn english|general english|english courses?)\b/i.test(text)) return "English language school";
+  if (/\blanguage school|language courses?\b/i.test(text)) return "Language school";
+  if (/\buniversit/i.test(text)) return "University";
+  if (/\bcolleges?\b/i.test(text)) return "College";
+  return "School";
+}
+export const EDUCATION_SECTOR_LABEL = "Education";
+export const EDUCATION_OBJECTIVE = "Grow enrolments and course enquiries";
+export const EDUCATION_PILLARS = "Courses and learning outcomes, student life, teacher guidance";
+export const EDUCATION_TOPICS = "Course highlights, student life and activities, learning tips and enrolment guidance";
+
+/**
  * Sector-template defaults (afternoon tea, Sunday roast, bistro…) must
  * not be injected into generated fields without evidence in the source
  * text. Returns the defaults present in `value` but absent from evidence.
@@ -559,8 +603,8 @@ export function correctNearMissSpellings(value: string, vocabulary: readonly str
   // Venue/sector words are never "corrected" into a junk noun: frequent
   // "baker" in prose must not rewrite category "Bakery" to "Baker"
   // (Ta' Nenu), and "baker" itself is never a correction target.
-  const protectedWords = new Set(["bakery", "bakeries", "bistro", "bistros", "restaurant", "restaurants", "pastries", "entertainment", "traditional", "maltese", "right", "light", "salon", "salons", "blowdry", "facials", "manicure", "pedicure", "waxing", "aesthetic", "aesthetics", "sliema", "minutes"]);
-  const junkTargets = new Set(["baker", "bakers"]);
+  const protectedWords = new Set(["bakery", "bakeries", "bistro", "bistros", "restaurant", "restaurants", "pastries", "entertainment", "traditional", "maltese", "right", "light", "salon", "salons", "blowdry", "facials", "manicure", "pedicure", "waxing", "aesthetic", "aesthetics", "sliema", "minutes", "couples", "travellers", "travelers", "guests", "students", "learners", "teachers", "courses", "lessons", "english", "school", "schools", "education", "enrolments"]);
+  const junkTargets = new Set(["baker", "bakers", "coupled"]);
   return value.replace(/[A-Za-zÀ-ÿ]{5,}/g, (word) => {
     const lower = word.toLowerCase();
     if (brandWords.has(lower) || protectedWords.has(lower)) return word;
@@ -729,6 +773,14 @@ export function formatGroupedProducts(groups: GroupedProducts, brandName?: strin
 }
 
 export function cleanProductsServices(value: string, brandName?: string, evidenceText = ""): string | undefined {
+  if (hasEducationEvidence(evidenceText)) {
+    const items = cleanProductItems(value, brandName, evidenceText)
+      .filter((i) => /\b(?:english|courses?|lessons?|tuition|exam preparation|programmes?|programs?)\b/i.test(i)
+        && !/\b(?:accommodation|hotel|host famil|residence|suites?|rooms?)\b/i.test(i));
+    if (items.length) return items.join(", ");
+    const services = educationServicesFromEvidence(evidenceText);
+    if (services.length) return services.map((x) => x[0]!.toUpperCase() + x.slice(1)).join(", ");
+  }
   if (hasCleaningEvidence(evidenceText)) {
     const items = cleanProductItems(value, brandName, evidenceText)
       .filter((i) => /clean/i.test(i));
@@ -1020,8 +1072,20 @@ const FOOD_SIGNAL = /\b(?:bakery|bakeries|bistro|restaurant|caf[eé]|brasserie|p
 function cleanAudience(value: string, signalText = "", evidenceText = ""): string | undefined {
   const text = stripNoise(value.replace(/^read more\s*/i, ""));
   if (!text) return undefined;
-  // Salon evidence beats a fashion-retail audience ("Shoppers looking
-  // for dresses…"): a salon serves clients and guests (Elena Salon).
+  // Education beats student-accommodation/hotel leakage: a language
+  // school serves students and learners, not hotel guests (ESE Malta).
+  const educationEvidence = `${signalText} ${evidenceText}`;
+  if (hasEducationEvidence(educationEvidence)
+    && (/\b(?:guests?|travellers?|travelers?|couples?|coupled|shoppers?|fashion|diners?|patients?|hotel stay|boutique hotel|buyers?|homeowners?)\b/i.test(text)
+      || !isValidAudienceValue(text) || text.length > 90
+      || !/\b(?:students?|learners?|pupils?|parents?)\b/i.test(text))) {
+    const services = educationServicesFromEvidence(educationEvidence).slice(0, 3);
+    const place = /\bmalta\b/i.test(educationEvidence) ? " in Malta" : "";
+    return `Students and learners looking for ${services.length ? joinList(services.map((s) => s.toLowerCase())) : "courses and lessons"}${place}`;
+  }
+  // A valid student/learner audience on a school is final: later sector
+  // rewrites (hotel guests) must not displace it.
+  if (hasEducationEvidence(educationEvidence) && /\b(?:students?|learners?)\b/i.test(text)) return text;
   const cleaningEvidence = `${signalText} ${evidenceText}`;
   if (hasCleaningEvidence(cleaningEvidence)
     && (/\b(?:buyers?|sellers?|guests?|travellers?|shoppers?|fashion|diners?|patients?|hotel stay|listings?)\b/i.test(text)
@@ -1305,6 +1369,11 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
   const text = rawText.replace(centredJunk, "").replace(centredDefault ?? /$^/, "")
     .replace(/\s+/g, " ").replace(/[,;\s]+$/, "").trim();
   if (!text) return undefined;
+  if (hasEducationEvidence(`${signalText} ${evidenceText}`)) {
+    if (/\blearning-led\b/i.test(text)
+      && !/\b(?:hospitality-led|food-led|fashion-led|guest stays)\b/i.test(text)) return text;
+    return "Warm, encouraging and learning-led, centred on students, teachers and course outcomes";
+  }
   if (hasCleaningEvidence(`${signalText} ${evidenceText}`)) {
     if (/\b(?:reliable|thorough|home-led|service-led)\b/i.test(text)
       && !/\b(?:property-led|hospitality-led|food-led|fashion-led|guest stays|listings?)\b/i.test(text)) return text;
@@ -1424,7 +1493,10 @@ function cleanObjective(value: string, evidenceQuote?: string, signalText = ""):
   // A restaurant objective is tables/orders, never the retail template —
   // even when "handmade" made the scraper classify it as craft/fashion.
   const signals = `${signalText} ${evidence}`;
-  // A fitness objective is sessions/programmes, never online sales/tables.
+  if (hasEducationEvidence(signals)
+    && /\b(?:fill tables|sell (?:products )?online|takeaway|dining|book sessions|book direct stays|guest stays|book appointments|enquiries and viewings)\b/i.test(text)) {
+    return EDUCATION_OBJECTIVE;
+  }
   if (hasCleaningEvidence(signals)
     && /\b(?:fill tables|sell (?:products )?online|takeaway|dining|book sessions|book direct stays|guest stays|enquiries(?: and viewings)?|buyers?|sellers?|listings?)\b/i.test(text)) {
     return CLEANING_OBJECTIVE;
@@ -1488,6 +1560,16 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
   // it has no restaurant evidence and the default is evidenced.
   // Fashion/craft/food positioning on a salon is sector leakage:
   // rewrite from the evidenced salon category and services.
+  const educationText = `${sourceText} ${evidenceText}`;
+  if (hasEducationEvidence(educationText)
+    && (/\b(?:hotel|guest stays|fashion|dresses|collections?|craft|handmade|homeware|estate agency|listings|sell products|products and services on its website)\b/i.test(text)
+      || !/\b(?:school|courses?|lessons?|students?|learners?|english|education)\b/i.test(text.replace(new RegExp((brandName ?? "$^").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " ")))) {
+    const services = educationServicesFromEvidence(educationText).slice(0, 4);
+    const list = services.length > 1 ? `${services.slice(0, -1).join(", ")} and ${services.at(-1)}` : services[0] ?? "courses and lessons";
+    const place = /\bst\.? julian/i.test(educationText) ? " in St Julian's, Malta" : /\bmalta\b/i.test(educationText) ? " in Malta" : "";
+    return `${brandName ?? "The school"} is an ${(educationCategoryFromEvidence(educationText) ?? "school").toLowerCase()}${place} offering ${list} for students and learners.`;
+  }
+  if (hasEducationEvidence(educationText) && /\b(?:school|courses?|students?|learners?)\b/i.test(text)) return text;
   const cleaningText = `${sourceText} ${evidenceText}`;
   if (hasCleaningEvidence(cleaningText)
     && (/\b(?:estate agency|property guidance|listings|hotel|guest stays|fashion|dresses|collections?|craft|handmade|homeware|sell products|products and services on its website)\b/i.test(text)
@@ -1573,6 +1655,13 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
 function cleanCategory(value: string, fieldKey: string, evidenceText: string): string | undefined {
   const text = stripNoise(value);
   if (!text) return undefined;
+  const educationCategory = educationCategoryFromEvidence(evidenceText);
+  if (educationCategory) {
+    if (fieldKey === "identity.sector" && !/education/i.test(text)) return EDUCATION_SECTOR_LABEL;
+    if (fieldKey === "identity.subsector" && !/language|english|school|education/i.test(text)) return educationCategory;
+    if (fieldKey === "identity.category" && !/\b(?:language school|english school|school|college|university)\b/i.test(text)) return educationCategory;
+    return text; // school evidence wins; never fall through to hotel
+  }
   const cleaningCategory = cleaningCategoryFromEvidence(evidenceText);
   if (cleaningCategory) {
     if (fieldKey === "identity.sector" && !/home services|cleaning/i.test(text)) return CLEANING_SECTOR_LABEL;
@@ -1749,10 +1838,14 @@ export function cleanBrandFieldProposals(
       default: {
         // Fashion/craft/food pillar templates on a salon become salon
         // pillars/topics: services, results, behind the scenes.
-        const cleaningTopics = TOPIC_FIELDS.has(proposal.fieldKey) && hasCleaningEvidence(`${signalText} ${evidenceText}`)
+        const educationTopics = TOPIC_FIELDS.has(proposal.fieldKey) && hasEducationEvidence(`${signalText} ${evidenceText}`)
+          && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|fashion|dresses|styling|listings|buying and renting|guest|hotel|rooms?|suites?|brand story)\b/i.test(rawValue)
+          ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? EDUCATION_PILLARS : EDUCATION_TOPICS)
+          : undefined;
+        const cleaningTopics = educationTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey) && hasCleaningEvidence(`${signalText} ${evidenceText}`)
           && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|fashion|dresses|styling|listings|buying and renting|guest|hotel|rooms?|suites?)\b/i.test(rawValue)
           ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? CLEANING_PILLARS : CLEANING_TOPICS)
-          : undefined;
+          : undefined);
         const realEstateTopics = cleaningTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey) && hasRealEstateEvidence(`${signalText} ${evidenceText}`)
           && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|fashion|dresses|styling|brunch|sushi|guest|hotel|rooms?|suites?)\b/i.test(rawValue)
           ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? REAL_ESTATE_PILLARS : REAL_ESTATE_TOPICS)
