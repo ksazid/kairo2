@@ -11,6 +11,10 @@ export interface InstagramMediaSelection {
   analysisMedia: InstagramRecentMedia[];
   topPerformerMediaIds: string[];
   recentMediaIds: string[];
+  highestViewedMediaIds: string[];
+  mostLikedMediaIds: string[];
+  mostDiscussedMediaIds: string[];
+  analysedMediaIds: string[];
   highestViewedMediaId?: string;
   mostLikedMediaId?: string;
   mostCommentedMediaId?: string;
@@ -54,6 +58,10 @@ export function selectInstagramAnalysisMedia(media: InstagramRecentMedia[]): Ins
     analysisMedia: analysisMedia.slice(0, INSTAGRAM_ANALYSIS_LIMIT),
     topPerformerMediaIds: top.map((item) => item.id),
     recentMediaIds: recent.map((item) => item.id),
+    highestViewedMediaIds: byViews.map((item) => item.id),
+    mostLikedMediaIds: byLikes.map((item) => item.id),
+    mostDiscussedMediaIds: byComments.map((item) => item.id),
+    analysedMediaIds: analysisMedia.slice(0, INSTAGRAM_ANALYSIS_LIMIT).map((item) => item.id),
     ...(byViews[0] ? { highestViewedMediaId: byViews[0].id } : {}),
     ...(byLikes[0] ? { mostLikedMediaId: byLikes[0].id } : {}),
     ...(byComments[0] ? { mostCommentedMediaId: byComments[0].id } : {}),

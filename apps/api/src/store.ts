@@ -178,6 +178,15 @@ export class MemoryKairoRepository implements KairoRepository {
     return [...this.sources.values()].filter((source) => source.brandId === brandId).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(toSourceDto);
   }
 
+  async instagramSnapshotRawContent(accountId: string, brandId: string): Promise<string | null> {
+    if (!(await this.getBrandForAccount(accountId, brandId))) throw new ResourceNotFoundError("Brand not found");
+    const rows = [...this.sources.values()]
+      .filter((source) => source.brandId === brandId && source.status === "active"
+        && source.contentType === "application/vnd.kairo.instagram-profile+json" && Boolean(source.rawContent))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+    return rows[0]?.rawContent ?? null;
+  }
+
   async listActiveKnowledgeExtractsForBrandBrain(accountId: string, brandId: string) {
     if (!(await this.getBrandForAccount(accountId, brandId))) throw new ResourceNotFoundError("Brand not found");
     return [...this.sources.values()]

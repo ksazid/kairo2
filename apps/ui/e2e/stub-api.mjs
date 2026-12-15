@@ -1130,6 +1130,15 @@ const server = http.createServer(async (req, res) => {
   if (/\/ideas$/.test(path) && req.method === "GET") return send(res, 200, []);
   if (/\/learnings$/.test(path) && req.method === "GET") return send(res, 200, []);
   if (/\/calendar$/.test(path) && req.method === "GET") return send(res, 200, !journeyBrandId || brandId === journeyBrandId ? commands : []);
+  if (path.endsWith("/channels/meta/instagram-analysis-summary") && req.method === "GET") return send(res, 200, {
+    username: "dukeman390", retrievedAt: "2026-12-15T17:34:00.000Z", limitations: [],
+    ranking: { importLimit: 50, importedPosts: 30, analysisLimit: 24, analysedPosts: 20, topPerformerPosts: 12,
+      highestViewed: { count: 4, posts: [{ id: "m1", caption: "Waterfront winner with a deliberately long caption to check wrapping", mediaType: "reels", permalink: "https://www.instagram.com/reel/m1/", viewCount: 216, likeCount: 20, commentsCount: 3 }] },
+      mostLiked: { count: 10, posts: [{ id: "m2", caption: "Most liked post", mediaType: "image", likeCount: 99, commentsCount: 5 }] },
+      mostDiscussed: { count: 5, posts: [{ id: "m3", caption: "Most discussed post", mediaType: "image", likeCount: 10, commentsCount: 42 }] },
+      recent: { count: 10, posts: [{ id: "m4", caption: "Recent post", mediaType: "image", likeCount: 1, commentsCount: 0 }] },
+      viewsAvailablePosts: 4, viewsMissingPosts: 26 },
+  });
   if (/\/channel-accounts$/.test(path) && req.method === "GET") return send(res, 200, [matrixFixture ? { ...account, channel:matrixFixture.channel, capabilities:matrixFixture.capabilities } : staleClaimDraft ? { ...account, channel: "linkedin", displayName: "Acme LinkedIn", accountRef: "li-acme", capabilities: ["publish-text"] } : contentItemsFixture ? { ...account, displayName: "@_dukeman390", authMethod: "instagram-login" } : brandId === campaignBrandId || !journeyBrandId ? activeChannelAccount : account]);
 
   if (path.endsWith("/content-asset-libraries") && req.method === "GET") return send(res, 200, []);

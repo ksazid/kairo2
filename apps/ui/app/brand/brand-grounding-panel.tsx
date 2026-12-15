@@ -8,7 +8,7 @@ import { brandExamplePosts } from "@kairo/domain/brand-examples";
 import type { BrandBrainRuntimeData, BrandSourceUi } from "../../lib/brand-brain-runtime";
 import { cardDisplayText } from "../../lib/ai-presentation";
 import type { InstagramConnectionStatus } from "../../lib/instagram-connection-status";
-import { instagramRefreshNotice, type InstagramAnalysisRefreshResult } from "../../lib/instagram-refresh";
+import { instagramRefreshNotice, type InstagramAnalysisRefreshResult, type InstagramAnalysisSummary, type InstagramRankingCategory } from "../../lib/instagram-refresh";
 
 /**
  * Deep brand grounding: research routes (official / owner-supplied only),
@@ -16,7 +16,8 @@ import { instagramRefreshNotice, type InstagramAnalysisRefreshResult } from "../
  * deterministically from confirmed Brand DNA. Examples are a preview —
  * nothing is drafted, scheduled or published from here.
  */
-export function BrandGroundingPanel({ runtime, sources, brandName, onOpenTab, instagram, brandId, onRefreshed }: {
+export function BrandGroundingPanel({ runtime, sources, brandName, onOpenTab, instagram, instagramAnalysis, brandId, onRefreshed }: {
+  instagramAnalysis?: InstagramAnalysisSummary | null;
   brandId?: string;
   onRefreshed?: () => void;
   instagram?: InstagramConnectionStatus;
@@ -28,6 +29,7 @@ export function BrandGroundingPanel({ runtime, sources, brandName, onOpenTab, in
   const [format, setFormat] = useState<"post" | "carousel" | "reel">("post");
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNotice, setRefreshNotice] = useState("");
+  const [analysis, setAnalysis] = useState<InstagramAnalysisSummary | null>(instagramAnalysis ?? null);
   async function refreshInstagram() {
     if (!brandId || !instagram?.channelId || refreshing) return;
     setRefreshing(true); setRefreshNotice("Refreshing Instagram analysis from authorised posts…");
@@ -37,6 +39,7 @@ export function BrandGroundingPanel({ runtime, sources, brandName, onOpenTab, in
       const body = await res.json().catch(() => null) as (InstagramAnalysisRefreshResult & { error?: string }) | null;
       if (!res.ok || !body) throw new Error(body?.error ?? "Could not refresh Instagram analysis. The previous analysis was kept.");
       setRefreshNotice(instagramRefreshNotice(body));
+      if (body.ranking) setAnalysis({ username: body.username, retrievedAt: body.retrievedAt, ranking: body.ranking, limitations: body.limitations });
       onRefreshed?.();
     } catch (e) { setRefreshNotice(e instanceof Error ? e.message : "Could not refresh Instagram analysis."); }
     finally { setRefreshing(false); }
@@ -99,6 +102,9 @@ export function BrandGroundingPanel({ runtime, sources, brandName, onOpenTab, in
       </div>
 
       {refreshNotice ? <p role="status" aria-live="polite">{refreshNotice}</p> : null}
+      {analysis ? <InstagramRankingSection analysis={analysis} /> : instagram?.channelId ? (
+        <p className="brand-grounding-note">No Instagram ranking yet — refresh analysis to import up to 50 authorised posts and rank highest-viewed, most-liked, most-discussed and recent posts (analysis cap 24).</p>
+      ) : null}
       <ul className="brand-grounding-fields" aria-label="Deep brand fields">
         {report.deep.map(({ field, state }) => (
           <li key={field.fieldKey} className={`state-${state}`}>
@@ -145,6 +151,54 @@ export function BrandGroundingPanel({ runtime, sources, brandName, onOpenTab, in
           </small>
         </article>
       </div>
+    </section>
+  );
+}
+
+function metricLabel(post: InstagramRankingCategory["posts"][number]): string {
+  const parts = [
+    post.viewCount !== undefined ? `${post.viewCount.toLocaleString("en-GB")} views` : "views unavailable",
+    post.likeCount !== undefined ? `${post.likeCount.toLocaleString("en-GB")} likes` : "likes unavailable",
+    post.commentsCount !== undefined ? `${post.commentsCount.toLocaleString("en-GB")} comments` : "comments unavailable",
+  ];
+  return parts.join(" · ");
+}
+function RankingCategory({ label, category }: { label: string; category: InstagramRankingCategory }) {
+  return (
+    <div className="ig-ranking-category">
+      <strong>{label} · {category.count}</strong>
+      {category.posts.length ? (
+        <ol>{category.posts.map((post) => (
+          <li key={post.id}>
+            {post.permalink
+              ? <a href={post.permalink} target="_blank" rel="noreferrer">{cardDisplayText(post.caption || post.mediaType || "Instagram post", 90)}</a>
+              : <span>{cardDisplayText(post.caption || post.mediaType || "Instagram post", 90)}</span>}
+            <small>{metricLabel(post)}</small>
+          </li>))}
+        </ol>
+      ) : <small>No posts with this metric in the import — missing metrics are excluded, never counted as zero.</small>}
+    </div>
+  );
+}
+export function InstagramRankingSection({ analysis }: { analysis: InstagramAnalysisSummary }) {
+  const r = analysis.ranking;
+  return (
+    <section className="ig-ranking" aria-label="Instagram import ranking">
+      <header>
+        <strong>Instagram import ranking{analysis.username ? ` · @${analysis.username}` : ""}</strong>
+        <small>
+          Imported {r.importedPosts}/{r.importLimit} authorised posts · analysed {r.analysedPosts} (cap {r.analysisLimit}) ·
+          {" "}{r.topPerformerPosts} top performers in analysis · views available {r.viewsAvailablePosts}, missing {r.viewsMissingPosts}
+          {analysis.retrievedAt ? ` · updated ${new Date(analysis.retrievedAt).toLocaleString("en-GB")}` : ""}
+        </small>
+      </header>
+      <div className="ig-ranking-grid">
+        <RankingCategory label="Highest-viewed" category={r.highestViewed} />
+        <RankingCategory label="Most-liked" category={r.mostLiked} />
+        <RankingCategory label="Most-discussed" category={r.mostDiscussed} />
+        <RankingCategory label="Recent" category={r.recent} />
+      </div>
+      {r.viewsMissingPosts ? <p className="brand-grounding-note">View counts are reels/video insights only where Meta returns them. Posts without views are excluded from highest-viewed, never treated as zero.</p> : null}
     </section>
   );
 }

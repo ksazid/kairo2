@@ -2695,3 +2695,15 @@ button, a { text-wrap: balance; }
   .calendar-month-grid article > div button { grid-template-columns: 6px minmax(0, 1fr); }
   .calendar-month-grid article > div button span { display: none; }
 }
+
+.ig-ranking { margin-top: 14px; border: 1px solid #ddd5c6; border-radius: 10px; background: var(--panel-soft, #faf7f0); padding: 14px; min-width: 0; box-sizing: border-box; }
+.ig-ranking header { display: grid; gap: 4px; min-width: 0; }
+.ig-ranking header strong { font-size: 13px; color: #202020; overflow-wrap: anywhere; }
+.ig-ranking header small, .brand-grounding-note { color: #646464; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
+.ig-ranking-grid { margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px; min-width: 0; }
+.ig-ranking-category { border: 1px solid #ddd5c6; border-radius: 10px; background: #ffffff; padding: 10px 12px; min-width: 0; box-sizing: border-box; }
+.ig-ranking-category > strong { display: block; font-size: 12px; color: #202020; }
+.ig-ranking-category ol { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 7px; min-width: 0; }
+.ig-ranking-category li { min-width: 0; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.ig-ranking-category li a { color: #c01f00; min-height: 44px; display: inline-flex; align-items: center; overflow-wrap: anywhere; }
+.ig-ranking-category small { display: block; color: #646464; font-size: 11px; overflow-wrap: anywhere; }

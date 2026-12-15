@@ -33,5 +33,12 @@ describe("Instagram source intelligence",()=>{
     expect(result.topPerformerMediaIds).toContain("m25");
     expect(result.recentMediaIds).toEqual(media.slice(0,10).map((m)=>m.id));
     expect(result.patterns.find((p)=>p.label==="Highest-viewed posts")?.evidenceMediaIds[0]).toBe("m25");
+    expect(result.ranking).toMatchObject({importLimit:50,importedPosts:30,analysisLimit:24,viewsAvailablePosts:1,viewsMissingPosts:29});
+    expect(result.ranking!.analysedPosts).toBeLessThanOrEqual(24);
+    expect(result.ranking!.highestViewed.count).toBe(1);
+    expect(result.ranking!.highestViewed.posts[0]).toMatchObject({id:"m25",viewCount:9999,likeCount:5,commentsCount:50});
+    expect(result.ranking!.mostLiked.posts[0]).toMatchObject({id:"m28",likeCount:500});
+    expect(result.ranking!.mostLiked.posts[0]).not.toHaveProperty("viewCount");
+    expect(result.ranking!.recent.count).toBe(10);
   });
 });

@@ -1,5 +1,5 @@
 import type { InstagramRecentMedia, InstagramSourceIntelligence } from "./instagram-connection";
-import { INSTAGRAM_IMPORT_LIMIT, selectInstagramAnalysisMedia } from "./instagram-media-selection";
+import { INSTAGRAM_ANALYSIS_LIMIT, INSTAGRAM_IMPORT_LIMIT, selectInstagramAnalysisMedia } from "./instagram-media-selection";
 
 const STOP_WORDS = new Set(["about","after","again","also","and","are","been","before","but","can","for","from","have","how","into","its","just","more","new","not","our","out","that","the","their","this","was","what","when","where","which","who","will","with","you","your"]);
 
@@ -44,7 +44,34 @@ export function analyzeInstagramSource(media: InstagramRecentMedia[]): Instagram
   if (!imported.some((item) => item.viewCount !== undefined)) limitations.push("View counts were unavailable, so highest-viewed ranking fell back to likes and comments.");
   if (!metricsSampleSize) limitations.push("Engagement counts were unavailable, so no engagement pattern was inferred and analysis used recent posts only.");
   if (!sample.some((item) => item.mediaUrl || item.thumbnailUrl)) limitations.push("Media previews were unavailable, so visual style was not inferred.");
+  const byId = new Map(imported.map((item) => [item.id, item]));
+  const rankedPost = (id: string) => { const item = byId.get(id)!; return {
+    id: item.id,
+    ...(item.caption?.trim() ? { caption: item.caption.trim().replace(/\s+/g, " ").slice(0, 140) } : {}),
+    ...((item.mediaProductType ?? item.mediaType) ? { mediaType: (item.mediaProductType ?? item.mediaType)!.toLowerCase() } : {}),
+    ...(item.permalink?.startsWith("https://") ? { permalink: item.permalink } : {}),
+    ...(item.timestamp ? { timestamp: item.timestamp } : {}),
+    ...(item.viewCount !== undefined ? { viewCount: item.viewCount } : {}),
+    ...(item.likeCount !== undefined ? { likeCount: item.likeCount } : {}),
+    ...(item.commentsCount !== undefined ? { commentsCount: item.commentsCount } : {}),
+  }; };
+  const category = (ids: string[], show = 5) => ({ count: ids.length, posts: ids.slice(0, show).map(rankedPost) });
+  const viewsAvailablePosts = imported.filter((item) => item.viewCount !== undefined).length;
+  const ranking = {
+    importLimit: INSTAGRAM_IMPORT_LIMIT,
+    importedPosts: imported.length,
+    analysisLimit: INSTAGRAM_ANALYSIS_LIMIT,
+    analysedPosts: sample.length,
+    topPerformerPosts: selection.analysedMediaIds.filter((id) => selection.topPerformerMediaIds.includes(id)).length,
+    highestViewed: category(selection.highestViewedMediaIds),
+    mostLiked: category(selection.mostLikedMediaIds),
+    mostDiscussed: category(selection.mostDiscussedMediaIds),
+    recent: category(selection.recentMediaIds, 3),
+    viewsAvailablePosts,
+    viewsMissingPosts: imported.length - viewsAvailablePosts,
+  };
   return {
+    ranking,
     sampleSize: imported.length,
     analysisSampleSize: sample.length,
     metricsSampleSize,
