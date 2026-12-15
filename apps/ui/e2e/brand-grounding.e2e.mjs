@@ -21,12 +21,18 @@ for (const width of [1366, 390, 320]) {
       await expect(panel.getByText(label, { exact: true }).first()).toBeVisible();
     }
     await expect(panel).toContainText("No scraping, no passwords");
+    await expect(panel.locator(".ig-ranking")).toContainText("Imported 30/50");
+    await expect(panel.locator(".ig-ranking")).toContainText("analysed 20 (cap 24)");
+    await expect(panel.locator(".ig-ranking")).toContainText("Highest-viewed · 4");
+    await expect(panel.locator(".ig-ranking")).toContainText("216 views");
+    await expect(panel.locator(".ig-ranking")).toContainText("views unavailable");
+    await expect(panel.locator(".ig-ranking")).toContainText("never treated as zero");
     await expect(panel).toContainText("₹249");
     await expect(panel).toContainText("Ghar jaisa khana");
 
     const geometry = await panel.evaluate((el) => {
       const box = el.getBoundingClientRect();
-      const spills = [...el.querySelectorAll(".brand-grounding-sources li, .brand-grounding-status, .brand-grounding-fields li, .brand-example, .brand-examples-tabs button, .brand-grounding-actions button")]
+      const spills = [...el.querySelectorAll(".brand-grounding-sources li, .brand-grounding-status, .brand-grounding-fields li, .brand-example, .brand-examples-tabs button, .brand-grounding-actions button, .ig-ranking, .ig-ranking-category, .ig-ranking-category li")]
         .map((node) => node.getBoundingClientRect())
         .filter((r) => r.width > 0 && (r.left < box.left - 1 || r.right > box.right + 1)).length;
       const textSpills=[...el.querySelectorAll(".brand-grounding-status")].filter(n=>n.scrollWidth>n.clientWidth+1).length; return { spills: spills+textSpills, panelWidth: box.width };

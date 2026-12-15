@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { getHomeData } from "./api";
 import type { BrandBrainRuntimeData } from "./brand-brain-runtime";
 import { instagramConnectionStatus, type InstagramChannelLike, type InstagramConnectionStatus } from "./instagram-connection-status";
+import type { InstagramAnalysisSummary } from "./instagram-refresh";
 
 const apiBase = () => (process.env.KAIRO_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
 
@@ -13,6 +14,7 @@ export interface BrandBrainPageData {
   publicSourceUrl?: string;
   activation?: BrandBrainRuntimeData;
   instagram?: InstagramConnectionStatus;
+  instagramAnalysis?: InstagramAnalysisSummary | null;
 }
 
 async function accessToken() {
@@ -37,12 +39,13 @@ async function bodyOrError<T>(response: Response, fallback: string): Promise<T> 
 export async function getBrandBrainData(requestedBrandId?: string, includeRecoveryLink = false): Promise<BrandBrainPageData> {
   const identity = await getHomeData(requestedBrandId);
   if (!identity.authenticated || !identity.brandId) return { authenticated: identity.authenticated, brandName: identity.brandName };
-  const [activation, publicSourceUrl, instagram] = await Promise.all([
+  const [activation, publicSourceUrl, instagram, instagramAnalysis] = await Promise.all([
     readBrandDiscoveryActivation(identity.authenticated, identity.brandId),
     includeRecoveryLink && requestedBrandId === identity.brandId ? readBrandRecoveryLink(identity.brandId) : undefined,
     readInstagramConnectionStatus(identity.brandId),
+    readInstagramAnalysisSummary(identity.brandId),
   ]);
-  return { authenticated: identity.authenticated, brandId: identity.brandId, brandName: identity.brandName, publicSourceUrl, activation, instagram };
+  return { authenticated: identity.authenticated, brandId: identity.brandId, brandName: identity.brandName, publicSourceUrl, activation, instagram, instagramAnalysis };
 }
 
 /** Connection status from channel_accounts (same rows Settings reads),
@@ -58,6 +61,16 @@ export async function readInstagramConnectionStatus(brandId: string): Promise<In
   const channels = channelsRes?.ok ? await channelsRes.json().catch(() => []) as InstagramChannelLike[] : [];
   const dto = brandRes?.ok ? await brandRes.json().catch(() => null) as BrandDto | null : null;
   return instagramConnectionStatus({ channels: Array.isArray(channels) ? channels : [], brandLink: dto?.publicSourceUrl });
+}
+export async function readInstagramAnalysisSummary(brandId: string): Promise<InstagramAnalysisSummary | null> {
+  const token = await accessToken();
+  if (!token) return null;
+  try {
+    const response = await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/channels/meta/instagram-analysis-summary`, { signal: AbortSignal.timeout(5_000) });
+    if (!response.ok) return null;
+    const body = await response.json().catch(() => null) as InstagramAnalysisSummary | null;
+    return body?.ranking ? body : null;
+  } catch { return null; }
 }
 async function readBrandRecoveryLink(brandId: string): Promise<string | undefined> {
   const token = await accessToken();
