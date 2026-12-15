@@ -10,18 +10,26 @@ export function normalizePublishableCopy(value: string): string {
     .replace(/[ \t]+\n/g, "\n").replace(/[ \t]{2,}/g, " ")
     .replace(/\n{3,}/g, "\n\n").trim();
 }
-export function publicCopyFindings(channel: string, content: string): Array<{code:string;severity:"revision";message:string}> {
-  let caption = content;
+/** Extract only public caption text from versioned content JSON ({caption, reelPlan, altText, ...}). Internal fields must never be sent to a channel. Structured content without a caption yields "" so publishers fail closed instead of leaking JSON. */
+function rawCaption(content: string): string {
   try {
     const parsed = JSON.parse(content) as unknown;
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       const record = parsed as Record<string, unknown>;
       const key = ["caption", "copy", "text", "body", "description"].find(key => typeof record[key] === "string");
-      if (!key) return [];
-      caption = record[key] as string;
+      return key ? record[key] as string : "";
     }
   } catch {}
+  return content;
+}
+export function publishableCaption(content: string): string {
+  return normalizePublishableCopy(rawCaption(content));
+}
+export function publicCopyFindings(channel: string, content: string): Array<{code:string;severity:"revision";message:string}> {
+  const caption = rawCaption(content);
   const findings: Array<{code:string;severity:"revision";message:string}> = [];
+  if (!caption) findings.push({code:"missing-public-caption",severity:"revision",message:"Add a public caption and save a new version before approval."});
+  if (/\bTEST DRAFT\b|\bdo not publish\b|\bnot for publish(?:ing)?\b/i.test(caption)) findings.push({code:"test-draft-caption",severity:"revision",message:"Remove the TEST DRAFT / do-not-publish note from the caption and save a new version before approval."});
   if (/^(?:Draft generation pending\.|Creative brief:)(?:\s|$)/i.test(caption.trim())) findings.push({code:"draft-placeholder",severity:"revision",message:"Replace the draft placeholder with your caption and save a new version before approval."});
   const limit = channel === "instagram" ? 2200 : channel === "linkedin" ? 3000 : channel === "facebook" ? 5000 : undefined;
   if (limit && caption.length > limit) findings.push({code:"channel-copy-limit",severity:"revision",message:`Shorten the caption to ${limit} characters or fewer before approval.`});
