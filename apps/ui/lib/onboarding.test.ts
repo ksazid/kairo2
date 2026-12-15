@@ -10,6 +10,14 @@ describe("first-post guide", () => {
     expect(firstPostProgress(steps).next?.id).toBe("review");
   });
 
+  it("queue pass counts ideas/draft/review from real statuses, not 1 of 5", () => {
+    const steps = firstPostSteps({ brandId: "b1", brandReady: false, ideaCount: 0, hasDraft: true, queueStatuses: ["Approved", "Draft — needs review"] });
+    expect(steps.map((step) => step.done)).toEqual([false, true, true, true, false]);
+    expect(firstPostProgress(steps)).toMatchObject({ done: 3, total: 5 });
+    const live = firstPostSteps({ brandId: "b1", brandReady: true, ideaCount: 0, hasDraft: true, queueStatuses: ["Scheduled"] });
+    expect(live.every((step) => step.done)).toBe(true);
+  });
+
   it("starts at the brand step for an empty workspace", () => {
     const steps = firstPostSteps({ brandId: "b1", brandReady: false, ideaCount: 0, hasDraft: false });
     expect(firstPostProgress(steps).next?.id).toBe("brand");

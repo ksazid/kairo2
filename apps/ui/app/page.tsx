@@ -17,7 +17,6 @@ import { firstPostSteps, shouldShowFirstPostGuide } from "../lib/onboarding";
 import { KairoShell } from "./kairo-shell";
 
 export const metadata = { title: "This week · Kairo" };
-function cleanTitle(t:string){const m=t.match(/^(.{8,}?):\s*\1:\s*(.+)$/);return m?`${m[1]}: ${m[2]}`:t;}
 function weekLabel(){const n=new Date();const d=(n.getDay()+6)%7;const mon=new Date(n);mon.setDate(n.getDate()-d);const sun=new Date(mon);sun.setDate(mon.getDate()+6);const f=(x:Date)=>x.toLocaleDateString("en-GB",{day:"numeric",month:"short"});return `${f(mon)} – ${f(sun)}`;}
 
 type SearchParams = Promise<{ brand?: string; format?: string; idea?: string; authError?: string; insightCampaign?: string; insightAsset?: string; insightVersion?: string; setup?: string }>;
@@ -62,11 +61,11 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
   const queueItems = data.brandId ? await getQueueItems(data.brandId, data.continueItems) : data.continueItems;
   const seenTitles = new Set<string>();
   const continueRows = queueItems.filter((item) => {
-    const key = cleanTitle(presentAiText(item.title, "title")).trim().toLowerCase();
+    const key = item.title.trim().toLowerCase();
     if (seenTitles.has(key)) return false;
     seenTitles.add(key); return true;
   });
-  const guideInput = { brandId: data.brandId, brandReady: readiness.canRun, ideaCount: data.opportunities.length, hasDraft: continueRows.length > 0 };
+  const guideInput = { brandId: data.brandId, brandReady: readiness.canRun, ideaCount: data.opportunities.length, hasDraft: continueRows.length > 0, queueStatuses: continueRows.map((item) => item.context) };
   const showGuide = shouldShowFirstPostGuide({ ...guideInput, authenticated: data.authenticated, loadError: data.loadError, force: params.setup === "1" });
   const nextQuery = new URLSearchParams({ format: selectedFormat, idea: nextFeatured.id });
   if (data.brandId) nextQuery.set("brand", data.brandId);
@@ -75,7 +74,7 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
         {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
         {data.loadError ? <section className="content-load-error" role="alert"><h2>Couldn’t load everything</h2><p>{data.loadError}</p><Link href={data.brandId ? `/?brand=${encodeURIComponent(data.brandId)}` : "/"}>Retry</Link></section> : null}
                 {showGuide && data.brandId ? <FirstPostGuide brandId={data.brandId} steps={firstPostSteps(guideInput)} force={params.setup === "1"}/> : null}
-        <section className="k-card week-queue" aria-label="This week queue"><p className="week-dates">{weekLabel()}</p><h1>This week</h1><h2>{continueRows.length ? `${continueRows.length} post${continueRows.length===1?"":"s"} need you` : "Nothing needs you"}</h2><p>{continueRows.length ? `Top ${Math.min(5,continueRows.length)} of ${continueRows.length}. Edit a post, or jump straight to Approve — approved posts move to Calendar.` : "Queue empty — Kairo recommends the next idea below."}</p><div className="week-queue-list">{continueRows.slice(0,5).map(item=>{const title=cleanTitle(presentAiText(item.title,"title"));return <article className="week-queue-card" key={item.id}>
+        <section className="k-card week-queue" aria-label="This week queue"><p className="week-dates">{weekLabel()}</p><h1>This week</h1><h2>{continueRows.length ? `${continueRows.length} post${continueRows.length===1?"":"s"} need you` : "Nothing needs you"}</h2><p>{continueRows.length ? `Top ${Math.min(5,continueRows.length)} of ${continueRows.length}. Edit a post, or jump straight to Approve — approved posts move to Calendar.` : "Queue empty — Kairo recommends the next idea below."}</p><div className="week-queue-list">{continueRows.slice(0,5).map(item=>{const title=item.title.trim();return <article className="week-queue-card" key={item.id}>
           {item.thumbnailUrl
             ? <img className="week-queue-thumb" src={item.thumbnailUrl} alt="" loading="lazy"/>
             : <span className="week-queue-thumb week-queue-thumb-empty" role="img" aria-label={`Preview pending for ${title}`}>{item.formatLabel??"Draft"}</span>}
@@ -96,9 +95,9 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
           </div>
         </section> : null}
         <section className="bottom-grid">
-          {continueRows.length > 5 ? <article><header><h2><FileText aria-hidden="true"/>Continue working</h2><Link href={data.brandId ? `/content?brand=${encodeURIComponent(data.brandId)}` : "/content"}>View all</Link></header>{continueRows.slice(5,7).map((item, index) => <Link className="draft" key={item.id} href={item.kind === "campaign" ? item.href : discoverHref}><span className={`draft-thumb ${index === 1 ? "second" : "first"}`}/><p><small>DRAFT</small><strong>{presentAiText(item.title, "title")}</strong><em>{presentAiText(item.context, "label")}</em></p><MoreVertical aria-hidden="true"/></Link>)}</article> : null}
+          {continueRows.length > 5 ? <article><header><h2><FileText aria-hidden="true"/>Continue working</h2><Link href={data.brandId ? `/content?brand=${encodeURIComponent(data.brandId)}` : "/content"}>View all</Link></header>{continueRows.slice(5,7).map((item, index) => <Link className="draft" key={item.id} href={item.kind === "campaign" ? item.href : discoverHref}><span className={`draft-thumb ${index === 1 ? "second" : "first"}`}/><p><small>DRAFT</small><strong>{item.title.trim()}</strong><em>{presentAiText(item.context, "label")}</em></p><MoreVertical aria-hidden="true"/></Link>)}</article> : null}
           <article><header><h2><Lightbulb aria-hidden="true"/>What Kairo learned</h2></header><div className="learning"><b><Lightbulb aria-hidden="true"/></b><p>{presentAiText(data.learning?.statement, "summary", "No accepted performance learning yet.")}<small>{presentAiText(data.learning?.interpretation, "summary", "Accepted evidence-backed learnings will appear after content has measurable results.")}</small></p></div><Link className="bottom-link" href={insightsHref}>See all insights <span>›</span></Link></article>
-          <article className="discover"><header><h2><Compass aria-hidden="true"/>More ideas</h2><Link href={discoverHref}>View all</Link></header><div className="discover-row">{ideas.filter((item) => item.id !== featured.id).slice(0,3).map((item,index) => <Link key={item.id} className={`idea idea-${index + 1}`} href={`/discover/${encodeURIComponent(item.id)}${data.brandId ? `?brand=${encodeURIComponent(data.brandId)}` : ""}`}><span><i><TrendingUp aria-hidden="true"/>Trending</i></span><strong>{presentAiText(item.title, "title")}</strong><small>{item.details?.recommendedFormat ?? "Post"} · <b>{index === 2 ? "Medium" : "High"} fit</b></small></Link>)}</div></article>
+          <article className="discover"><header><h2><Compass aria-hidden="true"/>More ideas</h2><Link href={discoverHref}>View all</Link></header><div className="discover-row">{ideas.filter((item) => item.id !== featured.id).slice(0,3).map((item,index) => <Link key={item.id} className={`idea idea-${index + 1}`} href={`/discover/${encodeURIComponent(item.id)}${data.brandId ? `?brand=${encodeURIComponent(data.brandId)}` : ""}`}><span><i><TrendingUp aria-hidden="true"/>Trending</i></span><strong>{item.title.trim()}</strong><small>{item.details?.recommendedFormat ?? "Post"} · <b>{index === 2 ? "Medium" : "High"} fit</b></small></Link>)}</div></article>
         </section>
   </KairoShell>;
 }

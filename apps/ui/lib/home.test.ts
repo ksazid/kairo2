@@ -47,7 +47,7 @@ describe("Kairo UI v2 Home behavior", () => {
     });
     const card = enriched.find((i) => i.kind === "campaign")!;
     expect(card.thumbnailUrl).toBe("/media/thumb.jpg");
-    expect(card.title).toBe("Biryani at Manouche");
+    expect(card.title).toBe("Campaign draft"); // saved title preserved, asset topic must not rename
     expect(card.context).toBe("Ready to approve");
     expect(card.editHref).toBe("/content/campaign/asset-1?brand=brand");
     expect(card.approveHref).toBe("/content/campaign/asset-1?brand=brand#approval");

@@ -16,6 +16,8 @@ export type FirstPostInput = {
   ideaCount: number;
   /** Unfinished drafts/campaigns already exist. */
   hasDraft: boolean;
+  /** Queue status labels (Approved / Ready to approve / Scheduled / Live…). */
+  queueStatuses?: readonly string[];
 };
 
 export function firstPostSteps(input: FirstPostInput): FirstPostStep[] {
@@ -36,7 +38,7 @@ export function firstPostSteps(input: FirstPostInput): FirstPostStep[] {
       detail: "Choose one real, evidence-backed idea to turn into a post.",
       href: `/discover${brand}`,
       action: "See ideas",
-      done: input.ideaCount > 0,
+      done: input.ideaCount > 0 || input.hasDraft,
     },
     {
       id: "draft",
@@ -52,8 +54,7 @@ export function firstPostSteps(input: FirstPostInput): FirstPostStep[] {
       detail: "Check the caption, add alt text, then approve the exact version.",
       href: content("needs-you"),
       action: "Review drafts",
-      // Approval state is not derivable from Home data; never claim it.
-      done: false,
+      done: (input.queueStatuses ?? []).some((status) => /approved|scheduled|live|published/i.test(status)),
     },
     {
       id: "publish",
@@ -61,7 +62,7 @@ export function firstPostSteps(input: FirstPostInput): FirstPostStep[] {
       detail: "Nothing goes live without your approval. Pick a time in your time zone.",
       href: content("ready"),
       action: "See ready posts",
-      done: false,
+      done: (input.queueStatuses ?? []).some((status) => /scheduled|live|published/i.test(status)),
     },
   ];
 }
@@ -74,7 +75,7 @@ export function shouldShowFirstPostGuide(input: FirstPostInput & {
 }): boolean {
   if (!input.authenticated || !input.brandId || input.loadError) return false;
   if (input.force) return true;
-  return input.ideaCount === 0 || !input.hasDraft;
+  return !input.hasDraft || !input.brandReady;
 }
 
 export function firstPostProgress(steps: FirstPostStep[]): { done: number; total: number; next?: FirstPostStep } {
