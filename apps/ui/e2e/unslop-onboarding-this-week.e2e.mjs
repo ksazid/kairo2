@@ -13,7 +13,7 @@ for (const width of [390, 320]) {
     const box = page.getByRole("checkbox", { name: /Connect Instagram after adding this link \(optional\)/ });
     await expect(box).toBeVisible();
     await expect(box).toBeChecked();
-    await expect(page.getByText(/last 12 authorised posts/).first()).toBeVisible();
+    await expect(page.getByText(/highest-viewed and most-liked posts/).first()).toBeVisible();
     await expect(page.getByText(/Leave this unticked to use the website only/)).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);

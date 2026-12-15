@@ -63,7 +63,7 @@ export function FlowBClient({ brandId, brandName, fields: initial }: {
     {notice ? <p role="status">{notice}</p> : null}
     {!brandId ? <section className="k-card">
       <h2>Step 1 — link, and Instagram if you like</h2>
-      <p>Paste your website link and Kairo learns your Brand DNA from it. Or connect Instagram first: Kairo analyses only your last 12 authorised posts — voice, pillars, formats and best performers. No scraping, ever.</p>
+      <p>Paste your website link and Kairo learns your Brand DNA from it. Or connect Instagram first: Kairo analyses your recent authorised posts plus your highest-viewed and most-liked posts — voice, pillars, formats and best performers. No scraping, ever.</p>
       <p>Prefer not to connect? The website route works on its own; connecting is required later only to publish.</p>
       <div className="flow-b-actions"><Link className="k-btn" href="/brands/new">Add your brand link</Link><Link className="k-btn-secondary" href="/brands/new?connect=instagram">Connect Instagram (optional)</Link></div>
     </section> : <>
@@ -76,7 +76,7 @@ export function FlowBClient({ brandId, brandName, fields: initial }: {
       </section>
       <section className="k-card" aria-label="Connect last">
         <h2>Step 4 — connect only to publish</h2>
-        <p>Your drafts are safe without connecting. If you connected Instagram earlier, Kairo already used your last 12 authorised posts for Brand DNA; connect now only if you want Kairo to publish approved posts.</p>
+        <p>Your drafts are safe without connecting. If you connected Instagram earlier, Kairo already used your recent and best-performing authorised posts for Brand DNA; connect now only if you want Kairo to publish approved posts.</p>
         <div className="flow-b-actions">
           <a className="k-btn" href={`/channels/instagram/start?brand=${encodeURIComponent(brandId)}&returnTo=${encodeURIComponent(`/setup?brand=${brandId}`)}`}>Connect Instagram</a>
           <Link className="k-btn-secondary" href={`/${brand}`}>Skip — open This week</Link>
