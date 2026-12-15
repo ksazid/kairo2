@@ -17,7 +17,7 @@ import {
   SALON_PILLARS, SALON_SECTOR_LABEL, SALON_TOPICS,
   addressLocalitiesFromEvidence, boundaryClaimPhrases, cleanBrandFieldProposals, crossBrandName,
   evidencedFacts, formatAddressLocalities, formatGroupedProducts, hasRestaurantEvidence,
-  fitnessCategoryFromEvidence, fitnessServicesFromEvidence, hasFitnessEvidence, hasHotelEvidence, hasSalonEvidence,
+  fitnessCategoryFromEvidence, fitnessServicesFromEvidence, hasFitnessEvidence, hasHotelEvidence, hasRealEstateEvidence, hasSalonEvidence,
   hotelCategoryFromEvidence, hotelServicesFromEvidence, isJunkOfferItem, isMenuNavHeading, isNavActionItem, isReviewOrCollabText,
   isScraperJunkItem, isValidAudienceValue, namedProductBeforePrice, parseCompetitorNames,
   restaurantCategoryFromEvidence, salonCategoryFromEvidence, salonServicesFromEvidence,
@@ -1521,7 +1521,10 @@ type WebsiteAudienceKind = "outdoor" | "editorial" | "rental" | "mobility" | "so
 
 function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKind {
   const text = `${title} ${excerpt}`;
-  // Hotel first: boutique hotel + suites/stay beats fashion "boutique"
+  // Real estate before hotel: an agency listing hotel properties is
+  // not a hotel (Perry Estate Agents read as boutique-hotel guests).
+  if (hasRealEstateEvidence(text)) return "realestate";
+  // Hotel: boutique hotel + suites/stay beats fashion "boutique"
   // and stray brunch/sushi food words (Casa Ellul).
   if (hasHotelEvidence(text)) return "hotel";
   // Salon/aesthetic cluster first: an aesthetic clinic offering

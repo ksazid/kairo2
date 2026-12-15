@@ -76,6 +76,10 @@ export function isNavActionItem(value: string): boolean {
   if (/\bhome$/i.test(text) && !/\bhomeware\b/i.test(text)) return true;
   // A brochure / N/A suffix marks a download label, not a sellable offer.
   if (/\bbrochure\b/i.test(text) || /\bn\/a\b/i.test(text)) return true;
+  // Property-site chrome: favourites counter, contact/search/guide/
+  // programme menu labels and office labels are navigation, never an
+  // offer (Perry Estate Agents offer was its whole menu).
+  if (/^(?:e-?mail us|favourites?\s*\d*|favorites?\s*\d*|search properties.*|buying process|buyer expenses|overseas buyers? guide.*|.*\b(?:residence|retirement) (?:programme|program)\b.*|retirement in \w+.*|.*\|\s*(?:head office|branch|office))$/i.test(text)) return true;
   return false;
 }
 
@@ -287,6 +291,37 @@ export const HOTEL_SECTOR_LABEL = "Hotels / Experiences";
 export const HOTEL_OBJECTIVE = "Book direct stays";
 export const HOTEL_PILLARS = "Rooms and suites, guest experiences, local guidance";
 export const HOTEL_TOPICS = "Room and suite highlights, guest experiences, local area guidance and booking guidance";
+
+/**
+ * Real-estate evidence: estate agency / properties for sale / lettings
+ * cluster. A hotel or holiday-let mentioning "properties" is not an
+ * agency; an agency listing hotel properties for sale is not a hotel
+ * (Perry Estate Agents was read as boutique-hotel guests in Valletta).
+ */
+const REAL_ESTATE_SERVICES: ReadonlyArray<readonly [string, RegExp]> = [
+  ["residential sales", /\b(?:residential sales|properties for sale|property sales|homes for sale)\b/i],
+  ["commercial sales", /\bcommercial (?:sales|property|properties)\b/i],
+  ["lettings", /\b(?:lettings?|properties to let|long lets?|rentals?)\b/i],
+  ["property management", /\bproperty management\b/i],
+  ["valuations", /\bvaluations?\b/i],
+];
+export function realEstateServicesFromEvidence(text: string): string[] {
+  return REAL_ESTATE_SERVICES.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
+}
+export function hasRealEstateEvidence(text: string): boolean {
+  const agency = /\b(?:estate agents?|estate agency|real estate (?:agency|agents?|company)|letting agents?|realtors?)\b/i.test(text);
+  const cluster = /\b(?:properties (?:for sale|to let)|property (?:sales|lettings?|management)|residential sales|commercial (?:sales|property)|lettings?)\b/i.test(text)
+    && /\b(?:buyers?|sellers?|landlords?|tenants?|viewings?|for sale|to let)\b/i.test(text);
+  return agency || cluster;
+}
+export function realEstateCategoryFromEvidence(text: string): string | undefined {
+  if (!hasRealEstateEvidence(text)) return undefined;
+  return /\bfamily[- ]run\b/i.test(text) ? "Family-run estate agency" : "Estate agency";
+}
+export const REAL_ESTATE_SECTOR_LABEL = "Real Estate";
+export const REAL_ESTATE_OBJECTIVE = "Generate buyer, seller, landlord and tenant enquiries and viewings";
+export const REAL_ESTATE_PILLARS = "New listings, buying and renting guidance, neighbourhood living and market updates";
+export const REAL_ESTATE_TOPICS = "Properties for sale and to let, area guides, buying and renting guidance, market updates";
 
 /**
  * Sector-template defaults (afternoon tea, Sunday roast, bistro…) must
@@ -650,6 +685,13 @@ export function formatGroupedProducts(groups: GroupedProducts, brandName?: strin
 }
 
 export function cleanProductsServices(value: string, brandName?: string, evidenceText = ""): string | undefined {
+  if (hasRealEstateEvidence(evidenceText)) {
+    const items = cleanProductItems(value, brandName, evidenceText)
+      .filter((i) => /\b(?:sales|lettings?|rentals?|property management|valuations?|residential|commercial)\b/i.test(i));
+    if (items.length) return items.join(", ");
+    const services = realEstateServicesFromEvidence(evidenceText);
+    if (services.length) return services.map((x) => x[0]!.toUpperCase() + x.slice(1)).join(", ");
+  }
   if (hasHotelEvidence(evidenceText) && /^\s*(?:brunch|sushi)\s*$/i.test(value)) {
     const services = hotelServicesFromEvidence(evidenceText);
     return services.length ? services.map((x) => x[0]!.toUpperCase() + x.slice(1)).join(", ") : "Suites and stays";
@@ -929,8 +971,16 @@ function cleanAudience(value: string, signalText = "", evidenceText = ""): strin
   if (!text) return undefined;
   // Salon evidence beats a fashion-retail audience ("Shoppers looking
   // for dresses…"): a salon serves clients and guests (Elena Salon).
+  const realEstateEvidence = `${signalText} ${evidenceText}`;
+  if (hasRealEstateEvidence(realEstateEvidence)
+    && (/\b(?:guests?|travellers?|travelers?|couples?|shoppers?|fashion|diners?|patients?|hotel stay)\b/i.test(text)
+      || !isValidAudienceValue(text) || text.length > 90
+      || !/\b(?:buyers?|sellers?|landlords?|tenants?|homeowners?|investors?)\b/i.test(text))) {
+    const place = /\bmalta\b/i.test(realEstateEvidence) ? " in Malta" : "";
+    return `Buyers, sellers, landlords and tenants looking for property guidance and listings${place}`;
+  }
   const hotelEvidence = `${signalText} ${evidenceText}`;
-  if (hasHotelEvidence(hotelEvidence)
+  if (!hasRealEstateEvidence(hotelEvidence) && hasHotelEvidence(hotelEvidence)
     && (/\b(?:shoppers?|fashion|dresses|collections?|gift buyers|homeware|diners?|patients?|clients?|members?)\b/i.test(text)
       || !isValidAudienceValue(text) || text.length > 90
       || !/\b(?:guests?|travellers?|travelers?|couples?|visitors?)\b/i.test(text))) {
@@ -1097,6 +1147,10 @@ export function isJunkClaimPhrase(phrase: string, evidenceText = ""): boolean {
   // Contact-form labels are not claims ("best days or times (optional)
   // anything else?", "only on you", bare "only" — Move Better Studio).
   if (/\(optional\)|\banything else\b|\bbest (?:days?|times?|time to contact)\b|\bpreferred (?:days?|times?|contact)\b|\bonly on you\b|^(?:the\s+)?only$/i.test(text)) return true;
+  // A since/founded year must be in the source evidence: Perry says
+  // since 1981, a scraped "since 2004" claim is leakage, not a fact.
+  const sinceYear = text.match(/\b(?:since|founded in|established in|est\.?)\s+((?:18|19|20)\d{2})\b/i)?.[1];
+  if (sinceYear && evidenceText && !new RegExp(`\\b(?:since|founded in|established in|est\\.?)\\s+${sinceYear}\\b`, "i").test(evidenceText)) return true;
   if (/\?$/.test(text) && /\b(?:best|only|first)\b/i.test(text)) return true;
   if (/\b(?:best|leading|original|first|only)\b[^.]{0,30}\b(?:sushi|brunch)\b/i.test(text)
     && !/\b(?:sushi|brunch)\b[^.]{0,60}\b(?:menu|served|serves|daily)\b|\b(?:menu|served|serves)\b[^.]{0,60}\b(?:sushi|brunch)\b/i.test(evidenceText)) return true;
@@ -1130,7 +1184,7 @@ export function boundaryClaimPhrases(text: string, evidenceText = text): string[
   const facts = evidencedFacts(text);
   const phrases: string[] = [];
   if (facts.craftPlace) phrases.push(facts.craftPlace);
-  if (facts.since) phrases.push(facts.since);
+  if (facts.since && (!evidenceText || evidenceText === text || new RegExp(facts.since.replace(" ", "\\s+"), "i").test(evidenceText))) phrases.push(facts.since);
   if (facts.familyRun) phrases.push("family-run");
   for (const match of text.matchAll(/\b(?:the\s+)?(original|first|only|best|leading|number one|#1|guaranteed)\b[^,.;]{0,48}/gi)) {
     let phrase = match[0].trim().replace(/\s+(?:shop|buy|online).*$/i, "");
@@ -1188,6 +1242,12 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
   const text = rawText.replace(centredJunk, "").replace(centredDefault ?? /$^/, "")
     .replace(/\s+/g, " ").replace(/[,;\s]+$/, "").trim();
   if (!text) return undefined;
+  if (hasRealEstateEvidence(`${signalText} ${evidenceText}`)) {
+    if (/\b(?:trusted|local|property-led)\b/i.test(text)
+      && !/\b(?:hospitality-led|food-led|craft-led|fashion-led|guest stays)\b/i.test(text)) return text;
+    const since = evidencedFacts(evidenceText).since ?? evidencedFacts(signalText).since;
+    return `Trusted, local and property-led, centred on buyers, sellers, landlords and tenants${since ? `, ${since}` : ""}`;
+  }
   if (hasHotelEvidence(`${signalText} ${evidenceText}`)) {
     if (/\b(?:warm|welcoming|hospitality-led)\b/i.test(text)
       && !/\b(?:food-led|craft-led|fashion-led|style-led|centred on (?:brunch|sushi|services|products|collections))\b/i.test(text)) return text;
@@ -1297,6 +1357,10 @@ function cleanObjective(value: string, evidenceQuote?: string, signalText = ""):
   // even when "handmade" made the scraper classify it as craft/fashion.
   const signals = `${signalText} ${evidence}`;
   // A fitness objective is sessions/programmes, never online sales/tables.
+  if (hasRealEstateEvidence(signals)
+    && /\b(?:fill tables|sell (?:products )?online|takeaway|dining|book appointments|book sessions|book direct stays|guest stays)\b/i.test(text)) {
+    return REAL_ESTATE_OBJECTIVE;
+  }
   if (hasHotelEvidence(signals)
     && /\b(?:fill tables|sell (?:products )?online|takeaway|dining|book appointments|book sessions)\b/i.test(text)) {
     return HOTEL_OBJECTIVE;
@@ -1352,6 +1416,16 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
   // it has no restaurant evidence and the default is evidenced.
   // Fashion/craft/food positioning on a salon is sector leakage:
   // rewrite from the evidenced salon category and services.
+  const realEstateText = `${sourceText} ${evidenceText}`;
+  if (hasRealEstateEvidence(realEstateText)
+    && (/\b(?:hotel|guest stays|fashion|dresses|collections?|craft|handmade|homeware|brunch|sushi|sell products|products and services on its website)\b/i.test(text)
+      || !/\b(?:estate agency|property|properties|buyers?|sellers?|lettings?)\b/i.test(text.replace(new RegExp((brandName ?? "$^").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " ")))) {
+    const services = realEstateServicesFromEvidence(realEstateText);
+    const list = services.length > 1 ? `${services.slice(0, -1).join(", ")} and ${services.at(-1)}` : services[0] ?? "residential sales and lettings";
+    const since = evidencedFacts(evidenceText).since ?? evidencedFacts(sourceText).since;
+    const place = /\bmalta\b/i.test(realEstateText) ? " in Malta" : "";
+    return `${brandName ?? "The agency"} is a ${(realEstateCategoryFromEvidence(realEstateText) ?? "estate agency").toLowerCase()}${place} offering ${list} for buyers, sellers, landlords and tenants${since ? `, ${since}` : ""}.`;
+  }
   const hotelText = `${sourceText} ${evidenceText}`;
   if (hasHotelEvidence(hotelText)
     && (/\b(?:fashion|dresses|collections?|craft|handmade|homeware|brunch|sushi|sell products|products and services on its website)\b/i.test(text)
@@ -1418,6 +1492,13 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
 function cleanCategory(value: string, fieldKey: string, evidenceText: string): string | undefined {
   const text = stripNoise(value);
   if (!text) return undefined;
+  const realEstateCategory = realEstateCategoryFromEvidence(evidenceText);
+  if (realEstateCategory) {
+    if (fieldKey === "identity.sector" && !/real estate/i.test(text)) return REAL_ESTATE_SECTOR_LABEL;
+    if (fieldKey === "identity.subsector" && !/estate agency|property|lettings?/i.test(text)) return realEstateCategory;
+    if (fieldKey === "identity.category" && !/\b(?:estate agency|estate agents?|real estate)\b/i.test(text)) return realEstateCategory;
+    return text; // agency evidence wins; never fall through to hotel
+  }
   const hotelCategory = hotelCategoryFromEvidence(evidenceText);
   if (hotelCategory) {
     if (fieldKey === "identity.sector" && !/hotels?|experiences/i.test(text)) return HOTEL_SECTOR_LABEL;
@@ -1580,10 +1661,14 @@ export function cleanBrandFieldProposals(
       default: {
         // Fashion/craft/food pillar templates on a salon become salon
         // pillars/topics: services, results, behind the scenes.
-        const hotelTopics = TOPIC_FIELDS.has(proposal.fieldKey) && hasHotelEvidence(`${signalText} ${evidenceText}`)
+        const realEstateTopics = TOPIC_FIELDS.has(proposal.fieldKey) && hasRealEstateEvidence(`${signalText} ${evidenceText}`)
+          && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|fashion|dresses|styling|brunch|sushi|guest|hotel|rooms?|suites?)\b/i.test(rawValue)
+          ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? REAL_ESTATE_PILLARS : REAL_ESTATE_TOPICS)
+          : undefined;
+        const hotelTopics = realEstateTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey) && hasHotelEvidence(`${signalText} ${evidenceText}`)
           && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|afternoon tea|fashion|dresses|styling|brunch|sushi|brand story)\b/i.test(rawValue)
           ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? HOTEL_PILLARS : HOTEL_TOPICS)
-          : undefined;
+          : undefined);
         const fitnessTopics = hotelTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey) && hasFitnessEvidence(`${signalText} ${evidenceText}`)
           && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|afternoon tea|fashion|dresses|brand story)\b/i.test(rawValue)
           ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? FITNESS_PILLARS : FITNESS_TOPICS)
