@@ -139,6 +139,6 @@ describe("VS-17 Meta Instagram OAuth adapter", () => {
     expect(snapshot.recentMedia[1]?.caption).toHaveLength(2_200);
     expect(snapshot.recentMedia[1]).not.toHaveProperty("permalink");
     expect(calls.every((call) => !call.url.includes("page-secret") && call.authorization === "Bearer page-secret")).toBe(true);
-    expect(calls.find((call) => call.url.includes("/media?"))?.url).toContain("limit=12");
+    expect(calls.find((call) => call.url.includes("/media?"))?.url).toContain("limit=50");
   });
 });

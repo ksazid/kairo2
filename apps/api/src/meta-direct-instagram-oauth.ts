@@ -1,4 +1,5 @@
 import type { InstagramProfileSnapshot } from "./instagram-connection";
+import { INSTAGRAM_IMPORT_LIMIT, enrichInstagramViewCounts } from "./instagram-media-selection";
 
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -98,7 +99,7 @@ export class MetaDirectInstagramOAuthClient implements DirectInstagramOAuthPort 
     profileUrl.searchParams.set("fields", "id,user_id,username,name,biography,website,profile_picture_url,followers_count,media_count");
     const mediaUrl = new URL(`https://graph.instagram.com/${graph(this.graphVersion)}/${id}/media`);
     mediaUrl.searchParams.set("fields", "id,caption,media_type,media_product_type,permalink,media_url,thumbnail_url,timestamp,like_count,comments_count");
-    mediaUrl.searchParams.set("limit", "12");
+    mediaUrl.searchParams.set("limit", String(INSTAGRAM_IMPORT_LIMIT));
     const [profileResponse, mediaResponse] = await Promise.all([
       this.fetchImpl(profileUrl, { headers: { authorization: `Bearer ${token}` } }),
       this.fetchImpl(mediaUrl, { headers: { authorization: `Bearer ${token}` } }),
@@ -116,7 +117,7 @@ export class MetaDirectInstagramOAuthClient implements DirectInstagramOAuthPort 
       ...optionalHttps(profile.profile_picture_url, "profilePictureUrl"),
       ...optionalCount(profile.followers_count, "followersCount"),
       ...optionalCount(profile.media_count, "mediaCount"),
-      recentMedia: (Array.isArray(media.data) ? media.data : []).slice(0, 12).flatMap((value) => mediaItem(value)),
+      recentMedia: await enrichInstagramViewCounts((Array.isArray(media.data) ? media.data : []).slice(0, INSTAGRAM_IMPORT_LIMIT).flatMap((value) => mediaItem(value)), { graphHost: "graph.instagram.com", graphVersion: graph(this.graphVersion), accessToken: token, fetchImpl: this.fetchImpl }),
       retrievedAt: new Date().toISOString(),
     };
   }

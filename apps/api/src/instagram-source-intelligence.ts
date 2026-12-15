@@ -1,39 +1,64 @@
 import type { InstagramRecentMedia, InstagramSourceIntelligence } from "./instagram-connection";
+import { INSTAGRAM_IMPORT_LIMIT, selectInstagramAnalysisMedia } from "./instagram-media-selection";
 
 const STOP_WORDS = new Set(["about","after","again","also","and","are","been","before","but","can","for","from","have","how","into","its","just","more","new","not","our","out","that","the","their","this","was","what","when","where","which","who","will","with","you","your"]);
 
 export function analyzeInstagramSource(media: InstagramRecentMedia[]): InstagramSourceIntelligence {
-  const sample = media.slice(0, 12);
+  const imported = media.slice(0, INSTAGRAM_IMPORT_LIMIT);
+  const selection = selectInstagramAnalysisMedia(imported);
+  const sample = selection.analysisMedia;
   const patterns: InstagramSourceIntelligence["patterns"] = [];
   if (sample.length) {
     const types = group(sample, (item) => normalizedType(item));
-    patterns.push({kind:"media-mix",label:"Recent format mix",observation:formatGroups(types),evidenceMediaIds:sample.map((item) => item.id)});
+    patterns.push({kind:"media-mix",label:"Top + recent format mix",observation:formatGroups(types),evidenceMediaIds:sample.map((item) => item.id)});
 
     const topics = topicGroups(sample);
-    for (const [topic, items] of topics.slice(0, 3)) patterns.push({kind:"topic",label:`Recurring topic: ${topic}`,observation:`Appears in ${items.length} of ${sample.length} recent captions.`,evidenceMediaIds:items.map((item) => item.id)});
+    for (const [topic, items] of topics.slice(0, 3)) patterns.push({kind:"topic",label:`Recurring topic: ${topic}`,observation:`Appears in ${items.length} of ${sample.length} analysed top/recent captions.`,evidenceMediaIds:items.map((item) => item.id)});
 
-    const timed = sample.filter((item) => item.timestamp && Number.isFinite(Date.parse(item.timestamp)));
+    const recent = imported.slice(0, selection.recentMediaIds.length);
+    const timed = recent.filter((item) => item.timestamp && Number.isFinite(Date.parse(item.timestamp)));
     if (timed.length >= 3) {
       const weekdays = group(timed, (item) => new Intl.DateTimeFormat("en", {weekday:"long",timeZone:"UTC"}).format(new Date(item.timestamp!)));
       const [day, items] = [...weekdays.entries()].sort(groupOrder)[0]!;
-      patterns.push({kind:"timing",label:"Most-used publishing day",observation:`${day} appears most often in this ${timed.length}-post UTC sample. This is descriptive, not a performance recommendation.`,evidenceMediaIds:items.map((item) => item.id)});
+      patterns.push({kind:"timing",label:"Most-used publishing day",observation:`${day} appears most often in this ${timed.length}-post recent UTC sample. This is descriptive, not a performance recommendation.`,evidenceMediaIds:items.map((item) => item.id)});
     }
 
-    const measured = sample.filter((item) => item.likeCount !== undefined || item.commentsCount !== undefined);
-    if (measured.length >= 2) {
-      const leaders = [...measured].sort((a,b) => engagement(b)-engagement(a)).slice(0, Math.min(3, measured.length));
-      patterns.push({kind:"engagement",label:"Highest observed engagement",observation:`Ranks ${measured.length} posts by available likes plus comments; missing metrics are excluded, not treated as zero.`,evidenceMediaIds:leaders.map((item) => item.id)});
+    const viewed = imported.filter((item) => item.viewCount !== undefined);
+    if (viewed.length) {
+      const leaders = [...viewed].sort((a,b) => (b.viewCount ?? 0)-(a.viewCount ?? 0)).slice(0, Math.min(5, viewed.length));
+      patterns.push({kind:"engagement",label:"Highest-viewed posts",observation:`Ranks ${viewed.length} imported posts with available view counts; posts without view data are excluded, not treated as zero.`,evidenceMediaIds:leaders.map((item) => item.id)});
+    }
+    const liked = imported.filter((item) => item.likeCount !== undefined);
+    if (liked.length) {
+      const leaders = [...liked].sort((a,b) => (b.likeCount ?? 0)-(a.likeCount ?? 0) || (b.commentsCount ?? 0)-(a.commentsCount ?? 0)).slice(0, Math.min(5, liked.length));
+      patterns.push({kind:"engagement",label:"Most-liked posts",observation:`Ranks ${liked.length} imported posts by likes, with comments as tie-break; missing metrics are excluded, not treated as zero.`,evidenceMediaIds:leaders.map((item) => item.id)});
+    }
+    const commented = imported.filter((item) => item.commentsCount !== undefined);
+    if (commented.length >= 2) {
+      const leaders = [...commented].sort((a,b) => (b.commentsCount ?? 0)-(a.commentsCount ?? 0)).slice(0, Math.min(3, commented.length));
+      patterns.push({kind:"engagement",label:"Most-discussed posts",observation:`Ranks ${commented.length} imported posts by comments.`,evidenceMediaIds:leaders.map((item) => item.id)});
     }
   }
-  const metricsSampleSize = sample.filter((item) => item.likeCount !== undefined || item.commentsCount !== undefined).length;
-  const limitations = ["Patterns describe only the imported recent-media sample and do not establish causation."];
-  if (!metricsSampleSize) limitations.push("Engagement counts were unavailable, so no engagement pattern was inferred.");
+  const metricsSampleSize = imported.filter((item) => item.viewCount !== undefined || item.likeCount !== undefined || item.commentsCount !== undefined).length;
+  const limitations = [`Patterns describe the top-performing and recent posts selected from ${imported.length} imported authorised posts and do not establish causation.`];
+  if (!imported.some((item) => item.viewCount !== undefined)) limitations.push("View counts were unavailable, so highest-viewed ranking fell back to likes and comments.");
+  if (!metricsSampleSize) limitations.push("Engagement counts were unavailable, so no engagement pattern was inferred and analysis used recent posts only.");
   if (!sample.some((item) => item.mediaUrl || item.thumbnailUrl)) limitations.push("Media previews were unavailable, so visual style was not inferred.");
-  return {sampleSize:sample.length,metricsSampleSize,patterns,limitations};
+  return {
+    sampleSize: imported.length,
+    analysisSampleSize: sample.length,
+    metricsSampleSize,
+    topPerformerMediaIds: selection.topPerformerMediaIds,
+    recentMediaIds: selection.recentMediaIds,
+    ...(selection.highestViewedMediaId ? { highestViewedMediaId: selection.highestViewedMediaId } : {}),
+    ...(selection.mostLikedMediaId ? { mostLikedMediaId: selection.mostLikedMediaId } : {}),
+    ...(selection.mostCommentedMediaId ? { mostCommentedMediaId: selection.mostCommentedMediaId } : {}),
+    patterns,
+    limitations,
+  };
 }
 
 function normalizedType(item: InstagramRecentMedia) { return (item.mediaProductType ?? item.mediaType ?? "unknown").toLowerCase(); }
-function engagement(item: InstagramRecentMedia) { return (item.likeCount ?? 0)+(item.commentsCount ?? 0); }
 function group<T>(items:T[], key:(item:T)=>string) { const result=new Map<string,T[]>(); for(const item of items){const value=key(item);result.set(value,[...(result.get(value)??[]),item]);} return result; }
 function groupOrder<T>(a:[string,T[]],b:[string,T[]]) { return b[1].length-a[1].length || a[0].localeCompare(b[0]); }
 function formatGroups(groups:Map<string,InstagramRecentMedia[]>) { return [...groups.entries()].sort(groupOrder).map(([name,items])=>`${name}: ${items.length}`).join(", "); }
