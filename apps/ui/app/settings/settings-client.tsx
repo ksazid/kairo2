@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { SETTINGS_TABS, type SettingsTabId } from "../../lib/settings";
 import { canPublish, channelSettingsHref, type SettingsData } from "../../lib/settings-data";
+import { INSTAGRAM_PROFESSIONAL_GUIDANCE, instagramConnectionStatus } from "../../lib/instagram-connection-status";
 import { WorkspaceTeam, WorkspaceDataActions, AccountAlertPreferences } from "./workspace-team";
 import { WorkspaceBilling } from "./workspace-billing";
 import { BrandControls } from "./brand-controls";
@@ -147,18 +148,37 @@ function WorkspacePanel({ data, onNotice }: { data: SettingsData; onNotice: (mes
 
 function ChannelsPanel({ data, onNotice }: { data: SettingsData; onNotice: (message: string) => void }) {
   const canonicalHref = data.brand ? channelSettingsHref(data.brand.id) : undefined;
-  const instagramConnectHref = data.brand && data.workspace?.role === "owner" ? `/channels/instagram/start?brand=${encodeURIComponent(data.brand.id)}` : undefined;
-  const channels = data.channels;
+  const owner = data.workspace?.role === "owner";
+  const instagramConnectHref = data.brand && owner ? `/channels/instagram/start?brand=${encodeURIComponent(data.brand.id)}` : undefined;
+  const [channels, setChannels] = useState(data.channels);
+  const [busy, setBusy] = useState("");
+  const instagram = instagramConnectionStatus({ channels, brandLink: data.brandLink });
+  async function disconnect(channelId: string, label: string) {
+    if (!data.brand || busy) return;
+    if (!window.confirm(`Disconnect ${label}? Kairo will no longer be able to publish to it for this brand. You can reconnect later.`)) return;
+    setBusy(channelId);
+    try {
+      const res = await fetch("/api/channels", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "disconnect", brandId: data.brand.id, channelAccountId: channelId }) });
+      const body = await res.json().catch(() => null) as { error?: string } | null;
+      if (!res.ok) throw new Error(body?.error ?? "Could not disconnect. Try again.");
+      setChannels((prev) => prev.map((c) => c.id === channelId ? { ...c, status: "disabled" as const } : c));
+      onNotice(`${label} disconnected.`);
+    } catch (e) { onNotice(e instanceof Error ? e.message : "Could not disconnect."); }
+    finally { setBusy(""); }
+  }
   return <div className={styles.stackPanel} role="tabpanel">
     <section className={styles.formPanel}><header className={styles.panelHeader}><div><h2>Connected channels</h2><p>Accounts Kairo can publish to for this brand</p></div>{instagramConnectHref ? <a className={styles.primaryButton} href={instagramConnectHref}><Plus aria-hidden="true"/>Connect Instagram</a> : <button className={styles.primaryButton} type="button" disabled><Plus aria-hidden="true"/>{data.brand ? "Owner access required" : "Choose a Brand"}</button>}</header>{channels.length ? <div className={styles.channelList}>{channels.map((channel) => {
       const Icon = channel.channel === "instagram" ? Instagram : channel.channel === "linkedin" ? Linkedin : Globe2;
       const status = channel.status === "connected" ? "Connected" : channel.status === "reconnect-required" ? "Reconnect required" : "Disabled";
-      return <article key={channel.id}><span><Icon aria-hidden="true"/></span><div><strong>{channel.displayName || channel.channel}</strong><small>{channel.accountRef}</small></div><b data-connected={channel.status === "connected"}>{status}</b><small>{canPublish(channel) ? "Publishing available" : "Publishing unavailable"}</small>{canonicalHref ? <Link className={styles.rowButton} href={canonicalHref}>View</Link> : null}</article>;
+      return <article key={channel.id}><span><Icon aria-hidden="true"/></span><div><strong>{channel.displayName || channel.channel}</strong><small>{channel.accountRef}</small></div><b data-connected={channel.status === "connected"}>{status}</b><small>{canPublish(channel) ? "Publishing available" : "Publishing unavailable"}</small>{canonicalHref ? <Link className={styles.rowButton} href={canonicalHref}>View</Link> : null}{owner && channel.status !== "disabled" && (channel.channel === "instagram" || channel.channel === "facebook") ? <button className={styles.rowButton} type="button" disabled={busy === channel.id} aria-busy={busy === channel.id} onClick={() => disconnect(channel.id, channel.displayName || channel.channel)}>{busy === channel.id ? "Disconnecting…" : "Disconnect"}</button> : null}</article>;
     })}</div> : <p className={styles.emptyState}>No connected accounts for this brand yet.</p>}</section>
     <div className={styles.twoColumns}>
       <section className={styles.formPanel}><header><h2>Publishing safeguards</h2><p>Checks that always run before anything is published</p></header><ReadOnlyRow icon={ShieldCheck} label="Approval before publishing" value="Always required — nothing publishes without your approval"/><ReadOnlyRow icon={CircleAlert} label="Failure handling" value="Problems stay visible in your notifications"/></section>
       <section className={styles.formPanel}><header><h2>Content defaults</h2><p>Used when you schedule each post; you can still change it per post</p></header><TimezoneSelect brandId={data.brand?.id} label="Publishing time zone" onChange={() => onNotice("Publishing time zone saved for this brand.")}/><ReadOnlyRow icon={Instagram} label="Instagram default" value="Human approval required"/><ReadOnlyRow icon={Linkedin} label="LinkedIn default" value="Human approval required"/></section>
-    </div><ReadOnlyFooter text="To change who can publish, reconnect the account above."/>
+    </div>{instagram.warning ? <p role="alert">{instagram.warning}</p> : null}
+    <p><small>Instagram: {instagram.label}. {INSTAGRAM_PROFESSIONAL_GUIDANCE}</small></p>
+    <ReadOnlyFooter text="To change who can publish, disconnect the account above, then connect the correct one."/>
   </div>;
 }
 

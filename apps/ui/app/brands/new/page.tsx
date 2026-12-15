@@ -49,7 +49,7 @@ export default async function NewBrandPage({ searchParams }: { searchParams: Sea
         <label>Brand name<input name="brandName" required maxLength={120} placeholder="e.g. Dukeman" autoComplete="organization"/></label>
         <label>Public website or profile URL<input name="publicSourceUrl" required type="url" placeholder="https://example.com" autoComplete="url"/></label>
         <p className="onboarding-help">Use a link anyone can open without signing in.</p>
-        <label className="onboarding-connect"><input type="checkbox" name="connectInstagram" value="yes" defaultChecked={params.connect === "instagram"}/><span><strong>Connect Instagram after adding this link (optional)</strong><small>Kairo analyses your recent authorised posts plus your highest-viewed and most-liked posts — voice, pillars, formats and best performers — for Brand DNA. Leave this unticked to use the website only; you can connect later, and connecting is required only to publish.</small></span></label>
+        <label className="onboarding-connect"><input type="checkbox" name="connectInstagram" value="yes" defaultChecked={params.connect === "instagram"}/><span><strong>Connect Instagram after adding this link (optional)</strong><small>Kairo analyses your recent authorised posts plus your highest-viewed and most-liked posts — voice, pillars, formats and best performers — for Brand DNA. Leave this unticked to use the website only; you can connect later, and connecting is required only to publish. Instagram must be a Professional or Creator account linked to a Facebook Page — private or personal accounts cannot connect through Meta.</small></span></label>
         <SubmitButton />
       </form>
       <Link href="/">Cancel</Link>

@@ -373,10 +373,12 @@ export async function getSettingsData(requestedBrandId?: string, requestedWorksp
   }
 
   const base = `/api/v1/brands/${encodeURIComponent(brand.id)}`;
-  const [channelsResponse, presenterResponse] = await Promise.all([
+  const [channelsResponse, presenterResponse, brandResponse] = await Promise.all([
     api(token, `${base}/channel-accounts`),
     api(token, `${base}/presenter`),
+    api(token, base).catch(() => null),
   ]);
+  const brandDto = brandResponse?.ok ? await brandResponse.json().catch(() => null) as { publicSourceUrl?: string } | null : null;
   return {
     authenticated: true,
     account,
@@ -385,6 +387,7 @@ export async function getSettingsData(requestedBrandId?: string, requestedWorksp
     brand,
     brands: subset.filter(item => !workspace || item.workspaceId === workspace.id),
     channels: channelsResponse.ok ? await channelsResponse.json() as SettingsChannel[] : [],
+    brandLink: brandDto?.publicSourceUrl,
     presenter: presenterResponse.ok ? await presenterResponse.json() as PresenterResponse : null,
   };
 }

@@ -461,6 +461,87 @@ export const PROFESSIONAL_OBJECTIVE = "Generate client enquiries and build autho
 export const PROFESSIONAL_PILLARS = "Expert insight, regulatory updates, practical guidance for businesses";
 export const PROFESSIONAL_TOPICS = "Expert guidance, regulatory updates, deadlines and practical checklists for businesses";
 
+
+/**
+ * Automotive dealer / distributor evidence: showroom, dealer or
+ * distributor label plus vehicles/models/test-drive/service cluster.
+ * A car dealer's news/blog pages must not make it an editorial
+ * publisher (Toyota Malta audience was "automotive news readers"),
+ * and a distributor's brands are its offer (Fapi Motors offer was
+ * missing). Rental-only and passing car mentions stay out.
+ */
+const AUTOMOTIVE_SERVICES: ReadonlyArray<readonly [string, RegExp]> = [
+  ["new cars", /\bnew cars?\b/i],
+  ["hybrid cars", /\bhybrid(?: cars?| models?| vehicles?)?\b/i],
+  ["electric vehicles", /\b(?:electric vehicles?|electric cars?|all-electric|evs?)\b/i],
+  ["motorcycles", /\b(?:motorcycles?|motorbikes?)\b/i],
+  ["test drives", /\btest drives?\b/i],
+  ["vehicle servicing", /\b(?:service cent(?:er|re)|servicing|after[- ]sales|vehicle service)\b/i],
+  ["spare parts", /\bspare parts\b/i],
+  ["commercial vehicles", /\b(?:commercial vehicles?|vans?|light commercial)\b/i],
+  ["marine craft", /\b(?:marine|yachts?|boats?)\b/i],
+];
+export function automotiveServicesFromEvidence(text: string): string[] {
+  return AUTOMOTIVE_SERVICES.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
+}
+export function hasAutomotiveDealerEvidence(text: string): boolean {
+  const label = /\b(?:car dealers?|dealership|showroom|official distributor|exclusive distributor|distributor of|authorised dealer|authorized dealer|dealer and service)\b/i.test(text);
+  const vehicles = /\b(?:new cars?|cars?|vehicles?|motorcycles?|motorbikes?|hybrid|models?|test drives?)\b/i.test(text);
+  if (label && vehicles) return true;
+  // Model-range pages without the word dealer: models + price/test/service.
+  return /\b(?:new (?:cars?|models?)|hybrid models?|model range)\b/i.test(text)
+    && /\b(?:test drives?|starting from|service cent(?:er|re)|showroom|book a test)\b/i.test(text)
+    && !/\b(?:car rental|vehicle rental|rent a car)\b/i.test(text);
+}
+export function automotiveCategoryFromEvidence(text: string): string | undefined {
+  if (!hasAutomotiveDealerEvidence(text)) return undefined;
+  const moto = /\b(?:motorcycles?|motorbikes?|ktm|husqvarna|gasgas|harley)\b/i.test(text);
+  const cars = /\b(?:new cars?|hybrid cars?|electric cars?|suvs?)\b/i.test(text);
+  if (moto && cars) return "Vehicle and motorcycle distributor";
+  if (moto) return "Motorcycle distributor and dealer";
+  return /\bdistributor\b/i.test(text) ? "Car distributor and dealer" : "Car dealer and service centre";
+}
+export const AUTOMOTIVE_SECTOR_LABEL = "Automotive";
+export const AUTOMOTIVE_OBJECTIVE = "Generate enquiries and test-drive bookings";
+export const AUTOMOTIVE_PILLARS = "New models, ownership guidance, service and test-drive invitations";
+export const AUTOMOTIVE_TOPICS = "New model highlights, hybrid and electric guidance, ownership and service tips, test-drive invitations";
+const AUTOMOTIVE_BRANDS = ["KTM", "Husqvarna", "GASGAS", "Harley-Davidson", "Changan", "KGM", "SsangYong", "Toyota", "OHM"];
+export function automotiveBrandsFromEvidence(text: string): string[] {
+  return AUTOMOTIVE_BRANDS.filter((b) => new RegExp(`\\b${b.replace("-", "[- ]")}\\b`, "i").test(text));
+}
+
+/**
+ * Bicycle-shop evidence (Magri Cycles): bicycle sales/repairs label or
+ * bike-type cluster plus service/repairs. Motorcycles are automotive,
+ * not cycling; a fashion "bike shorts" mention is not a bike shop.
+ */
+const CYCLING_SERVICES: ReadonlyArray<readonly [string, RegExp]> = [
+  ["road bikes", /\broad bikes?\b/i],
+  ["mountain bikes", /\bmountain bikes?\b/i],
+  ["e-bikes", /\be[- ]?bikes?\b/i],
+  ["kids bikes", /\b(?:kids|children'?s) bikes?\b/i],
+  ["city bikes", /\bcity (?:e[- ]?)?bikes?\b/i],
+  ["bicycle repairs and servicing", /\b(?:bicycle|bike) (?:repairs?|servicing|service|care)\b/i],
+  ["cycling accessories and apparel", /\b(?:cycling (?:accessories|apparel|clothing|shoes)|helmets?)\b/i],
+];
+export function cyclingServicesFromEvidence(text: string): string[] {
+  return CYCLING_SERVICES.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
+}
+export function hasCyclingEvidence(text: string): boolean {
+  if (/\b(?:motorcycles?|motorbikes?)\b/i.test(text) && !/\bbicycles?\b/i.test(text)) return false;
+  const label = /\b(?:bicycle (?:shop|store|sales|dealer|retailer)|bike shop|cycling shop|specialist bicycle|bicycle sales (?:&|and) repairs?)\b/i.test(text);
+  const services = cyclingServicesFromEvidence(text);
+  if (label && services.length >= 1) return true;
+  return services.length >= 3 && /\b(?:bicycles?|cycling|cyclists?)\b/i.test(text);
+}
+export function cyclingCategoryFromEvidence(text: string): string | undefined {
+  return hasCyclingEvidence(text) ? "Bicycle shop and repair service" : undefined;
+}
+export const CYCLING_SECTOR_LABEL = "Retail / Cycling";
+export const CYCLING_OBJECTIVE = "Drive shop visits, bike sales and repair bookings";
+export const CYCLING_PILLARS = "Bikes in store, repair and servicing guidance, riding tips";
+export const CYCLING_TOPICS = "New bikes and e-bikes, choosing the right size, repair and servicing guidance, local riding tips";
+
 /**
  * Sector-template defaults (afternoon tea, Sunday roast, bistro…) must
  * not be injected into generated fields without evidence in the source
@@ -860,6 +941,16 @@ export function cleanProductsServices(value: string, brandName?: string, evidenc
     const services = hotelServicesFromEvidence(evidenceText);
     return services.length ? services.map((x) => x[0]!.toUpperCase() + x.slice(1)).join(", ") : "Suites and stays";
   }
+  if (hasAutomotiveDealerEvidence(evidenceText)) {
+    const brands = automotiveBrandsFromEvidence(evidenceText);
+    const services = automotiveServicesFromEvidence(evidenceText);
+    const items = [...brands, ...services.map((x) => x[0]!.toUpperCase() + x.slice(1))];
+    if (items.length) return [...new Set(items)].slice(0, 10).join(", ");
+  }
+  if (hasCyclingEvidence(evidenceText)) {
+    const services = cyclingServicesFromEvidence(evidenceText);
+    if (services.length) return services.map((x) => x[0]!.toUpperCase() + x.slice(1)).join(", ");
+  }
   let items = cleanProductItems(value, brandName, evidenceText)
     // Techniques are not offers (lampwork/glassblowing describe how, not
     // what is sold), however evidenced.
@@ -1171,6 +1262,23 @@ function cleanAudience(value: string, signalText = "", evidenceText = ""): strin
   }
   if (hasProfessionalServicesEvidence(professionalEvidence)
     && /\b(?:businesses|finance leaders|companies|clients?)\b/i.test(text)) return text;
+  if (hasAutomotiveDealerEvidence(professionalEvidence)
+    && (/\b(?:readers?|news|diners?|guests?|shoppers?|fashion|patients?|students?|hotel stay)\b/i.test(text)
+      || !isValidAudienceValue(text) || text.length > 90
+      || !/\b(?:drivers?|riders?|owners?|buyers?|customers?)\b/i.test(text))) {
+    const place = /\bmalta\b/i.test(professionalEvidence) ? " in Malta" : "";
+    const moto = /\b(?:motorcycles?|motorbikes?|ktm|husqvarna)\b/i.test(professionalEvidence);
+    const cars = /\b(?:new cars?|hybrid|electric cars?)\b/i.test(professionalEvidence);
+    const people = moto && cars ? "Drivers, riders and vehicle owners" : moto ? "Riders and motorcycle owners" : "Drivers and car buyers";
+    return `${people} looking for new models, test drives and servicing${place}`;
+  }
+  if (hasCyclingEvidence(professionalEvidence)
+    && (/\b(?:readers?|diners?|guests?|fashion|patients?|hotel stay|drivers?)\b/i.test(text)
+      || !isValidAudienceValue(text) || text.length > 90
+      || !/\b(?:cyclists?|riders?|families|customers?)\b/i.test(text))) {
+    const place = /\bmalta\b/i.test(professionalEvidence) ? " in Malta" : "";
+    return `Cyclists, families and riders looking for bikes, e-bikes and repair servicing${place}`;
+  }
   // Education beats student-accommodation/hotel leakage: a language
   // school serves students and learners, not hotel guests (ESE Malta).
   const educationEvidence = `${signalText} ${evidenceText}`;
@@ -1473,6 +1581,14 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
       && !/\b(?:food-led|fashion-led|craft-led|hospitality-led|guest stays|drivers?|riders?|mobility|centred on (?:services|products|collections))\b/i.test(text)) return text;
     return "Expert, trusted and clear, centred on practical guidance for businesses and finance leaders";
   }
+  if (hasAutomotiveDealerEvidence(`${signalText} ${evidenceText}`)) {
+    if (/\b(?:knowledgeable|expert|trusted)\b/i.test(text) && !/\b(?:food-led|fashion-led|craft-led|guest stays|news readers)\b/i.test(text)) return text;
+    return "Knowledgeable, trusted and clear, centred on models, ownership and servicing";
+  }
+  if (hasCyclingEvidence(`${signalText} ${evidenceText}`)) {
+    if (/\b(?:passionate|knowledgeable|trusted)\b/i.test(text) && !/\b(?:food-led|fashion-led|guest stays)\b/i.test(text)) return text;
+    return "Passionate, knowledgeable and helpful, centred on bikes, fitting and repairs";
+  }
   if (hasEducationEvidence(`${signalText} ${evidenceText}`)) {
     if (/\blearning-led\b/i.test(text)
       && !/\b(?:hospitality-led|food-led|fashion-led|guest stays)\b/i.test(text)) return text;
@@ -1630,6 +1746,10 @@ function cleanObjective(value: string, evidenceQuote?: string, signalText = ""):
     && /\b(?:fill tables|sell (?:products )?online|takeaway|dining)\b/i.test(text)) {
     return "Book appointments";
   }
+  if (hasAutomotiveDealerEvidence(signals)
+    && /\b(?:fill tables|sell (?:products )?online|book appointments|book sessions|book direct stays|guest stays)\b/i.test(text)) return AUTOMOTIVE_OBJECTIVE;
+  if (hasCyclingEvidence(signals)
+    && /\b(?:fill tables|book appointments|book sessions|book direct stays|guest stays)\b/i.test(text)) return CYCLING_OBJECTIVE;
   const retailSignals = /\b(?:boutique|womenswear|menswear|resort wear|dresses|clothing|fashion|jewellery|jewelry|scarves|shop online|online store|collections?)\b/i.test(signals);
   const foodVenueSignals = /\b(?:restaurants?|bakery|bakeries|bistros?|caf[eé]s?|dining room|book a table|afternoon tea|sunday roast|cuisine|takeaway)\b/i.test(signals);
   if (/\bfill tables\b/i.test(text) && retailSignals && !foodVenueSignals) {

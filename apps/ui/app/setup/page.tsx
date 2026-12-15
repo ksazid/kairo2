@@ -14,8 +14,8 @@ export default async function SetupPage({ searchParams }: { searchParams: Search
   if (!data) return <WorkspaceUnavailable/>;
   return <KairoShell active="Home" authenticated={data.authenticated} brandId={data.brandId} brandName={data.brandName}>
     {params.setup === "created-needs-enrichment" && data.brandId
-      ? <p role="status">Kairo could not finish reading your link. Confirm what it found below, or <a href={`/brand?brand=${encodeURIComponent(data.brandId)}&section=sources&setup=created-needs-enrichment`}>review the source</a>.</p>
+      ? <p role="status">Kairo could not finish reading your link — the site may block automated reading with a bot check. Confirm what it found below, add details manually, or <a href={`/brand?brand=${encodeURIComponent(data.brandId)}&section=sources&setup=created-needs-enrichment`}>review the source</a>.</p>
       : null}
-    <FlowBClient brandId={data.brandId} brandName={data.brandName} fields={data.activation?.brain ?? []}/>
+    <FlowBClient brandId={data.brandId} brandName={data.brandName} fields={data.activation?.brain ?? []} instagram={data.instagram}/>
   </KairoShell>;
 }
