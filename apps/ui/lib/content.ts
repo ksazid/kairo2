@@ -159,8 +159,11 @@ export function toContentItems(details: CampaignDetailView[], reviews: Record<st
   return items;
 }
 
-function duplicateFingerprint(item: Pick<ContentItem, "title" | "channel" | "format">): string {
-  return `${item.title.trim().toLowerCase()}|${item.channel}|${item.format}`;
+function duplicateFingerprint(item: Pick<ContentItem, "title" | "channel" | "format" | "caption">): string {
+  // Same title with different copy is a variant, not a duplicate. Only
+  // title + channel + format + caption together flag a possible copy.
+  const caption = item.caption.trim().toLowerCase().replace(/\s+/g, " ");
+  return `${item.title.trim().toLowerCase()}|${item.channel}|${item.format}|${caption}`;
 }
 
 function destinationAccountFor(review: ContentReviewStatusView | null | undefined, versionId: string | undefined, accounts: ChannelAccountView[]): { destinationAccount: string } | Record<string, never> {

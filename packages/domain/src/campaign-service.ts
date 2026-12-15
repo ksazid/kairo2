@@ -16,6 +16,7 @@ export interface CampaignRepository {
   saveAssetWithVersion(accountId: string, asset: ContentAsset, version: ContentVersion): Promise<CampaignDetail>;
   appendVersion(accountId: string, brandId: string, campaignId: string, assetId: string, expectedVersion: number, build: (asset: ContentAsset, parent: ContentVersion) => ContentVersion): Promise<CampaignDetail>;
   archiveDuplicateAssets?(accountId: string, brandId: string, keepAssetId: string, archiveAssetIds: string[]): Promise<{ keptAssetId: string; archivedAssetIds: string[]; skipped: Array<{ assetId: string; reason: string }> }>;
+  archiveAsset?(accountId: string, brandId: string, assetId: string): Promise<{ assetId: string; status: "archived" }>;
 }
 export type GenerateContentAction = "initial-draft"|"alternative"|"simplify"|"expand"|"adjust-depth"|"strengthen-opening"|"regenerate-section";
 export interface ContentGenerationPort { generate(input:{workspaceId:string;brandId:string;brandContextVersion:string;campaign:Campaign;asset:ContentAsset;parent:ContentVersion;action:GenerateContentAction;section?:string;editorial?:EditorialDraftScope;claims:Array<{id:string;text:string;classification:string;verificationState:string}>;brandBrain?:Array<{fieldKey:string;value:string;state:string}>}):Promise<ContentVersion> }
@@ -45,6 +46,13 @@ export class CampaignService {
     if (!keep || !archive.length || archive.length > 20 || archive.includes(keep)) throw new DomainValidationError("Choose one copy to keep and at least one other copy to archive.");
     if (!this.campaigns.archiveDuplicateAssets) throw new DomainValidationError("Archiving duplicates is not configured.");
     return this.campaigns.archiveDuplicateAssets(accountId, brandId, keep, archive);
+  }
+  async archiveDraft(accountId: string, brandId: string, assetId: string, input: { confirmed?: unknown }) {
+    if (input?.confirmed !== true) throw new DomainValidationError("Confirm archiving this draft first. Archiving hides it from Posts; nothing is published or deleted.");
+    const id = typeof assetId === "string" ? assetId.trim() : "";
+    if (!id) throw new DomainValidationError("Choose a draft to archive.");
+    if (!this.campaigns.archiveAsset) throw new DomainValidationError("Archiving drafts is not configured.");
+    return this.campaigns.archiveAsset(accountId, brandId, id);
   }
   get(accountId: string, brandId: string, campaignId: string): Promise<CampaignDetail | null> { return this.campaigns.getCampaign(accountId, brandId, campaignId); }
   async setSaved(accountId: string, brandId: string, campaignId: string, saved: boolean): Promise<boolean> {

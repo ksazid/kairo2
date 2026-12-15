@@ -99,6 +99,23 @@ export class PgCampaignRepository implements CampaignRepository {
       return {keptAssetId:keepAssetId,archivedAssetIds:archived,skipped};
     }catch(e){await rollback(client);throw e;}finally{client.release();}
   }
+  async archiveAsset(accountId:string,brandId:string,assetId:string){
+    const client=await this.pool.connect();
+    try{
+      await client.query("begin");
+      const ws=await scope(client,accountId,brandId);
+      const row=(await client.query(`select id,status from content_assets where workspace_id=$1 and brand_id=$2 and id=$3 for update`,[ws,brandId,assetId])).rows[0];
+      if(!row) throw new ResourceNotFoundError("Draft not found in this Brand.");
+      if(row.status!=="archived"){
+        const locked=await client.query(`select 1 from content_approvals where workspace_id=$1 and brand_id=$2 and asset_id=$3
+          union all select 1 from publish_commands where workspace_id=$1 and brand_id=$2 and asset_id=$3 and status<>'cancelled' limit 1`,[ws,brandId,assetId]);
+        if(locked.rowCount) throw new ConcurrencyConflictError("Approved or publishing copies cannot be archived. Open it to check its status first.");
+        await client.query(`update content_assets set status='archived' where workspace_id=$1 and brand_id=$2 and id=$3`,[ws,brandId,assetId]);
+      }
+      await client.query("commit");
+      return {assetId,status:"archived" as const};
+    }catch(e){await rollback(client);throw e;}finally{client.release();}
+  }
   async appendVersion(accountId:string,brandId:string,campaignId:string,assetId:string,expectedVersion:number,build:(a:ContentAsset,p:ContentVersion)=>ContentVersion):Promise<CampaignDetail>{const client=await this.pool.connect();try{await client.query("begin");const ws=await scope(client,accountId,brandId);const ar=await client.query<AssetRow>(assetSelect+` where workspace_id=$1 and brand_id=$2 and campaign_id=$3 and id=$4 for update`,[ws,brandId,campaignId,assetId]);const row=ar.rows[0];if(!row)throw new ResourceNotFoundError("Content Asset not found");if(row.current_version!==expectedVersion)throw new ConcurrencyConflictError("Content Version is stale");const vr=await client.query<VersionRow>(versionSelect+` where asset_id=$1 and version=$2`,[assetId,expectedVersion]);if(!vr.rows[0])throw new ResourceNotFoundError("Content Version not found");const next=build(toAsset(row),toVersion(vr.rows[0]));await insertVersion(client,next);await client.query(`update content_assets set current_version=$1 where id=$2`,[next.version,assetId]);await client.query("commit");return (await loadDetail(client,ws,brandId,campaignId))!;}catch(e){await rollback(client);throw e;}finally{client.release();}}
 }
 type CampaignRow={id:string;workspace_id:string;brand_id:string;idea_id:string|null;research_id:string|null;angle_id:string|null;name:string;objective:string;supporting_claim_ids:string[];status:"draft";created_at:Date|string;planned_asset_count:number|null};

@@ -185,5 +185,9 @@ describe("consumer triage", () => {
     expect(items.every((item) => item.possibleDuplicate)).toBe(true);
     expect(filterContent(items, { query: "", status: "all", format: "all", bucket: "ready" }).map((item) => item.id)).toEqual(["one"]);
     expect(filterContent(items, { query: "check your gear", status: "all", format: "all" })).toHaveLength(2);
+    // Same title, different copy: a variant, not a duplicate.
+    const variant = asset("two"); variant.versions[0]!.content = "Different copy entirely.";
+    const variants = toContentItems([{ ...details[0]!, assets: [asset("one"), variant] }] as unknown as CampaignDetailView[], {}, [], {}, []);
+    expect(variants.every((item) => !item.possibleDuplicate)).toBe(true);
   });
 });

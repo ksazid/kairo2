@@ -416,10 +416,10 @@ main { min-width: 0; margin-left: 218px; }
 .content-status.status-published i { background: #2b9a66; }
 .content-updated-cell { display: grid; gap: 4px; color: #3a3a3a; font-size: 13px; }
 .content-updated-cell span { color: #646464; font-size: 12px; }
-.content-actions { display: flex; align-items: center; justify-content: flex-end; gap: 9px; }
-.content-actions > a, .content-actions > button { height: 39px; border: 1px solid #cfc6b4; border-radius: 10px; background: transparent; color: #202020; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; font-size: 12px; }
+.content-actions { display: flex; align-items: center; justify-content: flex-end; gap: 9px; flex-wrap: wrap; min-width: 0; }
+.content-actions > a, .content-actions > button { min-height: 44px; box-sizing: border-box; border: 1px solid #cfc6b4; border-radius: 10px; background: transparent; color: #202020; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; font-size: 12px; }
 .content-actions > a { min-width: 142px; padding: 0 14px; }
-.content-actions > button { width: 40px; border-color: transparent; color: #3a3a3a; }
+.content-actions > button { width: auto; padding: 0 14px; color: #3a3a3a; overflow-wrap: anywhere; }
 .content-actions > a:hover, .content-actions > button:hover { border-color: #202020; background: #ffffff; color: #202020; }
 .content-actions svg { width: 16px; }
 .content-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; }
