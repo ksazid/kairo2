@@ -2,7 +2,7 @@ import type { BrandBrainFieldDto, BrandDnaReadinessAction, BrandDnaReadinessGap,
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification } from "./brand-sector";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
 import {
-  crossBrandName, isMenuNavHeading, isNavActionItem, isTruncatedClaim,
+  crossBrandName, isJunkClaimPhrase, isMenuNavHeading, isNavActionItem, isTruncatedClaim,
 } from "./brand-field-cleanup";
 import {
   hasJunkOfferEntry, isJunkVoiceValue, isValidCoreAudienceValue, isValidCoreCategoryValue,
@@ -72,7 +72,7 @@ function isUsableInferredField(field: BrandBrainFieldDto, allFields: readonly Br
       const claims = value.replace(/^verify before repeating:\s*/i, "")
         .split(";").map((claim) => claim.trim().toLowerCase()).filter(Boolean);
       return claims.length > 0 && new Set(claims).size === claims.length
-        && !claims.some((claim) => isTruncatedClaim(claim));
+        && !claims.some((claim) => isTruncatedClaim(claim) || isJunkClaimPhrase(claim));
     }
     case "identity.category":
     case "identity.sector":

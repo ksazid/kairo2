@@ -30,7 +30,7 @@ const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
   ["fashion-retail", /\b(?:fashion|clothing|apparel|garments?|footwear|streetwear|womenswear|menswear|kidswear|(?:fashion|clothing) boutique|satchels?|handbags?|leather (?:bags?|goods)|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|dresses|resort wear|ready[- ]to[- ]wear|handmade (?:craft|glassware|pottery|ceramics|jewellery|jewelry)|hand-blown glass|blown glass|glassware|pottery|ceramics|artisan (?:craft|retail|goods)|craft (?:producer|retailer|shop|store)|retail\s*\/\s*craft)\b/i],
   ["clinics", /\b(?:hospitals?|private hospital|clinics?|dental|dentists?|medical cent(?:er|re)|health cent(?:er|re)|healthcare|physiotherap\w*|dermatolog\w*|orthodont\w*|chiropract\w*|podiatr\w*|opticians?|veterinary|general practice)\b/i],
   ["real-estate", /\b(?:real estate|estate agents?|estate agency|realtors?|letting agents?|property (?:sales|lettings?|rentals?|management|agency|agents?)|(?:houses?|apartments?) for (?:sale|rent))\b/i],
-  ["salons-spas", /\b(?:salons?|spas?|barbershops?|barbers?|beauty (?:treatments?|therapy|studio)|massage (?:therapy|studio|spa)|day spa)\b/i],
+  ["salons-spas", /\b(?:salons?|spas?|barbershops?|barbers?|beauty (?:salon|treatments?|therapy|studio|clinic)|hair (?:salon|styling|colour|color)|blow[-\s]?dry|facials?|manicures?|pedicures?|waxing|aesthetic (?:clinic|treatments?)|nail (?:salon|bar|treatments?)|massage (?:therapy|studio|spa)|day spa)\b/i],
   ["hotels-experiences", /\b(?:hotels?|resorts?(?!\s+wear)|guest ?houses?|accommodation|tour operators?|guided tours?|visitor (?:attractions?|experiences?)|holiday (?:rentals?|apartments?)|bed and breakfast)\b/i],
   ["fitness-coaching", /\b(?:gyms?|fitness|personal trainers?|personal training|strength (?:training|coaching)|yoga (?:studio|classes|instructor)|pilates|crossfit|bootcamps?|(?:nutrition|health) coaching)\b/i],
   ["home-services", /\b(?:plumbers?|plumbing|electricians?|electrical services?|handyman|home (?:services?|renovations?|repairs?|cleaning)|cleaning services?|house cleaning|hvac|air conditioning (?:installation|repair|services?)|pest control|locksmiths?|painters? and decorators?|gardening services?|landscaping)\b/i],
@@ -70,6 +70,30 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
     const signalText = signals.map((field) => field.value).join(" ");
     const concreteCraftOrFashion = /\b(?:glassware|hand-blown glass|blown glass|glassblowing|pottery|ceramics|satchels?|handbags?|leather (?:bags?|goods)|tote bags?|crossbody|clutch|dresses|womenswear|menswear|kidswear|resort wear|ready[- ]to[- ]wear|fashion|clothing|apparel|garments?|footwear|streetwear)\b/i.test(signalText);
     if (!concreteCraftOrFashion) absorbed.add("fashion-retail");
+  }
+  // Salon service cluster absorbs leakage sectors: fashion wording
+  // (dresses/collections), the word clinic in "aesthetic clinic", or
+  // dining pillars on a hair/beauty salon do not create a conflict
+  // (Elena Salon sector was unknown). Concrete fashion products, real
+  // medical signals or a real food venue keep the ambiguity.
+  if (matchedIds.has("salons-spas")) {
+    const signalText = signals.map((field) => field.value).join(" ");
+    // Concrete services, not the bare "aesthetic clinic" label: an
+    // aesthetic clinic + day spa with no service evidence is a genuine
+    // clinics/salons overlap for the owner to decide.
+    const salonServices = /\b(?:blow[-\s]?dry|facials?|manicures?|pedicures?|waxing|hair (?:salon|styling|colour|color)|beauty (?:salon|treatments?))\b/i.test(signalText);
+    if (salonServices && matchedIds.has("fashion-retail")
+      && !/\b(?:womenswear|menswear|resort wear|ready[- ]to[- ]wear|satchels?|handbags?|leather (?:bags?|goods)|glassware|pottery|ceramics)\b/i.test(signalText)) {
+      absorbed.add("fashion-retail");
+    }
+    if (salonServices && matchedIds.has("clinics")
+      && !/\b(?:hospitals?|dental|dentists?|doctors?|patients?|physiotherap\w*|medical cent(?:er|re))\b/i.test(signalText)) {
+      absorbed.add("clinics");
+    }
+    if (salonServices && matchedIds.has("hospitality")
+      && !/\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|cuisine|ftira|afternoon tea|sunday roast)\b/i.test(signalText)) {
+      absorbed.add("hospitality");
+    }
   }
   const matches = rawMatches.filter((match) => !absorbed.has(match.id));
   const candidatePackIds = [...new Set(matches.map((match) => match.id))].sort();

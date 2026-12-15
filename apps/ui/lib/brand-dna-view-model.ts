@@ -1,3 +1,5 @@
+import { cardDisplayText } from "./ai-presentation";
+
 export type BrandDnaFieldState = "inferred" | "confirmed" | "stale";
 
 export interface BrandDnaFieldInput {
@@ -148,7 +150,8 @@ function buildSection(sectionId: SectionId, byKey: ReadonlyMap<string, BrandDnaF
     }
   }
 
-  const uniqueChips = dedupeDisplayValues(chips);
+  // Chips are card text: never a mid-word fragment, ellipsis when cut.
+  const uniqueChips = dedupeDisplayValues(chips).map((chip) => cardDisplayText(chip, 64));
   const status: BrandDnaUiSection["status"] = known === definitions.length ? "strong" : known > 0 ? "partial" : "missing";
 
   return {
@@ -203,7 +206,8 @@ function canonicalPhrase(value: string): string {
 }
 
 function summarize(value: string, max: number): string {
-  if (value.length <= max) return value;
+  // Short but cap-truncated upstream ("…Body treat"): clean the tail.
+  if (value.length <= max) return cardDisplayText(value, max);
   const clipped = value.slice(0, max + 1);
   const sentence = clipped.match(/^(.{80,}?[.!?])(?:\s|$)/)?.[1];
   if (sentence) return sentence;

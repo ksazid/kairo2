@@ -12,10 +12,13 @@ import { sanitizeBrandEvidenceAtBoundary } from "./brand-brain-evidence-boundary
 import { validateAndDeduplicateBrandBrainProposals } from "./brand-brain-write-gate";
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification } from "./brand-sector";
 import {
-  boundaryClaimPhrases, cleanBrandFieldProposals, crossBrandName, evidencedFacts, formatGroupedProducts,
-  hasRestaurantEvidence, isJunkOfferItem, isMenuNavHeading, isNavActionItem, isReviewOrCollabText,
+  SALON_PILLARS, SALON_SECTOR_LABEL, SALON_TOPICS,
+  addressLocalitiesFromEvidence, boundaryClaimPhrases, cleanBrandFieldProposals, crossBrandName,
+  evidencedFacts, formatAddressLocalities, formatGroupedProducts, hasRestaurantEvidence,
+  hasSalonEvidence, isJunkOfferItem, isMenuNavHeading, isNavActionItem, isReviewOrCollabText,
   isScraperJunkItem, isValidAudienceValue, namedProductBeforePrice, parseCompetitorNames,
-  restaurantCategoryFromEvidence, stripOfferNamePrefix, unevidencedSectorDefaults,
+  restaurantCategoryFromEvidence, salonCategoryFromEvidence, salonServicesFromEvidence,
+  stripOfferDurationTail, stripOfferNamePrefix, unevidencedSectorDefaults,
 } from "./brand-field-cleanup";
 
 export interface PublicBrandReference {
@@ -611,9 +614,15 @@ export function deepExtractionProposals(
         add("identity", "identity.subsector", titleCase(craftTerms[0]!), reference.sourceId);
       }
     }
-    if (kind === "clinic" || kind === "realestate" || kind === "hospitality") {
+    if (kind === "clinic" || kind === "realestate" || kind === "hospitality" || kind === "salon") {
       add("identity", "identity.category", deriveWebsiteCategory(title, raw), reference.sourceId);
-      add("identity", "identity.sector", kind === "clinic" ? "Clinics / Healthcare" : kind === "realestate" ? "Real Estate" : "Restaurants / Hospitality", reference.sourceId);
+      add("identity", "identity.sector", kind === "clinic" ? "Clinics / Healthcare" : kind === "realestate" ? "Real Estate" : kind === "salon" ? SALON_SECTOR_LABEL : "Restaurants / Hospitality", reference.sourceId);
+      if (kind === "salon") {
+        const salonCategory = salonCategoryFromEvidence(all);
+        add("identity", "identity.subsector",
+          salonCategory === "Hair & beauty salon" ? "Hair & beauty"
+            : salonCategory === "Aesthetic clinic" ? "Aesthetics" : salonCategory, reference.sourceId);
+      }
     }
     // Geography: structured/evidence location, then explicit place quotes.
     const textLocation = extractLocation(all);
@@ -625,9 +634,18 @@ export function deepExtractionProposals(
         .map((part) => [part.toLowerCase(), part] as const)).values()];
       return segments.length ? segments.join(", ") : undefined;
     };
+    // Address-evidence locality beats a structured passing locality
+    // ("Gozo" structured vs salon addresses in Sliema/St Julian's);
+    // a structured street address still wins over text mentions.
+    const structuredLocation = cleanLocation(extraction?.location) ?? cleanLocation(evidence.location);
+    const structuredIsAddress = structuredLocation !== undefined
+      && /\b(?:triq|street|road|avenue)\b/i.test(structuredLocation);
     add("identity", "identity.geography",
       textLocation?.includes("multiple locations") ? textLocation
-        : cleanLocation(extraction?.location) ?? cleanLocation(evidence.location) ?? textLocation, reference.sourceId);
+        : textLocation && structuredLocation && !structuredIsAddress
+          && textLocation.toLowerCase() !== structuredLocation.toLowerCase()
+          && addressLocalitiesFromEvidence(all).length > 0 ? textLocation
+          : structuredLocation ?? textLocation, reference.sourceId);
     // Offers: structured/evidence offers first, then priced/discount quotes.
     // Every offer carries currency (for prices), source channel, observed
     // date and a clean URL — a price without channel+date is not quotable.
@@ -699,16 +717,17 @@ export function deepExtractionProposals(
     if (competitorSentence) {
       add("content-strategy", "content.competitors-watchlist", parseCompetitorNames(competitorSentence).join(", "), reference.sourceId);
     }
-    if ((offers.length || kind === "clinic" || kind === "realestate") && /\b(?:shop|collections?|book|order|menu|appointments?|properties|listings?|GBP|EUR|£|€)\b/i.test(all)) {
+    if ((offers.length || kind === "clinic" || kind === "realestate" || kind === "salon") && /\b(?:shop|collections?|book|order|menu|appointments?|properties|listings?|GBP|EUR|£|€)\b/i.test(all)) {
       const repeatEvidence = /\b(?:repeat|returning|loyalty|members?|subscri(?:be|ption))\b/i.test(all);
       const objectiveQuote = sentences.find((x) => /\b(?:shop|collections?|book|order online|online store|reserve)\b/i.test(x)) ?? offers[0]!;
       // Restaurant evidence beats a handmade/craft classification: a
       // restaurant objective is tables, never "sell products online".
-      const restaurant = kind === "hospitality"
+      const restaurant = kind !== "salon" && (kind === "hospitality"
         || (/\b(?:restaurants?|caf[eé]s?|bakery|bakeries|bistros?|dining room|cuisine|takeaway|book a table)\b/i.test(all)
-          && kind !== "fashion" && kind !== "craft");
+          && kind !== "fashion" && kind !== "craft"));
       addInferred("goals", "goals.objectives",
-        restaurant
+        kind === "salon" ? "Book appointments"
+          : restaurant
           ? `Fill tables${repeatEvidence ? " and grow repeat local customers" : ""}`
           : kind === "clinic" ? "Fill appointments and help patients choose care with confidence"
           : kind === "realestate" ? "Generate buyer, seller, landlord and tenant enquiries"
@@ -742,6 +761,12 @@ export function deepExtractionProposals(
     const visualQuote = visualCandidate && /\b(?:close[- ]up|process|workshop|furnace|interior|booths?|glassblowing|photograph|imagery)\b/i.test(visualCandidate)
       ? visualCandidate : undefined;
     if (visualQuote) { usedSentences.add(visualQuote.toLowerCase()); add("content-strategy", "content.visual-direction", visualQuote, reference.sourceId); }
+    else if (kind === "salon") {
+      const quote = sentences.find((x) => /\b(?:salon|hair|beauty|facial|blowdry|treatments?)\b/i.test(x)) ?? title;
+      addInferred("content-strategy", "content.visual-direction",
+        "Salon interior, hair and beauty treatments in progress and finished results in natural light",
+        quote, reference.sourceId);
+    }
     else if (kind === "clinic" || kind === "realestate") {
       const quote = sentences.find((x) => kind === "clinic"
         ? /\b(?:hospital|clinic|healthcare|patients?|treatments?)\b/i.test(x)
@@ -767,7 +792,9 @@ export function deepExtractionProposals(
     }
     // Audience hint: a people segment only. About/hero blurbs and, for
     // food brands, gift/home mentions never become the audience.
-    const audiencePattern = kind === "hospitality"
+    const audiencePattern = kind === "salon"
+      ? /\b(?:for (?:clients?|guests?)|(?:clients?|guests?) (?:looking|seeking|who|choose|love|enjoy))\b/i
+      : kind === "hospitality"
       ? /\b(?:for (?:diners?|guests?|families|locals|visitors?|tourists?)|(?:diners?|guests?|families|locals|visitors?|tourists?) (?:looking|seeking|who|choose|love|enjoy))\b/i
       : /\b(?:for (?:gift|home|families|visitors|tourists|locals|businesses|weddings|women|men)|gift buyers|homeware shoppers|collectors)\b/i;
     const audienceHint = sentences.find((sentence) => audiencePattern.test(sentence)
@@ -799,7 +826,12 @@ const CRAFT_PHRASES = [
   "hand-blown glass", "blown glass", "handmade glassware", "glassware",
   "glass vases", "glassblowing", "handmade", "lampwork", "pottery", "ceramics",
 ];
+const SALON_PHRASES = [
+  "hair styling", "hair colour", "hair color", "blowdry", "blow-dry", "facials", "facial treatment",
+  "manicure", "pedicure", "waxing", "aesthetic treatments", "beauty treatments", "nail treatments",
+];
 const PRODUCT_PHRASES = [
+  ...SALON_PHRASES,
   ...FASHION_PHRASES, ...CRAFT_PHRASES,
   "glassware sets", "candleholders", "lanterns", "tumblers", "vases", "jewellery", "lighting",
   "biryani", "nihari", "karahi", "halwa puri", "naan", "thali", "dal tadka", "curries", "grills",
@@ -825,7 +857,7 @@ const TERMINOLOGY_PHRASES = [
   "maltese tile prints", "tile prints", "heritage prints", "prints",
   "biryani", "nihari", "karahi", "halwa puri", "naan", "thali", "dal tadka", "tandoor",
   "traditional maltese dishes", "ftira", "rabbit",
-  ...FASHION_PHRASES, ...CRAFT_PHRASES,
+  ...SALON_PHRASES, ...FASHION_PHRASES, ...CRAFT_PHRASES,
 ];
 
 function presentPhrases(text: string, phrases: readonly string[]): string[] {
@@ -926,11 +958,18 @@ function parseEvidenceLines(raw: string): EvidenceLines {
 const MALTA_LOCALITIES = [
   "Mdina", "Valletta", "Birkirkara", "Sliema", "St Julian's", "Mellieha", "Marsaxlokk",
   "Rabat", "Mosta", "Qormi", "Paola", "Fgura", "Zabbar", "Attard", "Balzan", "Lija",
-"Naxxar", "Swieqi", "Pembroke", "Bugibba", "Qawra", "Gozo", "San Gwann", "San Ġwann", "Burmarrad", "Zejtun", "Żejtun", "Mellieħa", "Żabbar", "Marsaskala",
+"Naxxar", "Swieqi", "Pembroke", "Bugibba", "Qawra", "Gozo", "San Gwann", "San Ġwann", "Burmarrad", "Zejtun", "Żejtun", "Mellieħa", "Żabbar", "Marsaskala", "Saint Julian's", "St. Julian's", "San Giljan",
   "Ta' Qali", "Birkirkara", "Santa Venera", "Hamrun", "Ħamrun", "Gzira", "Msida", "Zebbug", "Victoria",
 ];
 
 function extractLocation(text: string): string | undefined {
+  // Street-address localities first (Sliema/St Julian's salon addresses
+  // beat "clients travel from Gozo" passing mentions).
+  const addressLocalities = addressLocalitiesFromEvidence(text);
+  if (addressLocalities.length >= 3) {
+    return `Malta (multiple locations: ${addressLocalities.slice(0, 4).join(", ")})`;
+  }
+  if (addressLocalities.length >= 1) return formatAddressLocalities(addressLocalities);
   // Score localities by address context; a listing page mentioning Valletta
   // in passing must not beat the street address in San Gwann, and a brand
   // with sites in 3+ localities is multi-site, not single-site.
@@ -946,15 +985,18 @@ function extractLocation(text: string): string | undefined {
       const ctx = text.slice(Math.max(0, (m.index ?? 0) - 45), (m.index ?? 0) + place.length + 45);
       score += 1;
       if (/\b(?:triq|street|road|avenue|address|visit us)\b/i.test(ctx)) score += 5;
-      else if (/\b(?:located|situated|based|clinic|hospital|restaurant|shop|store|outlet|branch)\b/i.test(ctx)) score += 3;
+      else if (/\b(?:located|situated|based|clinic|hospital|restaurant|salon|shop|store|outlet|branch)\b/i.test(ctx)) score += 3;
       if (/\b(?:Malta|MT)\b/.test(ctx)) score += 2;
-      if (/\b(?:delivery|deliver to|areas? served|near|close to)\b/i.test(ctx)) score -= 4;
+      if (/\b(?:delivery|deliver to|areas? served|near|close to|travel from|clients? from|visiting from|ferry)\b/i.test(ctx)) score -= 4;
     }
     return { place, score };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
   const strong = scored.filter((x) => x.score >= 3);
   if (strong.length >= 3) return `Malta (multiple locations: ${strong.slice(0, 4).map((x) => x.place).join(", ")})`;
-  if (scored[0] && scored[0].score >= 3) return scored[0].place === "Gozo" ? "Gozo, Malta" : `${scored[0].place}, Malta`;
+  if (scored[0] && scored[0].score >= 3) {
+    const place = /^(?:saint julian's|st\. julian's|san giljan)$/i.test(scored[0].place) ? "St Julian's" : scored[0].place;
+    return place === "Gozo" ? "Gozo, Malta" : `${place}, Malta`;
+  }
   const explicit = text.match(/\b(?:based|located|situated|studio|workshop|atelier|flagship|shop|store|made|handmade|designed)\s+in\s+([A-Z][a-z]+(?:\s[A-Z][a-z]+){0,2}(?:,\s*[A-Z][a-z]+(?:\s[A-Z][a-z]+)?)?)/);
   if (explicit?.[1] && !/^(?:our|the|a|an)\b/i.test(explicit[1])) return explicit[1].trim();
   const cityCountry = text.match(/\b([A-Z][a-z]+(?:\s[A-Z][a-z]+)?,\s*(?:Malta|Gozo|England|Scotland|Wales|United Kingdom|UK|India|Italy|France|Spain|Germany|Ireland|Netherlands|Nederland|Morocco|Belgium))\b/);
@@ -1036,8 +1078,14 @@ function textOffers(
         const currency = CURRENCY_BY_SYMBOL[currencyRaw] ?? currencyRaw;
         if (!Number.isFinite(amount) || amount <= 0 || (amount >= 1900 && amount <= 2099 && Number.isInteger(amount)) || !/^[A-Z]{3}$/.test(currency)) continue;
         const before = sentence.slice(0, priced.index ?? 0);
-        const name = namedProductBeforePrice(sentence)
+        // A price preceded only by duration/from chrome ("45 MINUTES
+        // from €35" with no service named) is not a named offer.
+        const beforeName = stripOfferDurationTail(before.replace(/\b\d+\s*(?:minutes?|mins?|hours?|hrs?)\b/gi, " ").trim());
+        if (before.trim() && !/[\p{L}]{3,}/u.test(beforeName)) continue;
+        const rawName = namedProductBeforePrice(sentence)
           ?? presentPhrases(before, PRODUCT_PHRASES).filter((term) => !/^(?:bags?|collections?)$/i.test(term)).at(-1);
+        const name = rawName ? stripOfferDurationTail(rawName) : undefined;
+        if (name !== undefined && (!name || isJunkOfferItem(name, sentence))) continue;
         offers.push(formatOffer(name ? (name[0] === name[0]!.toUpperCase() ? name : titleCase(name)) : undefined, amount, currency, channel, date, reference.url));
       }
       continue;
@@ -1076,7 +1124,20 @@ function mergeDeepProposals(base: BrandBrainProposal[], references: Array<Public
     // a junk noun, or topics carrying unevidenced sector defaults — deep
     // menu evidence must displace those, not be blocked by them.
     const evidenceText = references.flatMap((reference) => [reference.title ?? "", reference.excerpt]).join(" ");
-    const junkExisting = existing !== undefined && (
+    const salonLeakage = hasSalonEvidence(evidenceText) && existing !== undefined && (
+      (["identity.category", "identity.sector", "identity.subsector"].includes(deep.fieldKey)
+        && /\b(?:fashion|retail|craft|bakery|bistro|restaurant|hospitality)\b/i.test(existing.value)
+        && !/\b(?:salon|spa|beauty|aesthetic)\b/i.test(existing.value))
+      || (deep.fieldKey === "audience.primary" && /\b(?:shoppers?|fashion|dresses|diners?)\b/i.test(existing.value))
+      || (deep.fieldKey === "positioning.value-proposition" && /\b(?:fashion|dresses|collections?|craft|dining)\b/i.test(existing.value))
+      || (["content.pillars", "content.preferred-topics"].includes(deep.fieldKey)
+        && /\b(?:collections?|materials|maker|gifting|dining|menus?)\b/i.test(existing.value))
+      || (deep.fieldKey === "goals.objectives" && /\b(?:fill tables|sell (?:products )?online)\b/i.test(existing.value))
+      || (deep.fieldKey === "voice.tone" && /\b(?:craft-led|food-led|fashion-led|centred on services)\b/i.test(existing.value))
+      || (deep.fieldKey === "identity.geography" && /\bgozo\b/i.test(existing.value)
+        && addressLocalitiesFromEvidence(evidenceText).some((place) => place !== "Gozo"))
+    );
+    const junkExisting = existing !== undefined && (salonLeakage ||
       (["identity.category", "identity.sector", "identity.subsector"].includes(deep.fieldKey)
         && /\b(?:baker|bakery|bistro)\b/i.test(existing.value) && !/\brestaurant\b/i.test(existing.value)
         && hasRestaurantEvidence(evidenceText))
@@ -1240,6 +1301,7 @@ function deriveWebsiteOfferings(title: string, excerpt: string): string {
     ? "Product planning, work tracking and software delivery tools"
     : "Programming language, developer tooling, documentation and software ecosystem resources";
   if (kind === "hospitality") { const terms = presentPhrases(`${title} ${excerpt}`, FOOD_PHRASES); return terms.length ? titleCase(terms.slice(0, 5).join(", ")) : "Food, dining, menu and restaurant services for customers and guests"; }
+  if (kind === "salon") { const terms = salonServicesFromEvidence(`${title} ${excerpt}`); return terms.length ? titleCase(terms.slice(0, 6).join(", ")) : "Hair, beauty and aesthetic treatments"; }
   if (kind === "clinic") return "Medical, clinic and healthcare services, treatments and patient care";
   if (kind === "realestate") return "Residential sales, lettings, commercial property and property management";
   if (kind === "craft") { const terms = presentPhrases(`${title} ${excerpt}`, [...CRAFT_PHRASES, "vases", "candleholders", "tumblers", "jewellery"]); return terms.length ? titleCase(terms.slice(0, 5).join(", ")) : "Handmade craft products, including glassware, vases and gift pieces sold online and in outlets"; }
@@ -1255,6 +1317,7 @@ function deriveWebsiteCategory(title: string, excerpt: string): string {
   if (kind === "mobility") return "Automotive, vehicles and mobility";
   if (kind === "software") return "Software, developer tools and technology";
   if (kind === "hospitality") return foodKindLabel(title, excerpt);
+  if (kind === "salon") return salonCategoryFromEvidence(`${title} ${excerpt}`) ?? "Hair & beauty salon";
   if (kind === "clinic") return /hospital/i.test(`${title} ${excerpt}`) ? "Private hospital and healthcare" : "Clinic and healthcare";
   if (kind === "realestate") return /malta/i.test(`${title} ${excerpt}`) ? "Real estate agency in Malta" : "Real estate agency";
   if (kind === "craft") return "Handmade craft producer and retailer";
@@ -1278,6 +1341,13 @@ function deriveWebsitePositioning(title: string, excerpt: string): string {
     const people = /\blocals?\b/i.test(text) && /\btourists?\b/i.test(text) ? "locals and tourists" : "diners and guests";
     return `${cleanBrandTitle(title)} is a ${french ? "French " : ""}${label}${terms.length ? ` serving ${terms.join(", ")}` : " serving food, menus and dining experiences"} for ${people}.`
       .replace(/\bmaltese\b/gi, "Maltese");
+  }
+  if (kind === "salon") {
+    const text = `${title} ${excerpt}`;
+    const category = (salonCategoryFromEvidence(text) ?? "Hair & beauty salon").toLowerCase();
+    const services = salonServicesFromEvidence(text).slice(0, 4);
+    const list = services.length > 1 ? `${services.slice(0, -1).join(", ")} and ${services.at(-1)}` : services[0] ?? "hair and beauty treatments";
+    return `${cleanBrandTitle(title)} is a ${category} offering ${list} for clients and guests.`;
   }
   if (kind === "clinic") return `${cleanBrandTitle(title)} provides healthcare, treatments and patient care.`;
   if (kind === "realestate") return `${cleanBrandTitle(title)} helps buyers, sellers, landlords and tenants with property in its market.`;
@@ -1315,6 +1385,7 @@ function deriveWebsiteAudience(title: string, excerpt: string): string {
     const looking = [...venue, ...terms].slice(0, 4);
     return `${audience} looking for ${looking.length ? looking.join(", ") : "food, menus or restaurant experiences"}`;
   }
+  if (kind === "salon") { const services = salonServicesFromEvidence(`${title} ${excerpt}`).slice(0, 3); return `Clients and guests looking for ${services.length ? services.join(", ") : "hair, beauty and aesthetic treatments"}`; }
   if (kind === "clinic") return "Patients and families looking for trusted healthcare, treatments and clear guidance";
   if (kind === "realestate") return "Buyers, sellers, landlords and tenants looking for property guidance and listings";
   if (kind === "craft") return "Gift buyers and homeware shoppers looking for handmade pieces with a story";
@@ -1356,6 +1427,7 @@ function deriveWebsitePillars(title: string, excerpt: string): string {
   if (kind === "rental") return "Vehicle selection, rental booking guidance, mobility and fleet updates";
   if (kind === "mobility") return "Vehicles, ownership guidance, driving or riding insights and mobility updates";
   if (kind === "hospitality") return hospitalityTopics(title, excerpt, "pillars");
+  if (kind === "salon") return SALON_PILLARS;
   if (kind === "clinic") return "Preventive care, treatment guidance, patient questions and clinic updates";
   if (kind === "realestate") return "New listings, buying and renting guidance, neighbourhood living and market updates";
   if (kind === "craft") return "Maker process, choosing handmade pieces, care guidance and gifting";
@@ -1373,6 +1445,7 @@ function deriveWebsitePreferredTopics(title: string, excerpt: string): string {
   if (kind === "rental") return "Vehicle availability, rental booking, trip planning, mobility guidance and fleet updates";
   if (kind === "mobility") return "Vehicle features, ownership, maintenance, driving or riding guidance and mobility news";
   if (kind === "hospitality") return hospitalityTopics(title, excerpt, "topics");
+  if (kind === "salon") return SALON_TOPICS;
   if (kind === "clinic") return "Health screening, treatment explainers, patient questions and appointment guidance";
   if (kind === "realestate") return "Properties for sale and to let, area guides, buying and renting guidance";
   if (kind === "craft") return "Handmade process, choosing and caring for pieces, gifting occasions and new collections";
@@ -1391,10 +1464,18 @@ function isDeveloperSoftwareText(value: string): boolean {
     || /\b(?:programming language|software|saas|developer tools?|developers|database|databases|open[ -]source|web framework|api documentation)\b/i.test(value);
 }
 
-type WebsiteAudienceKind = "outdoor" | "editorial" | "rental" | "mobility" | "software" | "hospitality" | "craft" | "fashion" | "clinic" | "realestate" | "unknown";
+type WebsiteAudienceKind = "outdoor" | "editorial" | "rental" | "mobility" | "software" | "hospitality" | "craft" | "fashion" | "clinic" | "realestate" | "salon" | "unknown";
 
 function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKind {
   const text = `${title} ${excerpt}`;
+  // Salon/aesthetic cluster first: an aesthetic clinic offering
+  // facials/waxing is salons-spas, not medical clinics. A hospital /
+  // dental practice with a stray spa mention stays clinic.
+  if (hasSalonEvidence(text)
+    && !(/\b(?:hospitals?|dental|dentists?)\b/i.test(text)
+      && !/\b(?:salons?|barbershop|aesthetic clinic|beauty clinic)\b/i.test(text))
+    && !(/\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|dining room|book a table)\b/i.test(text)
+      && !/\b(?:salons?|barbershop|day spa)\b/i.test(text))) return "salon";
   if (/\b(?:hospitals?|clinics?|healthcare|medical cent(?:er|re)|dental|dentists?|physiotherap\w*|patients?|doctors?)\b/i.test(text)
     && /\b(?:hospitals?|clinics?|healthcare|medical|dental|patients?|treatments?|appointments?)\b/i.test(text)) return "clinic";
   if (/\b(?:real estate|estate agents?|estate agency|properties (?:for sale|to let)|property (?:sales|lettings?|management)|lettings?|penthouses?|maisonettes?)\b/i.test(text)) return "realestate";

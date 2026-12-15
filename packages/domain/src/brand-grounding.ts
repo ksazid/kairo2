@@ -195,6 +195,8 @@ export function isJunkBrandListItem(item: string): boolean {
   const text = item.replace(/\s+/g, " ").trim().replace(/[.:]+$/, "");
   if (!text) return true;
   return isNavActionItem(text) || OCCUPATION_NOUN.test(text) || ABSTRACT_JUNK_ITEM.test(text)
+    // Duration/from price-list chrome ("MINUTES", "45 minutes", "from from").
+    || /^(?:\d+\s*)?(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|duration)$|^(?:from\s*)+$/i.test(text)
     || /\b(?:cart drawer|cart item count|item count|add to (?:cart|bag|basket)|checkout|wishlist)\b/i.test(text);
 }
 
@@ -291,6 +293,10 @@ export function isValidCoreCategoryValue(value: string, contextText = ""): boole
   const context = contextText;
   const foodContext = /\b(?:bakery|bakeries|bistro|restaurant|caf[eé]|afternoon tea|sunday roast|bistro menus?|seasonal menus?|ftira|rabbit|traditional maltese)\b/i.test(context);
   const craftContext = /\b(?:glassware|pottery|ceramics|satchels?|handbags?|handmade craft|homeware)\b/i.test(context);
+  // Salon service context: a fashion/retail/craft category is leakage.
+  const salonContext = /\b(?:blow[-\s]?dry|facials?|manicures?|waxing|aesthetic treatments?|hair (?:salon|styling)|beauty salon)\b/i.test(context);
+  if (salonContext && /\b(?:fashion|retail|craft|homeware|bakery|bistro|restaurant)\b/i.test(text)
+    && !/\b(?:salon|spa|beauty|aesthetic)\b/i.test(text)) return false;
   if (foodContext && !craftContext
     && /\b(?:handmade craft|craft producer|retail\s*\/\s*craft|homeware)\b/i.test(text)) return false;
   if (craftContext && !foodContext
@@ -323,7 +329,9 @@ export function hasUnsupportedSpecificOffer(value: string, evidenceContext = "")
 /** Voice centred on an occupation/abstract noun is keyword leakage. */
 export function isJunkVoiceValue(value: string): boolean {
   const text = value.replace(/\s+/g, " ").trim();
-  if (/\bcentred on\s+(?:baker|chef|barista|entertainment|culture|menu|reservations?)\b/i.test(text)) return true;
+  if (/\bcentred on\s+(?:baker|chef|barista|entertainment|culture|menu|reservations?|services)\b/i.test(text)) return true;
+  if (/\b(?:craft-led|food-led|fashion-led)\b/i.test(text)
+    && /\b(?:salon|hair|beauty|facial|blowdry|aesthetic)\b/i.test(text)) return true;
   if (/\bfood-led\b/i.test(text) && /\b(?:dresses|resort wear|womenswear|clothing|boutique|fashion|jewellery|jewelry|scarves)\b/i.test(text)) return true;
   if (/^(?:baker|chef|entertainment|culture)$/i.test(text)) return true;
   return false;

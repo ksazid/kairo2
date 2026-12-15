@@ -9,8 +9,9 @@ import {
 } from "./brand-learning-loader";
 
 describe("brand learning loader steps", () => {
-  it("walks Reading site → Learning products → Saving your brand facts and holds on the last step", () => {
-    expect([...BRAND_LEARNING_STEPS]).toEqual(["Reading site", "Learning products", "Saving your brand facts"]);
+  it("walks Reading site → Learning your offer → Saving your brand facts and holds on the last step", () => {
+    // Generic offer wording: a services salon has no "products" to learn.
+    expect([...BRAND_LEARNING_STEPS]).toEqual(["Reading site", "Learning your offer", "Saving your brand facts"]);
     expect(brandLearningStepIndex(0)).toBe(0);
     expect(brandLearningStepIndex(BRAND_LEARNING_STEP_MS - 1)).toBe(0);
     expect(brandLearningStepIndex(BRAND_LEARNING_STEP_MS)).toBe(1);
@@ -40,9 +41,11 @@ describe("content-intelligence spark loader", () => {
     const html = renderToStaticMarkup(createElement(Loader, { active: true, fullPage: true }));
     expect(html).toContain("kairo-processing-page");
     expect(html).toContain("kairo-spark");
-    for (const word of ["Audience", "Offer", "Voice", "Post", "Carousel", "Reel", "Building your brand profile"]) {
+    for (const word of ["Audience", "Offer", "Voice", "Post", "Carousel", "Reel", "Building your brand profile", "Offer &amp; prices", "Learning your offer"]) {
       expect(html).toContain(word);
     }
+    expect(html).not.toContain("Products &amp; prices");
+    expect(html).not.toContain("Learning products");
   });
   it("processing spark is a small aria-hidden animated mark", async () => {
     const { ProcessingSpark } = await import("./kairo-spark");

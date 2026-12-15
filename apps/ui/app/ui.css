@@ -2546,8 +2546,10 @@ button, a { text-wrap: balance; }
 .guided-flow-number svg { width: 14px; height: 14px; }
 .guided-flow li.is-current .guided-flow-number { background: #202020; border-color: #202020; color: #ffffff; }
 .guided-flow-copy { min-width: 0; display: grid; }
-.guided-flow-copy strong { font-size: 13px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.guided-flow-copy small { color: var(--muted); font-size: 11px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Card text wraps; it is never CSS-clipped mid-word. Long values are
+   shortened in JS at a word boundary with an ellipsis (cardDisplayText). */
+.guided-flow-copy strong { font-size: 13px; line-height: 1.2; overflow-wrap: anywhere; }
+.guided-flow-copy small { color: var(--muted); font-size: 11px; line-height: 1.3; overflow-wrap: anywhere; }
 .guided-flow-arrow { flex: 0 0 auto; width: 15px; height: 15px; color: var(--muted); }
 .discover-using { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 10px; background: #ffffff; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .discover-using p { min-width: 0; margin: 0; color: #3a3a3a; font-size: 13px; line-height: 1.5; overflow-wrap: break-word; }
@@ -2627,7 +2629,7 @@ button, a { text-wrap: balance; }
 .brand-to100-step textarea { width: 100%; border: 1px solid #202020; border-radius: 10px; background: #ffffff; color: #202020; padding: 10px 12px; resize: vertical; font-size: 11px; line-height: 1.45; box-sizing: border-box; }
 .value-first{border:1px solid var(--line,#ddd5c6);border-radius:12px;padding:16px;display:grid;gap:12px;background:#fff;margin:12px 0}
 .value-first header{display:grid;gap:4px}.value-first small{color:#646464}
-.value-first-step{display:flex;justify-content:space-between;gap:12px;align-items:center}.value-first-step span{display:grid}
+.value-first-step{display:flex;justify-content:space-between;gap:12px;align-items:center}.value-first-step>span{display:grid;min-width:0;flex:1 1 auto}.value-first-step small,.value-first-post>strong,.value-first-dodont p{overflow-wrap:anywhere}
 .value-first-posts,.value-first-dodont{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
 .value-first-posts article,.value-first-preview{border:1px solid var(--line,#ddd5c6);border-radius:10px;padding:12px;display:grid;gap:6px}
 .value-first-chips{display:flex;flex-wrap:wrap;gap:8px}.value-first-chips button,.value-first-step button{border:1px solid #202020;border-radius:999px;background:#fff;padding:8px 12px;cursor:pointer}
@@ -2636,7 +2638,7 @@ button, a { text-wrap: balance; }
 .value-first-posts{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));align-items:stretch}
 .value-first-post{display:flex;flex-direction:column;gap:8px;min-width:0}
 .value-first-post>p{margin:0;line-height:1.45;overflow-wrap:anywhere}
-.value-first-artwork{border:2px solid;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;min-height:230px;overflow:hidden;min-width:0}
+.value-first-artwork{border:2px solid;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;min-height:230px;min-width:0}
 .value-first-artwork-brand{display:inline-flex;align-items:center;gap:7px;font-weight:700;font-size:12px;overflow-wrap:anywhere}
 .value-first-artwork-brand i{width:28px;height:28px;flex:0 0 auto;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:11px}
 .value-first-artwork-photo{border:1.5px dashed currentColor;border-radius:9px;min-height:72px;flex:1 1 auto;display:grid;place-items:center;font-size:12px;font-weight:600;opacity:.75;text-align:center;padding:6px}
@@ -2647,6 +2649,9 @@ button, a { text-wrap: balance; }
 .value-first-post-actions a,.value-first-post-actions button{min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:0 14px;border:1px solid var(--line,#ddd5c6);border-radius:10px;background:#fff;color:inherit;font:inherit;font-size:13px;font-weight:600;text-decoration:none;cursor:pointer;box-sizing:border-box}
 .value-first-step button{min-height:44px}
 .value-first-chips button{min-height:44px}
+/* Setup/readiness card text: wrap, never clip mid-word (JS word-boundary
+   truncation with ellipsis handles over-long values). */
+.brand-review-row>p,.brand-field-value p,.brand-readiness-card p,.brand-evidence i,.brand-field-evidence span,.brand-example li{overflow-wrap:anywhere;min-width:0}
 .competitor-panel fieldset { display: grid; gap: 10px; border: 1px solid #ddd5c6; border-radius: 10px; padding: 14px; margin: 0; min-width: 0; }
 .competitor-panel legend { font-weight: 600; padding: 0 6px; }
 

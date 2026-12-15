@@ -102,4 +102,19 @@ describe("studio thumbnail brand isolation + change-design seed", () => {
     expect(parseStudioInitial({ template: "nope", style: "neon" })).toBeUndefined();
     expect(parseStudioInitial({})).toBeUndefined();
   });
+  it("copy caps cut at a word boundary with ellipsis, never mid-word", () => {
+    const seeded = parseStudioInitial({
+      template: "first-time",
+      headline: `Body treatments ${"and relaxing wellness rituals ".repeat(12)}`,
+      caption: `Start with a facial ${"and a calm massage for guests ".repeat(14)}`,
+      cta: `Book your relaxing treatment ${"today at the salon ".repeat(6)}`,
+    });
+    for (const value of [seeded?.headline, seeded?.body, seeded?.cta]) {
+      expect(value).toMatch(/…$/);
+      expect(value).not.toMatch(/\b(?:and|the|of)…$/);
+    }
+    expect(seeded!.headline!.length).toBeLessThanOrEqual(241);
+    expect(seeded!.body!.length).toBeLessThanOrEqual(301);
+    expect(seeded!.cta!.length).toBeLessThanOrEqual(81);
+  });
 });

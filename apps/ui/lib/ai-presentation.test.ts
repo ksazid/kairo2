@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_PRESENTATION_POLICY, presentAiText, presentCampaignCopy, presentOpportunityCopy, truncateDisplayText } from "./ai-presentation";
+import { AI_PRESENTATION_POLICY, cardDisplayText, presentAiText, presentCampaignCopy, presentOpportunityCopy, truncateDisplayText } from "./ai-presentation";
 
 describe("shared AI presentation policy", () => {
   it("keeps display copy concise while preserving the useful sentence", () => {
@@ -44,6 +44,35 @@ describe("shared AI presentation policy", () => {
     expect(emoji).not.toMatch(/[\uD800-\uDBFF]…$/);
     const title = presentAiText("Exploring the quiet limestone streets and gardens around Ħad-Dingli in Malta this weekend morning", "title");
     expect(title).not.toMatch(/Ħad…|Ħa…|Ħ…/);
+  });
+
+  it("card text never shows a mid-word fragment (Elena Salon proof)", () => {
+    // Values already cap-sliced upstream at exactly 120 chars.
+    const offer = "Facials, manicures, pedicures, massages, hair styling, colouring, waxing, threading, lashes, brows and gentle Body treat";
+    const description = "Elena Salon is a calm beauty salon offering hair, nail, facials and massage for local guests calmly daily first establis";
+    const audience = "Women in Malta who want relaxing beauty treatments, hair care, nails and skin care from a salon calmly daily running Hun";
+    for (const value of [offer, description, audience]) expect(value.length).toBe(120);
+    expect(cardDisplayText(offer, 240)).toMatch(/Body…$/);
+    expect(cardDisplayText(offer, 240)).not.toContain("treat");
+    expect(cardDisplayText(description, 320)).toMatch(/first…$/);
+    expect(cardDisplayText(description, 320)).not.toContain("establis");
+    expect(cardDisplayText(audience, 240)).toMatch(/running…$/);
+    expect(cardDisplayText(audience, 240)).not.toContain("Hun");
+    // Over the card budget: word-boundary cut with ellipsis, no dangling "and".
+    const long = cardDisplayText(`${offer} treatments and wellness rituals for guests who want calm care every week`, 60);
+    expect(long.endsWith("…")).toBe(true);
+    expect(long).not.toMatch(/\b(?:and|the|of)…$/);
+    expect(long.length).toBeLessThanOrEqual(61);
+    // Complete short values are shown exactly as stored.
+    expect(cardDisplayText("Body treatments, facials and massage", 240))
+      .toBe("Body treatments, facials and massage");
+    expect(cardDisplayText("A salon first established in Malta.", 240))
+      .toBe("A salon first established in Malta.");
+    // Dangling tails are marked as cut, not presented as finished.
+    expect(cardDisplayText("Facials, manicures and", 240)).toBe("Facials, manicures…");
+    expect(cardDisplayText("Facials, manicures,", 240)).toBe("Facials, manicures…");
+    expect(cardDisplayText("", 240)).toBe("");
+    expect(cardDisplayText(null, 240)).toBe("");
   });
 
   it("uses the same policy for campaign metadata", () => {
