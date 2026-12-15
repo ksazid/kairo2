@@ -567,6 +567,13 @@ export async function keepOneDuplicate(brandId: string, keepAssetId: string, arc
     await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/content/duplicates/keep-one`, { method: "POST", body: JSON.stringify({ keepAssetId, archiveAssetIds, confirmed: true }) }),
     "Kairo could not archive the duplicate copies.");
 }
+export async function archiveDraft(brandId: string, assetId: string) {
+  const token = await accessToken();
+  if (!token) throw new Error("Sign in to archive this draft.");
+  return bodyOrError<{ assetId: string; status: "archived" }>(
+    await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/content/assets/${encodeURIComponent(assetId)}/archive`, { method: "POST", body: JSON.stringify({ confirmed: true }) }),
+    "Kairo could not archive this draft.");
+}
 export async function changeCalendarCommand(brandId: string, commandId: string, action: "cancel" | "reschedule", input: { expectedScheduledFor: string; scheduledFor?: string; expectedStatus?: unknown }) {
   const token = await accessToken();
   if (!token) throw new Error("Sign in to update this schedule.");

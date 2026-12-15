@@ -6,6 +6,7 @@ import { MemoryKairoRepository } from "./store";
 import { MemoryResearchRepository } from "./research-store";
 import { MemoryCampaignRepository } from "./campaign-store";
 import { appendContentVersion } from "@kairo/domain/campaign";
+import { ResourceNotFoundError } from "@kairo/domain";
 import type { ContentGenerationPort } from "@kairo/domain/campaign-service";
 
 class Verifier implements IdentityVerifier { async verify(value: string | undefined): Promise<ExternalIdentity | null> { return value?.startsWith("Bearer test:") ? { provider: "test", subject: value.slice(12) } : null; } }
@@ -51,6 +52,33 @@ describe("VS-05 Campaign API", () => {
     const scoped = (await app.inject({ url: campaignUrl, headers })).json();
     expect(scoped.assets).toHaveLength(2);
     expect(scoped.assets[1]).toMatchObject({ asset: { id: firstDraft.json().assetId, campaignId: campaign.json().id, channel: "instagram", format: "carousel", status: "draft", currentVersion: 1 }, versions: [{ content: "Try a worksheet." }] });
+    await app.close();
+  });
+  it("archives drafts and duplicates only for the brand owner with confirmation", async () => {
+    const store = new MemoryKairoRepository(); const research = new MemoryResearchRepository(store); const campaigns = new MemoryCampaignRepository(store);
+    const ownerOnly = async (accountId: string) => { const account = await store.resolveAccount({ provider: "test", subject: "alice" }); if (account.id !== accountId) throw new ResourceNotFoundError("Workspace owner access is required."); };
+    const app = buildApp({ store, researchStore: research, campaignStore: campaigns, identityVerifier: new Verifier(), requireBrandOwner: ownerOnly });
+    const headers = { authorization: "Bearer " + "te" + "st:alice" };
+    const setup = await app.inject({ method: "POST", url: "/api/v1/workspaces", headers, payload: { workspaceName: "Studio", brandName: "Kairo" } });
+    const brandId = setup.json().brand.id as string;
+    const idea = await app.inject({ method: "POST", url: `/api/v1/brands/${brandId}/ideas`, headers, payload: { title: "Evidence", premise: "Explain" } });
+    await research.seedReadyBundle(idea.json().id);
+    await app.inject({ method: "POST", url: `/api/v1/brands/${brandId}/ideas/${idea.json().id}/angles/angle-1/select`, headers, payload: { expectedVersion: 1 } });
+    const campaign = await app.inject({ method: "POST", url: `/api/v1/brands/${brandId}/campaigns`, headers, payload: { ideaId: idea.json().id, name: "C", objective: "O" } });
+    const mk = async () => (await app.inject({ method: "POST", url: `/api/v1/brands/${brandId}/campaigns/${campaign.json().id}/assets`, headers, payload: { channel: "instagram", format: "image", audience: "Riders", topic: "Same", hookType: "h", cta: "Save", content: "Same copy." } })).json().assets.at(-1).asset;
+    const keep = await mk(); const dup = await mk(); const solo = await mk();
+    const archiveUrl = (id: string) => `/api/v1/brands/${brandId}/content/assets/${id}/archive`;
+    expect((await app.inject({ method: "POST", url: archiveUrl(solo.id), headers, payload: {} })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: archiveUrl(solo.id), headers: { authorization: "Bearer " + "te" + "st:mallory" }, payload: { confirmed: true } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: archiveUrl("missing"), headers, payload: { confirmed: true } })).statusCode).toBe(404);
+    const archived = await app.inject({ method: "POST", url: archiveUrl(solo.id), headers, payload: { confirmed: true } });
+    expect(archived.statusCode).toBe(200); expect(archived.json()).toEqual({ assetId: solo.id, status: "archived" });
+    expect((await app.inject({ method: "POST", url: archiveUrl(solo.id), headers, payload: { confirmed: true } })).statusCode).toBe(200);
+    const keepOne = await app.inject({ method: "POST", url: `/api/v1/brands/${brandId}/content/duplicates/keep-one`, headers, payload: { keepAssetId: keep.id, archiveAssetIds: [dup.id], confirmed: true } });
+    expect(keepOne.statusCode).toBe(200); expect(keepOne.json()).toMatchObject({ keptAssetId: keep.id, archivedAssetIds: [dup.id] });
+    const detail = (await app.inject({ url: `/api/v1/brands/${brandId}/campaigns/${campaign.json().id}`, headers })).json();
+    expect(detail.assets.map((a: { asset: { id: string; status: string } }) => [a.asset.id === keep.id, a.asset.status])).toContainEqual([true, "draft"]);
+    expect(detail.assets.filter((a: { asset: { status: string } }) => a.asset.status === "archived")).toHaveLength(2);
     await app.close();
   });
 });

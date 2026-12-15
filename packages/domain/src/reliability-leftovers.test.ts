@@ -86,4 +86,12 @@ describe("reliability leftovers", () => {
     await expect(service.keepOneDuplicate("human-1", "brand-1", { keepAssetId: "a", archiveAssetIds: ["b", "b"], confirmed: true })).resolves.toMatchObject({ archivedAssetIds: ["b"] });
     expect(archive).toHaveBeenCalledWith("human-1", "brand-1", "a", ["b"]);
   });
+
+  it("archives a single draft only after owner confirmation", async () => {
+    const archiveAsset = vi.fn(async () => ({ assetId: "a", status: "archived" as const }));
+    const service = new CampaignService({ archiveAsset } as never, {} as never);
+    await expect(service.archiveDraft("human-1", "brand-1", "a", {})).rejects.toThrow(/Confirm archiving/);
+    await expect(service.archiveDraft("human-1", "brand-1", " ", { confirmed: true })).rejects.toThrow(/Choose a draft/);
+    await expect(service.archiveDraft("human-1", "brand-1", "a", { confirmed: true })).resolves.toEqual({ assetId: "a", status: "archived" });
+  });
 });

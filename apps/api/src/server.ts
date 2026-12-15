@@ -203,7 +203,10 @@ const identityVerifier=new OidcJwtVerifier({
   audience:requiredEnv("OIDC_AUDIENCE"),
   jwksUri:requiredEnv("OIDC_JWKS_URI"),
 });
+const workspaceControls = new WorkspaceControls(pool);
+const requireBrandOwner = (accountId:string,brandId:string) => workspaceControls.requireBrandOwner(accountId,brandId);
 const app = buildApp({
+  requireBrandOwner,
   store:coreStore,
   discoveryStore,
   researchStore,
@@ -230,8 +233,6 @@ let simpleCreationService:SimpleCreationService|undefined;let simpleCreationRunn
 if(ideaDeveloper){simpleCreationService=new SimpleCreationService(simpleCreationStore,researchStore,campaignStore,ideaDeveloper,undefined,undefined,contentGenerator,(accountId,brandId)=>coreStore.listBrandBrainFields(accountId,brandId),simpleCreationReviewer);}
 registerHomeLinkAnalysisRoutes(app,{coreStore,identityVerifier,analyzer:new HomeLinkAnalyzer(new PublicBrandReferenceHttpReader({timeoutMs:4500,maxBytes:1_000_000,maxRedirects:2,includePublicPageMetadata:true}))});
 registerSimpleCreationRoutes(app,{coreStore,identityVerifier,service:simpleCreationService,manualDraft:new ManualDraftService(campaignStore,simpleCreationStore.homeMedia,undefined,{campaigns:campaignStore,research:researchStore}),...(homeMediaService?{homeMedia:homeMediaService}:{}),trigger:()=>void collectSimpleCreationTick()});
-const workspaceControls = new WorkspaceControls(pool);
-const requireBrandOwner = (accountId:string,brandId:string) => workspaceControls.requireBrandOwner(accountId,brandId);
 registerWorkspaceControls(app,{coreStore,identityVerifier,controls:workspaceControls});
 const billingConfig = sandboxBillingConfig(process.env);
 const billing = new SandboxBillingStore(pool,billingConfig?.workspaceIds ?? new Set(),

@@ -1130,6 +1130,8 @@ const server = http.createServer(async (req, res) => {
   if (/\/ideas$/.test(path) && req.method === "GET") return send(res, 200, []);
   if (/\/learnings$/.test(path) && req.method === "GET") return send(res, 200, []);
   if (/\/calendar$/.test(path) && req.method === "GET") return send(res, 200, !journeyBrandId || brandId === journeyBrandId ? commands : []);
+  if (/\/content\/assets\/[^/]+\/archive$/.test(path) && req.method === "POST") return send(res, 200, { assetId: path.split("/").at(-2), status: "archived" });
+  if (path.endsWith("/content/duplicates/keep-one") && req.method === "POST") return send(res, 200, { keptAssetId: "keep", archivedAssetIds: ["dup"], skipped: [] });
   if (path.endsWith("/channels/meta/instagram-analysis-summary") && req.method === "GET") return send(res, 200, {
     username: "dukeman390", retrievedAt: "2026-12-15T17:34:00.000Z", limitations: [],
     ranking: { importLimit: 50, importedPosts: 30, analysisLimit: 24, analysedPosts: 20, topPerformerPosts: 12,

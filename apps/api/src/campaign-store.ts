@@ -32,6 +32,13 @@ export class MemoryCampaignRepository implements CampaignRepository {
     }
     return { keptAssetId: keepAssetId, archivedAssetIds: archived, skipped };
   }
+  async archiveAsset(accountId: string, brandId: string, assetId: string) {
+    await this.requireBrand(accountId, brandId);
+    const asset = this.assets.get(assetId);
+    if (!asset || asset.brandId !== brandId) throw new ResourceNotFoundError("Draft not found in this Brand.");
+    if (asset.status !== "archived") this.assets.set(assetId, { ...asset, status: "archived" });
+    return { assetId, status: "archived" as const };
+  }
   private detail(campaign: Campaign): CampaignDetail { return { campaign: structuredClone(campaign), assets: [...this.assets.values()].filter((item) => item.campaignId === campaign.id).map((asset) => ({ asset: structuredClone(asset), versions: structuredClone(this.versions.get(asset.id) ?? []) })) }; }
   private async ownedCampaign(accountId: string, brandId: string, campaignId: string): Promise<Campaign> { await this.requireBrand(accountId, brandId); const campaign = this.campaigns.get(campaignId); if (!campaign || campaign.brandId !== brandId) throw new ResourceNotFoundError("Campaign not found"); return campaign; }
   private async requireBrand(accountId: string, brandId: string) { const brand = await this.core.getBrandForAccount(accountId, brandId); if (!brand) throw new ResourceNotFoundError("Brand not found"); return brand; }

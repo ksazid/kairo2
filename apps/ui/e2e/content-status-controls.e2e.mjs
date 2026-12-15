@@ -34,3 +34,23 @@ test("a partial load failure is honest instead of looking empty", async ({ page,
   await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "No content yet" })).toHaveCount(0);
 });
+
+for (const width of [320, 390, 1366]) {
+  test(`Archive draft action is reachable without overflow at ${width}px`, async ({ page, context, request }) => {
+    await request.post("http://127.0.0.1:4189/__e2e/reset");
+    await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/content?brand=brand-1");
+    const archive = page.getByRole("button", { name: "Archive draft" }).first();
+    await expect(archive).toBeVisible();
+    const geo = await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll(".content-actions > button, .content-actions > a")];
+      return { pageOverflow: document.documentElement.scrollWidth - innerWidth,
+        minHeight: Math.min(...buttons.map((b) => b.getBoundingClientRect().height)),
+        spill: buttons.filter((b) => b.getBoundingClientRect().right > innerWidth + 1).length };
+    });
+    expect(geo.pageOverflow).toBeLessThanOrEqual(0);
+    expect(geo.spill).toBe(0);
+    expect(geo.minHeight).toBeGreaterThanOrEqual(44);
+  });
+}

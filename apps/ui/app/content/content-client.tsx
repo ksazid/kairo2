@@ -198,12 +198,26 @@ function ContentActions({ item, brandId, role }: { item: ContentItem; brandId?: 
         body: JSON.stringify({ brandId, keepAssetId: item.id, archiveAssetIds: item.duplicateIds, confirmed: true }) });
       const body = await response.json().catch(() => null) as { archivedAssetIds?: string[]; skipped?: Array<{ reason: string }>; error?: string } | null;
       if (!response.ok) throw new Error(body?.error ?? "Kairo could not archive the duplicates.");
-      if (body?.skipped?.length) { setNotice(`Archived ${body.archivedAssetIds?.length ?? 0}; kept ${body.skipped.length}: ${body.skipped[0]!.reason}`); setBusy(false); return; }
+      if (body?.skipped?.length) { setNotice(`Archived ${body.archivedAssetIds?.length ?? 0}; kept ${body.skipped.length}: ${body.skipped[0]!.reason} Refresh to see the updated list.`); setBusy(false); return; }
       window.location.reload();
     } catch (error) { setNotice(error instanceof Error ? error.message : "Kairo could not archive the duplicates."); setBusy(false); }
   }
+  async function archiveThis() {
+    if (!brandId || busy) return;
+    if (!window.confirm(`Archive “${item.title}”? It will be hidden from Posts. Nothing is published or permanently deleted, and approved or publishing copies cannot be archived.`)) return;
+    setBusy(true); setNotice("");
+    try {
+      const response = await fetch("/api/content/archive", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ brandId, assetId: item.id, confirmed: true }) });
+      const body = await response.json().catch(() => null) as { error?: string } | null;
+      if (!response.ok) throw new Error(body?.error ?? "Kairo could not archive this draft.");
+      window.location.reload();
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Kairo could not archive this draft."); setBusy(false); }
+  }
+  const archivable = brandId && !["published", "scheduled", "publishing"].includes(item.status);
   return <div className="content-actions" role={role}><Link href={href}><Eye aria-hidden="true"/>Open preview</Link>
     {item.possibleDuplicate && brandId ? <button type="button" disabled={busy} onClick={() => void keepThisOne()}>{busy ? "Archiving…" : "Keep this one"}</button> : null}
+    {archivable ? <button type="button" disabled={busy} onClick={() => void archiveThis()}>{busy ? "Archiving…" : "Archive draft"}</button> : null}
     {notice ? <span role="status">{notice}</span> : null}
     <details className="action-menu"><summary aria-label={`More actions for ${item.title}`} title="More actions"><MoreHorizontal aria-hidden="true"/></summary><div role="menu"><Link href={href} role="menuitem">Open preview</Link><button type="button" role="menuitem" onClick={() => void navigator.clipboard?.writeText(new URL(href, window.location.origin).toString())}>Copy link</button></div></details></div>;
 }

@@ -51,6 +51,7 @@ export interface BuildAppOptions {
   analyticsStore?: AnalyticsRepository;
   learningStore?: LearningRepository;
   identityVerifier: IdentityVerifier;
+  requireBrandOwner?: (accountId: string, brandId: string) => Promise<void>;
   logger?: boolean;
 }
 
@@ -287,7 +288,8 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       },
     );
     app.post<{ Params: { brandId: string; campaignId: string }; Body: { channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; content: string } }>("/api/v1/brands/:brandId/campaigns/:campaignId/assets", async (request, reply) => { const account = await authenticate(request, reply, service, options.identityVerifier); if (!account) return; return reply.status(201).send(await campaigns.createAsset(account.id, request.params.brandId, request.params.campaignId, request.body)); });
-    app.post<{ Params: { brandId: string }; Body: { keepAssetId?: unknown; archiveAssetIds?: unknown; confirmed?: unknown } }>("/api/v1/brands/:brandId/content/duplicates/keep-one", async (request, reply) => { const account = await authenticate(request, reply, service, options.identityVerifier); if (!account) return; reply.header("cache-control", "private, no-store"); return campaigns.keepOneDuplicate(account.id, request.params.brandId, request.body ?? {}); });
+    app.post<{ Params: { brandId: string }; Body: { keepAssetId?: unknown; archiveAssetIds?: unknown; confirmed?: unknown } }>("/api/v1/brands/:brandId/content/duplicates/keep-one", async (request, reply) => { const account = await authenticate(request, reply, service, options.identityVerifier); if (!account) return; reply.header("cache-control", "private, no-store"); await options.requireBrandOwner?.(account.id, request.params.brandId); return campaigns.keepOneDuplicate(account.id, request.params.brandId, request.body ?? {}); });
+    app.post<{ Params: { brandId: string; assetId: string }; Body: { confirmed?: unknown } }>("/api/v1/brands/:brandId/content/assets/:assetId/archive", async (request, reply) => { const account = await authenticate(request, reply, service, options.identityVerifier); if (!account) return; reply.header("cache-control", "private, no-store"); await options.requireBrandOwner?.(account.id, request.params.brandId); return campaigns.archiveDraft(account.id, request.params.brandId, request.params.assetId, request.body ?? {}); });
     app.post<{ Params: { brandId: string; campaignId: string; assetId: string }; Body: { expectedVersion: number; content: string } }>("/api/v1/brands/:brandId/campaigns/:campaignId/assets/:assetId/versions", async (request, reply) => { const account = await authenticate(request, reply, service, options.identityVerifier); if (!account) return; return reply.status(201).send(await campaigns.appendManualEdit(account.id, request.params.brandId, request.params.campaignId, request.params.assetId, request.body)); });
     app.post<{ Params: { brandId: string; campaignId: string; assetId: string }; Body: { expectedVersion: number; action: GenerateContentAction; section?: string; brandContextVersion: string } }>("/api/v1/brands/:brandId/campaigns/:campaignId/assets/:assetId/generate", async (request, reply) => { const account = await authenticate(request, reply, service, options.identityVerifier); if (!account) return; return reply.status(201).send(await campaigns.generateVersion(account.id, request.params.brandId, request.params.campaignId, request.params.assetId, request.body)); });
   }
