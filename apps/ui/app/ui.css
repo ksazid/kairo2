@@ -1281,7 +1281,7 @@ main { min-width: 0; margin-left: 218px; }
 .brand-field-value > span { display: grid; }
 .brand-field-value > span strong { font-size: 11px; }
 .brand-field-value > span small { color: #646464; margin-top: 3px; font-size: 11px; line-height: 1.35; }
-.brand-field-value p { margin: 0; color: #3a3a3a; font-size: 11px; line-height: 1.5; }
+.brand-field-value p { margin: 0; color: #3a3a3a; font-size: 11px; line-height: 1.5; min-width: 0; overflow-wrap: break-word; word-break: normal; }
 .brand-field-evidence { display: flex; flex-wrap: wrap; gap: 5px; }
 .brand-field-evidence span { min-height: 25px; border: 1px solid #ddd5c6; border-radius: 10px; color: #646464; padding: 0 7px; display: inline-flex; align-items: center; font-size: 11px; }
 .brand-field-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
@@ -2084,7 +2084,11 @@ button, a { text-wrap: balance; }
   .brand-field-table, .brand-source-list, .brand-learning-list { overflow-x: visible; }
   .brand-field-head { display: none; }
   .brand-field-row { min-width: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 14px 16px; }
-  .brand-field-row > * { min-width: 0; overflow-wrap: anywhere; }
+  .brand-field-row > * { min-width: 0; overflow-wrap: break-word; }
+  /* Boundaries/claims value must wrap as words, never letter-by-letter
+     in a squeezed label column (Move Better Studio). */
+  .brand-field-value { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .brand-field-value p { overflow-wrap: break-word; word-break: normal; }
   .brand-field-evidence { grid-column: 1 / -1; flex-wrap: wrap; }
   .brand-field-actions { flex-wrap: wrap; justify-content: flex-end; }
   .brand-source-list article, .brand-learning-list article { min-width: 0; grid-template-columns: minmax(0, 1fr); }

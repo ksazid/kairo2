@@ -98,8 +98,9 @@ export interface YesRightStep{label:string;value:string;confirmed:boolean;fieldK
 export function yesRightSteps(fields:Array<BrainFieldLike>):YesRightStep[]{
  // Exact fields only: audience.motivations (why-choose copy) must never
  // be relabelled Audience when audience.primary is missing (Vallettina).
+ const placeholder=/\b(?:to be confirmed|not yet confirmed|not known yet|primary audience to be confirmed)\b/i;
  const pick=(keys:string[],label:string,section:string)=>{
-  const f=keys.map(k=>fields.find(x=>x.fieldKey===k&&x.value&&x.state!=="stale")).find(Boolean);
+  const f=keys.map(k=>fields.find(x=>x.fieldKey===k&&x.value&&x.state!=="stale"&&!placeholder.test(x.value))).find(Boolean);
   return f?{label,value:f.value,confirmed:f.state==="confirmed",fieldKey:f.fieldKey,section:f.section??section,...(f.version?{version:f.version}:{})}:null;
  };
  const audience=pick(["audience.primary"],"Audience","audience")

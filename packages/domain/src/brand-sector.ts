@@ -95,6 +95,28 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
       absorbed.add("hospitality");
     }
   }
+  // Fitness service cluster absorbs leakage sectors (retail material
+  // copy, clinic/hospitality words) on a training studio; concrete
+  // fashion products in category/products or a real food venue keep
+  // the ambiguity for the owner (Move Better Studio).
+  if (matchedIds.has("fitness-coaching")) {
+    const signalText = signals.map((field) => field.value).join(" ");
+    const fitnessServices = /\b(?:personal training|pilates|boxing|nutrition coaching|strength (?:training|coaching))\b/i.test(signalText);
+    const coreText = signals.filter((f) => ["identity.category", "identity.products-services", "identity.sector"].includes(f.fieldKey))
+      .map((f) => f.value).join(" ");
+    if (fitnessServices && matchedIds.has("fashion-retail")
+      && !/\b(?:womenswear|menswear|resort wear|dresses|satchels?|handbags?|clothing|fashion)\b/i.test(coreText)) {
+      absorbed.add("fashion-retail");
+    }
+    if (fitnessServices && matchedIds.has("clinics")
+      && !/\b(?:hospitals?|dental|dentists?|patients?|medical cent(?:er|re))\b/i.test(signalText)) {
+      absorbed.add("clinics");
+    }
+    if (fitnessServices && matchedIds.has("hospitality")
+      && !/\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|cuisine|ftira)\b/i.test(coreText)) {
+      absorbed.add("hospitality");
+    }
+  }
   const matches = rawMatches.filter((match) => !absorbed.has(match.id));
   const candidatePackIds = [...new Set(matches.map((match) => match.id))].sort();
   const evidenceFieldKeys = [...new Set(matches.map((match) => match.field.fieldKey))].sort();
