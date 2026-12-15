@@ -1146,7 +1146,7 @@ main { min-width: 0; margin-left: 218px; }
 .brand-grounding-sources strong { display: block; color: #202020; font-size: 12px; }
 .brand-grounding-sources small { display: block; margin-top: 4px; color: #646464; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .brand-grounding-never { color: #3a3a3a !important; font-weight: 600; }
-.brand-grounding-status { justify-self: start; border: 1px solid #cfc6b4; border-radius: 999px; background: #ffffff; color: #202020; padding: 3px 9px; font-size: 11px; font-weight: 700; }
+.brand-grounding-status { justify-self: start; max-width: 100%; box-sizing: border-box; border: 1px solid #cfc6b4; border-radius: 10px; background: #ffffff; color: #202020; padding: 6px 10px; font-size: 11px; font-weight: 700; line-height: 1.45; overflow-wrap: anywhere; white-space: normal; }
 .brand-grounding-actions { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
 .brand-grounding-actions button, .brand-examples-tabs button { height: 36px; border: 1px solid #cfc6b4; border-radius: 10px; background: #ffffff; color: #202020; padding: 0 14px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .brand-grounding-actions button:first-child { border-color: #202020; background: #202020; color: #ffffff; }
