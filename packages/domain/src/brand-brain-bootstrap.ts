@@ -12,8 +12,9 @@ import { sanitizeBrandEvidenceAtBoundary } from "./brand-brain-evidence-boundary
 import { validateAndDeduplicateBrandBrainProposals } from "./brand-brain-write-gate";
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification } from "./brand-sector";
 import {
-  boundaryClaimPhrases, cleanBrandFieldProposals, evidencedFacts, formatGroupedProducts,
-  isReviewOrCollabText, isScraperJunkItem, namedProductBeforePrice, parseCompetitorNames, stripOfferNamePrefix,
+  boundaryClaimPhrases, cleanBrandFieldProposals, crossBrandName, evidencedFacts, formatGroupedProducts,
+  isMenuNavHeading, isNavActionItem, isReviewOrCollabText, isScraperJunkItem, isValidAudienceValue,
+  namedProductBeforePrice, parseCompetitorNames, stripOfferNamePrefix,
 } from "./brand-field-cleanup";
 
 export interface PublicBrandReference {
@@ -557,9 +558,9 @@ export function deepExtractionProposals(
     const namedProducts = uniqueText([
       ...(extraction?.products ?? []).map((product) => product.name),
       ...evidence.products,
-    ]).filter((name) => !isCodeLikeText(name) && !isScraperJunkItem(name));
+    ]).filter((name) => !isCodeLikeText(name) && !isScraperJunkItem(name) && !isNavActionItem(name));
     const categories = uniqueText([...(extraction?.categories ?? []), ...evidence.categories])
-      .filter((name) => !isCodeLikeText(name) && !isScraperJunkItem(name) && !/^(?:home|contact|about|shop|cart|menu|search|account|log ?in|sign ?in|book(?: an)? appointment|find a doctor|doctors?'? login|patient portal|locations?|contact us|our team|careers?)$/i.test(name)
+      .filter((name) => !isCodeLikeText(name) && !isScraperJunkItem(name) && !isNavActionItem(name) && !/^(?:home|contact|about|shop|cart|menu|search|account|log ?in|sign ?in|book(?: an)? appointment|find a doctor|doctors?'? login|patient portal|locations?|contact us|our team|careers?)$/i.test(name)
         && !/@|https?:|www\./i.test(name)
         && !/\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all|newsletter|subscribe)\b/i.test(name));
     const kindForProducts = websiteAudienceKind(title, raw);
@@ -572,7 +573,7 @@ export function deepExtractionProposals(
     const navLike = /^(?:new in|new arrivals|shop.*|sale|bestsellers?|men'?s|women'?s|collections?|gift cards?|autumn.*|spring.*)$/i;
     const usableName = (name: string) => stripOfferNamePrefix(name);
     const concreteProducts = uniqueText([...namedProducts, ...categories, ...productTerms.filter((term) => term !== "handmade")].map(usableName))
-      .filter((name) => name && !navLike.test(name) && !/[…]$|'\d$/.test(name)
+      .filter((name) => name && !navLike.test(name) && !isNavActionItem(name) && !/[…]$|'\d$/.test(name)
         && !/\b(?:log ?in|sign ?in|appointment|portal)\b|@/i.test(name)).slice(0, 12);
     if (concreteProducts.length) {
       // Collections vs categories vs named products, split and deduped:
@@ -607,15 +608,24 @@ export function deepExtractionProposals(
     }
     // Geography: structured/evidence location, then explicit place quotes.
     const textLocation = extractLocation(all);
+    const cleanLocation = (value: string | undefined): string | undefined => {
+      if (!value) return undefined;
+      if (value.includes("multiple locations")) return value;
+      const segments = [...new Map(value.split(",").map((part) => part.trim()).filter(Boolean)
+        .filter((part) => !isNavActionItem(part))
+        .map((part) => [part.toLowerCase(), part] as const)).values()];
+      return segments.length ? segments.join(", ") : undefined;
+    };
     add("identity", "identity.geography",
       textLocation?.includes("multiple locations") ? textLocation
-        : extraction?.location?.includes("multiple locations") ? extraction.location
-        : extraction?.location ?? evidence.location ?? textLocation, reference.sourceId);
+        : cleanLocation(extraction?.location) ?? cleanLocation(evidence.location) ?? textLocation, reference.sourceId);
     // Offers: structured/evidence offers first, then priced/discount quotes.
     // Every offer carries currency (for prices), source channel, observed
     // date and a clean URL — a price without channel+date is not quotable.
     const offers = uniqueText([
-      ...(extraction?.offers ?? []).map((offer) => formatOffer(
+      ...(extraction?.offers ?? [])
+        .filter((offer) => !offer.name || !isNavActionItem(stripOfferNamePrefix(offer.name)))
+        .map((offer) => formatOffer(
         (offer.name && !/^(?:bags?|products?|items?|collections?)$/i.test(stripOfferNamePrefix(offer.name))
           ? stripOfferNamePrefix(offer.name) || undefined : undefined)
           ?? namedProductBeforePrice(sentences.find((x) => x.includes(String(offer.amount))) ?? "")
@@ -624,7 +634,8 @@ export function deepExtractionProposals(
       ...evidence.offers.map((offer) => cleanUrlsInText(offer)),
       ...textOffers(sentences, reference),
     ]).filter((offer) => !/\(\s*0\s*\)/.test(offer) && !/^\s*(?:niet|geen)\b/i.test(offer)
-      && !isScraperJunkItem(offer.split(/\s*[—–-]\s*/)[0] ?? offer)).slice(0, 4);
+      && !isScraperJunkItem(offer.split(/\s*[—–-]\s*/)[0] ?? offer)
+      && !isNavActionItem(offer.split(/\s*[—–-]\s*/)[0] ?? offer)).slice(0, 4);
     if (offers.length) add("identity", "identity.offers", offers.join("; "), reference.sourceId);
     // Terminology: materials/techniques/product terms present in source.
     const terms = uniqueText([
@@ -711,8 +722,10 @@ export function deepExtractionProposals(
     add("audience", "audience.motivations", pick(/\b(?:customers? (?:love|say|choose|praise)|reviews? praise|known for|famous for|best[- ]selling|versatile|quality|unique|authentic|durable|made to last)\b/i), reference.sourceId);
     add("positioning", "positioning.market-position", pick(/\b(?:premium|affordable|budget|luxury|mid[- ]range|value for money|investment piece)\b/i), reference.sourceId);
     // Visual direction: the source sentence itself, not an invented brief.
+    const domainToken = (() => { try { return new URL(reference.url).hostname.toLowerCase().replace(/^www\./, "").split(".")[0]; } catch { return undefined; } })();
     const visualCandidate = sentences.find((x) => /\b(?:colours?|colors?|light|close[- ]up|process|workshop|furnace|plating|interior|booths?|prints?|glassblowing)\b/i.test(x)
       && !/\b(?:since (?:18|19|20)\d{2}|founded|established|family[- ]run|leading|award)\b/i.test(x)
+      && !crossBrandName(x, cleanBrandTitle(title), domainToken)
       && !usedSentences.has(x.toLowerCase()) && !isReviewOrCollabText(x));
     const visualQuote = visualCandidate && /\b(?:close[- ]up|process|workshop|furnace|interior|booths?|glassblowing|photograph|imagery)\b/i.test(visualCandidate)
       ? visualCandidate : undefined;
@@ -726,13 +739,31 @@ export function deepExtractionProposals(
           : "Bright property walkthroughs, neighbourhood scenes and detail close-ups",
         quote, reference.sourceId);
     }
+    else if (kind === "hospitality") {
+      const quote = sentences.find((x) => /\b(?:bakery|bistro|restaurant|menu|interior|guests?)\b/i.test(x)
+        && !crossBrandName(x, cleanBrandTitle(title), domainToken)) ?? title;
+      addInferred("content-strategy", "content.visual-direction",
+        /\bbaker(?:y|ies)|bistros?\b/i.test(all)
+          ? "Warm bakery and bistro interior, fresh bakes and plated dishes in natural light"
+          : "Warm dining interior, plated dishes and menu close-ups in natural light",
+        quote, reference.sourceId);
+    }
     else if (/\b(?:handcrafted|handmade|hand-stitched|full-grain|glassblowing|lampwork)\b/i.test(all)) {
       const quote = sentences.find((x) => /\b(?:handcrafted|handmade|hand-stitched|full-grain|glassblowing|lampwork)\b/i.test(x)) ?? title;
       addInferred("content-strategy", "content.visual-direction",
         "Close-ups of materials and maker process, finished pieces in real use", quote, reference.sourceId);
     }
-    // Audience hint (verbatim quote).
-    add("audience", "audience.primary", pick(/\b(?:for (?:gift|home|families|visitors|tourists|locals|businesses|weddings|women|men)|gift buyers|homeware shoppers|collectors)\b/i), reference.sourceId);
+    // Audience hint: a people segment only. About/hero blurbs and, for
+    // food brands, gift/home mentions never become the audience.
+    const audiencePattern = kind === "hospitality"
+      ? /\b(?:for (?:diners?|guests?|families|locals|visitors?|tourists?)|(?:diners?|guests?|families|locals|visitors?|tourists?) (?:looking|seeking|who|choose|love|enjoy))\b/i
+      : /\b(?:for (?:gift|home|families|visitors|tourists|locals|businesses|weddings|women|men)|gift buyers|homeware shoppers|collectors)\b/i;
+    const audienceHint = sentences.find((sentence) => audiencePattern.test(sentence)
+      && isValidAudienceValue(sentence) && !usedSentences.has(sentence.toLowerCase()));
+    if (audienceHint) {
+      usedSentences.add(audienceHint.toLowerCase());
+      add("audience", "audience.primary", audienceHint, reference.sourceId);
+    }
     // Claims to avoid: evidenced superlative/craft/since claims needing owner
     // proof, as concise phrases — never a review line or the SEO title.
     const claimSentences = sentences.filter((s) => !isReviewOrCollabText(s)
@@ -760,6 +791,8 @@ const PRODUCT_PHRASES = [
   "glassware sets", "candleholders", "lanterns", "tumblers", "vases", "jewellery", "lighting",
   "biryani", "nihari", "karahi", "halwa puri", "naan", "thali", "dal tadka", "curries", "grills",
   "seasonal menu", "restaurant menu", "dining experiences",
+  "afternoon tea", "sunday roast", "bistro menus", "bistro menu", "bakery", "bistro",
+  "patisserie", "viennoiserie", "croissants", "sourdough", "pastries", "brunch", "cakes",
   "outdoor clothing", "jackets", "fleece", "packs", "gear",
   "car rental", "vehicle rental", "online booking", "vehicle fleet",
   "motorcycle maintenance", "motorcycle ownership", "riding advice",
@@ -837,6 +870,8 @@ const AST_WORDS = new Set([
 export function isSignaturePhrase(value: string): boolean {
   const text = value.replace(/\s+/g, " ").trim();
   if (text.length < 4 || text.length > 80 || isCodeLikeText(text)) return false;
+  // Menu/nav headings ("A LA CARTE", "SIGNATURE ITEMS") are not voice.
+  if (isMenuNavHeading(text)) return false;
   // A shop CTA / review line is not a signature phrase.
   if (/^(?:shop|buy|discover|explore|welcome to|official (?:site|store)|explore areas|ladies only|gentlemen only)\b/i.test(text)
     || /\b(?:most[- ]stylish|entrepreneur of the year|award winner \d{4})\b/i.test(text)
@@ -1014,6 +1049,9 @@ function mergeDeepProposals(base: BrandBrainProposal[], references: Array<Public
   const values = new Map<string, string>();
   for (const p of base) values.set(p.value.trim().toLowerCase(), p.fieldKey);
   for (const deep of deepExtractionProposals(references)) {
+    // An invalid deep audience (about blurb) must not displace the
+    // sector-derived template audience, only to be dropped in cleanup.
+    if (deep.fieldKey === "audience.primary" && !isValidAudienceValue(deep.value)) continue;
     const existing = byField.get(deep.fieldKey);
     // Quote-derived deep values replace missing, placeholder, template or
     // repetitive existing values; richer model proposals are kept.
@@ -1030,6 +1068,7 @@ function mergeDeepProposals(base: BrandBrainProposal[], references: Array<Public
     ...(brandName ? { brandName } : {}),
     ...(references[0]?.title ? { pageTitle: references[0].title } : {}),
     vocabulary: references.flatMap((reference) => [reference.title ?? "", reference.excerpt]),
+    sourceUrls: references.map((reference) => reference.url),
   });
 }
 
@@ -1127,6 +1166,24 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const FOOD_PHRASES = [
+  "afternoon tea", "sunday roast", "bistro menus", "bistro menu", "seasonal menu",
+  "restaurant menu", "bakery", "bistro", "patisserie", "pâtisserie", "viennoiserie",
+  "croissants", "sourdough", "pastries", "brunch", "breakfast", "lunch", "cakes", "coffee",
+];
+
+function foodKindLabel(title: string, excerpt: string): string {
+  const text = `${title} ${excerpt}`;
+  const bakery = /\bbaker(?:y|ies)\b/i.test(text);
+  const bistro = /\bbistros?\b/i.test(text);
+  if (bakery && bistro) return /\bcraft\b/i.test(text) ? "Craft bakery & bistro" : "Bakery & bistro";
+  if (bakery) return /\bcraft\b/i.test(text) ? "Craft bakery" : "Bakery";
+  if (bistro) return "Bistro";
+  if (/\bpatisserie|pâtisserie\b/i.test(text)) return "Patisserie";
+  if (/\bcaf[eé]s?\b/i.test(text)) return "Café";
+  return "Restaurant, food and hospitality";
+}
+
 function deriveWebsiteOfferings(title: string, excerpt: string): string {
   const kind = websiteAudienceKind(title, excerpt);
   if (kind === "outdoor") return "Outdoor clothing, apparel, gear and equipment for outdoor activities";
@@ -1136,7 +1193,7 @@ function deriveWebsiteOfferings(title: string, excerpt: string): string {
   if (kind === "software") return productTeamSoftware(`${title} ${excerpt}`)
     ? "Product planning, work tracking and software delivery tools"
     : "Programming language, developer tooling, documentation and software ecosystem resources";
-  if (kind === "hospitality") return "Food, dining, menu and restaurant services for customers and guests";
+  if (kind === "hospitality") { const terms = presentPhrases(`${title} ${excerpt}`, FOOD_PHRASES); return terms.length ? titleCase(terms.slice(0, 5).join(", ")) : "Food, dining, menu and restaurant services for customers and guests"; }
   if (kind === "clinic") return "Medical, clinic and healthcare services, treatments and patient care";
   if (kind === "realestate") return "Residential sales, lettings, commercial property and property management";
   if (kind === "craft") { const terms = presentPhrases(`${title} ${excerpt}`, [...CRAFT_PHRASES, "vases", "candleholders", "tumblers", "jewellery"]); return terms.length ? titleCase(terms.slice(0, 5).join(", ")) : "Handmade craft products, including glassware, vases and gift pieces sold online and in outlets"; }
@@ -1151,7 +1208,7 @@ function deriveWebsiteCategory(title: string, excerpt: string): string {
   if (kind === "rental") return "Vehicle rental, fleet and mobility services";
   if (kind === "mobility") return "Automotive, vehicles and mobility";
   if (kind === "software") return "Software, developer tools and technology";
-  if (kind === "hospitality") return "Restaurant, food and hospitality";
+  if (kind === "hospitality") return foodKindLabel(title, excerpt);
   if (kind === "clinic") return /hospital/i.test(`${title} ${excerpt}`) ? "Private hospital and healthcare" : "Clinic and healthcare";
   if (kind === "realestate") return /malta/i.test(`${title} ${excerpt}`) ? "Real estate agency in Malta" : "Real estate agency";
   if (kind === "craft") return "Handmade craft producer and retailer";
@@ -1166,7 +1223,7 @@ function deriveWebsitePositioning(title: string, excerpt: string): string {
   if (kind === "rental") return `${title} provides vehicle rental, booking and mobility services for customers and fleets.`;
   if (kind === "mobility") return `${title} provides vehicle, mobility or ownership value for drivers and riders.`;
   if (kind === "software") return `${title} provides software capabilities, documentation and ecosystem resources for developers and technical teams.`;
-  if (kind === "hospitality") return `${cleanBrandTitle(title)} provides food, menu and dining experiences for customers and guests.`;
+  if (kind === "hospitality") { const label = foodKindLabel(title, excerpt).toLowerCase(); const french = /\bfrench\b/i.test(`${title} ${excerpt}`); const terms = presentPhrases(`${title} ${excerpt}`, ["afternoon tea", "sunday roast", "seasonal menu", "bistro menus"]); return `${cleanBrandTitle(title)} is a ${french ? "French " : ""}${label}${terms.length ? ` serving ${terms.join(", ")}` : " serving food, menus and dining experiences"} for diners and guests.`; }
   if (kind === "clinic") return `${cleanBrandTitle(title)} provides healthcare, treatments and patient care.`;
   if (kind === "realestate") return `${cleanBrandTitle(title)} helps buyers, sellers, landlords and tenants with property in its market.`;
   if (kind === "craft") return `${cleanBrandTitle(title)} makes handmade pieces people keep and gift — each one slightly different.`;
@@ -1186,7 +1243,7 @@ function deriveWebsiteAudience(title: string, excerpt: string): string {
       return "Product and engineering teams that plan projects, track work and ship software";
     return "Software developers, learners and technical teams using the language, tools or platform";
   }
-  if (kind === "hospitality") return "Diners, guests and customers looking for food, menus or restaurant experiences";
+  if (kind === "hospitality") return /\bbaker(?:y|ies)|bistros?\b/i.test(`${title} ${excerpt}`) ? "Diners, guests, families and locals looking for bakery, bistro and seasonal menu experiences" : "Diners, guests and customers looking for food, menus or restaurant experiences";
   if (kind === "clinic") return "Patients and families looking for trusted healthcare, treatments and clear guidance";
   if (kind === "realestate") return "Buyers, sellers, landlords and tenants looking for property guidance and listings";
   if (kind === "craft") return "Gift buyers and homeware shoppers looking for handmade pieces with a story";
@@ -1203,7 +1260,7 @@ function deriveWebsitePillars(title: string, excerpt: string): string {
     : "Software development, programming tutorials, documentation, releases and community updates";
   if (kind === "rental") return "Vehicle selection, rental booking guidance, mobility and fleet updates";
   if (kind === "mobility") return "Vehicles, ownership guidance, driving or riding insights and mobility updates";
-  if (kind === "hospitality") return "Menus, food, dining experiences, customer guidance and venue updates";
+  if (kind === "hospitality") return /\bbaker(?:y|ies)|bistros?\b/i.test(`${title} ${excerpt}`) ? "Bakery and bistro menus, seasonal dishes, afternoon tea and dining experiences" : "Menus, food, dining experiences, customer guidance and venue updates";
   if (kind === "clinic") return "Preventive care, treatment guidance, patient questions and clinic updates";
   if (kind === "realestate") return "New listings, buying and renting guidance, neighbourhood living and market updates";
   if (kind === "craft") return "Maker process, choosing handmade pieces, care guidance and gifting";
@@ -1220,7 +1277,7 @@ function deriveWebsitePreferredTopics(title: string, excerpt: string): string {
     : "Programming capabilities, developer tutorials, documentation, releases and ecosystem news";
   if (kind === "rental") return "Vehicle availability, rental booking, trip planning, mobility guidance and fleet updates";
   if (kind === "mobility") return "Vehicle features, ownership, maintenance, driving or riding guidance and mobility news";
-  if (kind === "hospitality") return "Menus, seasonal food, dining guidance, customer questions and restaurant updates";
+  if (kind === "hospitality") return /\bbaker(?:y|ies)|bistros?\b/i.test(`${title} ${excerpt}`) ? "Seasonal menus, fresh bakes, afternoon tea, Sunday roast and dining guidance" : "Menus, seasonal food, dining guidance, customer questions and restaurant updates";
   if (kind === "clinic") return "Health screening, treatment explainers, patient questions and appointment guidance";
   if (kind === "realestate") return "Properties for sale and to let, area guides, buying and renting guidance";
   if (kind === "craft") return "Handmade process, choosing and caring for pieces, gifting occasions and new collections";
@@ -1246,10 +1303,11 @@ function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKin
   if (/\b(?:hospitals?|clinics?|healthcare|medical cent(?:er|re)|dental|dentists?|physiotherap\w*|patients?|doctors?)\b/i.test(text)
     && /\b(?:hospitals?|clinics?|healthcare|medical|dental|patients?|treatments?|appointments?)\b/i.test(text)) return "clinic";
   if (/\b(?:real estate|estate agents?|estate agency|properties (?:for sale|to let)|property (?:sales|lettings?|management)|lettings?|penthouses?|maisonettes?)\b/i.test(text)) return "realestate";
-  // Explicit restaurant evidence beats secondary handmade/fashion signals
-  // ("handmade pasta" is hospitality, not a craft retailer).
-  if (/\b(?:restaurants?|caf[eé]s?|dining|cuisine|chefs?|takeaway|book a table)\b/i.test(text)
-    && /\b(?:menus?|food|dishes|dining|tables?|reservations?|takeaway|cuisine)\b/i.test(text)) return "hospitality";
+  // Explicit food evidence beats secondary handmade/fashion signals
+  // ("handmade pasta" and "craft bakery & bistro" are hospitality,
+  // not craft retailers — Manouche was misread as homeware retail).
+  if (/\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|brasseries?|patisserie|pâtisserie|eater(?:y|ies)|dining|cuisine|chefs?|takeaway|book a table|afternoon tea|sunday roast)\b/i.test(text)
+    && /\b(?:menus?|food|dishes|dining|tables?|reservations?|takeaway|cuisine|baked|bakes?|pastries|bread|guests?|breakfast|brunch|lunch|coffee|tea|roast)\b/i.test(text)) return "hospitality";
   if (/\b(?:womenswear|menswear|fashion designer|designer fashion|clothing collections?|garments?|resort wear|prints? and heritage|satchels?|handbags?|leather (?:bags?|goods)|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|dresses)\b/i.test(text)) return "fashion";
   if (/\b(?:handmade|hand-blown|blown glass|glassware|glassblowing|artisan|craft(?:ed|s)?|pottery|ceramics?)\b/i.test(text)) return "craft";
   if (isOutdoorApparelText(text)) return "outdoor";
@@ -1293,7 +1351,7 @@ function isAutomotiveText(value: string): boolean {
 }
 
 function isFoodHospitalityText(value: string): boolean {
-  return /\b(?:restaurants?|caf[eé]s?|dining|chefs?|cuisine|hotels?|resorts?|hospitality|hotel guests|guest rooms|room reservations)\b/i.test(value)
+  return /\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|brasseries?|patisserie|pâtisserie|dining|chefs?|cuisine|hotels?|resorts?|hospitality|hotel guests|guest rooms|room reservations|afternoon tea|sunday roast)\b/i.test(value)
     || /\b(?:menus?|food)\b.{0,70}\b(?:seasonal|order|delivery|takeaway|dishes)\b/i.test(value);
 }
 

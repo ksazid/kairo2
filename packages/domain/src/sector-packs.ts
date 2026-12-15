@@ -96,7 +96,7 @@ export const SECTOR_INTELLIGENCE_PACKS = {
     id: "hospitality",
     version: "1",
     sector: "Restaurants / Hospitality",
-    subsectors: ["Restaurant", "Restaurants", "Hospitality", "Cafe", "Café", "Dining", "Food Service"],
+    subsectors: ["Restaurant", "Restaurants", "Hospitality", "Cafe", "Café", "Bakery", "Bistro", "Brasserie", "Patisserie", "Dining", "Food Service"],
     topics: ["local dining trends", "seasonal menus", "restaurant experiences", "hospitality trends"],
     sourceWeights: {
       "agent-reach": 0.9,

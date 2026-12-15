@@ -2,13 +2,15 @@ import { describe, it } from "vitest";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 import { RESTAURANT_TEMPLATES, type FilledVariant } from "@kairo/domain/restaurant-templates";
-import { renderTemplateJpeg, renderTemplateSvg } from "./template-render";
+import { renderTemplateJpeg } from "./template-render";
 import { fillTemplateWithDna, type BrandDna } from "@kairo/domain/brand-template-dna";
 
 /** Gated proof generator: POOL_PROOF=1 npx vitest run src/template-pool-proof.test.ts
  * Renders every pool template through the real Satori fallback renderer
  * (Canvix plan geometry is asserted in canvix-adapter tests; production
- * Canvix draft proof is a browser step). Writes Studio thumbnails + board. */
+ * Canvix draft proof is a browser step). Writes only a local board:
+ * Studio thumbnails are rendered live per brand in the UI — static
+ * sample-brand thumbnails leaked TheDukeMan into every brand's Studio. */
 describe.skipIf(!process.env.POOL_PROOF)("template pool proof renders", () => {
   it("renders thumbnails for all templates and a 9-up board", async () => {
     const fonts = await Promise.all([
@@ -19,11 +21,10 @@ describe.skipIf(!process.env.POOL_PROOF)("template pool proof renders", () => {
       { name: "Barlow", data: new Uint8Array(heading), weight: 700 },
     ]);
     const sample: Record<string, [string, string]> = {
-      post: ["City ride or open road?", "Which one gets your vote this weekend?"],
-      carousel: ["Duke 390 pre-ride checklist", "Tyres; Chain; Lights; Fuel"],
-      reel: ["Golden hour Duke", "Where would you point the front wheel?"],
+      post: ["Your headline here", "One honest supporting line."],
+      carousel: ["Your checklist", "First; Second; Third; Fourth"],
+      reel: ["Your reel cover", "Where does this take your customer?"],
     };
-    await mkdir(new URL("../../ui/public/template-pool/", import.meta.url), { recursive: true });
     await mkdir("/home/hatch/workspace/kairo-template-pool", { recursive: true });
     const boardIds = ["hero-dish", "checklist-post", "myth-fact", "menu-tour", "checklist-carousel", "proof-carousel", "first-bite", "tip-reel", "countdown-reel"];
     const tiles: Buffer[] = [];
@@ -32,12 +33,10 @@ describe.skipIf(!process.env.POOL_PROOF)("template pool proof renders", () => {
       const variant: FilledVariant = {
         templateId: tpl.id, format: tpl.format, variant: 1, layout: tpl.layout,
         media: { source: "placeholder", label: "Add your photo" },
-        slots: { brand: "TheDukeMan", photo: "Add your photo", headline: tpl.format === "carousel" ? headline : `${tpl.name}: ${headline}`, body, price: "", cta: "Save this", badge: tpl.badge },
+        slots: { brand: "Your brand", photo: "Add your photo", headline: tpl.format === "carousel" ? headline : `${tpl.name}: ${headline}`, body, price: "", cta: "Save this", badge: tpl.badge },
         caption: headline, truth: { pass: true, reasons: [] },
       };
       const jpeg = await renderTemplateJpeg(variant, fonts, { palette: tpl.palette });
-      const svg = await renderTemplateSvg(variant, fonts, { palette: tpl.palette });
-      await writeFile(new URL(`../../ui/public/template-pool/${tpl.id}.svg`, import.meta.url), svg);
       if (boardIds.includes(tpl.id)) tiles.push(await sharp(jpeg).resize(360, 450, { fit: "cover" }).jpeg().toBuffer());
     }
     const board = await sharp({ create: { width: 1080, height: 1350, channels: 3, background: "#f9f7f3" } })

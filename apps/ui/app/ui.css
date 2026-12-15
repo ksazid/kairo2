@@ -2632,6 +2632,21 @@ button, a { text-wrap: balance; }
 .value-first-posts article,.value-first-preview{border:1px solid var(--line,#ddd5c6);border-radius:10px;padding:12px;display:grid;gap:6px}
 .value-first-chips{display:flex;flex-wrap:wrap;gap:8px}.value-first-chips button,.value-first-step button{border:1px solid #202020;border-radius:999px;background:#fff;padding:8px 12px;cursor:pointer}
 .value-first-chips button[aria-pressed="true"]{background:#202020;color:#fff}
+/* First-week artwork cards: designed preview, why, CTA, Replace/Change */
+.value-first-posts{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));align-items:stretch}
+.value-first-post{display:flex;flex-direction:column;gap:8px;min-width:0}
+.value-first-post>p{margin:0;line-height:1.45;overflow-wrap:anywhere}
+.value-first-artwork{border:2px solid;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;min-height:230px;overflow:hidden;min-width:0}
+.value-first-artwork-brand{display:inline-flex;align-items:center;gap:7px;font-weight:700;font-size:12px;overflow-wrap:anywhere}
+.value-first-artwork-brand i{width:28px;height:28px;flex:0 0 auto;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:11px}
+.value-first-artwork-photo{border:1.5px dashed currentColor;border-radius:9px;min-height:72px;flex:1 1 auto;display:grid;place-items:center;font-size:12px;font-weight:600;opacity:.75;text-align:center;padding:6px}
+.value-first-artwork strong{font-size:19px;line-height:1.2;overflow-wrap:anywhere}
+.value-first-artwork-cta{align-self:flex-start;border-radius:999px;padding:6px 13px;font-weight:700;font-size:12px}
+.value-first-why,.value-first-cta-line{font-size:13px}
+.value-first-post-actions{margin-top:auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.value-first-post-actions a,.value-first-post-actions button{min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:0 14px;border:1px solid var(--line,#ddd5c6);border-radius:10px;background:#fff;color:inherit;font:inherit;font-size:13px;font-weight:600;text-decoration:none;cursor:pointer;box-sizing:border-box}
+.value-first-step button{min-height:44px}
+.value-first-chips button{min-height:44px}
 .competitor-panel fieldset { display: grid; gap: 10px; border: 1px solid #ddd5c6; border-radius: 10px; padding: 14px; margin: 0; min-width: 0; }
 .competitor-panel legend { font-weight: 600; padding: 0 6px; }
 

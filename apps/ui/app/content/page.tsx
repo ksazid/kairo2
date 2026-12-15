@@ -8,10 +8,11 @@ import { readAuthenticatedPage } from "../../lib/page-auth";
 import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { ContentClient } from "./content-client";
+import { parseStudioInitial } from "../../lib/template-studio";
 
 export const metadata = { title: "Content · Kairo" };
 
-type SearchParams = Promise<{ brand?: string; authError?: string; q?: string; bucket?: string; format?: string; view?: string; page?: string; create?: string; idea?: string; link?: string }>;
+type SearchParams = Promise<{ brand?: string; authError?: string; q?: string; bucket?: string; format?: string; view?: string; page?: string; create?: string; idea?: string; link?: string; template?: string; headline?: string; caption?: string; cta?: string; style?: string; replace?: string }>;
 
 function initialSearch(params: Record<string, string | undefined>): string {
   const query = new URLSearchParams();
@@ -45,6 +46,6 @@ export default async function ContentPage({ searchParams }: { searchParams: Sear
       </section> : null}
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
     {data.brandId ? <ManualDraftComposer key={data.brandId} brandId={data.brandId} initialOpen={Boolean(params.create)} label={params.create ? "Standard editor — write or confirm audience, offer and limits" : undefined} initial={{ title: params.idea ?? "", intent: params.link ? `Source link: ${params.link}` : "", format: (["image","reel","carousel"].includes(params.create??"") ? params.create : "image") as "image"|"reel"|"carousel" }}/> : null}
-    <ContentClient initialItems={items} brandId={data.brandId} brandName={data.brandName} loadErrors={data.loadErrors} initialSearch={initialSearch(params)} createFormat={params.create}/>
+    <ContentClient initialItems={items} brandId={data.brandId} brandName={data.brandName} loadErrors={data.loadErrors} initialSearch={initialSearch(params)} createFormat={params.create} studioInitial={parseStudioInitial(params)}/>
   </KairoShell>;
 }

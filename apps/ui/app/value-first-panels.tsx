@@ -1,7 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { bestTimes, doDont, freePosts, manualDraftFormat, stableRequestId, yesRightSteps } from "../lib/value-first";
-import { TemplateStudio, type StudioPhoto, type StudioSavePayload } from "./template-studio";
+import {
+  bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
+  saveAllInParallel, stableRequestId, withConfirmedSteps, yesRightSteps,
+  type BrainFieldLike, type FreePost, type YesRightStep,
+} from "../lib/value-first";
+import { monogram } from "../lib/template-studio";
+import { TemplateStudio, type StudioInitial, type StudioPhoto, type StudioSavePayload } from "./template-studio";
 import { WhatsAppIntake } from "./whatsapp-intake";
 
 async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;cta?:string;price?:string;imageSource?:string;photoMediaId?:string;palette?:{bg:string;fg:string;accent:string}}}){
@@ -14,35 +19,127 @@ async function saveManualDraft(input:{brandId:string;title:string;caption:string
  return {destination:body.destination,engine:body.templateMedia?.engine,fallbackReason:body.templateMedia?.fallbackReason};
 }
 
-export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,cleanCount}:{brandId?:string;brandName?:string;fields:Array<{fieldKey:string;value:string;state:string}>;onConfirmAll:()=>void;cleanCount:number}){
- const steps=yesRightSteps(fields); const posts=freePosts(brandName??"Your brand",fields); const dd=doDont(fields);
- const [done,setDone]=useState(0);
- const [saving,setSaving]=useState<string|null>(null);
+/** Designed artwork preview for a first-week card: the brand's own name,
+ *  monogram, headline and CTA in the post's palette, with an honestly
+ *  labelled photo placeholder (never a stock/fake photo). */
+function PostArtwork({brandName,post}:{brandName:string;post:FreePost}){
+ return <div className="value-first-artwork" role="img"
+   aria-label={`Artwork preview: ${post.headline} — photo placeholder, add your photo`}
+   style={{background:post.palette.bg,color:post.palette.fg,borderColor:post.palette.accent}}>
+  <span className="value-first-artwork-brand">
+   <i style={{background:post.palette.accent,color:post.palette.bg}}>{monogram(brandName)}</i>{brandName}
+  </span>
+  <span className="value-first-artwork-photo">Add your photo</span>
+  <strong>{post.headline}</strong>
+  <span className="value-first-artwork-cta" style={{background:post.palette.fg,color:post.palette.bg}}>{post.cta}</span>
+ </div>;
+}
+
+export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirmStep,cleanCount}:{
+ brandId?:string;brandName?:string;fields:Array<BrainFieldLike>;
+ onConfirmAll:()=>void;
+ /** Confirm exactly the field the owner just said Yes to. Resolves true
+  *  only when the save landed, so the tick/gate never go stale. */
+ onConfirmStep?:(step:YesRightStep)=>Promise<boolean>;
+ cleanCount:number;
+}){
+ const brand=brandName??"Your brand";
+ const [confirmedKeys,setConfirmedKeys]=useState<ReadonlySet<string>>(new Set());
+ const [confirming,setConfirming]=useState<string|null>(null);
+ const [confirmError,setConfirmError]=useState("");
+ // Apply locally-confirmed Yes steps on top of the parent snapshot so the
+ // cards and gate reflect the Yes immediately, not after a refetch.
+ const effectiveFields=withConfirmedSteps(fields,confirmedKeys);
+ const steps=yesRightSteps(effectiveFields);
+ const posts=freePosts(brand,effectiveFields);
+ const dd=doDont(effectiveFields);
+ const [saving,setSaving]=useState<ReadonlySet<string>>(new Set());
  const [saved,setSaved]=useState<Record<string,string>>({});
- const [error,setError]=useState("");
- const pending=useRef(false);
- async function savePost(p:typeof posts[number]){
-  if(!brandId||pending.current||saved[p.template])return;
-  pending.current=true;setSaving(p.template);setError("");
-  try{const {destination,engine}=await saveManualDraft({brandId,title:p.headline,caption:p.caption,format:p.format,intent:`Free post preview · ${p.template}`,template:{id:p.template,brandName:brandName??"Your brand",headline:p.headline,body:p.caption}});
-   setSaved(s=>({...s,[p.template]:engine?`${destination}&engine=${engine}`:destination}));}
-  catch(failure){setError(failure instanceof Error?failure.message:"The draft could not be saved.");}
-  finally{pending.current=false;setSaving(null);}
+ const [errors,setErrors]=useState<Record<string,string>>({});
+ const [saveAllState,setSaveAllState]=useState<"idle"|"saving"|"done">("idle");
+ const [saveAllMs,setSaveAllMs]=useState<number|null>(null);
+ const inFlight=useRef<Set<string>>(new Set());
+
+ async function confirmStep(step:YesRightStep){
+  if(step.confirmed||confirming)return;
+  setConfirming(step.fieldKey);setConfirmError("");
+  try{
+   const ok=onConfirmStep?await onConfirmStep(step):true;
+   if(!ok)throw new Error("Could not confirm. Try again.");
+   const next=new Set(confirmedKeys);next.add(step.fieldKey);setConfirmedKeys(next);
+   // Legacy bulk path only when no per-step handler is wired.
+   if(!onConfirmStep&&cleanCount)onConfirmAll();
+  }catch(failure){
+   setConfirmError(failure instanceof Error?failure.message:"Could not confirm. Try again.");
+  }finally{setConfirming(null);}
  }
- async function saveAll(){for(const p of posts)await savePost(p);}
+
+ async function savePost(p:FreePost):Promise<void>{
+  if(!brandId||inFlight.current.has(p.template)||saved[p.template])return;
+  inFlight.current.add(p.template);
+  setSaving(s=>new Set(s).add(p.template));
+  setErrors(e=>{const next={...e};delete next[p.template];return next;});
+  try{
+   const {destination,engine}=await saveManualDraft({brandId,title:p.headline,caption:p.caption,format:p.format,
+    intent:`Free post preview · ${p.template} · Why: ${p.why}`,
+    template:{id:p.template,brandName:brand,headline:p.headline,body:p.caption,cta:p.cta,palette:p.palette}});
+   setSaved(s=>({...s,[p.template]:engine?`${destination}&engine=${engine}`:destination}));
+  }catch(failure){
+   setErrors(e=>({...e,[p.template]:failure instanceof Error?failure.message:"The draft could not be saved."}));
+   throw failure;
+  }finally{
+   inFlight.current.delete(p.template);
+   setSaving(s=>{const next=new Set(s);next.delete(p.template);return next;});
+  }
+ }
+
+ async function saveAll(){
+  const todo=posts.filter(p=>!saved[p.template]);
+  if(!brandId||!todo.length||saveAllState==="saving")return;
+  setSaveAllState("saving");setSaveAllMs(null);
+  const started=performance.now();
+  // All three renders run concurrently: total time is the slowest single
+  // save, not three serial Canvix renders stacked past 30s.
+  await saveAllInParallel(todo,savePost);
+  setSaveAllMs(Math.round(performance.now()-started));
+  setSaveAllState("done");
+ }
+
+ const allSaved=posts.length>0&&posts.every(p=>saved[p.template]);
  return <section className="value-first" aria-label="Value first onboarding">
   <header><strong>Get 3 free posts</strong><small>No card. No connect yet. Confirm what we found, see posts, then connect.</small></header>
-  {steps.map((s,i)=><div key={s.label} className="value-first-step"><span><strong>{s.label}</strong><small>{s.value}</small></span>
-   {s.confirmed||done>i?<b>Yes, that’s right ✓</b>:<button type="button" onClick={()=>{setDone(i+1);if(i===steps.length-1&&cleanCount)onConfirmAll();}}>Yes, that’s right</button>}</div>)}
+  {steps.map(s=><div key={s.fieldKey} className="value-first-step"><span><strong>{s.label}</strong><small>{s.value}</small></span>
+   {s.confirmed?<b>Yes, that’s right ✓</b>
+    :<button type="button" disabled={confirming!==null} aria-busy={confirming===s.fieldKey}
+      onClick={()=>void confirmStep(s)}>{confirming===s.fieldKey?"Confirming…":"Yes, that’s right"}</button>}</div>)}
+  {confirmError?<p role="alert">{confirmError}</p>:null}
   {posts.length?<>
-   <div className="value-first-posts">{posts.map(p=><article key={p.template}><small>{p.template}</small><strong>{p.headline}</strong><p>{p.caption}</p>
-    {brandId?<a href={`/content?brand=${encodeURIComponent(brandId)}`}>Change design</a>:null}
-    {saved[p.template]?<a href={saved[p.template]}>Saved ✓ Open draft</a>
-     :<button type="button" disabled={!brandId||saving!==null} aria-busy={saving===p.template} onClick={()=>savePost(p)}>{saving===p.template?"Saving…":"Save as draft"}</button>}
+   <div className="value-first-posts">{posts.map(p=><article key={p.template} className="value-first-post">
+    <PostArtwork brandName={brand} post={p}/>
+    <small>{p.day} · {p.label}</small>
+    <strong>{p.headline}</strong>
+    <p>{p.caption}</p>
+    <p className="value-first-why"><b>Why this post:</b> {p.why}</p>
+    <p className="value-first-cta-line"><b>Call to action:</b> {p.cta}</p>
+    <div className="value-first-post-actions">
+     {brandId?<a href={changeDesignHref(brandId,p)}>Change design</a>:null}
+     {brandId?<a href={changeDesignHref(brandId,p,{replaceImage:true})}>Replace image</a>:null}
+     {saved[p.template]?<a href={saved[p.template]}>Saved ✓ Open draft</a>
+      :<button type="button" disabled={!brandId||saving.has(p.template)} aria-busy={saving.has(p.template)}
+        onClick={()=>void savePost(p).catch(()=>{})}>{saving.has(p.template)?"Saving…":"Save as draft"}</button>}
+    </div>
+    {errors[p.template]?<p role="alert">{errors[p.template]}</p>:null}
    </article>)}</div>
-   <div className="value-first-chips"><button type="button" disabled={!brandId||saving!==null||posts.every(p=>saved[p.template])} aria-busy={saving!==null} onClick={saveAll}>{saving!==null?"Saving…":"Save all 3 as drafts"}</button>
-   {!brandId?<small>Choose a Brand first to save drafts.</small>:null}</div>
-   {error?<p role="alert">{error}</p>:null}
+   <div className="value-first-chips">
+    <button type="button" disabled={!brandId||saveAllState==="saving"||allSaved} aria-busy={saveAllState==="saving"}
+     onClick={()=>void saveAll()}>
+     {saveAllState==="saving"?`Saving ${posts.filter(p=>saved[p.template]).length} of ${posts.length}…`
+      :allSaved?"All 3 saved ✓":"Save all 3 as drafts"}</button>
+    {saveAllState==="done"&&saveAllMs!==null?<small role="status">
+      {allSaved?`Saved all 3 in ${(saveAllMs/1000).toFixed(1)}s.`:`Finished in ${(saveAllMs/1000).toFixed(1)}s — retry any card that failed.`}
+    </small>:null}
+    {!brandId?<small>Choose a Brand first to save drafts.</small>:null}
+   </div>
   </>
    :<p>Confirm a product/offer above and your 3 free post previews appear here — nothing invented.</p>}
   <div className="value-first-dodont"><div><strong>Do</strong>{dd.do.length?dd.do.map(v=><p key={v}>{v}</p>):<p>Add voice tone / signature phrases.</p>}</div>
@@ -51,7 +148,7 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,cleanCoun
  </section>;
 }
 
-export function TemplatePicker({brandId,brandName}:{brandId?:string;brandName?:string}){
+export function TemplatePicker({brandId,brandName,initial}:{brandId?:string;brandName?:string;initial?:StudioInitial}){
  const brand=brandName?.trim()||"your brand";
  const [photos,setPhotos]=useState<StudioPhoto[]>([]);
  useEffect(()=>{ if(!brandId)return; let live=true;
@@ -68,9 +165,9 @@ export function TemplatePicker({brandId,brandName}:{brandId?:string;brandName?:s
   await saveManualDraft({brandId,title:input.title,caption:input.caption,format:"post",intent:input.intent});
  }
  return <>
-  <section className="value-first" aria-label="Template studio">
+  <section className="value-first" aria-label="Template studio" id="template-studio">
    <header><strong>Template Studio</strong><small>Search templates, edit layers, preview, then save as a draft. Approval stays approve-each by default.</small></header>
-   <TemplateStudio brandId={brandId} brand={brand} photos={photos} onSave={saveStudio}/>
+   <TemplateStudio brandId={brandId} brand={brand} photos={photos} onSave={saveStudio} initial={initial}/>
   </section>
   <WhatsAppIntake brandId={brandId} brand={brand} onSaveBrief={saveBrief}/>
  </>;

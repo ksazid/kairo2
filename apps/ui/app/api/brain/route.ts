@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { BRAND_PALETTE_ERROR, BRAND_PALETTE_FIELD, normalizeBrandPalette } from "../../../lib/brand-kit";
-import { addBrandBrainSource, refreshBrandBrainSource, saveBrandBrainField, saveBrandDiscoveryTopic, setBrandBrainSourceStatus } from "../../../lib/brand-brain-api";
+import { addBrandBrainSource, getBrandBrainActivation, putBrandBrainField, refreshBrandBrainSource, saveBrandBrainField, saveBrandDiscoveryTopic, setBrandBrainSourceStatus } from "../../../lib/brand-brain-api";
 import { isCleanSuggestion } from "../../../lib/brand-to-100";
 
 export async function POST(request: Request) {
@@ -26,22 +26,30 @@ export async function POST(request: Request) {
     }
 
     if (action === "confirm-fields") {
-      // 1-tap confirm-all clean suggestions: sequential saves, final runtime.
+      // 1-tap confirm-all clean suggestions: distinct fields save
+      // concurrently, activation refreshes once at the end.
       const list = Array.isArray(body?.fields) ? body.fields.slice(0, 40) : [];
       if (!list.length) return NextResponse.json({ error: "No clean suggestions to confirm." }, { status: 400 });
-      let activation;
+      // Whole list as context: wrong-sector values are excluded even
+      // when a stale client still offers them for confirm-all.
+      const contextFields = (list as Array<Record<string, unknown>>).map((item) => ({
+        fieldKey: text(item?.fieldKey, 100), section: text(item?.section, 40),
+        value: text(item?.value, 10_000), state: "inferred",
+      }));
+      const byKey = new Map<string, { fieldKey: string; section: string; value: string; expectedVersion?: number }>();
       for (const item of list as Array<Record<string, unknown>>) {
         const fieldKey = text(item?.fieldKey, 100);
         const section = text(item?.section, 40);
         const value = text(item?.value, 10_000);
         if (!fieldKey || !section || !value) continue;
         // Confirm-all excludes junk even if a stale client sent it.
-        if (!isCleanSuggestion({ fieldKey, section, value, state: "inferred" })) continue;
+        if (!isCleanSuggestion({ fieldKey, section, value, state: "inferred" }, contextFields)) continue;
         const expectedVersion = item?.expectedVersion === 0 ? 0 : positiveInteger(item?.expectedVersion);
-        activation = await saveBrandBrainField({ brandId, fieldKey, section, value, ...(expectedVersion !== undefined ? { expectedVersion } : {}) });
+        byKey.set(fieldKey, { fieldKey, section, value, ...(expectedVersion !== undefined ? { expectedVersion } : {}) });
       }
-      if (!activation) return NextResponse.json({ error: "No clean suggestions to confirm." }, { status: 400 });
-      return NextResponse.json(activation);
+      if (!byKey.size) return NextResponse.json({ error: "No clean suggestions to confirm." }, { status: 400 });
+      await Promise.all([...byKey.values()].map((field) => putBrandBrainField({ brandId, ...field })));
+      return NextResponse.json(await getBrandBrainActivation(brandId));
     }
 
     if (action === "add-source") {

@@ -24,7 +24,7 @@ const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
   ["umrah-religious-travel", /\b(?:umrah|hajj|pilgrimage|religious travel|makkah|madinah)\b/i],
   ["motorcycles", /\b(?:motorcycles?|motorcycling|motorbikes?|ktm|duke\s*(?:125|200|250|390|690|790|890|990|1290|1390))\b/i],
   ["ias-upsc-education", /\b(?:upsc|ias|civil services)\b/i],
-  ["hospitality", /\b(?:restaurants?|hospitality|caf[eé]s?|dining|food service)\b/i],
+  ["hospitality", /\b(?:restaurants?|hospitality|caf[eé]s?|baker(?:y|ies)|bistros?|brasseries?|patisserie|pâtisserie|eater(?:y|ies)|dining|food service|afternoon tea|sunday roast|bistro menus?|seasonal menus?)\b/i],
   // Bare "retail", "boutique", "beauty", "coaching", "training", "property"
   // and "experiences" are too ambiguous to suggest a sector on their own.
   ["fashion-retail", /\b(?:fashion|clothing|apparel|garments?|footwear|streetwear|womenswear|menswear|kidswear|(?:fashion|clothing) boutique|satchels?|handbags?|leather (?:bags?|goods)|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|dresses|resort wear|ready[- ]to[- ]wear|handmade (?:craft|glassware|pottery|ceramics|jewellery|jewelry)|hand-blown glass|blown glass|glassware|pottery|ceramics|artisan (?:craft|retail|goods)|craft (?:producer|retailer|shop|store)|retail\s*\/\s*craft)\b/i],
@@ -61,6 +61,16 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
   const rawMatches = signals.flatMap((field) => SIGNALS.filter(([, pattern]) => pattern.test(field.value)).map(([id]) => ({ id, field })));
   const matchedIds = new Set(rawMatches.map((match) => match.id));
   const absorbed = new Set(ABSORBED_BY.filter(([specialist]) => matchedIds.has(specialist)).map(([, parent]) => parent));
+  // Food signals outweigh generic craft/handmade wording: a craft bakery
+  // & bistro whose category was scraped as "Handmade craft producer and
+  // retailer" is hospitality, not fashion/craft retail (Manouche).
+  // Concrete craft/fashion products (glassware, pottery, satchels…)
+  // keep the ambiguity for the owner to resolve.
+  if (matchedIds.has("hospitality") && matchedIds.has("fashion-retail")) {
+    const signalText = signals.map((field) => field.value).join(" ");
+    const concreteCraftOrFashion = /\b(?:glassware|hand-blown glass|blown glass|glassblowing|pottery|ceramics|satchels?|handbags?|leather (?:bags?|goods)|tote bags?|crossbody|clutch|dresses|womenswear|menswear|kidswear|resort wear|ready[- ]to[- ]wear|fashion|clothing|apparel|garments?|footwear|streetwear)\b/i.test(signalText);
+    if (!concreteCraftOrFashion) absorbed.add("fashion-retail");
+  }
   const matches = rawMatches.filter((match) => !absorbed.has(match.id));
   const candidatePackIds = [...new Set(matches.map((match) => match.id))].sort();
   const evidenceFieldKeys = [...new Set(matches.map((match) => match.field.fieldKey))].sort();

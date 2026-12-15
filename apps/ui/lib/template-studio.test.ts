@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_LAYERS, TEMPLATE_CATALOG, brandTemplateKey, filterTemplates, intakeBrief,
   monogram, moveLayer, normalizeWhatsAppNumber, parseBrandTemplates, stockSearchPhrases,
-  studioCaption, studioIntent, upsertBrandTemplate, whatsAppLink, type StudioDesign,
+  parseStudioInitial, studioCaption, studioIntent, studioThumbnail, upsertBrandTemplate, whatsAppLink, type StudioDesign,
 } from "./template-studio";
 
 const design: StudioDesign = {
@@ -84,5 +84,22 @@ describe("whatsapp intake", () => {
     const priced = intakeBrief({ brand: "Naan Bar", kind: "voice", description: "Weekend deal", price: "€10", cta: "Message us" });
     expect(priced.caption).toContain("Price (owner-stated, verify channel/date): €10");
     expect(priced.caption).toContain("voice note");
+  });
+});
+
+describe("studio thumbnail brand isolation + change-design seed", () => {
+  it("thumbnail shows only the current brand, never a baked sample brand", () => {
+    for (const tpl of TEMPLATE_CATALOG) {
+      const thumb = studioThumbnail(tpl, "Manouche");
+      expect(thumb.brand).toBe("Manouche");
+      expect(thumb.monogram).toBe("M");
+      expect(JSON.stringify(thumb)).not.toMatch(/Duke/i);
+    }
+  });
+  it("parseStudioInitial validates template/style and caps copy", () => {
+    expect(parseStudioInitial({ template: "first-time", headline: "First time at Manouche?", caption: "Start here", cta: "Start here", style: "playful", replace: "1" }))
+      .toEqual({ templateId: "first-time", headline: "First time at Manouche?", body: "Start here", cta: "Start here", styleId: "playful", replaceImage: true });
+    expect(parseStudioInitial({ template: "nope", style: "neon" })).toBeUndefined();
+    expect(parseStudioInitial({})).toBeUndefined();
   });
 });

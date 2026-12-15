@@ -4,7 +4,7 @@ import { DiscoveryReadinessNotice } from "../components/discovery-readiness-noti
 import Link from "next/link";
 import { Check, Compass, FileImage, FileText, LayoutGrid, Lightbulb, Megaphone, MoreVertical, PlaySquare, ShieldCheck, TrendingUp } from "lucide-react";
 import { ConceptMockupPreview } from "../components/concept-mockup";
-import { getHomeData, getInsightIdeaTopic } from "../lib/api";
+import { getHomeData, getInsightIdeaTopic, getQueueItems } from "../lib/api";
 import { readInsightIdeaReference } from "../lib/insights";
 import type { ConceptMockupView } from "../lib/concept-mockup";
 import { presentAiText, presentOpportunityCopy } from "../lib/ai-presentation";
@@ -59,8 +59,9 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
   const formatLabel = creationFormatLabel(selectedFormat);
   const FormatIcon = selectedFormat === "image" ? FileImage : selectedFormat === "carousel" ? LayoutGrid : selectedFormat === "campaign" ? Megaphone : PlaySquare;
   const formatDescription = selectedFormat === "campaign" ? "A coordinated content set keeps formats and timing connected." : selectedFormat === "carousel" ? "A save-worthy sequence gives each useful point room." : selectedFormat === "image" ? "A focused visual post makes the message quick to understand." : "Short, engaging video performs best for this idea.";
+  const queueItems = data.brandId ? await getQueueItems(data.brandId, data.continueItems) : data.continueItems;
   const seenTitles = new Set<string>();
-  const continueRows = data.continueItems.filter((item) => {
+  const continueRows = queueItems.filter((item) => {
     const key = cleanTitle(presentAiText(item.title, "title")).trim().toLowerCase();
     if (seenTitles.has(key)) return false;
     seenTitles.add(key); return true;
@@ -74,7 +75,16 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
         {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
         {data.loadError ? <section className="content-load-error" role="alert"><h2>Couldn’t load everything</h2><p>{data.loadError}</p><Link href={data.brandId ? `/?brand=${encodeURIComponent(data.brandId)}` : "/"}>Retry</Link></section> : null}
                 {showGuide && data.brandId ? <FirstPostGuide brandId={data.brandId} steps={firstPostSteps(guideInput)} force={params.setup === "1"}/> : null}
-        <section className="k-card week-queue" aria-label="This week queue"><p className="week-dates">{weekLabel()}</p><h1>This week</h1><h2>{continueRows.length ? `${continueRows.length} post${continueRows.length===1?"":"s"} need you` : "Nothing needs you"}</h2><p>{continueRows.length ? `Top ${Math.min(5,continueRows.length)} of ${continueRows.length}. Review and approve in Posts — approved posts move to Calendar.` : "Queue empty — Kairo recommends the next idea below."}</p><div className="week-queue-list">{continueRows.slice(0,5).map(item=><article className="week-queue-card" key={item.id}><div><strong>{cleanTitle(presentAiText(item.title,"title"))}</strong><span className="week-status">{presentAiText(item.context,"label")}</span></div><Link className="k-btn-secondary" href={data.brandId?`/content?brand=${encodeURIComponent(data.brandId)}`:"/content"} aria-label={`Review ${cleanTitle(presentAiText(item.title,"title"))} in Posts`}>Review &amp; approve</Link></article>)}</div></section>
+        <section className="k-card week-queue" aria-label="This week queue"><p className="week-dates">{weekLabel()}</p><h1>This week</h1><h2>{continueRows.length ? `${continueRows.length} post${continueRows.length===1?"":"s"} need you` : "Nothing needs you"}</h2><p>{continueRows.length ? `Top ${Math.min(5,continueRows.length)} of ${continueRows.length}. Edit a post, or jump straight to Approve — approved posts move to Calendar.` : "Queue empty — Kairo recommends the next idea below."}</p><div className="week-queue-list">{continueRows.slice(0,5).map(item=>{const title=cleanTitle(presentAiText(item.title,"title"));return <article className="week-queue-card" key={item.id}>
+          {item.thumbnailUrl
+            ? <img className="week-queue-thumb" src={item.thumbnailUrl} alt="" loading="lazy"/>
+            : <span className="week-queue-thumb week-queue-thumb-empty" role="img" aria-label={`Preview pending for ${title}`}>{item.formatLabel??"Draft"}</span>}
+          <div><strong>{title}</strong><span className="week-status">{presentAiText(item.context,"label")}{item.formatLabel?` · ${item.formatLabel}`:""}</span></div>
+          <div className="week-queue-actions">
+            <Link className="k-btn-secondary" href={item.editHref??item.href} aria-label={`Edit ${title}`}>Edit</Link>
+            {item.approveHref?<Link className="k-btn" href={item.approveHref} aria-label={`Approve ${title}`}>Approve</Link>:null}
+          </div>
+        </article>;})}</div></section>
         <section className="hero"><h2>Create</h2><p>{previewMode ? "Explore an example while Kairo gets to know your brand" : `Start with: ${featuredCopy.title}`}</p><HeroControls key={insightTitle && insight ? `insight:${data.brandId}:${insight.campaignId}:${insight.assetId}:${insight.versionId}` : "home"} brandId={data.brandId} selectedFormat={selectedFormat} insightTitle={insightTitle} insightUnavailable={Boolean(insight && !insightTitle)}/></section>
         <DiscoveryReadinessNotice readiness={readiness}/>
         {continueRows.length===0 ? <section className="recommendation">

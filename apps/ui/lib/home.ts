@@ -22,7 +22,46 @@ export type ContinueItem = {
   context: string;
   href: string;
   occurredAt: string;
+  /** Queue card artwork (rendered template/carousel/media preview). */
+  thumbnailUrl?: string;
+  formatLabel?: string;
+  /** Split actions: Edit opens the editor, Approve jumps to approval. */
+  editHref?: string;
+  approveHref?: string;
 };
+
+export interface QueueAssetInfo {
+  campaignId: string;
+  assetId: string;
+  title?: string;
+  formatLabel?: string;
+  thumbnailUrl?: string;
+  statusLabel?: string;
+}
+
+/** Attach artwork + Edit/Approve split to queue items from their first
+ *  real asset. Items without an asset keep the honest placeholder. */
+export function enrichContinueItems(
+  items: ContinueItem[],
+  brandId: string,
+  assetsByCampaign: Record<string, QueueAssetInfo | undefined>,
+): ContinueItem[] {
+  return items.map((item) => {
+    if (item.kind !== "campaign") return { ...item, editHref: item.href };
+    const asset = assetsByCampaign[item.id];
+    if (!asset) return { ...item, editHref: item.href };
+    const base = `/content/${encodeURIComponent(asset.campaignId)}/${encodeURIComponent(asset.assetId)}?brand=${encodeURIComponent(brandId)}`;
+    return {
+      ...item,
+      title: asset.title?.trim() || item.title,
+      context: asset.statusLabel ?? item.context,
+      ...(asset.thumbnailUrl ? { thumbnailUrl: asset.thumbnailUrl } : {}),
+      ...(asset.formatLabel ? { formatLabel: asset.formatLabel } : {}),
+      editHref: base,
+      approveHref: `${base}#approval`,
+    };
+  });
+}
 
 export function selectHomeOpportunities<T>(authenticated: boolean, persisted: readonly T[], preview: readonly T[]): T[] {
   return [...(authenticated ? persisted : persisted.length ? persisted : preview)];
@@ -63,7 +102,7 @@ export function buildContinueItems(brandId: string, campaigns: CampaignSummary[]
       href: `${base}/ideas/${encodeURIComponent(idea.id)}`,
       occurredAt: idea.createdAt,
     })),
-  ].sort((left, right) => right.occurredAt.localeCompare(left.occurredAt)).slice(0, 3);
+  ].sort((left, right) => right.occurredAt.localeCompare(left.occurredAt)).slice(0, 5);
 }
 
 export function creationDestination(

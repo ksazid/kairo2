@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { flowBBlockedReason, flowBSteps } from "./flow-b";
+import { withConfirmedSteps, yesRightSteps } from "./value-first";
 
 const suggested = [
   { fieldKey: "audience.primary", value: "Diners in Malta", state: "suggested" },
@@ -23,6 +24,13 @@ describe("flow B", () => {
     expect(steps.map((s) => s.state)).toEqual(["done", "done", "done", "current"]);
     expect(steps[3]?.href).toContain("/channels/instagram/start?brand=b1");
     expect(flowBBlockedReason({ brandId: "b1", fields: confirmed })).toBeUndefined();
+  });
+  it("gate clears immediately after Yes, even on the pre-confirm snapshot", () => {
+    const keys = new Set(yesRightSteps(suggested).map((s) => s.fieldKey));
+    const applied = withConfirmedSteps(suggested, keys);
+    expect(flowBBlockedReason({ brandId: "b1", fields: applied })).toBeUndefined();
+    expect(flowBSteps({ brandId: "b1", fields: applied }).map((s) => s.state))
+      .toEqual(["done", "done", "done", "current"]);
   });
   it("missing facts give a plain reason, not a dead button", () => {
     expect(flowBBlockedReason({ brandId: "b1", fields: [] })).toMatch(/could not find/);

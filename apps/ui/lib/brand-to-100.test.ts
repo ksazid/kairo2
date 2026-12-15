@@ -28,6 +28,42 @@ describe("brand to 100", () => {
     expect(cleanConfirmableFields(junk)).toEqual([]);
   });
 
+  it("Manouche: confirm-clean excludes wrong-sector/nav/about/cross-brand junk", () => {
+    const fields = [
+      { fieldKey: "identity.products-services", section: "identity", value: "Afternoon Tea, Sunday Roast, Bistro Menus", state: "inferred" },
+      { fieldKey: "identity.category", section: "identity", value: "Handmade craft producer and retailer", state: "inferred" },
+      { fieldKey: "audience.primary", section: "audience", value: "Gift buyers and homeware shoppers looking for handmade pieces with a story", state: "inferred" },
+      { fieldKey: "identity.offers", section: "identity", value: "Order Online; Reservations; Allergen Information; culture; Finger Food Brochure N/A", state: "inferred" },
+      { fieldKey: "voice.vocabulary", section: "voice", value: "A LA CARTE", state: "inferred" },
+      { fieldKey: "content.visual-direction", section: "content-strategy", value: "Julian's sophisticated interior photography with warm light and close-ups", state: "inferred" },
+      { fieldKey: "identity.geography", section: "identity", value: "Find Us, Locations, St Julian's, Malta, St Julian's", state: "inferred" },
+      { fieldKey: "boundaries.claims-to-avoid", section: "boundaries", value: "Verify before repeating: only the finest ingredients; only the finest ingredients and the best quality ingredients are the basis of", state: "inferred" },
+      { fieldKey: "content.pillars", section: "content-strategy", value: "Maker process, choosing handmade pieces, care guidance and gifting", state: "inferred" },
+    ];
+    const clean = cleanConfirmableFields(fields);
+    expect(clean.map((f) => f.fieldKey)).toEqual(["identity.products-services"]);
+    // About-blurb audience is never clean, with or without context.
+    expect(isCleanSuggestion({
+      fieldKey: "audience.primary", section: "audience", state: "inferred",
+      value: "At Manouche, we spend every day working to bring back the art of French techniques and passion for our craft.",
+    })).toBe(false);
+    // Clean bakery fields are confirmable.
+    const good = [
+      { fieldKey: "identity.category", section: "identity", value: "Craft bakery & bistro", state: "inferred" },
+      { fieldKey: "audience.primary", section: "audience", value: "Diners, guests, families and locals looking for bakery and bistro experiences", state: "inferred" },
+      { fieldKey: "identity.offers", section: "identity", value: "Afternoon Tea — EUR 25.00 (website · 2026-12-14)", state: "inferred" },
+      { fieldKey: "identity.geography", section: "identity", value: "St Julian's, Malta", state: "inferred" },
+      { fieldKey: "voice.vocabulary", section: "voice", value: "Made with Affection", state: "inferred" },
+    ];
+    expect(cleanConfirmableFields(good)).toHaveLength(good.length);
+    // Junk deep fields count as missing, not present.
+    const missing = missingDeepFields(fields).map((f) => f.fieldKey);
+    expect(missing).toContain("audience.primary");
+    expect(missing).toContain("identity.offers");
+    expect(missing).toContain("voice.vocabulary");
+    expect(missing).not.toContain("identity.products-services");
+  });
+
   it("guided missing lists every absent deep field, none when complete", () => {
     expect(missingDeepFields([])).toHaveLength(DEEP_FIELDS.length);
     const complete = DEEP_FIELDS.map((d) => ({ fieldKey: d.fieldKey, section: d.section, value: "Real owner value", state: "confirmed" }));

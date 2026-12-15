@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildContinueItems,
+  enrichContinueItems,
   creationDestination,
   normalizeCreationFormat,
   selectHomeOpportunities,
@@ -33,6 +34,26 @@ describe("Kairo UI v2 Home behavior", () => {
       .toBe("/content/campaign%201/asset%201?brand=brand%201");
     expect(creationDestination("brand 1", { campaignId: "campaign 1" }))
       .toBe("/campaigns/campaign%201?brand=brand%201");
+  });
+
+  it("queue cards get thumbnail + Edit/Approve split from their asset; ideas get no Approve", () => {
+    const items = buildContinueItems("brand", [
+      { id: "campaign", ideaId: null, name: "Campaign draft", status: "draft", createdAt: "2026-08-30T10:00:00Z" },
+    ], [
+      { id: "idea-2", title: "Research draft", status: "research-ready", createdAt: "2026-08-30T11:00:00Z" },
+    ]);
+    const enriched = enrichContinueItems(items, "brand", {
+      campaign: { campaignId: "campaign", assetId: "asset-1", title: "Biryani at Manouche", formatLabel: "Post", thumbnailUrl: "/media/thumb.jpg", statusLabel: "Ready to approve" },
+    });
+    const card = enriched.find((i) => i.kind === "campaign")!;
+    expect(card.thumbnailUrl).toBe("/media/thumb.jpg");
+    expect(card.title).toBe("Biryani at Manouche");
+    expect(card.context).toBe("Ready to approve");
+    expect(card.editHref).toBe("/content/campaign/asset-1?brand=brand");
+    expect(card.approveHref).toBe("/content/campaign/asset-1?brand=brand#approval");
+    const idea = enriched.find((i) => i.kind === "idea")!;
+    expect(idea.approveHref).toBeUndefined();
+    expect(idea.editHref).toBe(idea.href);
   });
 
   it("orders real unfinished campaigns and ideas and avoids duplicate lineage", () => {
