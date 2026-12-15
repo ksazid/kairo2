@@ -59,6 +59,7 @@ import {
 import { GapChecklist, GuidedFlowStrip } from "../../components/guided-flow";
 import { cleanConfirmableFields, missingDeepFields } from "../../lib/brand-to-100";
 import { BrandGroundingPanel } from "./brand-grounding-panel";
+import type { InstagramConnectionStatus } from "../../lib/instagram-connection-status";
 import { BrandLearningLoader } from "../../components/brand-learning-loader";
 import { ValueFirstPanel } from "../value-first-panels";
 import type { YesRightStep } from "../../lib/value-first";
@@ -76,7 +77,7 @@ const tabs: Array<{ id: TabId; label: string }> = [
 
 const NO_EXCLUDED_TOPICS = "No excluded topics";
 
-export function BrandBrainClient({ brandId, brandName, activation, initialTab = "overview", openSector = false, sectorReview = false, sourceRecovery, onboardingSources = false, recoveringSource = false }: { brandId?: string; brandName?: string; activation?: BrandBrainRuntimeData; initialTab?: "overview" | "dna" | "sources"; openSector?: boolean; sectorReview?: boolean; sourceRecovery?: string; onboardingSources?: boolean; recoveringSource?: boolean }) {
+export function BrandBrainClient({ brandId, brandName, activation, initialTab = "overview", openSector = false, sectorReview = false, sourceRecovery, onboardingSources = false, recoveringSource = false , instagram }: { instagram?: InstagramConnectionStatus; brandId?: string; brandName?: string; activation?: BrandBrainRuntimeData; initialTab?: "overview" | "dna" | "sources"; openSector?: boolean; sectorReview?: boolean; sourceRecovery?: string; onboardingSources?: boolean; recoveringSource?: boolean }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [runtime, setRuntime] = useState<BrandBrainRuntimeData | undefined>(activation);
@@ -413,7 +414,7 @@ export function BrandBrainClient({ brandId, brandName, activation, initialTab = 
     {activeTab !== "overview" ? <DiscoveryReadinessNotice readiness={activeTab === "dna" && !readinessState.action?.reload ? { ...readinessState, action: undefined } : readinessState}/> : null}
     {activeTab !== "sources" ? <p className="brand-sr-status" role="status" aria-live="polite">{notice}</p> : null}
 
-    {activeTab === "overview" ? <OverviewPanel brandName={brandName} runtime={runtime} sources={sources} fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} cancelEdit={() => setEditingField(null)} reviewSuggestions={reviewSuggestions} brandId={brandId} saving={saving} onOpenTab={chooseTab} cleanCount={cleanToConfirm.length} onConfirmAllClean={confirmAllClean} onConfirmStep={confirmStep} missingDeep={missingDeep} onSaveGuided={saveGuided}/> : null}
+    {activeTab === "overview" ? <OverviewPanel instagram={instagram} brandName={brandName} runtime={runtime} sources={sources} fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} cancelEdit={() => setEditingField(null)} reviewSuggestions={reviewSuggestions} brandId={brandId} saving={saving} onOpenTab={chooseTab} cleanCount={cleanToConfirm.length} onConfirmAllClean={confirmAllClean} onConfirmStep={confirmStep} missingDeep={missingDeep} onSaveGuided={saveGuided}/> : null}
     {activeTab === "dna" ? <DnaPanel fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} confirmNoBoundaries={confirmNoBoundaries} cancelEdit={cancelFieldEdit} saving={saving} sectorError={sectorError} sectorReview={sectorReview} sectorSaved={sectorSaved} discoverHref={sectorSaved && readinessState.canRun && brandId ? `/discover?brand=${encodeURIComponent(brandId)}` : undefined} cleanCount={cleanToConfirm.length} onConfirmAllClean={confirmAllClean}/> : null}
     {activeTab === "discovery" ? <DiscoveryPanel runtime={runtime} topics={topics} brandId={brandId} onEditTopic={editTopic} saving={saving}/> : null}
     {activeTab === "sources" ? <SourcesPanel runtime={runtime} sources={sources} onAddSource={addSource} onRefresh={refreshSource} onSetStatus={setSourceStatus} saving={saving} notice={notice} brandId={brandId} recoveryUrl={sourceRecovery} onboardingSources={onboardingSources}/> : null}
@@ -421,7 +422,7 @@ export function BrandBrainClient({ brandId, brandName, activation, initialTab = 
   </section>;
 }
 
-function OverviewPanel({ brandName, runtime, sources, fields, editingField, fieldDraft, setFieldDraft, startFieldEdit, saveField, cancelEdit, reviewSuggestions, brandId, saving, onOpenTab, cleanCount, onConfirmAllClean, onConfirmStep, missingDeep, onSaveGuided }: {
+function OverviewPanel({ brandName, runtime, sources, fields, editingField, fieldDraft, setFieldDraft, startFieldEdit, saveField, cancelEdit, reviewSuggestions, brandId, saving, onOpenTab, cleanCount, onConfirmAllClean, onConfirmStep, missingDeep, onSaveGuided , instagram }: { instagram?: InstagramConnectionStatus;
   brandName?: string; runtime?: BrandBrainRuntimeData; sources: BrandSourceUi[]; fields: BrandBrainField[]; editingField: string | null; fieldDraft: string; setFieldDraft: (value: string) => void; startFieldEdit: (field: BrandBrainField) => void; saveField: (field: BrandBrainField) => void; cancelEdit: () => void; reviewSuggestions: () => void; brandId?: string; saving: boolean; onOpenTab: (tab: TabId) => void; cleanCount: number; onConfirmAllClean: () => void; onConfirmStep: (step: YesRightStep) => Promise<boolean>; missingDeep: ReturnType<typeof missingDeepFields>; onSaveGuided: (fieldKey: string, section: string, value: string) => void;
 }) {
   const audience = fields.find((field) => field.key === "audience")!;
@@ -481,7 +482,7 @@ function OverviewPanel({ brandName, runtime, sources, fields, editingField, fiel
       <button className="brand-text-button" type="button" onClick={reviewSuggestions}>Review all brand details <ArrowRight aria-hidden="true"/></button>
     </div>
 
-    <BrandGroundingPanel brandName={brandName} runtime={runtime} sources={sources} onOpenTab={onOpenTab}/>
+    <BrandGroundingPanel instagram={instagram} brandName={brandName} runtime={runtime} sources={sources} onOpenTab={onOpenTab}/>
 
     <div className="brand-daily-strip">
       <div><span><TrendingUp aria-hidden="true"/></span><p><strong>{runtime?.discoveryRun ? "Latest search result" : "Kairo has not searched yet"}</strong><small>{runtime?.discoveryRun ? formatTimestamp(runtime.discoveryRun.completedAt) : "The first search will populate this section."}</small></p></div>

@@ -14,7 +14,8 @@ export type PublicBrandReferenceFailureKind =
   | "timeout"
   | "too-large"
   | "unsupported-content"
-  | "invalid-response";
+  | "invalid-response"
+  | "blocked-site";
 
 export class PublicBrandReferenceError extends Error {
   readonly code = "public_brand_reference_error";
@@ -136,6 +137,13 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
 
     const text = body.toString("utf8");
     assertUsableDecodedText(text);
+    // Bot-challenge interstitials (SiteGround sgcaptcha, Cloudflare,
+    // reload-loop shells — Magri Cycles / Fapi Motors) are not brand
+    // content. Fail honestly as blocked; never bypass the challenge.
+    if (isBotChallengePage(text)) {
+      throw new PublicBrandReferenceError("blocked-site",
+        "This website blocked automated reading (bot check). Add your details manually or paste a page Kairo can open — Kairo will not bypass the site's protection.");
+    }
     const context = contentType === "application/json" || contentType.endsWith("+json")
       ? extractJsonContext(text)
       : contentType && contentType.startsWith("text/") && contentType !== "text/html"
@@ -825,4 +833,14 @@ export function deriveOfferNameFromContext(context: string): string | undefined 
   const trimmed = stripOfferNamePrefix(beforePrice);
   return trimmed && trimmed.length <= 60 && !isNavActionItem(trimmed) && !/^(?:bags?|products?|items?|collections?)$/i.test(trimmed)
     && !/\b(?:shop|sale|delivery|returns?|verified\s+(?:buyer|review|purchase))\b/i.test(trimmed) ? trimmed : undefined;
+}
+
+export function isBotChallengePage(html: string): boolean {
+  const head = html.slice(0, 20000);
+  if (/sgcaptcha|\/\.well-known\/sgcaptcha/i.test(head)) return true;
+  if (/cdn-cgi\/challenge-platform|attention required! \| cloudflare|just a moment\.\.\.|verify you are human|checking your browser/i.test(head)
+    && !/<main[\s>]/i.test(head)) return true;
+  // Reload-loop shell: tiny script page that reloads itself, no main content.
+  return /window\.location\.reload\s*\(\s*\)/.test(head) && !/<main[\s>]/i.test(head)
+    && head.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<[^>]+>/g, " ").trim().length < 400;
 }

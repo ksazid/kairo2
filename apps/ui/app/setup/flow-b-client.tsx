@@ -6,10 +6,11 @@ import { flowBBlockedReason, flowBSteps, type FlowBField } from "../../lib/flow-
 import { cleanConfirmableFields } from "../../lib/brand-to-100";
 import { ValueFirstPanel } from "../value-first-panels";
 import { withConfirmedSteps, type YesRightStep } from "../../lib/value-first";
+import { INSTAGRAM_PROFESSIONAL_GUIDANCE, type InstagramConnectionStatus } from "../../lib/instagram-connection-status";
 
 /** Flow B shell: one job per step, existing engines underneath. */
-export function FlowBClient({ brandId, brandName, fields: initial }: {
-  brandId?: string; brandName?: string;
+export function FlowBClient({ brandId, brandName, fields: initial, instagram }: {
+  brandId?: string; brandName?: string; instagram?: InstagramConnectionStatus;
   fields: Array<FlowBField & { section: string; version?: number }>;
 }) {
   const [fields, setFields] = useState(initial);
@@ -77,6 +78,9 @@ export function FlowBClient({ brandId, brandName, fields: initial }: {
       <section className="k-card" aria-label="Connect last">
         <h2>Step 4 — connect only to publish</h2>
         <p>Your drafts are safe without connecting. If you connected Instagram earlier, Kairo already used your recent and best-performing authorised posts for Brand DNA; connect now only if you want Kairo to publish approved posts.</p>
+        {instagram ? <p role="status"><strong>Instagram: {instagram.label}.</strong></p> : null}
+        {instagram?.warning ? <p role="alert">{instagram.warning}</p> : null}
+        <p><small>{INSTAGRAM_PROFESSIONAL_GUIDANCE}</small></p>
         <div className="flow-b-actions">
           <a className="k-btn" href={`/channels/instagram/start?brand=${encodeURIComponent(brandId)}&returnTo=${encodeURIComponent(`/setup?brand=${brandId}`)}`}>Connect Instagram</a>
           <Link className="k-btn-secondary" href={`/${brand}`}>Skip — open This week</Link>

@@ -37,6 +37,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await response.json().catch(() => null) as { detail?: string } | null;
     throw new MetaConnectionError(body?.detail ?? "Channel connection request failed", response.status);
   }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
@@ -95,4 +96,14 @@ export function safeV2ChannelsHref(value: string | null | undefined, brandId: st
   } catch {
     return fallback;
   }
+}
+
+export function disconnectChannel(brandId: string, channelAccountId: string) {
+  return call<void>(`/api/v1/brands/${encodeURIComponent(brandId)}/channels/meta/${encodeURIComponent(channelAccountId)}/disconnect`, { method: "POST" });
+}
+export async function getBrandPublicSourceUrl(brandId: string): Promise<string | undefined> {
+  try {
+    const brand = await call<{ publicSourceUrl?: string }>(`/api/v1/brands/${encodeURIComponent(brandId)}`);
+    return brand.publicSourceUrl;
+  } catch { return undefined; }
 }

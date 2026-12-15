@@ -23,6 +23,7 @@ export type SettingsChannel = {
   accountRef: string;
   status: "connected" | "reconnect-required" | "disabled";
   capabilities: string[];
+  username?: string;
 };
 
 export type PresenterCapabilities = {
@@ -58,6 +59,7 @@ export type SettingsData = {
   brand: SettingsBrand | null;
   brands?: SettingsBrand[];
   channels: SettingsChannel[];
+  brandLink?: string;
   presenter: PresenterResponse | null;
 };
 

@@ -7,6 +7,7 @@ import {
 import { brandExamplePosts } from "@kairo/domain/brand-examples";
 import type { BrandBrainRuntimeData, BrandSourceUi } from "../../lib/brand-brain-runtime";
 import { cardDisplayText } from "../../lib/ai-presentation";
+import type { InstagramConnectionStatus } from "../../lib/instagram-connection-status";
 
 /**
  * Deep brand grounding: research routes (official / owner-supplied only),
@@ -14,7 +15,8 @@ import { cardDisplayText } from "../../lib/ai-presentation";
  * deterministically from confirmed Brand DNA. Examples are a preview —
  * nothing is drafted, scheduled or published from here.
  */
-export function BrandGroundingPanel({ runtime, sources, brandName, onOpenTab }: {
+export function BrandGroundingPanel({ runtime, sources, brandName, onOpenTab, instagram }: {
+  instagram?: InstagramConnectionStatus;
   runtime?: BrandBrainRuntimeData;
   sources: BrandSourceUi[];
   brandName?: string;
@@ -32,8 +34,8 @@ export function BrandGroundingPanel({ runtime, sources, brandName, onOpenTab }: 
   const sourceStatus = (kindId: string): string => {
     const text = sources.map((source) => `${source.type} ${source.sourceUrl ?? ""} ${source.title}`.toLowerCase()).join(" ");
     if (kindId === "instagram-official") {
-      const connected = sources.some((source) => /instagram|channel/i.test(source.type) && !["url", "website"].includes(source.type));
-      if (connected) return "Connected";
+      // Same channel_accounts truth as Settings/Setup, never source text.
+      if (instagram) return instagram.warning ?? instagram.label;
       return text.includes("instagram") ? "Link added — not connected" : "Connect in Settings";
     }
     if (kindId === "website") return sources.some((source) => ["url", "website"].includes(source.type)) ? "Added" : "Add your URL";

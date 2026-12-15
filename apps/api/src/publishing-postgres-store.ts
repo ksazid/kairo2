@@ -434,6 +434,7 @@ function channel(row: any): ChannelAccount {
     channel: row.channel,
     accountRef: row.account_ref,
     displayName: row.display_name,
+    ...(row.username ? { username: row.username } : {}),
     credentialRef: row.credential_ref,
     ...(row.auth_method ? { authMethod: row.auth_method } : {}),
     capabilities: row.capabilities,

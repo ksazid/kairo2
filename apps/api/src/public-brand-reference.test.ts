@@ -1,10 +1,23 @@
 import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { deriveOfferNameFromContext, PublicBrandReferenceError, PublicBrandReferenceHttpReader } from "./public-brand-reference";
+import { deriveOfferNameFromContext, isBotChallengePage, PublicBrandReferenceError, PublicBrandReferenceHttpReader } from "./public-brand-reference";
 
 const publicHost = async () => [{ address: "93.184.216.34", family: 4 as const }];
 
 describe("PublicBrandReferenceHttpReader", () => {
+  it("bot-challenge interstitials fail as blocked-site, never as brand content (Magri/Fapi)", async () => {
+    const shells = [
+      `<html><head><meta http-equiv="refresh" content="0;/.well-known/sgcaptcha/?r=%2F"></head></html>`,
+      `<html><head><script nonce="x">(function(){setTimeout(function(){window.location.reload();},5000);})();</script></head><body></body></html>`,
+    ];
+    for (const body of shells) {
+      expect(isBotChallengePage(body)).toBe(true);
+      const reader = new PublicBrandReferenceHttpReader({ resolveHost: publicHost,
+        transport: async () => ({ status: 200, headers: { "content-type": "text/html" }, body }) });
+      await expect(reader.read("https://magricycles.com/")).rejects.toMatchObject({ kind: "blocked-site" });
+    }
+    expect(isBotChallengePage("<html><body><main><h1>Bikes</h1><p>Road bikes and repairs in Malta.</p></main></body></html>")).toBe(false);
+  });
   it("OSS ensemble writes fields: gazetteer location, Malta English, junk stripped", async () => {
     const html = `<html lang="en-US"><head><title>Frank Salt Real Estate Malta</title></head><body>
       <nav><a href="/careers">JOIN OUR TEAM</a><a href="/properties">See All Properties</a><a href="/lettings">Lettings</a></nav>
