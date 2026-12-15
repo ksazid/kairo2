@@ -1,6 +1,7 @@
 import type { BrandBrainFieldDto } from "@kairo/contracts";
 import { SECTOR_INTELLIGENCE_PACKS } from "./sector-packs";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
+import { hasProfessionalServicesEvidence } from "./brand-field-cleanup";
 
 export const BRAND_SECTOR_FIELD_KEY = "identity.sector-pack-id";
 export type CanonicalSectorPackId = keyof typeof SECTOR_INTELLIGENCE_PACKS;
@@ -35,6 +36,9 @@ const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
   ["fitness-coaching", /\b(?:gyms?|fitness|personal trainers?|personal training|strength (?:training|coaching)|yoga (?:studio|classes|instructor)|pilates|crossfit|bootcamps?|(?:nutrition|health) coaching)\b/i],
   ["home-services", /\b(?:plumbers?|plumbing|electricians?|electrical services?|handyman|home (?:services?|renovations?|repairs?|cleaning)|cleaning services?|house cleaning|(?:residential|commercial|deep|move[- ]?(?:in|out)|airbnb|regular) cleaning|professional cleaning|hvac|air conditioning (?:installation|repair|services?)|pest control|locksmiths?|painters? and decorators?|gardening services?|landscaping)\b/i],
   ["education", /\b(?:education|educational|schools?|colleges?|universit(?:y|ies)|tutoring|tutors?|language school|online learning|e-?learning|training (?:institute|centre|center|academy)|vocational training|academ(?:y|ies)|kindergarten|nursery school|(?:exam|test) preparation)\b/i],
+  // Strong firm labels / service phrases only: generic "consulting" or a
+  // passing "tax" mention never suggests professional services alone.
+  ["professional-services", /\b(?:professional services|audit,? tax|tax and advisory|audit and advisory|accounting firm|audit firm|law firm|legal services|chartered accountants?|audit services|tax services|advisory services|accounting services)\b/i],
 ];
 /**
  * A specialist pack absorbs its parent: "IAS / UPSC Education" is not also
@@ -178,6 +182,32 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
       if (matchedIds.has("real-estate") && !/\b(?:estate agency|estate agents?|real estate)\b/i.test(coreText)) absorbed.add("real-estate");
       if (matchedIds.has("hotels-experiences") && !/\b(?:boutique hotels?|hotels?|guest ?houses?)\b/i.test(coreText)) absorbed.add("hotels-experiences");
       if (matchedIds.has("hospitality") && !/\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|cuisine)\b/i.test(coreText)) absorbed.add("hospitality");
+    }
+  }
+  // Professional-services cluster absorbs leakage sectors: mobility,
+  // hospitality, fashion or property wording in generated fields does
+  // not make an audit/tax/advisory firm a retailer or agency (Grant
+  // Thornton Malta). A concrete other-sector core keeps the ambiguity.
+  if (matchedIds.has("professional-services")) {
+    const coreText = signals.filter((f) => ["identity.category", "identity.products-services", "identity.sector", "identity.subsector"].includes(f.fieldKey))
+      .map((f) => f.value).join(" ");
+    if (hasProfessionalServicesEvidence(coreText)) {
+      const coreEvidence: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
+        ["hospitality", /\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|cuisine|ftira)\b/i],
+        ["fashion-retail", /\b(?:womenswear|menswear|resort wear|dresses|satchels?|handbags?|clothing|fashion|glassware|pottery|ceramics)\b/i],
+        ["hotels-experiences", /\b(?:boutique hotels?|guest ?houses?|hotels?)\b/i],
+        ["real-estate", /\b(?:estate agency|estate agents?|real estate)\b/i],
+        ["clinics", /\b(?:hospitals?|dental|dentists?|patients?|medical cent(?:er|re)|clinics?)\b/i],
+        ["salons-spas", /\b(?:hair salon|beauty salon|barbershop|day spa|aesthetic clinic)\b/i],
+        ["fitness-coaching", /\b(?:personal training|pilates|gyms?|fitness studio)\b/i],
+        ["home-services", /\b(?:residential|commercial|deep|regular) cleaning\b|\bcleaning (?:company|services?)\b/i],
+        ["education", /\b(?:language school|english school|schools?|colleges?|universit(?:y|ies))\b/i],
+        ["motorcycles", /\b(?:motorcycles?|motorbikes?|ktm)\b/i],
+        ["ai-technology", /\b(?:saas|developer (?:technology|tools?)|software (?:engineering|architecture))\b/i],
+      ];
+      for (const [packId, pattern] of coreEvidence) {
+        if (matchedIds.has(packId) && !pattern.test(coreText)) absorbed.add(packId);
+      }
     }
   }
   const matches = rawMatches.filter((match) => !absorbed.has(match.id));

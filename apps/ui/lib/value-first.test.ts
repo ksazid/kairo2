@@ -97,3 +97,72 @@ describe("placeholder audience is not confirmable (Move Better)", () => {
     expect(steps[1]?.value).toContain("Pilates");
   });
 });
+
+describe("sector-appropriate first-week framing (no hero/visit/tour for services)", () => {
+  const noRetailFraming = (posts: ReturnType<typeof freePosts>) => {
+    const all = posts.map((p) => `${p.template} ${p.label} ${p.headline} ${p.caption} ${p.why} ${p.cta}`).join(" | ");
+    expect(all).not.toMatch(/hero product|plan your visit|save this tour|first time here|\btour\b/i);
+    expect(posts.map((p) => p.template)).toEqual(["tip-of-day", "question-hook", "checklist-carousel"]);
+    expect(new Set(posts.map((p) => p.cta)).size).toBe(3);
+  };
+  it("professional services: expert insight / start here / guide", () => {
+    const posts = freePosts("Grant Thornton Malta", [
+      { fieldKey: "identity.sector", value: "Professional Services", state: "confirmed" },
+      { fieldKey: "identity.category", value: "Audit, tax and advisory firm", state: "confirmed" },
+      { fieldKey: "audience.primary", value: "Businesses, finance leaders and decision-makers looking for audit services, tax services and advisory services in Malta", state: "confirmed" },
+      { fieldKey: "identity.products-services", value: "Audit services, Tax services, Advisory services", state: "confirmed" },
+    ]);
+    expect(posts.map((p) => p.label)).toEqual(["Expert insight", "Start here", "Guide"]);
+    expect(posts.map((p) => p.cta)).toEqual(["Talk to our team", "Start here", "Save this guide"]);
+    expect(posts[0]?.headline).toContain("Audit services");
+    expect(posts[2]?.caption).toContain("Tax services");
+    noRetailFraming(posts);
+    // Change-design hrefs carry the service template ids Studio supports.
+    expect(changeDesignHref("brand-1", posts[0]!)).toContain("template=tip-of-day");
+    expect(changeDesignHref("brand-1", posts[2]!)).toContain("template=checklist-carousel");
+  });
+  it("professional products alone (sector unconfirmed) still avoid retail framing", () => {
+    const posts = freePosts("Example Firm", [
+      { fieldKey: "identity.products-services", value: "Audit services, Tax services, Advisory services", state: "confirmed" },
+    ]);
+    expect(posts[0]?.label).toBe("Expert insight");
+    noRetailFraming(posts);
+  });
+  it("education: learning guide / start here / course guide", () => {
+    const posts = freePosts("ESE Malta", [
+      { fieldKey: "identity.sector", value: "Education", state: "confirmed" },
+      { fieldKey: "identity.category", value: "English language school", state: "confirmed" },
+      { fieldKey: "audience.primary", value: "Students and learners looking for English courses in Malta", state: "confirmed" },
+      { fieldKey: "identity.products-services", value: "General English, Intensive English, Private lessons", state: "confirmed" },
+    ]);
+    expect(posts.map((p) => p.label)).toEqual(["Learning guide", "Start here", "Course guide"]);
+    expect(posts[0]?.headline).toContain("General English");
+    noRetailFraming(posts);
+  });
+  it("salon service brand: insight/guide, not hero product or tour", () => {
+    const posts = freePosts("Elena Salon", [
+      { fieldKey: "identity.category", value: "Hair & beauty salon", state: "confirmed" },
+      { fieldKey: "identity.products-services", value: "Hair styling, Facials, Manicure", state: "confirmed" },
+    ]);
+    expect(posts.map((p) => p.label)).toEqual(["Expert insight", "Start here", "Guide"]);
+    noRetailFraming(posts);
+  });
+  it("restaurant and retail keep hero/visit/tour framing", () => {
+    const restaurant = freePosts("Manouche", [
+      { fieldKey: "identity.sector", value: "Restaurants / Hospitality", state: "confirmed" },
+      { fieldKey: "identity.products-services", value: "Afternoon tea, Sourdough, Croissants", state: "confirmed" },
+    ]);
+    expect(restaurant.map((p) => p.label)).toEqual(["Hero product", "First time here", "Tour"]);
+    expect(restaurant[0]?.cta).toBe("Plan your visit");
+    const retail = freePosts("Atelier", [
+      { fieldKey: "identity.sector", value: "Fashion / Retail", state: "confirmed" },
+      { fieldKey: "identity.products-services", value: "Dresses, Scarves, Jewellery", state: "confirmed" },
+    ]);
+    expect(retail.map((p) => p.template)).toEqual(["hero-dish", "first-time", "menu-tour"]);
+    const hotel = freePosts("Casa Ellul", [
+      { fieldKey: "identity.sector", value: "Hotels / Experiences", state: "confirmed" },
+      { fieldKey: "identity.products-services", value: "Suites, Rooms, Stays", state: "confirmed" },
+    ]);
+    expect(hotel.map((p) => p.template)).toEqual(["hero-dish", "first-time", "menu-tour"]);
+  });
+});

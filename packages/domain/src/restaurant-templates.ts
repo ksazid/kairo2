@@ -11,7 +11,7 @@ export type TemplateLayout = "full-bleed" | "split" | "editorial" | "price-badge
   | "checklist" | "before-after" | "announcement" | "countdown" | "proof" | "lead-magnet" | "myth-fact" | "tip";
 export type TemplateGoal = "hero" | "question" | "checklist" | "before-after" | "offer" | "proof" | "announcement"
   | "tip" | "myth-fact" | "weekend" | "first-visit" | "tour" | "quote" | "countdown" | "lead-magnet" | "footfall" | "saves" | "conversion";
-export type TemplateSector = "all" | "restaurant" | "retail-fashion" | "salon-clinic" | "real-estate" | "fitness-coach" | "bike-auto" | "hotel-experience";
+export type TemplateSector = "all" | "restaurant" | "retail-fashion" | "salon-clinic" | "real-estate" | "fitness-coach" | "bike-auto" | "hotel-experience" | "professional-services" | "education";
 export type SlotRule = "price-channel-date" | "proof-evidence" | "event-date-evidence" | "photo-replaceable" | "ai-labelled";
 export interface TemplateLayer { id: string; kind: SlotKind; aiEditable: boolean; }
 export interface RestaurantTemplate {
@@ -34,7 +34,7 @@ const FONT_PAIRS = [
   { heading: "Poppins", body: "Inter" }, { heading: "Montserrat", body: "Inter" },
   { heading: "Inter", body: "Inter" }, { heading: "Poppins", body: "Poppins" },
 ];
-const ALL: TemplateSector[] = ["all", "restaurant", "retail-fashion", "salon-clinic", "real-estate", "fitness-coach", "bike-auto", "hotel-experience"];
+const ALL: TemplateSector[] = ["all", "restaurant", "retail-fashion", "salon-clinic", "real-estate", "fitness-coach", "bike-auto", "hotel-experience", "professional-services", "education"];
 interface PoolSpec { layout: TemplateLayout; goal: TemplateGoal; sectors?: TemplateSector[]; badge: string; rules?: SlotRule[] }
 const t = (id: string, name: string, format: TemplateFormat, hook: string, spec: PoolSpec, slides = 1, i = 0): RestaurantTemplate => ({
   id, name, format, hook, slides, layers: layers(), palette: P[i % P.length]!,

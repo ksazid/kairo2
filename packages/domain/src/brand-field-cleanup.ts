@@ -412,6 +412,56 @@ export const EDUCATION_PILLARS = "Courses and learning outcomes, student life, t
 export const EDUCATION_TOPICS = "Course highlights, student life and activities, learning tips and enrolment guidance";
 
 /**
+ * Professional-services evidence: audit / tax / advisory / accounting /
+ * legal cluster. Generic "consulting" or "advisory" alone is not a firm:
+ * at least two service terms including a hard service (audit, tax,
+ * accounting, legal, bookkeeping, payroll…), or an explicit firm label
+ * plus a service, is required. A mobility/retail template must never
+ * describe an audit firm (Grant Thornton Malta was read as drivers and
+ * riders), and a software/restaurant page mentioning tax in passing is
+ * not a professional-services firm.
+ */
+const PROFESSIONAL_SERVICES: ReadonlyArray<readonly [string, RegExp, boolean]> = [
+  // [label, pattern, hard service]
+  ["audit services", /\baudit(?:ing|s)?\b|\bassurance services?\b/i, true],
+  ["tax services", /\btax(?:ation)?\b/i, true],
+  ["advisory services", /\badvisory\b/i, false],
+  ["accounting services", /\baccount(?:ing|ancy|ants?)\b/i, true],
+  ["legal services", /\blegal\s+(?:services?|advice|advisory)\b|\blaw firm\b|\bsolicitors?\b|\battorneys?\b/i, true],
+  ["bookkeeping", /\bbookkeeping\b/i, true],
+  ["payroll services", /\bpayroll\b/i, true],
+  ["corporate services", /\bcorporate\s+(?:services?|finance|advisory)\b/i, true],
+  ["consulting services", /\b(?:management|business|strategy|financial)\s+consulting\b|\bconsulting\s+(?:services?|firm)\b/i, false],
+];
+export function professionalServicesFromEvidence(text: string): string[] {
+  return PROFESSIONAL_SERVICES.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
+}
+export function hasProfessionalServicesEvidence(text: string): boolean {
+  const matched = PROFESSIONAL_SERVICES.filter(([, pattern]) => pattern.test(text));
+  const hard = matched.filter(([, , isHard]) => isHard).length;
+  const firmLabel = /\b(?:professional services firm|accounting firm|audit firm|law firm|legal firm|advisory firm|consulting firm|firm of (?:accountants|auditors|solicitors)|chartered accountants?)\b/i.test(text);
+  if (firmLabel && matched.length >= 1) return true;
+  if (/\bprofessional services\b/i.test(text) && hard >= 1) return true;
+  return matched.length >= 2 && hard >= 1;
+}
+export function professionalCategoryFromEvidence(text: string): string | undefined {
+  if (!hasProfessionalServicesEvidence(text)) return undefined;
+  const services = professionalServicesFromEvidence(text);
+  const has = (label: string) => services.includes(label);
+  if (has("audit services") && has("tax services") && has("advisory services")) return "Audit, tax and advisory firm";
+  if (has("legal services") && !has("audit services") && !has("accounting services")) return "Law firm";
+  if (has("audit services") && has("accounting services")) return "Accounting and audit firm";
+  if (has("accounting services") && has("tax services")) return "Accounting and tax firm";
+  if (has("audit services")) return "Audit and advisory firm";
+  if (has("accounting services")) return "Accounting firm";
+  return "Professional services firm";
+}
+export const PROFESSIONAL_SECTOR_LABEL = "Professional Services";
+export const PROFESSIONAL_OBJECTIVE = "Generate client enquiries and build authority with businesses and finance leaders";
+export const PROFESSIONAL_PILLARS = "Expert insight, regulatory updates, practical guidance for businesses";
+export const PROFESSIONAL_TOPICS = "Expert guidance, regulatory updates, deadlines and practical checklists for businesses";
+
+/**
  * Sector-template defaults (afternoon tea, Sunday roast, bistro…) must
  * not be injected into generated fields without evidence in the source
  * text. Returns the defaults present in `value` but absent from evidence.
@@ -603,7 +653,7 @@ export function correctNearMissSpellings(value: string, vocabulary: readonly str
   // Venue/sector words are never "corrected" into a junk noun: frequent
   // "baker" in prose must not rewrite category "Bakery" to "Baker"
   // (Ta' Nenu), and "baker" itself is never a correction target.
-  const protectedWords = new Set(["bakery", "bakeries", "bistro", "bistros", "restaurant", "restaurants", "pastries", "entertainment", "traditional", "maltese", "right", "light", "salon", "salons", "blowdry", "facials", "manicure", "pedicure", "waxing", "aesthetic", "aesthetics", "sliema", "minutes", "couples", "travellers", "travelers", "guests", "students", "learners", "teachers", "courses", "lessons", "english", "school", "schools", "education", "enrolments"]);
+  const protectedWords = new Set(["bakery", "bakeries", "bistro", "bistros", "restaurant", "restaurants", "pastries", "entertainment", "traditional", "maltese", "right", "light", "salon", "salons", "blowdry", "facials", "manicure", "pedicure", "waxing", "aesthetic", "aesthetics", "sliema", "minutes", "couples", "travellers", "travelers", "guests", "students", "learners", "teachers", "courses", "lessons", "english", "school", "schools", "education", "enrolments", "audit", "auditing", "tax", "advisory", "accounting", "accountants", "legal", "bookkeeping", "payroll", "businesses", "finance", "leaders", "regulatory"]);
   const junkTargets = new Set(["baker", "bakers", "coupled"]);
   return value.replace(/[A-Za-zÀ-ÿ]{5,}/g, (word) => {
     const lower = word.toLowerCase();
@@ -773,6 +823,14 @@ export function formatGroupedProducts(groups: GroupedProducts, brandName?: strin
 }
 
 export function cleanProductsServices(value: string, brandName?: string, evidenceText = ""): string | undefined {
+  if (hasProfessionalServicesEvidence(evidenceText)) {
+    const items = cleanProductItems(value, brandName, evidenceText)
+      .filter((i) => /\b(?:audit|tax|advisory|accounting|accountancy|legal|bookkeeping|payroll|corporate|consulting|assurance)\b/i.test(i)
+        && !/\b(?:vehicles?|cars?|motorcycles?|mobility|driving|riding|menus?|dining|collections?|dresses)\b/i.test(i));
+    if (items.length) return items.join(", ");
+    const services = professionalServicesFromEvidence(evidenceText);
+    if (services.length) return services.map((x) => x[0]!.toUpperCase() + x.slice(1)).join(", ");
+  }
   if (hasEducationEvidence(evidenceText)) {
     const items = cleanProductItems(value, brandName, evidenceText)
       .filter((i) => /\b(?:english|courses?|lessons?|tuition|exam preparation|programmes?|programs?)\b/i.test(i)
@@ -1072,6 +1130,20 @@ const FOOD_SIGNAL = /\b(?:bakery|bakeries|bistro|restaurant|caf[eé]|brasserie|p
 function cleanAudience(value: string, signalText = "", evidenceText = ""): string | undefined {
   const text = stripNoise(value.replace(/^read more\s*/i, ""));
   if (!text) return undefined;
+  // Professional services beat mobility/retail leakage: an audit, tax
+  // and advisory firm serves businesses and finance leaders, never
+  // drivers and riders (Grant Thornton Malta).
+  const professionalEvidence = `${signalText} ${evidenceText}`;
+  if (hasProfessionalServicesEvidence(professionalEvidence)
+    && (/\b(?:drivers?|riders?|vehicles?|mobility|diners?|guests?|travellers?|travelers?|shoppers?|fashion|patients?|students?|learners?|tourists?|visitors?|homeowners?|buyers?|sellers?|hotel stay|boutique hotel)\b/i.test(text)
+      || !isValidAudienceValue(text) || text.length > 90
+      || !/\b(?:businesses|finance leaders|companies|organisations|organizations|clients?|decision[- ]makers?|founders?|executives?)\b/i.test(text))) {
+    const services = professionalServicesFromEvidence(professionalEvidence).slice(0, 3);
+    const place = /\bmalta\b/i.test(professionalEvidence) ? " in Malta" : "";
+    return `Businesses, finance leaders and decision-makers looking for ${services.length ? joinList(services) : "audit, tax and advisory services"}${place}`;
+  }
+  if (hasProfessionalServicesEvidence(professionalEvidence)
+    && /\b(?:businesses|finance leaders|companies|clients?)\b/i.test(text)) return text;
   // Education beats student-accommodation/hotel leakage: a language
   // school serves students and learners, not hotel guests (ESE Malta).
   const educationEvidence = `${signalText} ${evidenceText}`;
@@ -1369,6 +1441,11 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
   const text = rawText.replace(centredJunk, "").replace(centredDefault ?? /$^/, "")
     .replace(/\s+/g, " ").replace(/[,;\s]+$/, "").trim();
   if (!text) return undefined;
+  if (hasProfessionalServicesEvidence(`${signalText} ${evidenceText}`)) {
+    if (/\b(?:expert|trusted)\b/i.test(text)
+      && !/\b(?:food-led|fashion-led|craft-led|hospitality-led|guest stays|drivers?|riders?|mobility|centred on (?:services|products|collections))\b/i.test(text)) return text;
+    return "Expert, trusted and clear, centred on practical guidance for businesses and finance leaders";
+  }
   if (hasEducationEvidence(`${signalText} ${evidenceText}`)) {
     if (/\blearning-led\b/i.test(text)
       && !/\b(?:hospitality-led|food-led|fashion-led|guest stays)\b/i.test(text)) return text;
@@ -1458,6 +1535,9 @@ function cleanPains(value: string, signalText = ""): string | undefined {
   const text = stripNoise(value)?.replace(/\bchoosing the light size\b/i, "Choosing the right size")
     .replace(/\blight size and fit\b/i, "right size and fit");
   if (!text) return undefined;
+  // Mobility/retail pains on a professional-services firm are leakage.
+  if (hasProfessionalServicesEvidence(signalText)
+    && /\b(?:drivers?|riders?|vehicles?|mobility|size and fit|material|marks|scratches?|stains?)\b/i.test(text)) return undefined;
   // Retail material/size pains on a fitness brand are leakage; a fitness
   // pain needs fitness evidence (consistency/motivation/time), else unknown.
   if (hasFitnessEvidence(signalText)
@@ -1493,6 +1573,11 @@ function cleanObjective(value: string, evidenceQuote?: string, signalText = ""):
   // A restaurant objective is tables/orders, never the retail template —
   // even when "handmade" made the scraper classify it as craft/fashion.
   const signals = `${signalText} ${evidence}`;
+  if (hasProfessionalServicesEvidence(signals)
+    && (/\b(?:fill tables|sell (?:products )?online|takeaway|dining|book sessions|book direct stays|guest stays|book appointments|enquiries and viewings|drivers?|riders?|mobility|vehicles?)\b/i.test(text)
+      || !/\b(?:enquir\w*|leads?|authority|clients?|businesses)\b/i.test(text))) {
+    return PROFESSIONAL_OBJECTIVE;
+  }
   if (hasEducationEvidence(signals)
     && /\b(?:fill tables|sell (?:products )?online|takeaway|dining|book sessions|book direct stays|guest stays|book appointments|enquiries and viewings)\b/i.test(text)) {
     return EDUCATION_OBJECTIVE;
@@ -1560,6 +1645,18 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
   // it has no restaurant evidence and the default is evidenced.
   // Fashion/craft/food positioning on a salon is sector leakage:
   // rewrite from the evidenced salon category and services.
+  const professionalText = `${sourceText} ${evidenceText}`;
+  if (hasProfessionalServicesEvidence(professionalText)
+    && (/\b(?:drivers?|riders?|vehicles?|mobility|motorcycles?|hotel|guest stays|fashion|dresses|collections?|craft|handmade|homeware|estate agency|listings|restaurant|dining|menus?|sell products|products and services on its website)\b/i.test(text)
+      || !/\b(?:audit|tax|advisory|accounting|legal|professional services|firm)\b/i.test(text.replace(new RegExp((brandName ?? "$^").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " ")))) {
+    const services = professionalServicesFromEvidence(professionalText).slice(0, 4);
+    const list = services.length > 1 ? `${services.slice(0, -1).join(", ")} and ${services.at(-1)}` : services[0] ?? "audit, tax and advisory services";
+    const category = (professionalCategoryFromEvidence(professionalText) ?? "Professional services firm").toLowerCase();
+    const place = /\bmalta\b/i.test(professionalText) ? " in Malta" : "";
+    return `${brandName ?? "The firm"} is ${/^[aeiou]/i.test(category) ? "an" : "a"} ${category}${place} offering ${list} for businesses and finance leaders.`;
+  }
+  if (hasProfessionalServicesEvidence(professionalText)
+    && /\b(?:audit|tax|advisory|accounting|legal|professional services)\b/i.test(text)) return text;
   const educationText = `${sourceText} ${evidenceText}`;
   if (hasEducationEvidence(educationText)
     && (/\b(?:hotel|guest stays|fashion|dresses|collections?|craft|handmade|homeware|estate agency|listings|sell products|products and services on its website)\b/i.test(text)
@@ -1655,6 +1752,13 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
 function cleanCategory(value: string, fieldKey: string, evidenceText: string): string | undefined {
   const text = stripNoise(value);
   if (!text) return undefined;
+  const professionalCategory = professionalCategoryFromEvidence(evidenceText);
+  if (professionalCategory) {
+    if (fieldKey === "identity.sector" && !/professional services/i.test(text)) return PROFESSIONAL_SECTOR_LABEL;
+    if (fieldKey === "identity.subsector" && !/audit|tax|advisory|accounting|legal|professional/i.test(text)) return professionalCategory;
+    if (fieldKey === "identity.category" && !/\b(?:audit|tax|advisory|accounting|legal|law firm|professional services)\b/i.test(text)) return professionalCategory;
+    return text; // firm evidence wins; never fall through to mobility/retail
+  }
   const educationCategory = educationCategoryFromEvidence(evidenceText);
   if (educationCategory) {
     if (fieldKey === "identity.sector" && !/education/i.test(text)) return EDUCATION_SECTOR_LABEL;
@@ -1838,10 +1942,15 @@ export function cleanBrandFieldProposals(
       default: {
         // Fashion/craft/food pillar templates on a salon become salon
         // pillars/topics: services, results, behind the scenes.
-        const educationTopics = TOPIC_FIELDS.has(proposal.fieldKey) && hasEducationEvidence(`${signalText} ${evidenceText}`)
+        const professionalTopics = TOPIC_FIELDS.has(proposal.fieldKey) && hasProfessionalServicesEvidence(`${signalText} ${evidenceText}`)
+          && (/\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|fashion|dresses|styling|listings|buying and renting|guest|hotel|rooms?|suites?|brand story|products or services|customer value|product guidance|vehicles?|mobility|driving|riding|ownership)\b/i.test(rawValue)
+            || !/\b(?:expert|regulatory|guidance|businesses|audit|tax|advisory|accounting|legal|deadlines?|checklists?)\b/i.test(rawValue))
+          ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? PROFESSIONAL_PILLARS : PROFESSIONAL_TOPICS)
+          : undefined;
+        const educationTopics = professionalTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey) && hasEducationEvidence(`${signalText} ${evidenceText}`)
           && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|fashion|dresses|styling|listings|buying and renting|guest|hotel|rooms?|suites?|brand story)\b/i.test(rawValue)
           ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? EDUCATION_PILLARS : EDUCATION_TOPICS)
-          : undefined;
+          : undefined);
         const cleaningTopics = educationTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey) && hasCleaningEvidence(`${signalText} ${evidenceText}`)
           && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|fashion|dresses|styling|listings|buying and renting|guest|hotel|rooms?|suites?)\b/i.test(rawValue)
           ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? CLEANING_PILLARS : CLEANING_TOPICS)
