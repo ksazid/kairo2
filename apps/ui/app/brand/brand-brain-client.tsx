@@ -59,6 +59,7 @@ import {
 import { GapChecklist, GuidedFlowStrip } from "../../components/guided-flow";
 import { cleanConfirmableFields, missingDeepFields } from "../../lib/brand-to-100";
 import { BrandGroundingPanel } from "./brand-grounding-panel";
+import { isSocialProfileUrl, PUBLIC_SOCIAL_REFRESH_GUIDANCE } from "../../lib/instagram-refresh";
 import type { InstagramConnectionStatus } from "../../lib/instagram-connection-status";
 import { BrandLearningLoader } from "../../components/brand-learning-loader";
 import { ValueFirstPanel } from "../value-first-panels";
@@ -304,6 +305,7 @@ export function BrandBrainClient({ brandId, brandName, activation, initialTab = 
 
   async function refreshSource(source: BrandSourceUi) {
     if (!brandId || source.status !== "active" || !source.sourceUrl || !["url", "website"].includes(source.type)) return;
+    if (isSocialProfileUrl(source.sourceUrl)) { setNotice(PUBLIC_SOCIAL_REFRESH_GUIDANCE); return; }
     setSaving(true);
     setNotice(`Analyzing ${source.title}…`);
     try {
@@ -482,7 +484,7 @@ function OverviewPanel({ brandName, runtime, sources, fields, editingField, fiel
       <button className="brand-text-button" type="button" onClick={reviewSuggestions}>Review all brand details <ArrowRight aria-hidden="true"/></button>
     </div>
 
-    <BrandGroundingPanel instagram={instagram} brandName={brandName} runtime={runtime} sources={sources} onOpenTab={onOpenTab}/>
+    <BrandGroundingPanel instagram={instagram} brandId={brandId} onRefreshed={() => window.setTimeout(() => window.location.reload(), 1200)} brandName={brandName} runtime={runtime} sources={sources} onOpenTab={onOpenTab}/>
 
     <div className="brand-daily-strip">
       <div><span><TrendingUp aria-hidden="true"/></span><p><strong>{runtime?.discoveryRun ? "Latest search result" : "Kairo has not searched yet"}</strong><small>{runtime?.discoveryRun ? formatTimestamp(runtime.discoveryRun.completedAt) : "The first search will populate this section."}</small></p></div>
@@ -583,13 +585,14 @@ function SourcesPanel({ runtime, sources, onAddSource, onRefresh, onSetStatus, s
     <div className="brand-source-list">{sources.length ? sources.map(source => {
       const Icon = sourceIcon(source);
       const publicLink = Boolean(source.sourceUrl && ["url", "website"].includes(source.type));
+      const socialLink = publicLink && isSocialProfileUrl(source.sourceUrl);
       return <article key={source.id} aria-label={source.title}><span className="brand-source-icon"><Icon aria-hidden="true"/></span>
         <div><small>{publicLink ? "Public link" : source.type}</small><strong>{source.title}</strong>
           {source.sourceUrl ? <p><a href={source.sourceUrl} target="_blank" rel="noopener noreferrer">{source.detail}</a></p> : <p>{source.detail}</p>}</div>
         <span className="brand-source-sync"><small>Source record updated</small><strong>{source.synced}</strong></span>
         <span className="brand-source-health">{source.status === "active" ? <CheckCircle2 aria-hidden="true"/> : null}{source.status === "disabled" ? "Paused" : source.status}</span>
         <div className="brand-source-actions">
-          {publicLink && source.status === "active" ? <button type="button" disabled={saving} aria-busy={refreshingId === source.id} onClick={async () => { setRefreshingId(source.id); try { await onRefresh(source); } finally { setRefreshingId(null); } }} aria-label={`Refresh ${source.title}`}>{refreshingId === source.id ? <ProcessingSpark/> : <RefreshCw aria-hidden="true"/>}{refreshingId === source.id ? "Analyzing…" : "Refresh"}</button> : <small>{source.status === "disabled" ? "Enable to refresh" : "Refresh unavailable for this source"}</small>}
+          {socialLink ? <small>{PUBLIC_SOCIAL_REFRESH_GUIDANCE}</small> : publicLink && source.status === "active" ? <button type="button" disabled={saving} aria-busy={refreshingId === source.id} onClick={async () => { setRefreshingId(source.id); try { await onRefresh(source); } finally { setRefreshingId(null); } }} aria-label={`Refresh ${source.title}`}>{refreshingId === source.id ? <ProcessingSpark/> : <RefreshCw aria-hidden="true"/>}{refreshingId === source.id ? "Analyzing…" : "Refresh"}</button> : <small>{source.status === "disabled" ? "Enable to refresh" : "Refresh unavailable for this source"}</small>}
           {source.status === "active" || source.status === "disabled" ? <button type="button" disabled={saving} onClick={() => onSetStatus(source)} aria-label={`${source.status === "active" ? "Pause" : "Enable"} ${source.title}`}>{source.status === "active" ? "Pause" : "Enable"}</button> : null}
         </div></article>;
     }) : <div className="brand-review-complete"><CircleAlert aria-hidden="true"/><span><strong>No sources yet.</strong><small>Add a public website or profile to build brand details.</small></span></div>}</div>

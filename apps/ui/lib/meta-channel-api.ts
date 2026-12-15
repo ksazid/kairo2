@@ -107,3 +107,8 @@ export async function getBrandPublicSourceUrl(brandId: string): Promise<string |
     return brand.publicSourceUrl;
   } catch { return undefined; }
 }
+
+import type { InstagramAnalysisRefreshResult } from "./instagram-refresh";
+export function refreshInstagramAnalysis(brandId: string, channelAccountId: string) {
+  return call<InstagramAnalysisRefreshResult>(`/api/v1/brands/${encodeURIComponent(brandId)}/channels/meta/${encodeURIComponent(channelAccountId)}/refresh-instagram-analysis`, { method: "POST" });
+}
