@@ -60,6 +60,101 @@ export function isScraperJunkItem(value: string): boolean {
   return false;
 }
 
+/**
+ * Navigation / action / information labels scraped from a site menu.
+ * They are page chrome, never products, offers or categories
+ * (Manouche: "Order Online, Reservations, Allergen Information,
+ * Finger Food Brochure N/A" became the offers field).
+ */
+const NAV_ACTION_ITEM = /^(?:order online|order now|reservations?|book(?: a table| now| online)?|allergen information|allergens?|find us|locations?|our locations?|opening hours|brochures?|menus?|a la carte|à la carte|our team|the team|concept|our process|our story|about(?: us)?|contact(?: us)?|culture|n\/a|not available|coming soon|view (?:menu|all)|see (?:menu|all)|download(?: menu| brochure)?|private (?:dining|events) enquir(?:y|ies))$/i;
+
+export function isNavActionItem(value: string): boolean {
+  const text = value.replace(/\s+/g, " ").trim().replace(/[.:]+$/, "");
+  if (!text) return true;
+  if (NAV_ACTION_ITEM.test(text)) return true;
+  // A brochure / N/A suffix marks a download label, not a sellable offer.
+  if (/\bbrochure\b/i.test(text) || /\bn\/a\b/i.test(text)) return true;
+  return false;
+}
+
+/** Menu / page headings are not signature phrases ("A LA CARTE"). */
+const MENU_NAV_HEADING = /^(?:a la carte|à la carte|signature items?|our process|our story|our team|the team|concept|find us|locations?|opening hours|order online|reservations?|allergen information|indulgent menu|traditional recipes|best quality ingredients)$/i;
+
+export function isMenuNavHeading(value: string): boolean {
+  const text = value.replace(/\s+/g, " ").trim().replace(/[.!:]+$/, "");
+  if (MENU_NAV_HEADING.test(text) || isNavActionItem(text)) return true;
+  // Short all-caps phrases are headings, not voice ("SIGNATURE ITEMS").
+  const letters = text.replace(/[^\p{L}]/gu, "");
+  if (letters.length >= 4 && letters === letters.toUpperCase() && text.split(" ").length <= 4) return true;
+  return false;
+}
+
+const PEOPLE_SEGMENT = /\b(?:diners?|guests?|customers?|shoppers?|visitors?|tourists?|travell?ers?|famil(?:y|ies)|locals?|women|men|buyers?|patients?|readers?|developers?|households?|couples?|professionals?|businesses|collectors?|enthusiasts?|owners?|tenants?|landlords?|sellers?|students?|learners?|teams?|riders?|drivers?|founders?|leads?|audience|people|parents?|children|kids|foodies|brunch[- ]lovers?|coffee[- ]lovers?|residents?|neighbours?|neighbors?|clients?|members?|subscribers?|followers?|creators?|artists?|makers?|homeowners?|renters?|investors?|managers?|operators?|merchants?|retailers?)\b/i;
+
+/**
+ * An audience value must name a people segment. An about/hero blurb
+ * ("At Manouche, we spend every day working to bring back…") describes
+ * the brand, not who it serves: unknown stays unknown.
+ */
+export function isValidAudienceValue(value: string): boolean {
+  const text = value.replace(/\s+/g, " ").trim();
+  if (text.length < 3 || isPlaceholderBrandValue(text)) return false;
+  // "Guest rooms" is a facility, not a people segment.
+  if (!PEOPLE_SEGMENT.test(text.replace(/\bguest rooms?\b/gi, " "))) return false;
+  // First-person facility/about copy ("Our hotel has guest rooms…",
+  // "We spend every day…"), not a segment ("Our customers are families…").
+  if (/^(?:our\s+(?:hotel|restaurant|bakery|bistro|caf[eé]|shop|store|team|brand|company)\s+(?:has|is|are|delights|welcomes|offers|serves)|we\s+(?:spend|bring|make|create|offer|serve|delight|welcome))\b/i.test(text)
+    && !/\b(?:looking for|seeking|who (?:want|need|love))\b/i.test(text)) return false;
+  // First-person about copy that merely mentions guests/customers in
+  // passing is still an about blurb, not a segment.
+  if (/\b(?:we|our)\b/i.test(text) && text.length > 90
+    && !/\b(?:looking for|seeking|who|for (?:diners|guests|families|locals|visitors|customers|shoppers))\b/i.test(text)) return false;
+  if (/^(?:at|welcome to)\b[^.]{0,60}\b(?:we|our)\b/i.test(text)) return false;
+  return true;
+}
+
+const PLACE_POSSESSIVE = new Set([
+  "malta", "gozo", "england", "scotland", "wales", "london", "valletta",
+  "birkirkara", "sliema", "mdina", "cambridge", "uk", "italy", "france",
+]);
+
+/**
+ * A possessive proper name that is neither the brand nor its domain
+ * ("Julian's …" on Manouche) is cross-brand leakage. Place possessives
+ * ("St Julian's", "Malta's") are locations, not other brands.
+ */
+export function crossBrandName(value: string, brandName?: string, domainToken?: string): string | undefined {
+  const allowed = new Set([
+    ...(brandName ?? "").toLowerCase().split(/[^a-zà-ÿ]+/i).filter(Boolean),
+    ...(domainToken ? [domainToken.toLowerCase()] : []),
+    ...PLACE_POSSESSIVE,
+  ]);
+  for (const match of value.matchAll(/\b(?:(St|Saint)\s+)?([A-Z][\p{L}'-]+)'s\b/gu)) {
+    if (match[1]) continue; // St Julian's is a locality
+    const name = match[2]!.toLowerCase();
+    if (!allowed.has(name)) return match[2];
+  }
+  return undefined;
+}
+
+/** Truncated claim fragment: ellipsis or a dangling function word. */
+export function isTruncatedClaim(value: string): boolean {
+  const text = value.replace(/\s+/g, " ").trim();
+  return /(?:…|\.\.\.)\s*$/.test(text)
+    || /\b(?:and|or|the|of|to|with|for|a|an|in|on|are|is|by|from|that|which)\s*$/i.test(text);
+}
+
+/**
+ * Dedupe claim phrases, dropping truncated fragments and any phrase
+ * already contained in a longer complete one (and vice versa).
+ */
+export function dedupeClaimPhrases(phrases: readonly string[]): string[] {
+  const complete = [...new Set(phrases.map((phrase) => phrase.replace(/\s+/g, " ").trim().replace(/[.;]+$/, "").toLowerCase()).filter(Boolean))]
+    .filter((phrase) => !isTruncatedClaim(phrase));
+  return complete.filter((phrase, index) => !complete.some((other, otherIndex) =>
+    otherIndex !== index && other.length > phrase.length && other.includes(phrase)));
+}
+
 export function isNoiseText(value: string): boolean {
   const text = value.replace(/\s+/g, " ").trim();
   if (!text) return true;
@@ -178,7 +273,7 @@ export function dedupeTopics(value: string): string {
 }
 
 
-const NAV_ITEM = /^(?:new in|new arrivals|shop(?: all| by.*| now)?|sale|bestsellers?|best sellers?|men'?s|women'?s|unisex|collections?|gift cards?|about(?: us)?|contact|home|search|account|cart|bag|basket|wishlist|stores?|journal|blog|autumn\s*\|\s*winter.*|spring\s*\|\s*summer.*|ss\d{2}|aw\d{2})$/i;
+const NAV_ITEM = /^(?:new in|new arrivals|shop(?: all| by.*| now)?|sale|bestsellers?|best sellers?|men'?s|women'?s|unisex|collections?|gift cards?|about(?: us)?|contact(?: us)?|home|search|account|cart|bag|basket|wishlist|stores?|journal|blog|autumn\s*\|\s*winter.*|spring\s*\|\s*summer.*|ss\d{2}|aw\d{2}|order online|order now|reservations?|book(?: a table| now| online)?|allergen information|find us|locations?|opening hours|a la carte|à la carte|our team|concept|our process|n\/a)$/i;
 
 /**
  * Review-widget / merchandising prefixes are not part of a product name:
@@ -212,7 +307,7 @@ function cleanProductItems(value: string, brandName?: string): string[] {
   const items = value.split(/[,;]/)
     .map((i) => stripOfferNamePrefix(i.trim().replace(/^(?:collections?|categories|products?|services?)\s*:\s*/i, "")).replace(/\s+/g, " "))
     .filter(Boolean)
-    .filter((i) => !NAV_ITEM.test(i) && !isScraperJunkItem(i) && !/[…]$|\.\.\.$|'\d$/.test(i) && i.length <= 60)
+    .filter((i) => !NAV_ITEM.test(i) && !isNavActionItem(i) && !isScraperJunkItem(i) && !/[…]$|\.\.\.$|'\d$/.test(i) && i.length <= 60)
     .filter((i) => !/\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all|log ?in|sign ?in|my account|newsletter|subscribe)\b/i.test(i))
     .filter((i) => !/^(?:e-?mail|phone|telephone|contact(?: us)?|address|location|opening hours|directions|reviews?|ratings?)$/i.test(i)
       && !/@|https?:|www\.|^#{1,6}\s|\breviews?\b|\bratings?\b/i.test(i))
@@ -360,7 +455,15 @@ export function cleanCompetitors(value: string, brandName?: string): string | un
 const MALTA_PLACES = ["Valletta","Birkirkara","Sliema","St Julian's","San Gwann","San Ġwann","Mellieha","Mellieħa","Mdina","Ta' Qali","Attard","Zejtun","Żejtun","Burmarrad","Qawra","Bugibba","Marsaskala","Mosta","Naxxar","Swieqi","Pembroke","Gzira","Msida","Hamrun","Paola","Fgura","Zabbar","Żabbar","Rabat","Gozo","Victoria"];
 
 function cleanGeography(value: string, vocabulary: readonly string[]): string | undefined {
-  const text = stripNoise(value); if (!text) return undefined;
+  const rawText = stripNoise(value); if (!rawText) return undefined;
+  // Nav segments and repeated localities are scrape mess, not a place:
+  // "Find Us, Locations, St Julian's, Malta, St Julian's" -> "St Julian's, Malta".
+  const segments = [...new Map(rawText.split(",").map((part) => part.trim()).filter(Boolean)
+    .filter((part) => !isNavActionItem(part) && !/^(?:find us|locations?|contact(?: us)?|directions|opening hours|address)$/i.test(part))
+    .map((part) => [part.toLowerCase(), part] as const)).values()];
+  const text = segments.length && segments.join(", ") !== rawText && !/multiple locations/i.test(rawText)
+    ? segments.join(", ") : rawText;
+  if (!text) return undefined;
   // Evidence listing 3+ Malta localities is multi-site, never single-site
   // (Frank Salt Mellieha / Saint James Burmarrad, Test9). Wrong-location
   // guard: never rewrite a value that itself names another country, and
@@ -376,12 +479,18 @@ function cleanGeography(value: string, vocabulary: readonly string[]): string | 
       return `Malta (multiple locations: ${found.slice(0, 4).join(", ")})`;
     }
   }
-  const online = /\b(?:shop online|online store|order online|delivery worldwide|ships? worldwide|e-?commerce)\b/i.test(vocabulary.join(" "));
+  const vocabularyText = vocabulary.join(" ");
+  // A restaurant's "order online" is takeaway, not an online store.
+  const online = /\b(?:shop online|online store|delivery worldwide|ships? worldwide|e-?commerce)\b/i.test(vocabularyText)
+    || (/\border online\b/i.test(vocabularyText)
+      && !/\b(?:bakery|bistro|restaurant|caf[eé]|dining|menus?|takeaway|afternoon tea|sunday roast)\b/i.test(vocabularyText));
   // Full postal address -> service area (city, country), keep address as quote.
   if (/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/.test(text) || (text.match(/,/g) ?? []).length >= 3) {
     const parts = text.split(",").map((x) => x.trim()).filter(Boolean);
     const country = parts.find((x) => /^(?:UK|United Kingdom|England|Malta|Gozo|India|Italy|France|Spain|Germany|Ireland)$/i.test(x));
-    const city = [...parts].reverse().find((x) => /^[A-Z][a-z]+(?:\s[A-Z][a-z]+)?$/.test(x) && x.toLowerCase() !== country?.toLowerCase());
+    const city = [...parts].reverse().find((x) => !isNavActionItem(x)
+      && (/^[A-Z][a-z]+(?:\s[A-Z][a-z]+)?$/.test(x) || MALTA_PLACES.some((place) => place.toLowerCase() === x.toLowerCase()))
+      && x.toLowerCase() !== country?.toLowerCase());
     if (city || country) return `${[city, country].filter(Boolean).join(", ")}${online ? " — online store" : ""}`;
   }
   return online && !/online/i.test(text) ? `${text} — online store` : text;
@@ -391,12 +500,17 @@ const GENERIC_OFFER_LABEL = /^(?:bags?|products?|items?|collections?|shop|range|
 
 function cleanOffers(value: string, productHint?: string, evidenceQuote?: string): string | undefined {
   if (isHardNoiseText(value)) return undefined;
-  const entries = value.replace(SOCIAL_URL, " ").split(/;\s+(?=(?:[A-Z£€$₹]|GBP|EUR|USD|INR|Price observed))/).map((e) => e.replace(/\s+/g, " ").trim()).filter(Boolean)
+  const entries = value.replace(SOCIAL_URL, " ").split(/;\s+(?=(?:[A-Z£€$₹]|GBP|EUR|USD|INR|Price observed))/)
+    .map((e) => e.replace(/\s+/g, " ").trim())
+    // Nav/action/info segments glued to a real entry ("…; culture") drop out.
+    .map((entry) => entry.split(/;\s*/).filter((segment) => segment && !isNavActionItem(segment)).join("; "))
+    .filter(Boolean)
     // "(0)" count badges and truncated/negated fragments ("NIET …",
     // "… NIET", dangling "met") are not offers; drop, never relabel them.
     .filter((entry) => !/\(\s*0\s*\)/.test(entry) && !/^(?:niet|geen)\b/i.test(entry)
       && !/\bNIET\b[^)]*$/.test(entry.replace(/\([^)]*\)\s*$/, ""))
-      && !/(?:…|\.\.\.)\s*(?:\([^)]*\))?\s*$/.test(entry));
+      && !/(?:…|\.\.\.)\s*(?:\([^)]*\))?\s*$/.test(entry)
+      && !isNavActionItem(entry));
   const cleaned = entries.map((entry) => {
     // Source URL/host is provenance for the evidence quote, never publishable
     // field copy. Keep only concise channel + observed date.
@@ -414,7 +528,9 @@ function cleanOffers(value: string, productHint?: string, evidenceQuote?: string
       ?? text.match(/^(.+?)\s+((?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,].*)$/i);
     if (labelled) {
       const label = stripOfferNamePrefix(labelled[1]!.trim());
-      if (isScraperJunkItem(label)) return "";
+      // A nav/action/info label is not an offer, priced or not
+      // ("Order Online — EUR 1.00", "Finger Food Brochure N/A").
+      if (isScraperJunkItem(label) || isNavActionItem(label)) return "";
       const usable = label && !GENERIC_OFFER_LABEL.test(label) && !isReviewOrCollabText(label)
         && !/^(?:i|my|we)\b/i.test(label) ? label : undefined;
       text = `${usable ?? fallbackName() ?? "Price observed"} — ${labelled[2]}`;
@@ -423,6 +539,7 @@ function cleanOffers(value: string, productHint?: string, evidenceQuote?: string
     } else {
       // Discount / unpriced offer: still strip review/merchandising prefixes.
       text = stripOfferNamePrefix(text);
+      if (isNavActionItem(text)) return "";
     }
     return text;
   }).filter(Boolean);
@@ -448,12 +565,25 @@ export function namedProductBeforePrice(text: string): string | undefined {
   return candidates.at(-1);
 }
 
-function cleanAudience(value: string): string | undefined {
+const FOOD_SIGNAL = /\b(?:bakery|bakeries|bistro|restaurant|caf[eé]|brasserie|patisserie|pâtisserie|dining|menus?|afternoon tea|sunday roast|brunch|takeaway|cuisine|diners?)\b/i;
+
+function cleanAudience(value: string, signalText = ""): string | undefined {
   const text = stripNoise(value.replace(/^read more\s*/i, ""));
   if (!text) return undefined;
+  const food = FOOD_SIGNAL.test(`${text} ${signalText}`);
   // Raw page snippet -> clean audience phrase from the signals inside it.
-  if (/^(?:new arrivals|shop|discover|explore)\b/i.test(text) || text.length > 140) {
+  if (/^(?:new arrivals|shop|discover|explore)\b/i.test(text) || text.length > 140 || !isValidAudienceValue(text)) {
     const signals: string[] = [];
+    if (food) {
+      // Food brands serve diners/guests; a gift/home mention in passing
+      // must never become a gift/homeware audience (Manouche).
+      if (/\bdiners?\b/i.test(text)) signals.push("diners");
+      if (/\bguests?\b/i.test(text.replace(/\bguest rooms?\b/gi, " "))) signals.push("guests");
+      if (/\bfamil(?:y|ies)\b/i.test(text)) signals.push("families");
+      if (/\blocals?\b/i.test(text)) signals.push("locals");
+      if (/\bvisitors?|tourists?\b/i.test(text)) signals.push("visitors");
+      return signals.length ? titleCaseList(signals) : undefined;
+    }
     if (/\bwomen'?s?\b/i.test(text)) signals.push("women");
     if (/\bmen'?s?\b/i.test(text)) signals.push("men");
     if (/\bgift/i.test(text)) signals.push("gift buyers");
@@ -465,6 +595,9 @@ function cleanAudience(value: string): string | undefined {
     if (signals.length) return titleCaseList(signals);
     return undefined; // unknown stays unknown
   }
+  // Wrong-sector audience for a food brand is not clean evidence.
+  if (food && /\b(?:gift buyers|homeware shoppers)\b/i.test(text)
+    && !/\b(?:diners?|guests?|families|locals|visitors?)\b/i.test(text)) return undefined;
   return text;
 }
 
@@ -536,9 +669,10 @@ function cleanSignature(value: string, signalText = ""): string | undefined {
     .filter((part) => !GENERIC_SIGNATURE.test(part.trim()))
     .map((part) => stripNoise(stripOfferNamePrefix(part)))
     .filter((part): part is string => Boolean(part))
-    .filter((part) => !isReviewOrCollabText(part)
+    .filter((part) => !isReviewOrCollabText(part) && !isMenuNavHeading(part)
       && !/\b(?:safe place|delivery|checkout|returns?|shipping|shop now|buy now)\b/i.test(part));
-  if (parts.length) return [...new Set(parts)].slice(0, 3).join("; ");
+  if (parts.length) return [...new Set(parts.map((part) => part.toLowerCase()))]
+    .map((lower) => parts.find((part) => part.toLowerCase() === lower)!).slice(0, 3).join("; ");
   // Shop/generic signature: replace with a specific evidenced phrase or unknown.
   return specificSignature(signalText);
 }
@@ -553,10 +687,19 @@ export function boundaryClaimPhrases(text: string): string[] {
   if (facts.since) phrases.push(facts.since);
   if (facts.familyRun) phrases.push("family-run");
   for (const match of text.matchAll(/\b(?:the\s+)?(original|first|only|best|leading|number one|#1|guaranteed)\b[^,.;]{0,48}/gi)) {
-    const phrase = match[0].trim().replace(/\s+(?:shop|buy|online).*$/i, "");
-    if (phrase.split(" ").length <= 8 && !isReviewOrCollabText(phrase)) phrases.push(phrase.toLowerCase());
+    let phrase = match[0].trim().replace(/\s+(?:shop|buy|online).*$/i, "");
+    // Capture cut mid-word by the length cap: drop the partial word.
+    const after = text[(match.index ?? 0) + match[0].length] ?? "";
+    if (/[\p{L}\p{N}]/u.test(after)) phrase = phrase.replace(/\s+\S*$/, "");
+    // Strip dangling function words so a claim never ends mid-phrase.
+    while (/\b(?:and|or|the|of|to|with|for|a|an|in|on|are|is|by|from|that|which)$/i.test(phrase)) {
+      phrase = phrase.replace(/\s+\S+$/, "").trim();
+    }
+    if (phrase.split(" ").length <= 8 && !isTruncatedClaim(phrase) && !isReviewOrCollabText(phrase)) {
+      phrases.push(phrase.toLowerCase());
+    }
   }
-  return [...new Set(phrases.map((p) => p.toLowerCase()))].slice(0, 4);
+  return dedupeClaimPhrases(phrases).slice(0, 4);
 }
 
 function cleanBoundaries(value: string, pageTitle?: string): string | undefined {
@@ -572,8 +715,13 @@ function cleanBoundaries(value: string, pageTitle?: string): string | undefined 
     const phrases = boundaryClaimPhrases(text);
     return phrases.length ? `Verify before repeating: ${phrases.join("; ")}` : undefined;
   }
+  // Semicolon claim lists: dedupe and drop truncated fragments.
+  if (text.includes(";")) {
+    const phrases = dedupeClaimPhrases(text.split(";").map((part) => part.trim()));
+    return phrases.length ? `Verify before repeating: ${phrases.join("; ")}` : undefined;
+  }
   const claim = text.split(/(?<=[.!?])\s/)[0]!.trim();
-  if (isNoiseText(claim)) return undefined;
+  if (isNoiseText(claim) || isTruncatedClaim(claim)) return undefined;
   return `Verify before repeating: ${claim.replace(/[.\s]+$/, "")}`;
 }
 
@@ -592,8 +740,11 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
   const facts = evidencedFacts(signalText);
   const craft = /\b(handcrafted|handmade|hand-stitched|craft|maker|glassblowing|lampwork)\b/i.test(signalText);
   const product = productHint && !GENERIC_OFFER_LABEL.test(productHint) ? productHint.toLowerCase() : undefined;
-  if (!craft && !product && !facts.heritage) return undefined; // unknown stays unknown
-  const lead = facts.heritage ? "Heritage-led, warm and craft-focused"
+  if (!craft && !product && !facts.heritage && !FOOD_SIGNAL.test(signalText)) return undefined; // unknown stays unknown
+  const food = FOOD_SIGNAL.test(signalText)
+    && !/\b(?:glassware|glassblowing|pottery|ceramics|satchels?|handbags?)\b/i.test(signalText);
+  const lead = food ? "Warm, welcoming and food-led"
+    : facts.heritage ? "Heritage-led, warm and craft-focused"
     : craft ? "Warm, clear and craft-led" : "Warm and clear";
   const tail = [facts.craftPlace, facts.since].filter(Boolean).join(", ");
   return `${lead}${product ? `, centred on ${product}` : ""}${tail ? ` ${tail}` : ""}`;
@@ -604,9 +755,11 @@ export function isReviewOrCollabText(value: string): boolean {
     || /^[“"']/.test(value.trim());
 }
 
-function cleanVisualDirection(value: string): string | undefined {
+function cleanVisualDirection(value: string, brandName?: string, domainToken?: string): string | undefined {
   const text = stripNoise(value);
   if (!text) return undefined;
+  // Another brand's name in visual identity is leakage, not direction.
+  if (crossBrandName(text, brandName, domainToken)) return undefined;
   // A shop tagline, customer review or collaboration post is not visual direction.
   if (/^shop\b/i.test(text) || /\bshop (?:online|now|the collection)\b/i.test(text)) return undefined;
   if (isReviewOrCollabText(text)) return undefined;
@@ -690,6 +843,19 @@ export interface CleanupContext {
   brandName?: string;
   pageTitle?: string;
   vocabulary?: readonly string[];
+  /** Source URLs, so a name matching the brand domain is not cross-brand. */
+  sourceUrls?: readonly string[];
+}
+
+function domainTokenFromUrls(urls: readonly string[] | undefined): string | undefined {
+  for (const url of urls ?? []) {
+    try {
+      const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+      const token = host.split(".")[0];
+      if (token && token.length >= 3) return token;
+    } catch { /* not a URL */ }
+  }
+  return undefined;
 }
 
 /**
@@ -735,7 +901,7 @@ export function cleanBrandFieldProposals(
     }
     let value: string | undefined;
     switch (proposal.fieldKey) {
-      case "audience.primary": value = cleanAudience(rawValue); break;
+      case "audience.primary": value = cleanAudience(rawValue, signalText); break;
       case "identity.description": value = cleanDescription(rawValue, {
         ...(brandName ? { brandName } : {}), ...(context.pageTitle ? { pageTitle: context.pageTitle } : {}),
         signalText: `${signalText} ${proposal.evidenceQuote ?? ""}`, productItems,
@@ -744,7 +910,13 @@ export function cleanBrandFieldProposals(
       case "boundaries.claims-to-avoid": value = cleanBoundaries(rawValue, context.pageTitle); break;
       case "content.competitors-watchlist": value = cleanCompetitors(rawValue, brandName); break;
       case "content.visual-direction":
-      case "content.imagery-direction": value = cleanVisualDirection(rawValue); break;
+      case "content.imagery-direction": value = cleanVisualDirection(rawValue, brandName, domainTokenFromUrls(context.sourceUrls)); break;
+      case "content.color-direction":
+      case "content.typography-direction":
+      case "content.logo-guidance":
+        value = crossBrandName(rawValue, brandName, domainTokenFromUrls(context.sourceUrls))
+          ? undefined : stripNoise(rawValue);
+        break;
       case "positioning.value-proposition": value = cleanPositioning(rawValue, brandName, `${context.pageTitle ?? ""} ${proposal.evidenceQuote ?? ""}`); break;
       case "identity.products-services": value = cleanProductsServices(rawValue, brandName); break;
       case "content.terminology": {
@@ -769,6 +941,19 @@ export function cleanBrandFieldProposals(
         : stripNoise(rawValue);
     }
     if (!value) continue; // unknown stays unknown
+    // Food evidence outweighs generic craft/handmade wording: a bakery/
+    // bistro is never a handmade-craft/homeware retailer (Manouche).
+    // Concrete craft products (glassware, pottery…) keep the ambiguity.
+    const vocabularyText = vocabulary.join(" ");
+    if (FOOD_SIGNAL.test(vocabularyText)
+      && !/\b(?:glassware|glassblowing|pottery|ceramics|satchels?|handbags?|womenswear|dresses|leather bags)\b/i.test(vocabularyText)) {
+      if (["identity.category", "identity.sector", "identity.subsector"].includes(proposal.fieldKey)
+        && /\b(?:handmade craft|craft producer|retail\s*\/\s*craft|homeware)\b/i.test(value)) continue;
+      if (TOPIC_FIELDS.has(proposal.fieldKey)
+        && /\b(?:maker process|choosing handmade|gifting|homeware|care guidance for (?:pieces|glassware))\b/i.test(value)) continue;
+      if (proposal.fieldKey === "positioning.value-proposition"
+        && /\b(?:keep and gift|homeware|handmade pieces people)\b/i.test(value)) continue;
+    }
     // Generic retail template must not describe a clinic / agency / service.
     if (TOPIC_FIELDS.has(proposal.fieldKey)
       && /\b(?:show the store|featured products|shop the collection|new arrivals)\b/i.test(value)

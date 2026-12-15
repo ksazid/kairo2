@@ -9,13 +9,13 @@
 .ts-controls input[type="text"],.ts-controls input[type="search"],.ts-controls textarea,.ts-controls select{border:1px solid var(--line,#ddd5c6);border-radius:8px;padding:8px 10px;font:inherit;font-size:14px;font-weight:400;background:#fff;color:inherit;width:100%;box-sizing:border-box}
 .ts-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .ts-row label{flex:1 1 140px}
-.ts-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));grid-auto-rows:minmax(96px,auto);gap:8px;max-height:360px;overflow:auto;align-content:start;padding:2px;scroll-padding:8px}
+.ts-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr));grid-auto-rows:minmax(304px,auto);gap:8px;max-height:420px;overflow:auto;align-content:start;align-items:stretch;padding:2px;scroll-padding:8px}
 /* Button-as-grid sized rows to the 44px control minimum and let the
    sublabels overflow through the bottom border. Flex column + full
    row height keeps title and every sublabel inside, equal per row. */
-.ts-card{border:1px solid var(--line,#ddd5c6);border-radius:10px;background:#fff;padding:12px;text-align:left;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:3px;font:inherit;min-width:0;height:100%;min-height:96px;line-height:1.35;overflow-wrap:anywhere;box-sizing:border-box}
+.ts-card{border:1px solid var(--line,#ddd5c6);border-radius:10px;background:#fff;padding:12px;text-align:left;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:3px;font:inherit;min-width:0;height:auto;min-height:304px;align-self:stretch;line-height:1.35;overflow-wrap:anywhere;box-sizing:border-box}
 .ts-card strong{font-size:14px;line-height:1.3}.ts-card small{font-size:12px;line-height:1.35;color:#646464}
-.workspace .ts-card{min-height:96px}
+.workspace .ts-card{min-height:304px}
 .ts-card[aria-pressed="true"]{border-color:#202020;box-shadow:inset 0 0 0 1px #202020}
 .ts-layers{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .ts-layers li{display:flex;align-items:center;gap:8px;border:1px solid var(--line,#ddd5c6);border-radius:8px;padding:6px 10px;font-size:13px}
@@ -40,3 +40,9 @@
 .wa-panel label{display:grid;gap:4px;font-size:12px;font-weight:600}
 .wa-panel input,.wa-panel textarea,.wa-panel select{border:1px solid var(--line,#ddd5c6);border-radius:8px;padding:8px 10px;font:inherit;font-size:14px;font-weight:400;background:#fff;color:inherit;width:100%;box-sizing:border-box}
 .ts-card img{width:100%;height:auto;aspect-ratio:4/5;object-fit:cover;border-radius:8px;display:block}
+/* Live brand-isolated thumbnail (current brand only, no baked sample brand) */
+.ts-thumb{width:100%;height:150px;flex:0 0 auto;border:2px solid;border-radius:8px;padding:9px;display:flex;flex-direction:column;gap:6px;box-sizing:border-box;overflow:hidden}
+.ts-thumb-brand{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;overflow-wrap:anywhere;line-height:1.25}
+.ts-thumb-brand i{width:22px;height:22px;flex:0 0 auto;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:9px}
+.ts-thumb-photo{border:1.5px dashed currentColor;border-radius:7px;flex:1;min-height:34px;display:grid;place-items:center;font-size:11px;font-weight:600;opacity:.75;text-align:center;padding:4px}
+.ts-thumb strong{font-size:15px;line-height:1.2;overflow-wrap:anywhere}

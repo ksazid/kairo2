@@ -377,3 +377,16 @@ label>input[type=checkbox],label>input[type=radio],
   .content-pagination button{flex:none;width:var(--ctl-h)}
   .content-pagination nav button:last-child{grid-column:-2/-1}
 }
+
+/* This-week queue: artwork thumbnail + Edit/Approve split */
+.week-queue-card{display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:center}
+.week-queue-thumb{width:64px;height:80px;object-fit:cover;border-radius:10px;border:1px solid var(--line,#ddd5c6);display:block}
+.week-queue-thumb-empty{display:grid;place-items:center;background:var(--panel-soft,#f3f0e8);color:var(--muted,#646464);font-size:12px;font-weight:650;text-align:center;padding:4px;box-sizing:border-box}
+.week-queue-card>.week-queue-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.week-queue-actions .k-btn,.week-queue-actions .k-btn-secondary{min-height:44px;box-sizing:border-box}
+@media(max-width:700px){
+  .week-queue-card{grid-template-columns:56px minmax(0,1fr)}
+  .week-queue-thumb{width:56px;height:70px}
+  .week-queue-card>.week-queue-actions{grid-column:1/-1}
+  .week-queue-card>.week-queue-actions .k-btn,.week-queue-card>.week-queue-actions .k-btn-secondary{flex:1 1 0;width:auto}
+}

@@ -30,19 +30,27 @@ export function canvixConfigFromEnv(env: Record<string, string | undefined> = pr
   let url: URL;
   try { url = new URL(baseUrl); } catch { return null; }
   if (url.protocol !== "https:" && url.hostname !== "127.0.0.1" && url.hostname !== "localhost") return null;
-  const timeoutMs = Number(env.KAIRO_CANVIX_TIMEOUT_MS ?? 20000);
-  return { baseUrl, token, timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 20000 };
+  const timeoutMs = Number(env.KAIRO_CANVIX_TIMEOUT_MS ?? 12000);
+  return { baseUrl, token, timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 12000 };
 }
 
 interface McpContent { type: string; text?: string; data?: string; mimeType?: string; }
 
 export class CanvixMcpClient {
   private seq = 0;
-  constructor(private config: CanvixConfig, private fetchImpl: FetchImpl = fetch as unknown as FetchImpl) {}
+  /** Overall render deadline: timeoutMs bounds the WHOLE render, not each
+   *  MCP step (per-step 20s × ~8 steps is how save-all blew past 30s;
+   *  expiry falls back to Satori in template-media). */
+  private deadline: number;
+  constructor(private config: CanvixConfig, private fetchImpl: FetchImpl = fetch as unknown as FetchImpl) {
+    this.deadline = Date.now() + config.timeoutMs;
+  }
 
   async callTool(name: string, args: Record<string, unknown>): Promise<McpContent[]> {
+    const remaining = this.deadline - Date.now();
+    if (remaining <= 0) throw new Error(`Canvix render exceeded ${this.config.timeoutMs}ms budget before ${name}.`);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), remaining);
     try {
       const res = await this.fetchImpl(`${this.config.baseUrl}/api/mcp`, {
         method: "POST",

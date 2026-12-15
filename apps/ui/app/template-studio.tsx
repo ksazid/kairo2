@@ -5,7 +5,7 @@ import { STYLE_PRESETS, steerVariant, type Steering, type StylePresetId } from "
 import {
   BADGE_SHAPES, DEFAULT_LAYERS, FONT_PAIRS, GOALS, SECTORS, STICKERS,
   brandTemplateKey, filterTemplates, monogram, moveLayer, parseBrandTemplates,
-  stockSearchPhrases, studioCaption, studioIntent, upsertBrandTemplate,
+  stockSearchPhrases, studioCaption, studioIntent, studioThumbnail, upsertBrandTemplate,
   type BadgeShape, type FontPairId, type LayerId, type SavedBrandTemplate,
   type StickerId, type StudioDesign, type StudioLayer,
 } from "../lib/template-studio";
@@ -15,21 +15,28 @@ export interface StudioSavePayload {
   template: { id: string; brandName: string; headline: string; body?: string; cta?: string; price?: string; imageSource?: string; photoMediaId?: string; palette: { bg: string; fg: string; accent: string } };
 }
 export interface StudioPhoto { id: string; name: string; previewRef?: string }
+/** A specific post's design seeded from a first-week card (Change design /
+ *  Replace image), so Studio opens on that post — never a generic design. */
+export interface StudioInitial {
+  templateId?: string; headline?: string; body?: string; cta?: string;
+  styleId?: string; replaceImage?: boolean;
+}
 
-export function TemplateStudio({ brandId, brand, photos, onSave }: {
+export function TemplateStudio({ brandId, brand, photos, onSave, initial }: {
   brandId?: string; brand: string; photos: StudioPhoto[];
   onSave: (payload: StudioSavePayload) => Promise<void>;
+  initial?: StudioInitial;
 }) {
   const [query, setQuery] = useState("");
   const [sector, setSector] = useState("");
   const [goal, setGoal] = useState("");
-  const [formatFilter, setFormatFilter] = useState("");
-  const [templateId, setTemplateId] = useState("hero-dish");
-  const [style, setStyle] = useState<StylePresetId>("clean");
-  const [headline, setHeadline] = useState(`Hero product at ${brand}`);
+  const [formatFilter, setFormatFilter] = useState(() => initial?.templateId ? (filterTemplates("", "", "", "").find((x) => x.id === initial.templateId)?.format ?? "") : "");
+  const [templateId, setTemplateId] = useState(initial?.templateId ?? "hero-dish");
+  const [style, setStyle] = useState<StylePresetId>(() => STYLE_PRESETS.some((x) => x.id === initial?.styleId) ? initial!.styleId as StylePresetId : "clean");
+  const [headline, setHeadline] = useState(initial?.headline ?? `Hero product at ${brand}`);
   const [history, setHistory] = useState<string[]>([]);
-  const [body, setBody] = useState("");
-  const [cta, setCta] = useState("Visit us");
+  const [body, setBody] = useState(initial?.body ?? "");
+  const [cta, setCta] = useState(initial?.cta ?? "Visit us");
   const [price, setPrice] = useState("");
   const [badgeText, setBadgeText] = useState("");
   const [badgeShape, setBadgeShape] = useState<BadgeShape>("pill");
@@ -61,13 +68,26 @@ export function TemplateStudio({ brandId, brand, photos, onSave }: {
   };
 
   useEffect(() => { if (!photoId && photos.length) setPhotoId(photos[0]!.id); }, [photos, photoId]);
+  const replaceRef = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (initial?.replaceImage) replaceRef.current?.scrollIntoView({ block: "center" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (!brandId) { setBrandTemplates([]); return; }
     try { setBrandTemplates(parseBrandTemplates(window.localStorage.getItem(brandTemplateKey(brandId)))); } catch { setBrandTemplates([]); }
   }, [brandId]);
 
+  // A seeded (first-week post) or owner-edited headline belongs to the
+  // post: switching template changes the design, not the words. Only a
+  // still-auto-generated headline follows the template label.
+  const autoHeadline = useRef<string | null>(initial?.headline ? null : `Hero product at ${brand}`);
   function pickTemplate(id: string, label: string) {
-    setTemplateId(id); setHistory((h) => [...h, headline]); setHeadline(`${label} at ${brand}`);
+    setTemplateId(id);
+    if (autoHeadline.current !== null && headline === autoHeadline.current) {
+      const next = `${label} at ${brand}`;
+      autoHeadline.current = next; setHeadline(next);
+    }
   }
   function steer(s: Steering) { setHistory((h) => [...h, headline]); setHeadline(steerVariant(headline, s, brand)); }
   function applyDesign(d: StudioDesign) {
@@ -141,17 +161,22 @@ export function TemplateStudio({ brandId, brand, photos, onSave }: {
               <option value="carousel">Carousel</option><option value="reel">Reel</option></select></label>
           </div>
           <div className="ts-gallery" role="group" aria-label="Template gallery">
-            {gallery.map((x) => <button key={x.id} type="button" className="ts-card" aria-pressed={templateId === x.id}
+            {gallery.map((x) => { const thumb = studioThumbnail(x, brand); return <button key={x.id} type="button" className="ts-card" aria-pressed={templateId === x.id}
               onClick={() => pickTemplate(x.id, x.label)}>
-              <img src={`/template-pool/${x.id}.svg`} alt="" loading="lazy" width={270} height={338} />
+              <span className="ts-thumb" aria-hidden="true"
+                style={{ background: thumb.palette.bg, color: thumb.palette.fg, borderColor: thumb.palette.accent }}>
+                <span className="ts-thumb-brand"><i style={{ background: thumb.palette.accent, color: thumb.palette.bg }}>{thumb.monogram}</i>{thumb.brand}</span>
+                <span className="ts-thumb-photo">Add your photo</span>
+                <strong>{thumb.headline}</strong>
+              </span>
               <strong>{x.label}</strong><small>{x.format} · {x.goal}</small><small>{x.hint}</small>
-              <small>{x.sectors.join(", ")}</small></button>)}
+              <small>{x.sectors.join(", ")}</small></button>; })}
             {!gallery.length ? <p className="ts-note">No templates match. Clear a filter to see more.</p> : null}
           </div>
         </fieldset>
 
         <fieldset><legend>Words on the post</legend>
-          <label>Headline<input type="text" value={headline} onChange={(e) => setHeadline(e.target.value)} maxLength={240} /></label>
+          <label>Headline<input type="text" value={headline} onChange={(e) => { autoHeadline.current = null; setHeadline(e.target.value); }} maxLength={240} /></label>
           <label>Body<textarea value={body} onChange={(e) => setBody(e.target.value)} rows={2} maxLength={300} placeholder="One honest supporting line" /></label>
           <div className="ts-row">
             <label>Price (only if proven)<input type="text" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="e.g. €10 in store" /></label>
@@ -187,7 +212,7 @@ export function TemplateStudio({ brandId, brand, photos, onSave }: {
           </div>
         </fieldset>
 
-        <fieldset><legend>Replace image</legend><p className="ts-note">Swap the picture without changing layout, headline or brand: your photo (best for real products and places), AI image labelled as AI, or stock once a provider is connected. Crop with focal point and zoom below.</p>
+        <fieldset ref={replaceRef} id="replace-image"><legend>Replace image</legend><p className="ts-note">Swap the picture without changing layout, headline or brand: your photo (best for real products and places), AI image labelled as AI, or stock once a provider is connected. Crop with focal point and zoom below.</p>
           {photos.length ? <div className="ts-row" role="group" aria-label="Your photos">
             {photos.map((ph) => <button key={ph.id} type="button" className="ts-chip" aria-pressed={photoId === ph.id}
               onClick={() => setPhotoId(photoId === ph.id ? "" : ph.id)}>{photoId === ph.id ? "✓ In use: " : "Use: "}{ph.name || "Photo"}</button>)}

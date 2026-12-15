@@ -1,5 +1,6 @@
 import { load } from "cheerio";
 import { detectLanguageFranc, htmlToCleanText, isJunkSegment, parsePriceAmount, stripJunkSegments } from "./oss-clean-fields";
+import { isNavActionItem } from "@kairo/domain/brand-field-cleanup";
 
 /**
  * Tier-1 OSS extraction primitives for brand onboarding.
@@ -626,6 +627,10 @@ const GENERIC_NAV_LABELS = new Set([
   "sign in", "sign up", "register", "account", "my account", "cart", "basket",
   "checkout", "search", "menu", "privacy", "privacy policy", "terms",
   "terms and conditions", "faq", "faqs", "blog", "news", "gallery", "skip to content",
+  "order online", "order now", "reservations", "reservation", "book a table",
+  "allergen information", "allergens", "find us", "locations", "location",
+  "opening hours", "our team", "concept", "our process", "our story", "culture",
+  "a la carte", "à la carte", "n/a",
 ]);
 
 /** Parse one fetched HTML page into onboarding-ready structured fields. */
@@ -732,7 +737,7 @@ export function extractHtmlPage(
   const seenCategories = new Set<string>();
   for (const label of [...navLinks.map((link) => link.text), ...breadcrumbNames]) {
     const key = label.toLowerCase();
-    if (!label || label.length > 80 || GENERIC_NAV_LABELS.has(key) || seenCategories.has(key) || isJunkSegment(label)
+    if (!label || label.length > 80 || GENERIC_NAV_LABELS.has(key) || isNavActionItem(label) || seenCategories.has(key) || isJunkSegment(label)
       || /\(\s*0\s*\)/.test(label) || /^(?:niet|geen)\b/i.test(label) || /(?:…|\.\.\.)\s*$/.test(label)) {
       continue;
     }

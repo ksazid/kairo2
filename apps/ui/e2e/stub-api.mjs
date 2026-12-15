@@ -86,6 +86,8 @@ let sectorReviewRequired = false;
 let sectorReviewAlsoMissingAudience = false;
 let activationUnavailable = false;
 let richBrandBrain = false;
+let firstWeekFixture = false;
+const confirmedBrainFields = new Map();
 let confirmedSector = null;
 const brandKitVoice = new Map();
 let campaignBookmarked = false;
@@ -183,6 +185,8 @@ function resetState() {
   sectorReviewAlsoMissingAudience = false;
   activationUnavailable = false;
   richBrandBrain = false;
+  firstWeekFixture = false;
+  confirmedBrainFields.clear();
   confirmedSector = null;
   brandKitVoice.clear();
   campaignBookmarked = false;
@@ -343,6 +347,10 @@ function activation(brandId) {
   const sector = confirmedSector ?? (sectorMissing ? null : "ai-technology");
   return {
     brain: [
+      ...(firstWeekFixture && brandId === "brand-1" ? [
+        ["audience.primary","audience","Cake lovers in Malta"],
+        ["identity.products-services","identity","Celebration cakes, pastries, coffee"],
+      ].map(([fieldKey, section, value]) => confirmedBrainFields.get(fieldKey) ?? ({ fieldKey, section, value, state: "suggested", sourceIds: ["src-1"], version: 1, updatedAt: "2026-11-24T00:00:00Z" })) : []),
       ...(richBrandBrain && brandId === "brand-1" ? [
         ["audience.primary","audience","Families in Indiranagar"],["voice.tone","voice","Warm, direct, Hinglish"],
         ["content.pillars","content-strategy","Food, people, offers"],["content.preferred-topics","content-strategy","Menu, weekday lunch"],
@@ -508,6 +516,12 @@ const server = http.createServer(async (req, res) => {
       { id: "src-menu", type: "website", status: "active", title: "Menu / price list", sourceUrl: "https://example.com/menu" },
       { id: "src-reviews", type: "document", status: "active", title: "Reviews you supplied" },
     ];
+    return send(res, 200, { ok: true });
+  }
+  if (path === "/__e2e/first-week" && req.method === "POST") {
+    firstWeekFixture = true;
+    creationStarted = true;
+    brands[0].name = "Manouche";
     return send(res, 200, { ok: true });
   }
   if (path === "/__e2e/reset" && req.method === "POST") {
@@ -857,6 +871,13 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, field);
   }
 
+  if (firstWeekFixture && /\/brain\/(audience\.primary|identity\.products-services)$/.test(path) && req.method === "PUT") {
+    const input = await body(req);
+    const fieldKey = path.split("/brain/")[1];
+    const field = { fieldKey, section: input.section, state: "confirmed", value: input.value, version: 2, sourceIds: ["src-1"], updatedAt: new Date().toISOString() };
+    confirmedBrainFields.set(fieldKey, field);
+    return send(res, 200, field);
+  }
   if (path.endsWith("/brain/identity.sector-pack-id") && req.method === "PUT") {
     const input = await body(req);
     if (input.section !== "identity" || input.value !== "ai-technology") return send(res, 400, { detail: "Choose the sector matching this fixture's Brand context." });
@@ -1029,6 +1050,12 @@ const server = http.createServer(async (req, res) => {
   }
   if (/\/manual-drafts$/.test(path) && req.method === "POST") {
     const input = await body(req);
+    if (firstWeekFixture) {
+      // Each render takes 400ms: serial save-all would take >=1.2s,
+      // parallel save-all finishes in ~0.4s.
+      await new Promise((r) => setTimeout(r, 400));
+      return send(res, 201, { campaignId: campaign.id, assetId: asset.id, templateMedia: { engine: "satori", format: input.format } });
+    }
     manualDraftRequests.push(input.requestId);
     if (!["image", "carousel", "reel"].includes(input.format)) return send(res, 400, { detail: "Choose an image, carousel, or Reel draft." });
     // Mirror the real manual-draft contract: artwork is optional, but any

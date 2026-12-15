@@ -2,7 +2,7 @@ import type { PublishingFormat } from "@kairo/contracts";
 import type { HunterRunDiagnostics } from "@kairo/contracts";
 import { cookies } from "next/headers";
 import { loadAccessibleBrandDirectory, resolveAccessibleBrand, workspaceForBrand } from "./brand-access";
-import { buildContinueItems, type CampaignSummary, type ContinueItem, type CreationFormat, type IdeaSummary } from "./home";
+import { buildContinueItems, enrichContinueItems, type CampaignSummary, type ContinueItem, type CreationFormat, type IdeaSummary, type QueueAssetInfo } from "./home";
 import { settingsFallback, type PresenterResponse, type SettingsChannel, type SettingsData } from "./settings-data";
 import type { ConceptMockupView } from "./concept-mockup";
 import type { InsightIdeaReference } from "./insights";
@@ -242,6 +242,61 @@ export async function getHomeData(requestedBrandId?: string): Promise<HomeData> 
     ...(homeLoadFailed ? { loadError: "Couldn't load everything on Home. Your content is safe — this is not an empty account." } : {}),
     ...(learning ? { learning: { statement: learning.statement, ...(learning.interpretation ? { interpretation: learning.interpretation } : {}) } } : {}),
   };
+}
+
+/** This-week queue enrichment: first real asset per queued campaign, with
+ *  its rendered thumbnail and review status, fetched in parallel. Any
+ *  failure degrades that card to the labelled placeholder — Home never
+ *  blocks on queue artwork. */
+export async function getQueueItems(brandId: string, items: ContinueItem[]): Promise<ContinueItem[]> {
+  const campaignItems = items.filter((item) => item.kind === "campaign");
+  if (!campaignItems.length) return enrichContinueItems(items, brandId, {});
+  const token = await accessToken();
+  if (!token) return enrichContinueItems(items, brandId, {});
+  const brand = encodeURIComponent(brandId);
+  const [mediaResponse, carouselResponse, details] = await Promise.all([
+    api(token, `/api/v1/brands/${brand}/home-media`).catch(() => null),
+    api(token, `/api/v1/brands/${brand}/carousel-thumbnails`).catch(() => null),
+    Promise.all(campaignItems.map(async (item) => {
+      const response = await api(token, `/api/v1/brands/${brand}/campaigns/${encodeURIComponent(item.id)}`).catch(() => null);
+      return response?.ok ? await response.json().catch(() => null) as CampaignDetailView | null : null;
+    })),
+  ]);
+  const mediaAssets = mediaResponse?.ok ? await mediaResponse.json().catch(() => []) as Array<{ id: string; previewUrl: string }> : [];
+  const mediaPreviews = Object.fromEntries((Array.isArray(mediaAssets) ? mediaAssets : []).map((a) => [a.id, a.previewUrl]));
+  const carouselAssets = carouselResponse?.ok ? await carouselResponse.json().catch(() => []) as Array<{ assetId: string; previewUrl: string }> : [];
+  const carouselPreviews = Object.fromEntries((Array.isArray(carouselAssets) ? carouselAssets : [])
+    .filter((a) => a?.assetId && a?.previewUrl).map((a) => [a.assetId, a.previewUrl]));
+  const assetsByCampaign: Record<string, QueueAssetInfo> = {};
+  await Promise.all(details.map(async (detail) => {
+    const entry = detail?.assets.find(({ asset }) => (asset as { status?: string }).status !== "archived");
+    if (!detail || !entry) return;
+    const { asset, versions } = entry;
+    const current = versions.find((version) => version.version === asset.currentVersion);
+    const libraryThumb = current?.libraryAssetRefs
+      ?.filter((ref) => ref.kind === "image")
+      .map((ref) => ref.previewRef ?? (ref.libraryAssetId ? mediaPreviews[ref.libraryAssetId] : undefined))
+      .find((url): url is string => Boolean(url));
+    const format = asset.format.toLowerCase();
+    let statusLabel: string | undefined;
+    const reviewResponse = await api(token, `/api/v1/brands/${brand}/assets/${encodeURIComponent(asset.id)}/review-status`).catch(() => null);
+    if (reviewResponse?.ok) {
+      const review = await reviewResponse.json().catch(() => null) as ContentReviewStatusView | null;
+      statusLabel = review?.approval && review.approval.versionId === current?.id ? "Approved"
+        : review?.review?.status === "passed" ? "Ready to approve"
+        : review?.review?.status === "revision-required" ? "Changes needed"
+        : "Draft — needs review";
+    }
+    assetsByCampaign[detail.campaign.id] = {
+      campaignId: detail.campaign.id,
+      assetId: asset.id,
+      title: asset.topic,
+      formatLabel: format.includes("carousel") ? "Carousel" : format.includes("reel") || format.includes("video") ? "Reel" : "Post",
+      ...((carouselPreviews[asset.id] ?? libraryThumb) ? { thumbnailUrl: carouselPreviews[asset.id] ?? libraryThumb } : {}),
+      ...(statusLabel ? { statusLabel } : {}),
+    };
+  }));
+  return enrichContinueItems(items, brandId, assetsByCampaign);
 }
 
 export async function createBrand(input: { brandName: string; publicSourceUrl: string }): Promise<CreatedBrand> {

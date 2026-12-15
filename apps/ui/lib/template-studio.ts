@@ -50,6 +50,54 @@ export const TEMPLATE_CATALOG: CatalogTemplate[] = [
   t("checklist-reel", "Checklist reel", "reel", ["all", "bike-auto", "fitness"], "Checklist", "Check these first"),
 ];
 export const SECTORS = [...new Set(TEMPLATE_CATALOG.flatMap((x) => x.sectors))].sort();
+
+/** Brand-isolated Studio thumbnail: rendered live from the CURRENT brand
+ *  only. The old pre-rendered /template-pool/*.svg thumbnails were baked
+ *  with another brand's name/copy (TheDukeMan) and leaked into every
+ *  brand's Studio — never reintroduce static sample-brand artwork. */
+const THUMBNAIL_PALETTES = [
+  { bg: "#faf7f2", fg: "#1c1a17", accent: "#c2410c" },
+  { bg: "#1c1a17", fg: "#faf7f2", accent: "#ea580c" },
+  { bg: "#ffffff", fg: "#202020", accent: "#646464" },
+  { bg: "#fef3c7", fg: "#451a03", accent: "#b45309" },
+  { bg: "#101014", fg: "#f4f3ef", accent: "#c2410c" },
+] as const;
+export function studioThumbnail(template: CatalogTemplate, brand: string) {
+  let hash = 0;
+  for (const ch of template.id) hash = (Math.imul(hash, 31) + ch.charCodeAt(0)) >>> 0;
+  const name = brand.trim() || "Your brand";
+  return {
+    brand: name,
+    monogram: monogram(name),
+    headline: template.label,
+    format: template.format,
+    palette: THUMBNAIL_PALETTES[hash % THUMBNAIL_PALETTES.length]!,
+  };
+}
+
+export interface StudioInitialInput {
+  templateId?: string; headline?: string; body?: string; cta?: string;
+  styleId?: string; replaceImage?: boolean;
+}
+/** Validate a Change-design deep link (first-week card → Studio). Unknown
+ *  template/style ids are dropped, copy is length-capped. */
+export function parseStudioInitial(params: {
+  template?: string; headline?: string; caption?: string; cta?: string;
+  style?: string; replace?: string;
+}): StudioInitialInput | undefined {
+  const templateId = TEMPLATE_CATALOG.some((x) => x.id === params.template) ? params.template : undefined;
+  const headline = params.headline?.trim().slice(0, 240) || undefined;
+  if (!templateId && !headline) return undefined;
+  return {
+    ...(templateId ? { templateId } : {}),
+    ...(headline ? { headline } : {}),
+    ...(params.caption?.trim() ? { body: params.caption.trim().slice(0, 300) } : {}),
+    ...(params.cta?.trim() ? { cta: params.cta.trim().slice(0, 80) } : {}),
+    ...(["clean", "bold", "elegant", "playful", "dark"].includes(params.style ?? "")
+      ? { styleId: params.style } : {}),
+    ...(params.replace === "1" ? { replaceImage: true } : {}),
+  };
+}
 export const GOALS = [...new Set(TEMPLATE_CATALOG.map((x) => x.goal))].sort();
 
 export function filterTemplates(query: string, sector: string, goal: string, format: string): CatalogTemplate[] {

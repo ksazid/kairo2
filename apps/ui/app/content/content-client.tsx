@@ -22,6 +22,7 @@ import { oneOf, pageFromState, paginate } from "../../lib/list-state";
 import { ListingViewToggle } from "../listing-view-toggle";
 import { Pagination, useUrlListState } from "../list-controls";
 import { TemplatePicker } from "../value-first-panels";
+import type { StudioInitial } from "../template-studio";
 
 const listingPreferenceKey = "kairo:list-view";
 const formats: Array<{ value: "all" | ContentFormat; label: string; Icon: typeof Grid2X2 }> = [
@@ -33,7 +34,7 @@ const formats: Array<{ value: "all" | ContentFormat; label: string; Icon: typeof
 
 const listDefaults = { q: "", bucket: "all", format: "all", view: DEFAULT_LISTING_VIEW, page: "1" };
 
-export function ContentClient({ initialItems, brandId, brandName, loadErrors, initialSearch = "", createFormat }: { initialItems: ContentItem[]; brandId?: string; brandName?: string; loadErrors?: string[]; initialSearch?: string; createFormat?: string }) {
+export function ContentClient({ initialItems, brandId, brandName, loadErrors, initialSearch = "", createFormat, studioInitial }: { initialItems: ContentItem[]; brandId?: string; brandName?: string; loadErrors?: string[]; initialSearch?: string; createFormat?: string; studioInitial?: StudioInitial }) {
   const [state, update] = useUrlListState(listDefaults, initialSearch);
   const query = state.q ?? "";
   const bucket = oneOf(state.bucket, ["all", ...contentBuckets.map((item) => item.value)], "all");
@@ -74,7 +75,7 @@ export function ContentClient({ initialItems, brandId, brandName, loadErrors, in
       </div>
     </header>
 
-    <section className="k-card" aria-label="Create post"><h2>Create</h2><p>One standard editor for Post, Reel and Carousel — template suggestions are inside each post.</p><div className="flow-b-actions">{[["image","Create Post"],["reel","Create Reel"],["carousel","Create Carousel"]].map(([v,l])=><Link key={v} className={createFormat===v?"k-btn":"k-btn-secondary"} href={`/content?${brandId?`brand=${encodeURIComponent(brandId)}&`:""}create=${v}`}>{l}</Link>)}</div>{createFormat ? <TemplatePicker key={brandId ?? "no-brand"} brandId={brandId} brandName={brandName}/> : null}</section>
+    <section className="k-card" aria-label="Create post"><h2>Create</h2><p>One standard editor for Post, Reel and Carousel — template suggestions are inside each post.</p><div className="flow-b-actions">{[["image","Create Post"],["reel","Create Reel"],["carousel","Create Carousel"]].map(([v,l])=><Link key={v} className={createFormat===v?"k-btn":"k-btn-secondary"} href={`/content?${brandId?`brand=${encodeURIComponent(brandId)}&`:""}create=${v}`}>{l}</Link>)}</div>{createFormat ? <TemplatePicker key={`${brandId ?? "no-brand"}:${studioInitial?.templateId ?? ""}:${studioInitial?.headline ?? ""}`} brandId={brandId} brandName={brandName} initial={studioInitial}/> : null}</section>
     {loadErrors?.length ? <section className="content-load-error" role="alert"><h2>Couldn’t load {loadErrors.join(", ")}</h2><p>Your content is safe — this is not an empty account. Some items or statuses below may be missing or out of date.</p><button type="button" onClick={() => window.location.reload()}>Retry</button></section> : null}
 
     <section className="content-toolbar" aria-label="Content filters">
@@ -89,7 +90,7 @@ export function ContentClient({ initialItems, brandId, brandName, loadErrors, in
 
     <Pagination window={pageWindow} label="Content pages" noun="content items" onPage={(page) => update({ page: String(page) })}/>
 
-    {!createFormat ? <TemplatePicker key={brandId ?? "no-brand"} brandId={brandId} brandName={brandName}/> : null}
+    {!createFormat ? <TemplatePicker key={brandId ?? "no-brand"} brandId={brandId} brandName={brandName} initial={studioInitial}/> : null}
   </>;
 }
 

@@ -4,6 +4,7 @@ import https from "node:https";
 import { isIP } from "node:net";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import type { PublicBrandReference, PublicBrandReferenceReader } from "@kairo/domain/brand-brain-bootstrap";
+import { isNavActionItem } from "@kairo/domain/brand-field-cleanup";
 import { extractHtmlPage } from "./oss-extraction";
 import { defuddleShadow, detectLanguageVote, findLocalitiesSync, stripJunkSegments, validateOffers } from "./oss-clean-fields";
 
@@ -412,7 +413,7 @@ type OssPage = ReturnType<typeof extractHtmlPage>;
 function buildExtraction(page: OssPage, pageUrl: URL, retrievedAt: string): PublicBrandReference["extraction"] {
   const channel = sourceChannel(pageUrl);
   const productEntities = [...page.structured.products, ...page.structured.menuItems];
-  const products = productEntities.flatMap((entity) => entity.name && stripOfferNamePrefix(entity.name)
+  const products = productEntities.flatMap((entity) => entity.name && !isNavActionItem(stripOfferNamePrefix(entity.name)) && stripOfferNamePrefix(entity.name)
     && !/\(\s*0\s*\)/.test(entity.name) && !/^(?:niet|geen)\b/i.test(entity.name.trim())
     && !/(?:…|\.\.\.)\s*$/.test(entity.name.trim()) ? [{
     name: stripOfferNamePrefix(entity.name),
@@ -816,12 +817,12 @@ export function deriveOfferNameFromContext(context: string): string | undefined 
   if (/^\s*(?:niet|geen)\b/i.test(beforePrice) || /(?:…|\.\.\.)\s*$/.test(beforePrice.trim())) return undefined;
   const candidates = [...beforePrice.matchAll(/\b((?:The\s+)?[A-Z][\p{L}'-]+(?:\s+(?:[A-Z][\p{L}'-]+|in|of|&)){1,5})\b/gu)]
     .map((m) => stripOfferNamePrefix(m[1]!.trim()).replace(/^(?:Bags?|Products?|Items?|Collections?)\s+/i, "").trim())
-    .filter((name) => name.split(" ").length >= 2
+    .filter((name) => name.split(" ").length >= 2 && !isNavActionItem(name)
       && !/^(?:Bags?|Products?|Items?|Collections?|New In|Shop|Bestsellers?|Verified Buyer)$/i.test(name)
       && !/\bverified\s+(?:buyer|review|purchase)\b/i.test(name));
   const named = candidates.at(-1);
   if (named) return named;
   const trimmed = stripOfferNamePrefix(beforePrice);
-  return trimmed && trimmed.length <= 60 && !/^(?:bags?|products?|items?|collections?)$/i.test(trimmed)
+  return trimmed && trimmed.length <= 60 && !isNavActionItem(trimmed) && !/^(?:bags?|products?|items?|collections?)$/i.test(trimmed)
     && !/\b(?:shop|sale|delivery|returns?|verified\s+(?:buyer|review|purchase))\b/i.test(trimmed) ? trimmed : undefined;
 }

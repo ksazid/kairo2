@@ -5,6 +5,7 @@ import { Check } from "lucide-react";
 import { flowBBlockedReason, flowBSteps, type FlowBField } from "../../lib/flow-b";
 import { cleanConfirmableFields } from "../../lib/brand-to-100";
 import { ValueFirstPanel } from "../value-first-panels";
+import { withConfirmedSteps, type YesRightStep } from "../../lib/value-first";
 
 /** Flow B shell: one job per step, existing engines underneath. */
 export function FlowBClient({ brandId, brandName, fields: initial }: {
@@ -28,6 +29,22 @@ export function FlowBClient({ brandId, brandName, fields: initial }: {
       if (body?.brain) setFields(body.brain);
       setNotice("Confirmed. Your first week is below.");
     } catch (e) { setNotice(e instanceof Error ? e.message : "Could not confirm. Try again."); }
+  }
+
+  /** Confirm exactly the field the owner said Yes to (explicit owner
+   *  confirmation, not bulk clean-confirm which silently excluded junk
+   *  audience/offer values and left the gate stale after Yes). */
+  async function confirmStep(step: YesRightStep): Promise<boolean> {
+    if (!brandId) return false;
+    const res = await fetch("/api/brain", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "edit-field", brandId, fieldKey: step.fieldKey, section: step.section, value: step.value, ...(step.version ? { expectedVersion: step.version } : {}) }) });
+    const body = await res.json().catch(() => null) as { brain?: typeof fields; error?: string } | null;
+    if (!res.ok) throw new Error(body?.error ?? "Could not confirm. Try again.");
+    // Server brain wins; local merge guarantees the gate clears even if a
+    // response shape ever omits brain.
+    setFields((prev) => withConfirmedSteps(body?.brain ?? prev, new Set([step.fieldKey])));
+    setNotice(`${step.label} confirmed.`);
+    return true;
   }
 
   return <div className="flow-b">
@@ -54,7 +71,7 @@ export function FlowBClient({ brandId, brandName, fields: initial }: {
         <h2>Steps 2–3 — confirm 2 things, see your first week</h2>
         <p>Template suggestion sits inside each post. Use “Change design” on a post to open Template Studio.</p>
         <ValueFirstPanel brandId={brandId} brandName={brandName} fields={fields}
-          cleanCount={cleanConfirmableFields(fields).length} onConfirmAll={confirmAll}/>
+          cleanCount={cleanConfirmableFields(fields).length} onConfirmAll={confirmAll} onConfirmStep={confirmStep}/>
         {reason ? <p className="flow-b-reason" role="note">{reason}</p> : null}
       </section>
       <section className="k-card" aria-label="Connect last">

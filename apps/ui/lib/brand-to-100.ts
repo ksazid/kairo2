@@ -7,6 +7,10 @@
  * never-say words or competitors — those are guided owner inputs.
  */
 
+import {
+  crossBrandName, isMenuNavHeading, isNavActionItem, isTruncatedClaim, isValidAudienceValue,
+} from "@kairo/domain/brand-field-cleanup";
+
 export interface BrainFieldLike {
   fieldKey: string;
   section: string;
@@ -17,10 +21,19 @@ export interface BrainFieldLike {
 
 const JUNK = /\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all (?:properties|products|listings)|reviews?,\s*ratings?|centred on (?:email|phone|contact|login))\b|[\w.+-]+@[\w-]+\.[\w.]+|^#{1,6}\s|…$|\.\.\.$|^(?:e-?mail|phone|contact)\s*,|,\s*(?:e-?mail|phone|contact)\s*(?:,|$)|\(\s*0\s*\)|^(?:niet|geen)\b|\bNIET\b|https?:\/\/|www\.|\bprice observed\b|\bconfirm before\b/i;
 const PLACEHOLDER = /^(?:not known yet|no evidence yet|unknown|n\/a|none|tbc|to be confirmed|placeholder|coming soon|general audience|target audience|your customers|everyone|anyone)$/i;
-const JUNK_ITEM = /^(?:home|contact(?: us)?|about(?: us)?|menu|search|cart|bag|basket|account|log ?in|sign ?in|sign ?up|reviews?|ratings?|cookie.*|newsletter|subscribe.*|privacy.*|terms.*|checkout|wishlist|new in|sale|shop(?: all| now)?|niet|geen)$/i;
+const JUNK_ITEM = /^(?:home|contact(?: us)?|about(?: us)?|menu|search|cart|bag|basket|account|log ?in|sign ?in|sign ?up|reviews?|ratings?|cookie.*|newsletter|subscribe.*|privacy.*|terms.*|checkout|wishlist|new in|sale|shop(?: all| now)?|niet|geen|order online|order now|reservations?|book(?: a table| now| online)?|allergen information|find us|locations?|opening hours|a la carte|à la carte|our team|concept|our process|culture|n\/a)$/i;
+const FOOD_CONTEXT = /\b(?:bakery|bakeries|bistro|restaurant|caf[eé]|afternoon tea|sunday roast|bistro menus?|seasonal menus?)\b/i;
+const VISUAL_FIELDS = new Set([
+  "content.visual-direction", "content.imagery-direction", "content.color-direction",
+  "content.typography-direction", "content.logo-guidance",
+]);
 
-/** A suggestion safe for 1-tap confirm-all: real value, no junk markers. */
-export function isCleanSuggestion(field: BrainFieldLike): boolean {
+/**
+ * A suggestion safe for 1-tap confirm-all: real value, no junk markers.
+ * Context fields (the rest of the Brand) let wrong-sector values be
+ * excluded: craft/homeware copy on a bakery/bistro is never clean.
+ */
+export function isCleanSuggestion(field: BrainFieldLike, contextFields: readonly BrainFieldLike[] = []): boolean {
   const value = field.value?.trim() ?? "";
   if (field.state === "confirmed" || field.state === "stale") return false;
   // Sector is an explicit owner choice, never bulk-confirmed.
@@ -31,8 +44,43 @@ export function isCleanSuggestion(field: BrainFieldLike): boolean {
   if (/\b(?:and|or|the|of|to|with|for|en|met|van|voor|een|het|de)\s*$/i.test(value)) return false;
   // Any junk list item poisons the whole suggestion for bulk confirm.
   const items = value.split(/[,;]/).map((item) => item.trim()).filter(Boolean);
-  if (items.some((item) => JUNK_ITEM.test(item) || /\(\s*0\s*\)/.test(item)
+  if (items.some((item) => JUNK_ITEM.test(item) || isNavActionItem(item) || /\(\s*0\s*\)/.test(item)
     || /^(?:niet|geen)\b/i.test(item) || /(?:…|\.\.\.)\s*$/.test(item))) return false;
+  // Audience must be a people segment, not an about/hero blurb.
+  if (field.fieldKey === "audience.primary" && !isValidAudienceValue(value)) return false;
+  // Menu/nav headings are not signature phrases.
+  if (field.fieldKey === "voice.vocabulary"
+    && value.split(";").some((part) => isMenuNavHeading(part.trim()))) return false;
+  // Cross-brand names in visual identity are leakage, never bulk-confirm.
+  if (VISUAL_FIELDS.has(field.fieldKey) && crossBrandName(value)) return false;
+  // Truncated or duplicated claims are not clean.
+  if (field.fieldKey === "boundaries.claims-to-avoid") {
+    const claims = value.replace(/^verify before repeating:\s*/i, "")
+      .split(";").map((claim) => claim.trim().toLowerCase()).filter(Boolean);
+    if (!claims.length || new Set(claims).size !== claims.length
+      || claims.some((claim) => isTruncatedClaim(claim))) return false;
+  }
+  // Messy location (nav segments / repeated locality) is not clean.
+  if (field.fieldKey === "identity.geography") {
+    const segments = value.split(",").map((part) => part.trim()).filter(Boolean);
+    if (segments.some((part) => isNavActionItem(part))
+      || new Set(segments.map((part) => part.toLowerCase())).size !== segments.length) return false;
+  }
+  // Wrong sector: food evidence in the Brand beats craft/homeware copy.
+  const contextText = contextFields.filter((other) => other.fieldKey !== field.fieldKey)
+    .map((other) => other.value).join(" ");
+  if (FOOD_CONTEXT.test(contextText)
+    && !/\b(?:glassware|pottery|ceramics|satchels?|handbags?)\b/i.test(contextText)) {
+    if (["identity.category", "identity.sector", "identity.subsector"].includes(field.fieldKey)
+      && /\b(?:handmade craft|craft producer|retail\s*\/\s*craft|homeware)\b/i.test(value)) return false;
+    if (field.fieldKey === "audience.primary"
+      && /\b(?:gift buyers|homeware shoppers)\b/i.test(value)
+      && !/\b(?:diners?|guests?|families|locals|visitors?)\b/i.test(value)) return false;
+    if (field.fieldKey.startsWith("content.")
+      && /\b(?:maker process|choosing handmade|gifting|homeware)\b/i.test(value)) return false;
+    if (field.fieldKey === "positioning.value-proposition"
+      && /\b(?:keep and gift|homeware|handmade pieces people)\b/i.test(value)) return false;
+  }
   // Offers are only clean with currency + channel + observed date.
   if (field.fieldKey === "identity.offers"
     && !/(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,].*\(\w[\w -]*\s*·\s*\d{4}-\d{2}-\d{2}\)/i.test(value)) return false;
@@ -42,7 +90,7 @@ export function isCleanSuggestion(field: BrainFieldLike): boolean {
 /** Latest clean unconfirmed field per fieldKey, ready to confirm in bulk. */
 export function cleanConfirmableFields(fields: readonly BrainFieldLike[]): BrainFieldLike[] {
   const byKey = new Map<string, BrainFieldLike>();
-  for (const field of fields) if (isCleanSuggestion(field)) byKey.set(field.fieldKey, field);
+  for (const field of fields) if (isCleanSuggestion(field, fields)) byKey.set(field.fieldKey, field);
   return [...byKey.values()];
 }
 
@@ -73,7 +121,10 @@ export const DEEP_FIELDS: Array<{ fieldKey: string; section: string; label: stri
 /** Deep fields still missing or placeholder — the guided steps to 100. */
 export function missingDeepFields(fields: readonly BrainFieldLike[]) {
   const present = new Set(fields
-    .filter((f) => f.state !== "stale" && f.value?.trim() && !PLACEHOLDER.test(f.value.trim()) && !JUNK.test(f.value))
+    .filter((f) => f.state !== "stale" && f.value?.trim() && !PLACEHOLDER.test(f.value.trim()) && !JUNK.test(f.value)
+      // Inferred junk (nav offers, about audience, heading signature,
+      // cross-brand visual, wrong sector) is still missing, not present.
+      && (f.state === "confirmed" || isCleanSuggestion(f, fields)))
     .map((f) => f.fieldKey));
   return DEEP_FIELDS.filter((deep) => !present.has(deep.fieldKey));
 }

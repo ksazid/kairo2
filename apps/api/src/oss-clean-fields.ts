@@ -2,6 +2,7 @@ import { convert } from "html-to-text";
 import { franc } from "franc-all";
 import parseCurrency from "parsecurrency";
 import { z } from "zod";
+import { isNavActionItem } from "@kairo/domain/brand-field-cleanup";
 
 /**
  * Adopt-now OSS clean-fields stack (tested 2026-12-12, Render-Free safe):
@@ -72,7 +73,8 @@ export const offerEvidenceSchema = z.object({
   channel: z.string().trim().min(2),
   observedAt: z.string().min(10),
   url: z.string().url().optional(),
-}).refine((offer) => !/verified buyer|new in|add to (cart|wishlist)|cookie/i.test(offer.name ?? "")
+}).refine((offer) => (!offer.name || !isNavActionItem(offer.name))
+  && !/verified buyer|new in|add to (cart|wishlist)|cookie/i.test(offer.name ?? "")
   && !/\(\s*0\s*\)/.test(offer.name ?? "")
   && !/^(?:niet|geen)\b/i.test((offer.name ?? "").trim())
   && !/\bNIET\s*$/.test((offer.name ?? "").trim())

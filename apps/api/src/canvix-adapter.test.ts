@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
-import { canvixConfigFromEnv, renderCanvixTemplateJpeg, type FetchImpl } from "./canvix-adapter";
+import { CanvixMcpClient, canvixConfigFromEnv, renderCanvixTemplateJpeg, type FetchImpl } from "./canvix-adapter";
 import { buildCanvixDesignPlan } from "./canvix-templates";
 import { confirmedFactsFromBrandFields, renderTemplateMedia } from "./template-media";
 import type { FilledVariant } from "@kairo/domain/restaurant-templates";
@@ -36,7 +36,27 @@ describe("canvix config", () => {
     expect(canvixConfigFromEnv({ KAIRO_CANVIX_BASE_URL: "https://canvix.example" })).toBeNull();
     expect(canvixConfigFromEnv({ KAIRO_CANVIX_BASE_URL: "http://evil.example", KAIRO_CANVIX_MCP_TOKEN: "x" })).toBeNull();
     expect(canvixConfigFromEnv({ KAIRO_CANVIX_BASE_URL: "https://canvix.example/", KAIRO_CANVIX_MCP_TOKEN: "cvx_scoped" }))
-      .toMatchObject({ baseUrl: "https://canvix.example", token: "cvx_scoped" });
+      .toMatchObject({ baseUrl: "https://canvix.example", token: "cvx_scoped", timeoutMs: 12000 });
+  });
+});
+
+describe("canvix overall render deadline", () => {
+  it("timeout bounds the whole render, not each MCP step", async () => {
+    let calls = 0;
+    const slow: FetchImpl = async (_url, init) => {
+      calls++;
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, 40);
+        (init.signal as AbortSignal | undefined)?.addEventListener("abort", () => {
+          clearTimeout(timer); reject(new Error("aborted"));
+        });
+      });
+      return { ok: true, status: 200, json: async () => ({ result: { content: [{ type: "text", text: "{}" }] } }) };
+    };
+    const client = new CanvixMcpClient({ baseUrl: "https://canvix.example", token: "cvx_scoped", timeoutMs: 70 }, slow);
+    await client.callTool("create_design", {});
+    await expect(client.callTool("set_background", {})).rejects.toThrow(/budget|abort/i);
+    expect(calls).toBeLessThanOrEqual(2);
   });
 });
 

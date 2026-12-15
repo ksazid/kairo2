@@ -44,19 +44,73 @@ export function stableRequestId(signature:string){
  const s=raw.join("");
  return `${s.slice(0,8)}-${s.slice(8,12)}-${s.slice(12,16)}-${s.slice(16,20)}-${s.slice(20)}`;
 }
-export function freePosts(brand:string,fields:Array<{fieldKey:string;value:string;state:string}>){
+export interface BrainFieldLike{fieldKey:string;value:string;state:string;section?:string;version?:number}
+export interface FreePost{
+ template:string;label:string;format:string;day:string;headline:string;caption:string;
+ /** Why this post, grounded only in confirmed fields — never invented proof. */
+ why:string;cta:string;styleId:StylePresetId;
+ palette:{bg:string;fg:string;accent:string};
+}
+export function freePosts(brand:string,fields:Array<BrainFieldLike>):FreePost[]{
  const confirmed=fields.filter(f=>f.state==="confirmed");
  const products=(confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value??"").split(/[,;]/).map(v=>v.trim()).filter(Boolean);
  const product=products[0];
  const audience=confirmed.find(f=>/audience/.test(f.fieldKey))?.value;
  if(!product)return[];
+ const preset=(id:StylePresetId)=>STYLE_PRESETS.find(s=>s.id===id)!;
  return [
-  {template:"hero-dish",format:"post",headline:`${product} at ${brand}`,caption:`${product} at ${brand}.${audience?` For ${audience}.`:""}`},
-  {template:"first-time",format:"post",headline:`First time at ${brand}?`,caption:`Start with ${product} at ${brand}.`},
-  {template:"menu-tour",format:"carousel",headline:`A tour of ${brand}`,caption:products.length>=3?`Three picks at ${brand}: ${products.slice(0,3).join(", ")}.`:`A first look at ${brand}, starting with ${product}.`},
+  {template:"hero-dish",label:"Hero product",format:"post",day:"Day 1 · Post",
+   headline:`${product} at ${brand}`,
+   caption:`${product} at ${brand}.${audience?` For ${audience}.`:""}`,
+   why:`Leads with your confirmed offer${audience?` for ${audience}`:""} — one clear reason to visit, no invented claims.`,
+   cta:"Plan your visit",styleId:"clean",palette:preset("clean").palette},
+  {template:"first-time",label:"First time here",format:"post",day:"Day 3 · Post",
+   headline:`First time at ${brand}?`,
+   caption:`Start with ${product} at ${brand}.`,
+   why:`Welcomes first-timers${audience?` (${audience})`:""} with the easiest first choice: ${product}.`,
+   cta:"Start here",styleId:"playful",palette:preset("playful").palette},
+  {template:"menu-tour",label:"Tour",format:"carousel",day:"Day 5 · Carousel",
+   headline:`A tour of ${brand}`,
+   caption:products.length>=3?`Three picks at ${brand}: ${products.slice(0,3).join(", ")}.`:`A first look at ${brand}, starting with ${product}.`,
+   why:products.length>=3
+     ?`A swipeable tour of your confirmed range (${products.slice(0,3).join(", ")}) — save-worthy and easy to share.`
+     :`A swipeable first look built only on what you confirmed, starting with ${product}.`,
+   cta:"Save this tour",styleId:"bold",palette:preset("bold").palette},
  ];
 }
-export function yesRightSteps(fields:Array<{fieldKey:string;value:string;state:string}>){
- const pick=(re:RegExp,label:string)=>{const f=fields.find(x=>re.test(x.fieldKey)&&x.value&&x.state!=="stale");return f?{label,value:f.value,confirmed:f.state==="confirmed"}:null};
- return [pick(/audience/,"Audience"),pick(/products|offerings/,"Offer")].filter(Boolean) as Array<{label:string;value:string;confirmed:boolean}>;
+/** Post-specific Change-design / Replace-image deep link into Template
+ *  Studio. Every card carries its own template, headline, caption and CTA,
+ *  so Studio never opens on the same generic design for all three posts. */
+export function changeDesignHref(brandId:string,post:FreePost,options?:{replaceImage?:boolean}):string{
+ const params=new URLSearchParams({
+  brand:brandId,
+  create:manualDraftFormat(post.format),
+  template:post.template,
+  headline:post.headline,
+  caption:post.caption,
+  cta:post.cta,
+  style:post.styleId,
+ });
+ if(options?.replaceImage)params.set("replace","1");
+ return `/content?${params.toString()}#template-studio`;
+}
+export interface YesRightStep{label:string;value:string;confirmed:boolean;fieldKey:string;section:string;version?:number}
+export function yesRightSteps(fields:Array<BrainFieldLike>):YesRightStep[]{
+ const pick=(re:RegExp,label:string,section:string)=>{
+  const f=fields.find(x=>re.test(x.fieldKey)&&x.value&&x.state!=="stale");
+  return f?{label,value:f.value,confirmed:f.state==="confirmed",fieldKey:f.fieldKey,section:f.section??section,...(f.version?{version:f.version}:{})}:null;
+ };
+ return [pick(/audience/,"Audience","audience"),pick(/products|offerings/,"Offer","identity")].filter(Boolean) as YesRightStep[];
+}
+/** Fields with locally-confirmed Yes steps applied, so the first-week
+ *  cards and the confirm gate update immediately after a successful Yes
+ *  even while the parent's field list is still the pre-confirm snapshot. */
+export function withConfirmedSteps<T extends BrainFieldLike>(fields:Array<T>,confirmedKeys:ReadonlySet<string>):Array<T>{
+ if(!confirmedKeys.size)return fields;
+ return fields.map(f=>confirmedKeys.has(f.fieldKey)?{...f,state:"confirmed"}:f);
+}
+/** Save every post concurrently (one render each) instead of serially:
+ *  save-all latency is the slowest single save, not the sum of three. */
+export async function saveAllInParallel<T,R>(items:readonly T[],save:(item:T)=>Promise<R>):Promise<Array<PromiseSettledResult<R>>>{
+ return Promise.allSettled(items.map(item=>save(item)));
 }

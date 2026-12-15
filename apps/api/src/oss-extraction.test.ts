@@ -160,6 +160,25 @@ describe("extractHtmlPage — Mdina-like homepage", () => {
     );
   });
 
+  it("Manouche: nav action/info labels are not categories, menu offers are", () => {
+    const manouche = extractHtmlPage(`<!doctype html>
+<html lang="en"><head><title>Manouche</title></head><body>
+<header><nav>
+<a href="/order">Order Online</a>
+<a href="/reservations">Reservations</a>
+<a href="/allergen">Allergen Information</a>
+<a href="/culture">Culture</a>
+<a href="/brochure">Finger Food Brochure</a>
+<a href="/afternoon-tea">Afternoon Tea</a>
+<a href="/sunday-roast">Sunday Roast</a>
+<a href="/menus">Bistro Menus</a>
+</nav></header>
+<main><h1>Craft Bakery &amp; Bistro</h1>
+<p>Manouche is a craft bakery and bistro serving afternoon tea and Sunday roast in Malta.</p></main>
+</body></html>`, "https://manouche.com.mt/");
+    expect(manouche.categories).toEqual(["Afternoon Tea", "Sunday Roast", "Bistro Menus"]);
+  });
+
   it("keeps same-domain links only, deduped and tracking-stripped", () => {
     const urls = page.links.map((link) => link.url);
     expect(urls).toContain("https://www.mdinaglass.example/collections/vases");

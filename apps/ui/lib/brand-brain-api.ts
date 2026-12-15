@@ -66,13 +66,18 @@ export async function getBrandBrainActivation(brandId: string): Promise<BrandBra
   );
 }
 
-export async function saveBrandBrainField(input: {
+export interface SaveBrandBrainFieldInput {
   brandId: string;
   fieldKey: string;
   section: string;
   value: string;
   expectedVersion?: number;
-}): Promise<BrandBrainRuntimeData> {
+}
+
+/** PUT one field without the activation refresh, so bulk confirm can save
+ *  distinct fields concurrently and refresh activation exactly once
+ *  (was 2 serial API calls per field — a 15-field confirm took ~30). */
+export async function putBrandBrainField(input: SaveBrandBrainFieldInput): Promise<void> {
   const token = await accessToken();
   if (!token) throw new Error("Sign in to edit Brand voice & facts.");
   const brand = encodeURIComponent(input.brandId);
@@ -81,7 +86,11 @@ export async function saveBrandBrainField(input: {
     method: "PUT",
     body: JSON.stringify({ section: input.section, value: input.value, ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}) }),
   }), "Kairo could not save this brand detail.");
-  return bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand voice & facts.");
+}
+
+export async function saveBrandBrainField(input: SaveBrandBrainFieldInput): Promise<BrandBrainRuntimeData> {
+  await putBrandBrainField(input);
+  return getBrandBrainActivation(input.brandId);
 }
 
 export interface SourceAnalysisResult {

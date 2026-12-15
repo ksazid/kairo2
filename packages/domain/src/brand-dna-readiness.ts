@@ -1,6 +1,9 @@
 import type { BrandBrainFieldDto, BrandDnaReadinessAction, BrandDnaReadinessGap, BrandDnaReadinessResponse } from "@kairo/contracts";
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification } from "./brand-sector";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
+import {
+  crossBrandName, isMenuNavHeading, isNavActionItem, isTruncatedClaim, isValidAudienceValue,
+} from "./brand-field-cleanup";
 
 
 const FIELD_KEYS = {
@@ -21,10 +24,69 @@ export interface BrandDnaReadinessOptions {
   activeSourceIds?: readonly string[];
 }
 
+/**
+ * Inferred junk must not count toward readiness (Manouche: nav offers,
+ * about-blurb audience, "A LA CARTE" signature, cross-brand visual and
+ * messy location still scored 67%). Owner-confirmed fields are a
+ * deliberate decision and always count.
+ */
+function isUsableInferredField(field: BrandBrainFieldDto, allFields: readonly BrandBrainFieldDto[]): boolean {
+  if (field.state === "confirmed") return true;
+  const value = field.value.trim();
+  switch (field.fieldKey) {
+    case "audience.primary":
+      return isValidAudienceValue(value);
+    case "identity.products-services":
+    case "content.terminology": {
+      const items = value.split(/[,;]/).map((item) => item.trim()
+        .replace(/^(?:collections?|categories|products?|services?)\s*:\s*/i, "")).filter(Boolean);
+      return items.length > 0 && items.some((item) => !isNavActionItem(item));
+    }
+    case "identity.offers": {
+      const entries = value.split(/;\s*/).map((entry) => entry.trim()).filter(Boolean);
+      return entries.length > 0 && entries.some((entry) =>
+        !isNavActionItem(entry.split(/\s*[—–-]\s*/)[0] ?? entry));
+    }
+    case "voice.vocabulary":
+      return value.split(";").some((part) => part.trim() && !isMenuNavHeading(part.trim()));
+    case "content.visual-direction":
+    case "content.imagery-direction":
+    case "content.color-direction":
+    case "content.typography-direction":
+    case "content.logo-guidance":
+      return !crossBrandName(value);
+    case "identity.geography": {
+      const segments = value.split(",").map((part) => part.trim()).filter(Boolean);
+      const deduped = new Set(segments.map((part) => part.toLowerCase()));
+      return !segments.some((part) => isNavActionItem(part)) && deduped.size === segments.length;
+    }
+    case "boundaries.claims-to-avoid": {
+      const claims = value.replace(/^verify before repeating:\s*/i, "")
+        .split(";").map((claim) => claim.trim().toLowerCase()).filter(Boolean);
+      return claims.length > 0 && new Set(claims).size === claims.length
+        && !claims.some((claim) => isTruncatedClaim(claim));
+    }
+    case "identity.category":
+    case "identity.sector":
+    case "identity.subsector": {
+      // Wrong-sector craft/homeware category when other fields prove food.
+      const otherText = allFields.filter((other) => other.fieldKey !== field.fieldKey)
+        .map((other) => other.value).join(" ");
+      if (/\b(?:bakery|bakeries|bistro|restaurant|caf[eé]|afternoon tea|sunday roast|bistro menus?)\b/i.test(otherText)
+        && /\b(?:handmade craft|craft producer|retail\s*\/\s*craft|homeware)\b/i.test(value)
+        && !/\b(?:glassware|pottery|ceramics|satchels?|handbags?)\b/i.test(otherText)) return false;
+      return true;
+    }
+    default:
+      return true;
+  }
+}
+
 export function evaluateBrandDnaReadiness(fields: readonly BrandBrainFieldDto[], options: BrandDnaReadinessOptions = {}): BrandDnaReadinessResponse {
   const usable = new Map<string, BrandBrainFieldDto>();
   for (const field of fields) {
     if (field.state === "stale" || !field.value.trim() || isPlaceholderBrandValue(field.value)) continue;
+    if (!isUsableInferredField(field, fields)) continue;
     const current = usable.get(field.fieldKey);
     if (!current || stateRank(field.state) > stateRank(current.state) || (field.state === current.state && field.updatedAt > current.updatedAt)) usable.set(field.fieldKey, field);
   }
@@ -61,7 +123,11 @@ export function evaluateBrandDnaReadiness(fields: readonly BrandBrainFieldDto[],
     "goals.objectives", "boundaries.excluded-topics", "boundaries.claims-to-avoid",
   ];
   const deepCoverage = Math.round((deepKeys.filter((key) => usable.has(key)).length / deepKeys.length) * 100);
-  const brandIntelligenceScore = Math.round(score * 0.5 + evidenceCoverage * 0.2 + confidence * 0.1 + deepCoverage * 0.2);
+  const rawIntelligenceScore = Math.round(score * 0.5 + evidenceCoverage * 0.2 + confidence * 0.1 + deepCoverage * 0.2);
+  // Hunter blocked (sector unknown) with no valid audience is not
+  // two-thirds ready, however many deep fields were scraped.
+  const brandIntelligenceScore = gaps.includes("sector") && gaps.includes("audience")
+    ? Math.min(rawIntelligenceScore, 49) : rawIntelligenceScore;
   const nextAction = nextReadinessAction(gaps, usable);
   // Generation requires a different, stricter set than idea search (see
   // validateBrandDnaForGeneration). Report it separately so "ready" for
