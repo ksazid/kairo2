@@ -165,6 +165,7 @@ export const BRAND_SECTOR_OPTIONS = [
   { value: "fitness-coaching", label: "Fitness & coaching" },
   { value: "home-services", label: "Home services & contractors" },
   { value: "education", label: "Education & courses" },
+  { value: "professional-services", label: "Professional services (audit, tax, legal, advisory)" },
 ] as const;
 
 export function brandSectorLabel(value: string): string {

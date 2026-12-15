@@ -16,11 +16,13 @@ import {
   EDUCATION_OBJECTIVE, EDUCATION_PILLARS, EDUCATION_SECTOR_LABEL, EDUCATION_TOPICS,
   FITNESS_OBJECTIVE, FITNESS_PILLARS, FITNESS_SECTOR_LABEL, FITNESS_TOPICS,
   HOTEL_OBJECTIVE, HOTEL_PILLARS, HOTEL_SECTOR_LABEL, HOTEL_TOPICS,
+  PROFESSIONAL_OBJECTIVE, PROFESSIONAL_PILLARS, PROFESSIONAL_SECTOR_LABEL, PROFESSIONAL_TOPICS,
   SALON_PILLARS, SALON_SECTOR_LABEL, SALON_TOPICS,
   addressLocalitiesFromEvidence, boundaryClaimPhrases, cleanBrandFieldProposals, crossBrandName,
   evidencedFacts, formatAddressLocalities, formatGroupedProducts, hasRestaurantEvidence,
-  cleaningCategoryFromEvidence, cleaningServicesFromEvidence, educationCategoryFromEvidence, educationServicesFromEvidence, fitnessCategoryFromEvidence, fitnessServicesFromEvidence, hasCleaningEvidence, hasEducationEvidence, hasFitnessEvidence, hasHotelEvidence, hasRealEstateEvidence, hasSalonEvidence,
+  cleaningCategoryFromEvidence, cleaningServicesFromEvidence, educationCategoryFromEvidence, educationServicesFromEvidence, fitnessCategoryFromEvidence, fitnessServicesFromEvidence, hasCleaningEvidence, hasEducationEvidence, hasFitnessEvidence, hasHotelEvidence, hasProfessionalServicesEvidence, hasRealEstateEvidence, hasSalonEvidence,
   hotelCategoryFromEvidence, hotelServicesFromEvidence, isJunkOfferItem, isMenuNavHeading, isNavActionItem, isReviewOrCollabText,
+  professionalCategoryFromEvidence, professionalServicesFromEvidence,
   isScraperJunkItem, isValidAudienceValue, namedProductBeforePrice, parseCompetitorNames,
   restaurantCategoryFromEvidence, salonCategoryFromEvidence, salonServicesFromEvidence,
   stripOfferDurationTail, stripOfferNamePrefix, unevidencedSectorDefaults,
@@ -581,7 +583,12 @@ export function deepExtractionProposals(
         && !/@|https?:|www\./i.test(name)
         && !/\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all|newsletter|subscribe)\b/i.test(name));
     const kindForProducts = websiteAudienceKind(title, raw);
-    const productTerms = presentPhrases(all, [
+    // Professional service labels are derived from the evidenced
+    // cluster ("audit, tax and advisory services" evidences all three,
+    // even though "audit services" never appears verbatim).
+    const productTerms = kindForProducts === "professional"
+      ? professionalServicesFromEvidence(all)
+      : presentPhrases(all, [
       ...(websiteAudienceKind(title, raw) === "hotel" ? ["suites", "rooms", "stays", "breakfast"] : []),
       ...PRODUCT_PHRASES,
       ...(kindForProducts === "editorial" ? ["news", "music", "food", "sport", "shows", "entertainment", "culture", "lifestyle"] : []),
@@ -620,9 +627,15 @@ export function deepExtractionProposals(
         add("identity", "identity.subsector", titleCase(craftTerms[0]!), reference.sourceId);
       }
     }
-    if (kind === "clinic" || kind === "realestate" || kind === "hospitality" || kind === "salon" || kind === "fitness" || kind === "hotel" || kind === "cleaning" || kind === "education") {
+    if (kind === "clinic" || kind === "realestate" || kind === "hospitality" || kind === "salon" || kind === "fitness" || kind === "hotel" || kind === "cleaning" || kind === "education" || kind === "professional") {
       add("identity", "identity.category", deriveWebsiteCategory(title, raw), reference.sourceId);
-      add("identity", "identity.sector", kind === "clinic" ? "Clinics / Healthcare" : kind === "realestate" ? "Real Estate" : kind === "salon" ? SALON_SECTOR_LABEL : kind === "fitness" ? FITNESS_SECTOR_LABEL : kind === "hotel" ? HOTEL_SECTOR_LABEL : kind === "cleaning" ? CLEANING_SECTOR_LABEL : kind === "education" ? EDUCATION_SECTOR_LABEL : "Restaurants / Hospitality", reference.sourceId);
+      add("identity", "identity.sector", kind === "clinic" ? "Clinics / Healthcare" : kind === "realestate" ? "Real Estate" : kind === "salon" ? SALON_SECTOR_LABEL : kind === "fitness" ? FITNESS_SECTOR_LABEL : kind === "hotel" ? HOTEL_SECTOR_LABEL : kind === "cleaning" ? CLEANING_SECTOR_LABEL : kind === "education" ? EDUCATION_SECTOR_LABEL : kind === "professional" ? PROFESSIONAL_SECTOR_LABEL : "Restaurants / Hospitality", reference.sourceId);
+      if (kind === "professional") {
+        add("identity", "identity.subsector", professionalCategoryFromEvidence(all), reference.sourceId);
+        const services = professionalServicesFromEvidence(all);
+        if (services.length) add("identity", "identity.products-services",
+          services.map((x) => x[0]!.toUpperCase() + x.slice(1)).join(", "), reference.sourceId);
+      }
       if (kind === "hotel") {
         add("identity", "identity.subsector", hotelCategoryFromEvidence(all), reference.sourceId);
       }
@@ -737,17 +750,18 @@ export function deepExtractionProposals(
       add("content-strategy", "content.competitors-watchlist", parseCompetitorNames(competitorSentence).join(", "), reference.sourceId);
     }
     // Unknown kind: no sector template objective without shop evidence.
-    if ((kind !== "unknown" && (offers.length || kind === "clinic" || kind === "realestate" || kind === "salon" || kind === "fitness" || kind === "hotel" || kind === "cleaning" || kind === "education") && /\b(?:shop|collections?|book|order|menu|appointments?|properties|listings?|courses?|enrol\w*|GBP|EUR|£|€)\b/i.test(all)
+    if ((kind !== "unknown" && (offers.length || kind === "clinic" || kind === "realestate" || kind === "salon" || kind === "fitness" || kind === "hotel" || kind === "cleaning" || kind === "education" || kind === "professional") && /\b(?:shop|collections?|book|order|menu|appointments?|properties|listings?|courses?|enrol\w*|enquir\w*|contact|audit|tax|advisory|GBP|EUR|£|€)\b/i.test(all)
       || (kind === "unknown" && offers.length > 0 && /\b(?:shop online|online store|add to cart|checkout|collections?)\b/i.test(all)))) {
       const repeatEvidence = /\b(?:repeat|returning|loyalty|members?|subscri(?:be|ption))\b/i.test(all);
       const objectiveQuote = sentences.find((x) => /\b(?:shop|collections?|book|order online|online store|reserve|courses?|enrol\w*|lessons?)\b/i.test(x)) ?? offers[0] ?? title;
       // Restaurant evidence beats a handmade/craft classification: a
       // restaurant objective is tables, never "sell products online".
-      const restaurant = kind !== "salon" && kind !== "fitness" && kind !== "hotel" && kind !== "cleaning" && kind !== "education" && (kind === "hospitality"
+      const restaurant = kind !== "salon" && kind !== "fitness" && kind !== "hotel" && kind !== "cleaning" && kind !== "education" && kind !== "professional" && (kind === "hospitality"
         || (/\b(?:restaurants?|caf[eé]s?|bakery|bakeries|bistros?|dining room|cuisine|takeaway|book a table)\b/i.test(all)
           && kind !== "fashion" && kind !== "craft"));
       addInferred("goals", "goals.objectives",
-        kind === "education" ? EDUCATION_OBJECTIVE
+        kind === "professional" ? PROFESSIONAL_OBJECTIVE
+          : kind === "education" ? EDUCATION_OBJECTIVE
           : kind === "cleaning" ? CLEANING_OBJECTIVE
           : kind === "hotel" ? HOTEL_OBJECTIVE
           : kind === "fitness" ? FITNESS_OBJECTIVE
@@ -786,6 +800,12 @@ export function deepExtractionProposals(
     const visualQuote = visualCandidate && /\b(?:close[- ]up|process|workshop|furnace|interior|booths?|glassblowing|photograph|imagery)\b/i.test(visualCandidate)
       ? visualCandidate : undefined;
     if (visualQuote) { usedSentences.add(visualQuote.toLowerCase()); add("content-strategy", "content.visual-direction", visualQuote, reference.sourceId); }
+    else if (kind === "professional") {
+      const quote = sentences.find((x) => /\b(?:audit|tax|advisory|accounting|legal|firm|businesses)\b/i.test(x)) ?? title;
+      addInferred("content-strategy", "content.visual-direction",
+        "Expert team at work, clear explainers and professional office scenes in natural light",
+        quote, reference.sourceId);
+    }
     else if (kind === "education") {
       const quote = sentences.find((x) => /\b(?:school|courses?|students?|learners?|teachers?)\b/i.test(x)) ?? title;
       addInferred("content-strategy", "content.visual-direction",
@@ -841,7 +861,9 @@ export function deepExtractionProposals(
     }
     // Audience hint: a people segment only. About/hero blurbs and, for
     // food brands, gift/home mentions never become the audience.
-    const audiencePattern = kind === "education"
+    const audiencePattern = kind === "professional"
+      ? /\b(?:for (?:businesses|finance leaders|companies|clients?)|(?:businesses|finance leaders|companies|clients?) (?:looking|seeking|who|choose|love|enjoy|need))\b/i
+      : kind === "education"
       ? /\b(?:for (?:students?|learners?)|(?:students?|learners?) (?:looking|seeking|who|choose|love|enjoy|study|learn))\b/i
       : kind === "cleaning"
       ? /\b(?:for (?:homeowners?|households?|businesses|landlords?|hosts?)|(?:homeowners?|households?|businesses|hosts?) (?:looking|seeking|who|choose|love|enjoy))\b/i
@@ -1358,6 +1380,7 @@ function deriveWebsiteOfferings(title: string, excerpt: string): string {
   if (kind === "software") return productTeamSoftware(`${title} ${excerpt}`)
     ? "Product planning, work tracking and software delivery tools"
     : "Programming language, developer tooling, documentation and software ecosystem resources";
+  if (kind === "professional") { const terms = professionalServicesFromEvidence(`${title} ${excerpt}`); return terms.length ? terms.map((x) => x[0]!.toUpperCase() + x.slice(1)).join(", ") : "Audit, tax and advisory services"; }
   if (kind === "hospitality") { const terms = presentPhrases(`${title} ${excerpt}`, FOOD_PHRASES); return terms.length ? titleCase(terms.slice(0, 5).join(", ")) : "Food, dining, menu and restaurant services for customers and guests"; }
   if (kind === "education") { const terms = educationServicesFromEvidence(`${title} ${excerpt}`); return terms.length ? titleCase(terms.slice(0, 6).join(", ")) : "Courses and lessons"; }
   if (kind === "hotel") { const terms = hotelServicesFromEvidence(`${title} ${excerpt}`); return terms.length ? titleCase(terms.slice(0, 6).join(", ")) : "Suites, rooms and stays"; }
@@ -1378,6 +1401,7 @@ function deriveWebsiteCategory(title: string, excerpt: string): string {
   if (kind === "rental") return "Vehicle rental, fleet and mobility services";
   if (kind === "mobility") return "Automotive, vehicles and mobility";
   if (kind === "software") return "Software, developer tools and technology";
+  if (kind === "professional") return professionalCategoryFromEvidence(`${title} ${excerpt}`) ?? "Professional services firm";
   if (kind === "hospitality") return foodKindLabel(title, excerpt);
   if (kind === "education") return educationCategoryFromEvidence(`${title} ${excerpt}`) ?? "School";
   if (kind === "hotel") return hotelCategoryFromEvidence(`${title} ${excerpt}`) ?? "Hotel";
@@ -1398,6 +1422,14 @@ function deriveWebsitePositioning(title: string, excerpt: string): string {
   if (kind === "rental") return `${title} provides vehicle rental, booking and mobility services for customers and fleets.`;
   if (kind === "mobility") return `${title} provides vehicle, mobility or ownership value for drivers and riders.`;
   if (kind === "software") return `${title} provides software capabilities, documentation and ecosystem resources for developers and technical teams.`;
+  if (kind === "professional") {
+    const text = `${title} ${excerpt}`;
+    const category = (professionalCategoryFromEvidence(text) ?? "Professional services firm").toLowerCase();
+    const services = professionalServicesFromEvidence(text).slice(0, 4);
+    const list = services.length > 1 ? `${services.slice(0, -1).join(", ")} and ${services.at(-1)}` : services[0] ?? "audit, tax and advisory services";
+    const place = /\bmalta\b/i.test(text) ? " in Malta" : "";
+    return `${cleanBrandTitle(title)} is ${/^[aeiou]/i.test(category) ? "an" : "a"} ${category}${place} offering ${list} for businesses and finance leaders.`;
+  }
   if (kind === "hospitality") {
     const text = `${title} ${excerpt}`;
     const label = foodKindLabel(title, excerpt).toLowerCase();
@@ -1464,6 +1496,7 @@ function deriveWebsiteAudience(title: string, excerpt: string): string {
       return "Product and engineering teams that plan projects, track work and ship software";
     return "Software developers, learners and technical teams using the language, tools or platform";
   }
+  if (kind === "professional") { const services = professionalServicesFromEvidence(`${title} ${excerpt}`).slice(0, 3); const place = /\bmalta\b/i.test(`${title} ${excerpt}`) ? " in Malta" : ""; return `Businesses, finance leaders and decision-makers looking for ${services.length ? services.join(", ") : "audit, tax and advisory services"}${place}`; }
   if (kind === "hospitality") {
     const text = `${title} ${excerpt}`;
     const people = ([
@@ -1527,6 +1560,7 @@ function deriveWebsitePillars(title: string, excerpt: string): string {
   if (kind === "rental") return "Vehicle selection, rental booking guidance, mobility and fleet updates";
   if (kind === "mobility") return "Vehicles, ownership guidance, driving or riding insights and mobility updates";
   if (kind === "hospitality") return hospitalityTopics(title, excerpt, "pillars");
+  if (kind === "professional") return PROFESSIONAL_PILLARS;
   if (kind === "education") return EDUCATION_PILLARS;
   if (kind === "hotel") return HOTEL_PILLARS;
   if (kind === "fitness") return FITNESS_PILLARS;
@@ -1549,6 +1583,7 @@ function deriveWebsitePreferredTopics(title: string, excerpt: string): string {
   if (kind === "rental") return "Vehicle availability, rental booking, trip planning, mobility guidance and fleet updates";
   if (kind === "mobility") return "Vehicle features, ownership, maintenance, driving or riding guidance and mobility news";
   if (kind === "hospitality") return hospitalityTopics(title, excerpt, "topics");
+  if (kind === "professional") return PROFESSIONAL_TOPICS;
   if (kind === "education") return EDUCATION_TOPICS;
   if (kind === "hotel") return HOTEL_TOPICS;
   if (kind === "fitness") return FITNESS_TOPICS;
@@ -1572,7 +1607,7 @@ function isDeveloperSoftwareText(value: string): boolean {
     || /\b(?:programming language|software|saas|developer tools?|developers|database|databases|open[ -]source|web framework|api documentation)\b/i.test(value);
 }
 
-type WebsiteAudienceKind = "outdoor" | "editorial" | "rental" | "mobility" | "software" | "hospitality" | "craft" | "fashion" | "clinic" | "realestate" | "salon" | "fitness" | "hotel" | "cleaning" | "education" | "unknown";
+type WebsiteAudienceKind = "outdoor" | "editorial" | "rental" | "mobility" | "software" | "hospitality" | "craft" | "fashion" | "clinic" | "realestate" | "salon" | "fitness" | "hotel" | "cleaning" | "education" | "professional" | "unknown";
 
 function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKind {
   const text = `${title} ${excerpt}`;
@@ -1580,6 +1615,12 @@ function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKin
   // host families and hotel options are where learners sleep, not what
   // a language school is (ESE Malta read as boutique-hotel guests).
   if (hasEducationEvidence(text)) return "education";
+  // Professional services before mobility/retail/hotel/real-estate: an
+  // audit, tax and advisory firm serves businesses and finance leaders,
+  // never drivers and riders (Grant Thornton Malta). The cluster rule
+  // (>=2 services incl. a hard service, or firm label + service) keeps
+  // generic consulting and passing tax mentions out.
+  if (hasProfessionalServicesEvidence(text)) return "professional";
   // Cleaning before real estate/hotel: landlords, Airbnb hosts and
   // property managers are cleaning customers (Tidy Malta). An agency
   // with a cleaning add-on keeps real estate via its agency label.

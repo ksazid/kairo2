@@ -219,6 +219,21 @@ export const SECTOR_INTELLIGENCE_PACKS = {
       "latest {topic} {geography}",
     ],
   },
+  "professional-services": {
+    id: "professional-services",
+    version: "1",
+    sector: "Professional Services",
+    subsectors: ["Professional Services", "Audit", "Tax Advisory", "Accounting", "Legal Services", "Advisory", "Audit Tax and Advisory", "Law Firm", "Accounting Firm"],
+    topics: ["regulatory updates", "tax deadlines and compliance", "audit guidance", "business advisory for finance leaders"],
+    sourceWeights: {
+      "agent-reach": 0.75, rss: 0.95, youtube: 0.7, "hacker-news": 0.1, bluesky: 0.4, github: 0, openalex: 0.25, crossref: 0.2,
+    },
+    queryTemplates: [
+      "official {topic} {geography}",
+      "professional services {topic}",
+      "{topic} {audience}",
+    ],
+  },
   education: {
     id: "education",
     version: "1",

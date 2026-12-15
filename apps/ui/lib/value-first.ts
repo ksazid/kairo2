@@ -51,6 +51,41 @@ export interface FreePost{
  why:string;cta:string;styleId:StylePresetId;
  palette:{bg:string;fg:string;accent:string};
 }
+/**
+ * First-week framing follows the confirmed sector/category/products.
+ * Professional services, education and appointment/service brands get
+ * insight / start-here / guide cards — never "Hero product", "Plan
+ * your visit" or a retail "Tour" (Grant Thornton Malta audit/tax/
+ * advisory was framed as a shop visit). Restaurant, retail and hotel
+ * brands keep the visit framing. Template ids are existing pool/Studio
+ * ids (tip / question / checklist goals), so saving and Change-design
+ * keep working without new renderer support.
+ */
+type ServiceFraming={kind:"professional"|"education"|"services";noun:string;labels:[string,string,string]};
+function serviceFraming(confirmed:Array<BrainFieldLike>,products:string[]):ServiceFraming|undefined{
+ const core=confirmed.filter(f=>/identity\.(sector|category|subsector|sector-pack-id)/.test(f.fieldKey)).map(f=>f.value).join(" ");
+ const offer=products.join(", ");
+ const professionalTerms=[/\baudit/i,/\btax/i,/\badvisory/i,/\baccount(?:ing|ancy)/i,/\blegal\b/i,/\bbookkeeping/i,/\bpayroll/i]
+  .filter(p=>p.test(offer)).length;
+ const professionalHard=/\b(?:audit|tax|accounting|accountancy|legal|bookkeeping|payroll)\b/i.test(offer);
+ if(/professional-services|professional services|\b(?:audit|tax|advisory|accounting|legal)[^.;]{0,40}\bfirm\b|\blaw firm\b/i.test(core)
+  || (professionalTerms>=2&&professionalHard))
+  return {kind:"professional",noun:"businesses",labels:["Expert insight","Start here","Guide"]};
+ // A confirmed restaurant/retail/hotel core keeps visit framing even
+ // when a service word appears in the offer list.
+ if(/\b(?:hospitality|restaurants?|caf[eé]s?|bakery|bakeries|bistros?|fashion|retail|boutique|hotels?|guest ?houses?)\b/i.test(core)
+  || core==="hospitality"||core==="fashion-retail"||core==="hotels-experiences")return undefined;
+ if(/\beducation\b|\b(?:language school|english school|schools?|colleges?|universit(?:y|ies)|tutoring)\b/i.test(core)
+  || /\b(?:general english|intensive english|english courses?|language courses?|private (?:english )?lessons?|exam preparation|courses?|lessons?|tuition)\b/i.test(offer))
+  return {kind:"education",noun:"learners",labels:["Learning guide","Start here","Course guide"]};
+ const salonTerms=[/facials?/i,/manicures?/i,/pedicures?/i,/waxing/i,/hair styling/i,/blow[-\s]?dry/i,/aesthetic treatments?/i]
+  .filter(p=>p.test(offer)).length;
+ if(/\b(?:salons?|spas?|barbershops?|fitness|gyms?|personal training|cleaning|home services|clinics?|healthcare|dental|real estate|estate agency)\b/i.test(core)
+  || salonTerms>=2
+  || /\b(?:personal training|pilates|boxing|nutrition coaching|residential cleaning|commercial cleaning|deep cleaning|residential sales|lettings|dental care|physiotherapy|health screening)\b/i.test(offer))
+  return {kind:"services",noun:"clients",labels:["Expert insight","Start here","Guide"]};
+ return undefined;
+}
 export function freePosts(brand:string,fields:Array<BrainFieldLike>):FreePost[]{
  const confirmed=fields.filter(f=>f.state==="confirmed");
  const products=(confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value??"").split(/[,;]/).map(v=>v.trim()).filter(Boolean);
@@ -58,6 +93,27 @@ export function freePosts(brand:string,fields:Array<BrainFieldLike>):FreePost[]{
  const audience=confirmed.find(f=>/audience/.test(f.fieldKey))?.value;
  if(!product)return[];
  const preset=(id:StylePresetId)=>STYLE_PRESETS.find(s=>s.id===id)!;
+ const service=serviceFraming(confirmed,products);
+ if(service){
+  const lower=/^[A-Z][a-z]/.test(product)?product[0]!.toLowerCase()+product.slice(1):product;
+  return [
+   {template:"tip-of-day",label:service.labels[0],format:"post",day:"Day 1 · Post",
+    headline:`${product}: what ${service.noun} need to know`,
+    caption:`Practical guidance on ${lower} from ${brand}.`,
+    why:`Leads with your confirmed expertise in ${lower}${audience?` for ${audience}`:""} — useful insight first, no invented claims.`,
+    cta:"Talk to our team",styleId:"clean",palette:preset("clean").palette},
+   {template:"question-hook",label:service.labels[1],format:"post",day:"Day 3 · Post",
+    headline:`New to ${brand}? Start here`,
+    caption:`Start with ${product} at ${brand} — what it covers and who it helps.`,
+    why:`Welcomes newcomers${audience?` (${audience})`:""} with the clearest first step: ${product}.`,
+    cta:"Start here",styleId:"playful",palette:preset("playful").palette},
+   {template:"checklist-carousel",label:service.labels[2],format:"carousel",day:"Day 5 · Carousel",
+    headline:`Your guide to ${lower}`,
+    caption:products.length>=3?`A swipeable guide from ${brand}: ${products.slice(0,3).join(", ")}.`:`A swipeable guide to ${lower} from ${brand}.`,
+    why:`A save-worthy guide built only on what you confirmed (${products.slice(0,3).join(", ")}) — easy to share with ${service.noun}.`,
+    cta:"Save this guide",styleId:"bold",palette:preset("bold").palette},
+  ];
+ }
  return [
   {template:"hero-dish",label:"Hero product",format:"post",day:"Day 1 · Post",
    headline:`${product} at ${brand}`,

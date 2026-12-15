@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dnaFromBrandFields, fillTemplateWithDna, selectTemplatesForBrand, type BrandDna } from "./brand-template-dna";
+import { dnaFromBrandFields, fillTemplateWithDna, sectorFromText, selectTemplatesForBrand, type BrandDna } from "./brand-template-dna";
 
 const duke: BrandDna = {
   brandName: "TheDukeMan", sector: "bike-auto", audience: "KTM 390 Duke riders",
@@ -44,5 +44,23 @@ describe("brand DNA template mapping", () => {
     ]);
     expect(dna.products).toEqual([]); expect(dna.offers).toEqual([]);
     expect(dna.voicePhrases).toEqual(["confirmed voice"]);
+  });
+  it("professional services: insight/guide goals win, visit goals and CTA do not", () => {
+    expect(sectorFromText("Professional Services Audit, tax and advisory firm")).toBe("professional-services");
+    expect(sectorFromText("Education English language school")).toBe("education");
+    const firm: BrandDna = {
+      brandName: "Grant Thornton Malta", sector: "professional-services",
+      audience: "Businesses and finance leaders in Malta",
+      products: ["Audit services", "Tax services", "Advisory services"], offers: [],
+      voicePhrases: ["expert, trusted and clear"], pillars: ["Expert insight"],
+      proof: [], competitors: [], approvedExamples: [], objective: "enquiries",
+      kit: { colours: [], hasPhoto: false },
+    };
+    const top = selectTemplatesForBrand(firm, { format: "post", count: 16 });
+    expect(["tip", "checklist", "lead-magnet", "myth-fact", "question", "announcement"]).toContain(top[0]!.template.goal);
+    for (const id of ["hero-dish", "first-time", "location-pin", "weekend-plan"]) {
+      expect(top.find((x) => x.template.id === id)!.score).toBeLessThan(0);
+    }
+    expect(fillTemplateWithDna("tip-of-day", firm)[0]!.slots.cta).toBe("Talk to our team");
   });
 });

@@ -101,6 +101,12 @@ function sectorSampleIdeas(context: DiscoverSampleContext, haystack: string): Ho
     sampleIdea("food-3", "One ingredient, three ways we use it", "Ingredient stories show craft and help guests choose.", "Show the ingredient in three real dishes from your menu.", "carousel", "Food-led diners"),
     sampleIdea("food-4", "Planning a group meal: what to book first", "Practical booking guidance answers a high-intent question.", "List the decisions in order, with real booking details only.", "image", "Group organisers"),
   ];
+  if (matches("professional-services", /\b(?:professional services|audit,? tax|tax and advisory|audit and advisory|accounting firm|law firm|legal services|audit services|tax services|advisory services)\b/i)) return [
+    sampleIdea("professional-1", "One regulatory change, explained plainly", "Clear expert explanation is the sample of the service itself.", "Explain one real change, who it affects and what to do next, with dates shown.", "carousel", "Businesses and finance leaders"),
+    sampleIdea("professional-2", "The deadline checklist finance teams actually need", "Checklists earn saves and position the firm as the careful expert.", "List the real deadlines in order, with the source for each date.", "carousel", "Finance leaders"),
+    sampleIdea("professional-3", "A common mistake we see, and how to avoid it", "Mistake-led guidance builds authority without inventing proof.", "Name the mistake plainly and the safer approach, no client details.", "image", "Business owners"),
+    sampleIdea("professional-4", "Questions clients ask us first", "Real questions answer objections before an enquiry.", "Answer three genuine questions in the words clients use.", "reel", "Prospective clients"),
+  ];
   if (matches("clinics", /\b(?:clinic|dental|dentist|healthcare|physio|therapy|medical)\b/i)) return [
     sampleIdea("clinic-1", "What to expect at your first visit", "Removing uncertainty is the strongest reason to book.", "Walk through arrival, assessment and next steps in plain language.", "carousel", "New patients"),
     sampleIdea("clinic-2", "3 questions to ask before any treatment", "Good questions position the clinic as careful, not sales-led.", "Answer each question honestly, with no outcome promises.", "reel", "Patients comparing clinics"),

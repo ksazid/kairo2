@@ -44,6 +44,11 @@ const CHANNELS = ["instagram", "facebook", "bolt", "wolt", "website", "in-store"
 const DATE_RE = /\b(\d{4}-\d{2}-\d{2}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4})\b/i;
 export function sectorFromText(text: string): TemplateSector | undefined {
   const t = text.toLowerCase();
+  // Professional services / education first: an audit firm mentioning
+  // "mobility" or a language school with student accommodation must
+  // not be scored as bike-auto or hotel-experience.
+  if (/professional services|audit,? tax|tax and advisory|accounting firm|audit firm|law firm|legal services/.test(t)) return "professional-services";
+  if (/education|language school|english school|tutoring|university|college/.test(t)) return "education";
   if (/restaurant|cafe|food|kitchen|bakery/.test(t)) return "restaurant";
   if (/salon|clinic|dental|spa|beauty|physio/.test(t)) return "salon-clinic";
   if (/real estate|property|estate agent/.test(t)) return "real-estate";
@@ -101,6 +106,12 @@ export function selectTemplatesForBrand(
       let score = 0; const reasons: string[] = [];
       if (opts.goal && tpl.goal === opts.goal) { score += 40; reasons.push(`goal ${opts.goal}`); }
       if (dna.sector && tpl.sectors.includes(dna.sector)) { score += 25; reasons.push(`sector ${dna.sector}`); }
+      // Insight/guide goals fit professional services and education;
+      // hero/first-visit/tour/footfall/weekend are retail-visit framing.
+      if (dna.sector === "professional-services" || dna.sector === "education") {
+        if (["hero", "first-visit", "tour", "footfall", "weekend"].includes(tpl.goal)) { score -= 60; reasons.push("visit/retail framing does not fit sector"); }
+        if (["tip", "checklist", "lead-magnet", "myth-fact", "question", "announcement"].includes(tpl.goal)) { score += 15; reasons.push("insight/guide goal fits sector"); }
+      }
       if (tpl.slotRules.includes("price-channel-date") && dna.offers.length) { score += 15; reasons.push("provenanced price available"); }
       if (tpl.slotRules.includes("price-channel-date") && !dna.offers.length) { score -= 60; reasons.push("no provenanced price — deprioritised"); }
       if (tpl.slotRules.includes("proof-evidence") && dna.proof.length) { score += 15; reasons.push("proof evidence available"); }
@@ -134,7 +145,9 @@ export function fillTemplateWithDna(templateId: string, dna: BrandDna): DnaVaria
     const slots = {
       ...variant.slots,
       body: voice && !body.toLowerCase().includes(voice.toLowerCase()) ? truncateAtWordBoundary(`${body}${body ? " — " : ""}${voice}`, 160) : body,
-      cta: CTA_BY_OBJECTIVE[dna.objective ?? ""] ?? variant.slots.cta,
+      cta: dna.sector === "professional-services" || dna.sector === "education"
+        ? "Talk to our team"
+        : CTA_BY_OBJECTIVE[dna.objective ?? ""] ?? variant.slots.cta,
       badge: tpl.badge,
       price: tpl.slotRules.includes("price-channel-date") ? variant.slots.price : "",
     };
