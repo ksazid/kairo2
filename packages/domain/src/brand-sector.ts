@@ -33,7 +33,7 @@ const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
   ["salons-spas", /\b(?:salons?|spas?|barbershops?|barbers?|beauty (?:salon|treatments?|therapy|studio|clinic)|hair (?:salon|styling|colour|color)|blow[-\s]?dry|facials?|manicures?|pedicures?|waxing|aesthetic (?:clinic|treatments?)|nail (?:salon|bar|treatments?)|massage (?:therapy|studio|spa)|day spa)\b/i],
   ["hotels-experiences", /\b(?:boutique hotels?|hotels?|resorts?(?!\s+wear)|guest ?houses?|accommodation|suites?|guest ?rooms?|check[- ]?in|tour operators?|guided tours?|visitor (?:attractions?|experiences?)|holiday (?:rentals?|apartments?)|bed and breakfast)\b/i],
   ["fitness-coaching", /\b(?:gyms?|fitness|personal trainers?|personal training|strength (?:training|coaching)|yoga (?:studio|classes|instructor)|pilates|crossfit|bootcamps?|(?:nutrition|health) coaching)\b/i],
-  ["home-services", /\b(?:plumbers?|plumbing|electricians?|electrical services?|handyman|home (?:services?|renovations?|repairs?|cleaning)|cleaning services?|house cleaning|hvac|air conditioning (?:installation|repair|services?)|pest control|locksmiths?|painters? and decorators?|gardening services?|landscaping)\b/i],
+  ["home-services", /\b(?:plumbers?|plumbing|electricians?|electrical services?|handyman|home (?:services?|renovations?|repairs?|cleaning)|cleaning services?|house cleaning|(?:residential|commercial|deep|move[- ]?(?:in|out)|airbnb|regular) cleaning|professional cleaning|hvac|air conditioning (?:installation|repair|services?)|pest control|locksmiths?|painters? and decorators?|gardening services?|landscaping)\b/i],
   ["education", /\b(?:education|educational|schools?|colleges?|universit(?:y|ies)|tutoring|tutors?|language school|online learning|e-?learning|training (?:institute|centre|center|academy)|vocational training|academ(?:y|ies)|kindergarten|nursery school|(?:exam|test) preparation)\b/i],
 ];
 /**
@@ -146,6 +146,22 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
       && /\b(?:properties for sale|property sales|lettings?|residential sales)\b/i.test(signalText)) {
       if (matchedIds.has("hotels-experiences") && !/\b(?:boutique hotels?|guest ?houses?)\b/i.test(coreText)) absorbed.add("hotels-experiences");
       if (matchedIds.has("fashion-retail") && !/\b(?:womenswear|menswear|dresses|clothing|fashion)\b/i.test(coreText)) absorbed.add("fashion-retail");
+      if (matchedIds.has("hospitality") && !/\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|cuisine)\b/i.test(coreText)) absorbed.add("hospitality");
+    }
+  }
+  // Cleaning cluster absorbs property-adjacent leakage: landlords,
+  // tenants, Airbnb hosts and "property management" in a cleaning
+  // company's fields do not make it real estate or a hotel (Tidy
+  // Malta). An explicit agency/hotel core keeps the ambiguity.
+  if (matchedIds.has("home-services")) {
+    const signalText = signals.map((field) => field.value).join(" ");
+    const coreText = signals.filter((f) => ["identity.category", "identity.products-services", "identity.sector"].includes(f.fieldKey))
+      .map((f) => f.value).join(" ");
+    const cleaningCluster = /\b(?:residential|commercial|deep|move[- ]?(?:in|out)|airbnb|regular|house|home) cleaning\b/i.test(signalText)
+      || /\bcleaning (?:company|services?)\b/i.test(signalText);
+    if (cleaningCluster) {
+      if (matchedIds.has("real-estate") && !/\b(?:estate agency|estate agents?|real estate)\b/i.test(coreText)) absorbed.add("real-estate");
+      if (matchedIds.has("hotels-experiences") && !/\b(?:boutique hotels?|hotels?|guest ?houses?)\b/i.test(coreText)) absorbed.add("hotels-experiences");
       if (matchedIds.has("hospitality") && !/\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|cuisine)\b/i.test(coreText)) absorbed.add("hospitality");
     }
   }

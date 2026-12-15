@@ -310,8 +310,11 @@ export function realEstateServicesFromEvidence(text: string): string[] {
 }
 export function hasRealEstateEvidence(text: string): boolean {
   const agency = /\b(?:estate agents?|estate agency|real estate (?:agency|agents?|company)|letting agents?|realtors?)\b/i.test(text);
-  const cluster = /\b(?:properties (?:for sale|to let)|property (?:sales|lettings?|management)|residential sales|commercial (?:sales|property)|lettings?)\b/i.test(text)
-    && /\b(?:buyers?|sellers?|landlords?|tenants?|viewings?|for sale|to let)\b/i.test(text);
+  // "Property management" / landlords / tenants alone are a cleaning
+  // company's customers, not an agency (Tidy Malta): the cluster needs
+  // an actual sales/lettings offer, not just property-adjacent people.
+  const cluster = /\b(?:properties (?:for sale|to let)|property (?:sales|lettings?)|residential sales|commercial (?:sales|property)|lettings?)\b/i.test(text)
+    && /\b(?:buyers?|sellers?|viewings?|for sale|to let)\b/i.test(text);
   return agency || cluster;
 }
 export function realEstateCategoryFromEvidence(text: string): string | undefined {
@@ -322,6 +325,47 @@ export const REAL_ESTATE_SECTOR_LABEL = "Real Estate";
 export const REAL_ESTATE_OBJECTIVE = "Generate buyer, seller, landlord and tenant enquiries and viewings";
 export const REAL_ESTATE_PILLARS = "New listings, buying and renting guidance, neighbourhood living and market updates";
 export const REAL_ESTATE_TOPICS = "Properties for sale and to let, area guides, buying and renting guidance, market updates";
+
+/**
+ * Home-services / cleaning evidence: cleaning label or service cluster.
+ * Landlords, tenants, Airbnb hosts and property managers are cleaning
+ * customers — they must not turn a cleaning company into an estate
+ * agency (Tidy Malta), and "cleaning" in a hotel/salon amenity list
+ * alone is not a cleaning business.
+ */
+const CLEANING_SERVICES: ReadonlyArray<readonly [string, RegExp]> = [
+  ["residential cleaning", /\b(?:residential|house|home|domestic) cleaning\b/i],
+  ["commercial cleaning", /\b(?:commercial|office) cleaning\b/i],
+  ["deep cleaning", /\bdeep clean(?:ing|s)?\b/i],
+  ["move-in / move-out cleaning", /\bmove[- ]?(?:in|out)(?:\s*\/\s*move[- ]?(?:in|out))? cleaning\b|\bend of (?:tenancy|lease) cleaning\b/i],
+  ["Airbnb / short-let cleaning", /\b(?:airbnb|short[- ]let|holiday let|turnover) cleaning\b/i],
+  ["regular cleaning", /\b(?:regular|weekly|fortnightly|recurring) cleaning\b/i],
+  ["carpet and upholstery cleaning", /\b(?:carpet|upholstery) cleaning\b/i],
+  ["window cleaning", /\bwindow cleaning\b/i],
+  ["post-construction cleaning", /\b(?:post[- ]construction|after[- ]builders?) cleaning\b/i],
+];
+export function cleaningServicesFromEvidence(text: string): string[] {
+  return CLEANING_SERVICES.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
+}
+export function hasCleaningEvidence(text: string): boolean {
+  const services = cleaningServicesFromEvidence(text);
+  const label = /\b(?:cleaning (?:company|services?|professionals?|specialists?|team)|professional cleaners?|house cleaners?|domestic cleaners?)\b/i.test(text);
+  if (label && services.length >= 1) return true;
+  if (services.length >= 2) return true;
+  // A cleaning cluster with booking/customer language, no agency label.
+  return services.length >= 1
+    && /\b(?:book (?:a |your )?clean|get a quote|cleaners? (?:in|across)|we clean)\b/i.test(text)
+    && !/\b(?:estate agents?|estate agency|real estate)\b/i.test(text);
+}
+export function cleaningCategoryFromEvidence(text: string): string | undefined {
+  if (!hasCleaningEvidence(text)) return undefined;
+  return /\bcommercial\b/i.test(text) && /\bresidential\b/i.test(text)
+    ? "Residential and commercial cleaning service" : "Professional cleaning service";
+}
+export const CLEANING_SECTOR_LABEL = "Home Services";
+export const CLEANING_OBJECTIVE = "Book cleaning appointments and recurring cleans";
+export const CLEANING_PILLARS = "Cleaning services, before and after results, practical home care guidance";
+export const CLEANING_TOPICS = "Cleaning service guidance, before and after results, seasonal deep-clean reminders and booking guidance";
 
 /**
  * Sector-template defaults (afternoon tea, Sunday roast, bistro…) must
@@ -685,6 +729,13 @@ export function formatGroupedProducts(groups: GroupedProducts, brandName?: strin
 }
 
 export function cleanProductsServices(value: string, brandName?: string, evidenceText = ""): string | undefined {
+  if (hasCleaningEvidence(evidenceText)) {
+    const items = cleanProductItems(value, brandName, evidenceText)
+      .filter((i) => /clean/i.test(i));
+    if (items.length) return items.join(", ");
+    const services = cleaningServicesFromEvidence(evidenceText);
+    if (services.length) return services.map((x) => x[0]!.toUpperCase() + x.slice(1)).join(", ");
+  }
   if (hasRealEstateEvidence(evidenceText)) {
     const items = cleanProductItems(value, brandName, evidenceText)
       .filter((i) => /\b(?:sales|lettings?|rentals?|property management|valuations?|residential|commercial)\b/i.test(i));
@@ -971,6 +1022,18 @@ function cleanAudience(value: string, signalText = "", evidenceText = ""): strin
   if (!text) return undefined;
   // Salon evidence beats a fashion-retail audience ("Shoppers looking
   // for dresses…"): a salon serves clients and guests (Elena Salon).
+  const cleaningEvidence = `${signalText} ${evidenceText}`;
+  if (hasCleaningEvidence(cleaningEvidence)
+    && (/\b(?:buyers?|sellers?|guests?|travellers?|shoppers?|fashion|diners?|patients?|hotel stay|listings?)\b/i.test(text)
+      || !isValidAudienceValue(text) || text.length > 90
+      || !/\b(?:homeowners?|households?|businesses|landlords?|hosts?|residents?)\b/i.test(text))) {
+    const place = /\bmalta\b/i.test(cleaningEvidence) ? " in Malta" : "";
+    const segments = ["Homeowners and households"];
+    if (/\b(?:commercial|office|business)/i.test(cleaningEvidence)) segments.push("businesses");
+    if (/\b(?:airbnb|short[- ]let|holiday let)/i.test(cleaningEvidence)) segments.push("Airbnb and short-let hosts");
+    else if (/\blandlords?\b/i.test(cleaningEvidence)) segments.push("landlords");
+    return `${segments.join(", ")} looking for professional cleaning${place}`;
+  }
   const realEstateEvidence = `${signalText} ${evidenceText}`;
   if (hasRealEstateEvidence(realEstateEvidence)
     && (/\b(?:guests?|travellers?|travelers?|couples?|shoppers?|fashion|diners?|patients?|hotel stay)\b/i.test(text)
@@ -1242,6 +1305,11 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
   const text = rawText.replace(centredJunk, "").replace(centredDefault ?? /$^/, "")
     .replace(/\s+/g, " ").replace(/[,;\s]+$/, "").trim();
   if (!text) return undefined;
+  if (hasCleaningEvidence(`${signalText} ${evidenceText}`)) {
+    if (/\b(?:reliable|thorough|home-led|service-led)\b/i.test(text)
+      && !/\b(?:property-led|hospitality-led|food-led|fashion-led|guest stays|listings?)\b/i.test(text)) return text;
+    return "Reliable, thorough and service-led, centred on spotless homes and workplaces";
+  }
   if (hasRealEstateEvidence(`${signalText} ${evidenceText}`)) {
     if (/\b(?:trusted|local|property-led)\b/i.test(text)
       && !/\b(?:hospitality-led|food-led|craft-led|fashion-led|guest stays)\b/i.test(text)) return text;
@@ -1357,6 +1425,10 @@ function cleanObjective(value: string, evidenceQuote?: string, signalText = ""):
   // even when "handmade" made the scraper classify it as craft/fashion.
   const signals = `${signalText} ${evidence}`;
   // A fitness objective is sessions/programmes, never online sales/tables.
+  if (hasCleaningEvidence(signals)
+    && /\b(?:fill tables|sell (?:products )?online|takeaway|dining|book sessions|book direct stays|guest stays|enquiries(?: and viewings)?|buyers?|sellers?|listings?)\b/i.test(text)) {
+    return CLEANING_OBJECTIVE;
+  }
   if (hasRealEstateEvidence(signals)
     && /\b(?:fill tables|sell (?:products )?online|takeaway|dining|book appointments|book sessions|book direct stays|guest stays)\b/i.test(text)) {
     return REAL_ESTATE_OBJECTIVE;
@@ -1416,6 +1488,15 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
   // it has no restaurant evidence and the default is evidenced.
   // Fashion/craft/food positioning on a salon is sector leakage:
   // rewrite from the evidenced salon category and services.
+  const cleaningText = `${sourceText} ${evidenceText}`;
+  if (hasCleaningEvidence(cleaningText)
+    && (/\b(?:estate agency|property guidance|listings|hotel|guest stays|fashion|dresses|collections?|craft|handmade|homeware|sell products|products and services on its website)\b/i.test(text)
+      || !/\bclean/i.test(text.replace(new RegExp((brandName ?? "$^").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " ")))) {
+    const services = cleaningServicesFromEvidence(cleaningText);
+    const list = services.length > 1 ? `${services.slice(0, -1).join(", ")} and ${services.at(-1)}` : services[0] ?? "professional cleaning";
+    const place = /\bmalta\b/i.test(cleaningText) ? " in Malta" : "";
+    return `${brandName ?? "The company"} is a ${(cleaningCategoryFromEvidence(cleaningText) ?? "professional cleaning service").toLowerCase()}${place} offering ${list} for homeowners, businesses and hosts.`;
+  }
   const realEstateText = `${sourceText} ${evidenceText}`;
   if (hasRealEstateEvidence(realEstateText)
     && (/\b(?:hotel|guest stays|fashion|dresses|collections?|craft|handmade|homeware|brunch|sushi|sell products|products and services on its website)\b/i.test(text)
@@ -1492,6 +1573,13 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
 function cleanCategory(value: string, fieldKey: string, evidenceText: string): string | undefined {
   const text = stripNoise(value);
   if (!text) return undefined;
+  const cleaningCategory = cleaningCategoryFromEvidence(evidenceText);
+  if (cleaningCategory) {
+    if (fieldKey === "identity.sector" && !/home services|cleaning/i.test(text)) return CLEANING_SECTOR_LABEL;
+    if (fieldKey === "identity.subsector" && !/cleaning|home services/i.test(text)) return "Cleaning";
+    if (fieldKey === "identity.category" && !/\bcleaning\b/i.test(text)) return cleaningCategory;
+    return text;
+  }
   const realEstateCategory = realEstateCategoryFromEvidence(evidenceText);
   if (realEstateCategory) {
     if (fieldKey === "identity.sector" && !/real estate/i.test(text)) return REAL_ESTATE_SECTOR_LABEL;
@@ -1661,10 +1749,14 @@ export function cleanBrandFieldProposals(
       default: {
         // Fashion/craft/food pillar templates on a salon become salon
         // pillars/topics: services, results, behind the scenes.
-        const realEstateTopics = TOPIC_FIELDS.has(proposal.fieldKey) && hasRealEstateEvidence(`${signalText} ${evidenceText}`)
+        const cleaningTopics = TOPIC_FIELDS.has(proposal.fieldKey) && hasCleaningEvidence(`${signalText} ${evidenceText}`)
+          && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|fashion|dresses|styling|listings|buying and renting|guest|hotel|rooms?|suites?)\b/i.test(rawValue)
+          ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? CLEANING_PILLARS : CLEANING_TOPICS)
+          : undefined;
+        const realEstateTopics = cleaningTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey) && hasRealEstateEvidence(`${signalText} ${evidenceText}`)
           && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|fashion|dresses|styling|brunch|sushi|guest|hotel|rooms?|suites?)\b/i.test(rawValue)
           ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? REAL_ESTATE_PILLARS : REAL_ESTATE_TOPICS)
-          : undefined;
+          : undefined);
         const hotelTopics = realEstateTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey) && hasHotelEvidence(`${signalText} ${evidenceText}`)
           && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|afternoon tea|fashion|dresses|styling|brunch|sushi|brand story)\b/i.test(rawValue)
           ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? HOTEL_PILLARS : HOTEL_TOPICS)
