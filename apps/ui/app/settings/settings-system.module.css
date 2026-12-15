@@ -88,7 +88,7 @@
 .stackPanel { display: grid; gap: 14px; }
 .panelHeader { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .channelList article, .memberList article { min-height: 76px; border-top: 1px solid var(--line-soft); padding: 11px 18px; display: grid; align-items: center; gap: 13px; }
-.channelList article { grid-template-columns: 42px minmax(0, 1fr) auto auto auto auto; }
+.channelList article { grid-template-columns: 42px minmax(0, 1fr) auto auto auto auto auto; }
 .channelList article > div { min-width: 0; overflow-wrap: anywhere; }
 .channelList article > small { overflow-wrap: anywhere; }
 .channelList article > span { width: 40px; height: 40px; border-radius: 10px; background: #f3f0e8; color: #c01f00; display: grid; place-items: center; }

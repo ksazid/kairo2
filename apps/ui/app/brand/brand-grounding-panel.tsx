@@ -8,6 +8,7 @@ import { brandExamplePosts } from "@kairo/domain/brand-examples";
 import type { BrandBrainRuntimeData, BrandSourceUi } from "../../lib/brand-brain-runtime";
 import { cardDisplayText } from "../../lib/ai-presentation";
 import type { InstagramConnectionStatus } from "../../lib/instagram-connection-status";
+import { instagramRefreshNotice, type InstagramAnalysisRefreshResult } from "../../lib/instagram-refresh";
 
 /**
  * Deep brand grounding: research routes (official / owner-supplied only),
@@ -15,7 +16,9 @@ import type { InstagramConnectionStatus } from "../../lib/instagram-connection-s
  * deterministically from confirmed Brand DNA. Examples are a preview —
  * nothing is drafted, scheduled or published from here.
  */
-export function BrandGroundingPanel({ runtime, sources, brandName, onOpenTab, instagram }: {
+export function BrandGroundingPanel({ runtime, sources, brandName, onOpenTab, instagram, brandId, onRefreshed }: {
+  brandId?: string;
+  onRefreshed?: () => void;
   instagram?: InstagramConnectionStatus;
   runtime?: BrandBrainRuntimeData;
   sources: BrandSourceUi[];
@@ -23,6 +26,21 @@ export function BrandGroundingPanel({ runtime, sources, brandName, onOpenTab, in
   onOpenTab: (tab: "dna" | "sources") => void;
 }) {
   const [format, setFormat] = useState<"post" | "carousel" | "reel">("post");
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNotice, setRefreshNotice] = useState("");
+  async function refreshInstagram() {
+    if (!brandId || !instagram?.channelId || refreshing) return;
+    setRefreshing(true); setRefreshNotice("Refreshing Instagram analysis from authorised posts…");
+    try {
+      const res = await fetch("/api/channels", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "refresh-instagram-analysis", brandId, channelAccountId: instagram.channelId }) });
+      const body = await res.json().catch(() => null) as (InstagramAnalysisRefreshResult & { error?: string }) | null;
+      if (!res.ok || !body) throw new Error(body?.error ?? "Could not refresh Instagram analysis. The previous analysis was kept.");
+      setRefreshNotice(instagramRefreshNotice(body));
+      onRefreshed?.();
+    } catch (e) { setRefreshNotice(e instanceof Error ? e.message : "Could not refresh Instagram analysis."); }
+    finally { setRefreshing(false); }
+  }
   const brain = useMemo(() => runtime?.brain ?? [], [runtime]);
   const report = useMemo(() => brandGroundingReport(brain), [brain]);
   const examples = useMemo(
@@ -75,10 +93,12 @@ export function BrandGroundingPanel({ runtime, sources, brandName, onOpenTab, in
         ))}
       </ol>
       <div className="brand-grounding-actions">
+        {instagram?.channelId ? <button type="button" disabled={refreshing || !brandId} aria-busy={refreshing} onClick={refreshInstagram}>{refreshing ? "Refreshing…" : "Refresh Instagram analysis"}</button> : null}
         <button type="button" onClick={() => onOpenTab("sources")}>Add research sources</button>
         <button type="button" onClick={() => onOpenTab("dna")}>Confirm deep brand fields</button>
       </div>
 
+      {refreshNotice ? <p role="status" aria-live="polite">{refreshNotice}</p> : null}
       <ul className="brand-grounding-fields" aria-label="Deep brand fields">
         {report.deep.map(({ field, state }) => (
           <li key={field.fieldKey} className={`state-${state}`}>
