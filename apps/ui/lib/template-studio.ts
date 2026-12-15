@@ -1,4 +1,5 @@
 import { truncateDisplayText } from "./ai-presentation";
+import { dnaFromBrandFields, fillTemplateWithDna, selectTemplatesForBrand, type DnaField } from "@kairo/domain/brand-template-dna";
 
 // Template Studio (lite) + WhatsApp intake pure logic.
 // Catalog ids are exactly the backend-known template ids (RESTAURANT_TEMPLATES
@@ -230,4 +231,41 @@ export function intakeBrief(input: IntakeBriefInput): { title: string; caption: 
     `Source: ${source} typed into Kairo — attach the original ${input.kind === "voice" ? "voice note" : input.kind} before approving.`,
   ].filter(Boolean).join("\n");
   return { title, caption };
+}
+
+export interface RecommendedTemplate {
+  template: CatalogTemplate;
+  score: number;
+  reasons: string[];
+  headline: string;
+  body: string;
+  cta: string;
+}
+/** "Recommended for your brand": DNA selection (confirmed fields only)
+ *  over the same catalog ids Studio saves. Proof/price templates are
+ *  deprioritised by the domain scorer when evidence is missing, and the
+ *  filled headline/body/CTA come from confirmed DNA — never suggested
+ *  fields. With no confirmed DNA this is honestly sector-neutral. */
+export function recommendedTemplates(
+  brand: string,
+  fields: DnaField[] = [],
+  hasPhoto = false,
+  count = 6,
+): { items: RecommendedTemplate[]; confirmedFields: number; sector?: string } {
+  const dna = dnaFromBrandFields(brand, fields, { colours: [], hasPhoto });
+  const confirmedFields = fields.filter((f) => f.state === "confirmed" && f.value.trim()).length;
+  const items = selectTemplatesForBrand(dna, { count: count * 2 })
+    .flatMap(({ template, score, reasons }) => {
+      const catalog = TEMPLATE_CATALOG.find((x) => x.id === template.id);
+      if (!catalog) return [];
+      const variant = fillTemplateWithDna(template.id, dna).find((v) => v.truth.pass) ?? fillTemplateWithDna(template.id, dna)[0];
+      return [{
+        template: catalog, score, reasons,
+        headline: variant?.slots.headline ?? `${catalog.label} at ${brand}`,
+        body: variant?.slots.body ?? "",
+        cta: variant?.slots.cta ?? "Visit us",
+      }];
+    })
+    .slice(0, count);
+  return { items, confirmedFields, ...(dna.sector ? { sector: dna.sector } : {}) };
 }

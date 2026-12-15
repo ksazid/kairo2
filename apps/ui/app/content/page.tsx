@@ -9,6 +9,7 @@ import { WorkspaceUnavailable } from "../../components/workspace-unavailable";
 import { KairoShell } from "../kairo-shell";
 import { ContentClient } from "./content-client";
 import { parseStudioInitial } from "../../lib/template-studio";
+import { getBrandBrainActivation } from "../../lib/brand-brain-api";
 
 export const metadata = { title: "Content · Kairo" };
 
@@ -28,6 +29,9 @@ export default async function ContentPage({ searchParams }: { searchParams: Sear
   const data = await readAuthenticatedPage(getContentData(params.brand), "/content");
   if (!data) return <WorkspaceUnavailable />;
   const projected = toContentItems(data.details, data.reviews, data.commands, data.mediaPreviews, data.channelAccounts, data.carouselPreviews);
+  const activation = data.authenticated && data.brandId
+    ? await getBrandBrainActivation(data.brandId).catch(() => undefined) : undefined;
+  const dnaFields = (activation?.brain ?? []).map((f) => ({ fieldKey: f.fieldKey, value: f.value, state: f.state }));
   const items = projected;
 
   return <KairoShell
@@ -46,6 +50,6 @@ export default async function ContentPage({ searchParams }: { searchParams: Sear
       </section> : null}
     {params.authError ? <p className="auth-error" role="alert">{params.authError}</p> : null}
     {data.brandId ? <ManualDraftComposer key={data.brandId} brandId={data.brandId} initialOpen={Boolean(params.create)} label={params.create ? "Standard editor — write or confirm audience, offer and limits" : undefined} initial={{ title: params.idea ?? "", intent: params.link ? `Source link: ${params.link}` : "", format: (["image","reel","carousel"].includes(params.create??"") ? params.create : "image") as "image"|"reel"|"carousel" }}/> : null}
-    <ContentClient initialItems={items} brandId={data.brandId} brandName={data.brandName} loadErrors={data.loadErrors} initialSearch={initialSearch(params)} createFormat={params.create} studioInitial={parseStudioInitial(params)}/>
+    <ContentClient dnaFields={dnaFields} initialItems={items} brandId={data.brandId} brandName={data.brandName} loadErrors={data.loadErrors} initialSearch={initialSearch(params)} createFormat={params.create} studioInitial={parseStudioInitial(params)}/>
   </KairoShell>;
 }

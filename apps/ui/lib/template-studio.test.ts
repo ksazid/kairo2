@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_LAYERS, TEMPLATE_CATALOG, brandTemplateKey, filterTemplates, intakeBrief,
   monogram, moveLayer, normalizeWhatsAppNumber, parseBrandTemplates, stockSearchPhrases,
-  parseStudioInitial, studioCaption, studioIntent, studioThumbnail, upsertBrandTemplate, whatsAppLink, type StudioDesign,
+  parseStudioInitial, recommendedTemplates, studioCaption, studioIntent, studioThumbnail, upsertBrandTemplate, whatsAppLink, type StudioDesign,
 } from "./template-studio";
 
 const design: StudioDesign = {
@@ -23,6 +23,30 @@ describe("template studio catalog", () => {
     expect(filterTemplates("", "clinic", "", "").every((x) => x.sectors.includes("clinic") || x.sectors.includes("all"))).toBe(true);
     expect(filterTemplates("", "", "Footfall", "reel").map((x) => x.id)).toEqual(["walk-in"]);
     expect(filterTemplates("zzzz", "", "", "")).toEqual([]);
+  });
+});
+
+describe("recommended for your brand (DNA selection)", () => {
+  const dukeFields = [
+    { fieldKey: "identity.category", value: "Motorcycle stories", state: "confirmed" },
+    { fieldKey: "audience.primary", value: "Duke riders", state: "confirmed" },
+    { fieldKey: "voice.tone", value: "explained simply", state: "confirmed" },
+    { fieldKey: "identity.offers", value: "Secret offer €999 instagram 2026-12-01", state: "suggested" },
+  ];
+  it("ranks by confirmed sector, fills DNA copy, ignores suggested fields", () => {
+    const result = recommendedTemplates("TheDukeMan", dukeFields, true, 6);
+    expect(result.sector).toBe("bike-auto");
+    expect(result.confirmedFields).toBe(3);
+    expect(result.items).toHaveLength(6);
+    expect(result.items[0]!.reasons.join(" ")).toContain("bike-auto");
+    expect(result.items.map((x) => x.headline + x.body).join(" ")).not.toContain("Secret offer");
+    expect(result.items.map((x) => x.template.id)).not.toContain("testimonial-proof");
+  });
+  it("is honestly sector-neutral with no confirmed DNA", () => {
+    const result = recommendedTemplates("New Brand", [], false, 6);
+    expect(result.confirmedFields).toBe(0);
+    expect(result.sector).toBeUndefined();
+    expect(result.items).toHaveLength(6);
   });
 });
 

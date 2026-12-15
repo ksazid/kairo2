@@ -149,7 +149,7 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
  </section>;
 }
 
-export function TemplatePicker({brandId,brandName,initial}:{brandId?:string;brandName?:string;initial?:StudioInitial}){
+export function TemplatePicker({brandId,brandName,initial,dnaFields}:{brandId?:string;brandName?:string;initial?:StudioInitial;dnaFields?:Array<{fieldKey:string;value:string;state:string}>}){
  const brand=brandName?.trim()||"your brand";
  const [photos,setPhotos]=useState<StudioPhoto[]>([]);
  useEffect(()=>{ if(!brandId)return; let live=true;
@@ -168,7 +168,7 @@ export function TemplatePicker({brandId,brandName,initial}:{brandId?:string;bran
  return <>
   <section className="value-first" aria-label="Template studio" id="template-studio">
    <header><strong>Template Studio</strong><small>Search templates, edit layers, preview, then save as a draft. Approval stays approve-each by default.</small></header>
-   <TemplateStudio brandId={brandId} brand={brand} photos={photos} onSave={saveStudio} initial={initial}/>
+   <TemplateStudio brandId={brandId} brand={brand} photos={photos} onSave={saveStudio} initial={initial} dnaFields={dnaFields}/>
   </section>
   <WhatsAppIntake brandId={brandId} brand={brand} onSaveBrief={saveBrief}/>
  </>;

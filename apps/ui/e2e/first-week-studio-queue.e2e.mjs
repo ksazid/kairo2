@@ -97,6 +97,19 @@ test("Change design opens Studio on that post; thumbnails show only this brand",
   expect(studioText).not.toMatch(/Duke/i);
   expect(studioText).toContain("Manouche");
   await expect(page.locator(".ts-thumb")).not.toHaveCount(0);
+  await expect(page.getByText("Recommended for your brand")).toBeVisible();
+  await expect(page.locator(".ts-recommended-card")).toHaveCount(6);
+  const recGeo = await page.evaluate(() => {
+    const row = document.querySelector(".ts-recommended-row");
+    const cards = [...document.querySelectorAll(".ts-recommended-card")];
+    return { rowOverflow: row ? row.scrollWidth - row.clientWidth : -1,
+      pageOverflow: document.documentElement.scrollWidth - innerWidth,
+      heights: cards.map((c) => c.getBoundingClientRect().height),
+      contained: cards.every((c) => { const t = c.querySelector(".ts-thumb")?.getBoundingClientRect(); const b = c.getBoundingClientRect(); return Boolean(t && t.bottom <= b.bottom + 1); }) };
+  });
+  expect(recGeo.pageOverflow).toBeLessThanOrEqual(0);
+  expect(recGeo.contained).toBe(true);
+  expect(Math.min(...recGeo.heights)).toBeGreaterThanOrEqual(304);
   await expect(page.locator('#template-studio img[src*="template-pool"]')).toHaveCount(0);
   const geo = await geometry(page, ".ts-card");
   expect(geo.overflow).toBeLessThanOrEqual(0);
