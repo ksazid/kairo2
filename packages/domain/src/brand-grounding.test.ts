@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  brandGroundingReport, DEEP_BRAND_FIELDS, generationGroundingPack, RESEARCH_SOURCE_KINDS,
+  brandGroundingReport, DEEP_BRAND_FIELDS, generationGroundingPack, looksTruncatedBrandValue,
+  RESEARCH_SOURCE_KINDS, truncateAtWordBoundary,
 } from "./brand-grounding";
 
 const basic = [
@@ -77,5 +78,37 @@ describe("deep brand grounding (P0-3)", () => {
     expect(pack.lines.join("").length).toBeLessThan(2_500);
     expect(pack.confirmedKeys[0]).toBe("identity.language");
     expect(pack.confirmedKeys).not.toContain("content.competitors-watchlist");
+  });
+});
+
+describe("word-boundary truncation", () => {
+  it("never cuts a word in half and only adds ellipsis when cut", () => {
+    expect(truncateAtWordBoundary("Traditional Maltese restaurant in Valletta", 100))
+      .toBe("Traditional Maltese restaurant in Valletta");
+    const cut = truncateAtWordBoundary("Traditional Maltese restaurant serving ftira and rabbit in Valletta", 32);
+    expect(cut.endsWith("…")).toBe(true);
+    expect(cut).not.toMatch(/restauran…|servin…|ftir…/);
+    expect("Traditional Maltese restaurant serving ftira and rabbit in Valletta").toContain(cut.slice(0, -1));
+    expect(truncateAtWordBoundary("Warm and traditional Maltese hospitality", 12)).toBe("Warm…");
+  });
+  it("detects mid-word cap truncation, ellipsis and dangling words", () => {
+    const capped = "Locals and tourists who love traditional Maltese cooking in the heart of Valletta and come back for ftira and rabbit every single wee".slice(0, 120);
+    expect(looksTruncatedBrandValue(capped)).toBe(true);
+    expect(looksTruncatedBrandValue("Traditional Maltese dishes and")).toBe(true);
+    expect(looksTruncatedBrandValue("Traditional Maltese dishes…")).toBe(true);
+    expect(looksTruncatedBrandValue("Traditional Maltese restaurant in Valletta")).toBe(false);
+    expect(looksTruncatedBrandValue("Ftira — EUR 8.00 (website · 2026-12-15)")).toBe(false);
+  });
+  it("grounding pack truncates at word boundaries and skips truncated inferred fields", () => {
+    const pack = generationGroundingPack([
+      { fieldKey: "identity.language", value: "English and Maltese words for traditional dishes and Valletta dining rooms", state: "confirmed" },
+      { fieldKey: "identity.offers", value: "baker, entertainment, pastries", state: "inferred" },
+    ], 60);
+    expect(pack.lines.join(" ")).not.toMatch(/traditiona…|dinin…/);
+    expect(pack.suggestedKeys).not.toContain("identity.offers");
+    const report = brandGroundingReport([
+      { fieldKey: "audience.primary", value: "Nevertheless, locals and tourists looking for a reason to linger in Valletta", state: "inferred" },
+    ]);
+    expect(report.basic.find((item) => item.fieldKey === "audience.primary")?.state).toBe("missing");
   });
 });

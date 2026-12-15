@@ -24,7 +24,7 @@ const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
   ["umrah-religious-travel", /\b(?:umrah|hajj|pilgrimage|religious travel|makkah|madinah)\b/i],
   ["motorcycles", /\b(?:motorcycles?|motorcycling|motorbikes?|ktm|duke\s*(?:125|200|250|390|690|790|890|990|1290|1390))\b/i],
   ["ias-upsc-education", /\b(?:upsc|ias|civil services)\b/i],
-  ["hospitality", /\b(?:restaurants?|hospitality|caf[eé]s?|baker(?:y|ies)|bistros?|brasseries?|patisserie|pâtisserie|eater(?:y|ies)|dining|food service|afternoon tea|sunday roast|bistro menus?|seasonal menus?)\b/i],
+  ["hospitality", /\b(?:restaurants?|hospitality|caf[eé]s?|baker(?:y|ies)|bistros?|brasseries?|patisserie|pâtisserie|eater(?:y|ies)|dining|food service|afternoon tea|sunday roast|bistro menus?|seasonal menus?|traditional maltese dishes|ftira)\b/i],
   // Bare "retail", "boutique", "beauty", "coaching", "training", "property"
   // and "experiences" are too ambiguous to suggest a sector on their own.
   ["fashion-retail", /\b(?:fashion|clothing|apparel|garments?|footwear|streetwear|womenswear|menswear|kidswear|(?:fashion|clothing) boutique|satchels?|handbags?|leather (?:bags?|goods)|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|dresses|resort wear|ready[- ]to[- ]wear|handmade (?:craft|glassware|pottery|ceramics|jewellery|jewelry)|hand-blown glass|blown glass|glassware|pottery|ceramics|artisan (?:craft|retail|goods)|craft (?:producer|retailer|shop|store)|retail\s*\/\s*craft)\b/i],

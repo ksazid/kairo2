@@ -8,6 +8,7 @@ import type {
   ReelConceptSceneDto,
   TextConceptMockupDto,
 } from "@kairo/contracts/concept-mockup";
+import { truncateAtWordBoundary } from "./brand-grounding";
 
 export type ConceptMockupFormat = ConceptMockupFormatDto;
 export type TextConceptMockup = TextConceptMockupDto;
@@ -166,5 +167,5 @@ function required(value: string, field: string): string {
 
 function shorten(value: string, max: number): string {
   const normalized = value.replace(/\s+/g, " ").trim();
-  return normalized.length <= max ? normalized : `${normalized.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
+  return truncateAtWordBoundary(normalized, max);
 }

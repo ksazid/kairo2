@@ -18,6 +18,7 @@
  *   confirms it. Confirmed fields are the only facts generation may
  *   rely on without a research claim.
  */
+import { isNavActionItem, isValidAudienceValue } from "./brand-field-cleanup";
 
 export type ResearchSourceKindId =
   | "instagram-official"
@@ -175,6 +176,202 @@ export const BASIC_GENERATION_FIELDS = [
   "audience.primary", "voice.tone", "content.pillars", "content.preferred-topics",
 ] as const;
 
+
+/**
+ * Core-field validity shared by readiness scoring and confirm-clean.
+ * Extraction validators alone let Ta' Nenu junk through: a scraped
+ * "Nevertheless…" sentence as audience, "baker, entertainment, pastries"
+ * as offers, category "Baker", and mid-word truncated fields still
+ * scored 65% with 13 "clean" suggestions. These checks are the
+ * readiness-layer backstop: inferred junk never counts, never bulk-
+ * confirms, and caps the score (see brand-dna-readiness).
+ */
+
+const OCCUPATION_NOUN = /^(?:master\s+|head\s+|chief\s+)?(?:baker|chef|barista|waiter|waitress|bartender|hairdresser|barber|therapist|dentist|doctor|nurse|teacher|trainer|coach|driver|rider|mechanic|plumber|electrician|artist|maker|photographer|designer|developer|consultant|manager|owner|founder|entertainer|performer|singer|musician)$/i;
+const ABSTRACT_JUNK_ITEM = /^(?:entertainment|culture|experience|experiences|quality|service|services|hospitality|atmosphere|ambience|ambiance|lifestyle|community|tradition|heritage|passion|craft|excellence|innovation|solutions?|products?|offerings?|menu|menus|reservations?|events?|news|blog|gallery|about|contact|home)$/i;
+
+/** A list item that is an occupation, abstract noun or nav label. */
+export function isJunkBrandListItem(item: string): boolean {
+  const text = item.replace(/\s+/g, " ").trim().replace(/[.:]+$/, "");
+  if (!text) return true;
+  return isNavActionItem(text) || OCCUPATION_NOUN.test(text) || ABSTRACT_JUNK_ITEM.test(text);
+}
+
+const PEOPLE_WORD = /\b(?:diners?|guests?|customers?|shoppers?|visitors?|tourists?|travell?ers?|famil(?:y|ies)|locals?|women|men|buyers?|patients?|readers?|developers?|households?|couples?|professionals?|businesses|collectors?|enthusiasts?|owners?|tenants?|landlords?|sellers?|students?|learners?|teams?|riders?|drivers?|founders?|parents?|children|kids|foodies|residents?|neighbours?|neighbors?|clients?|members?|creators?|artists?|makers?|homeowners?|renters?|investors?|managers?|operators?|merchants?|retailers?|people|audience)\b/i;
+
+/**
+ * Audience must be a short people segment. A discourse-starter sentence
+ * ("Nevertheless, whether you visit… locals and tourists looking for…")
+ * or verb-phrase junk ("locals cooking for baker demonstrations") is a
+ * scraped sentence, not a segment, even when it mentions people.
+ */
+export function isValidCoreAudienceValue(value: string): boolean {
+  const text = value.replace(/\s+/g, " ").trim();
+  if (!isValidAudienceValue(text)) return false;
+  if (text.length > 180 || text.split(" ").length > 28) return false;
+  if (/[.!?]\s+[A-ZÀ-Þ]/.test(text)) return false;
+  if (/^(?:nevertheless|however|meanwhile|moreover|furthermore|consequently|therefore|thus|hence|in addition|as a result|for example|in fact|of course|whether|when|while|although|though|since|because|if|after|before|originally|today|now|here|there|it|this|that|they|he|she|we|our)\b/i.test(text)) return false;
+  // People segment must arrive early; a late mention is sentence filler.
+  const peopleAt = text.search(PEOPLE_WORD);
+  if (peopleAt < 0 || text.slice(0, peopleAt).trim().split(/\s+/).filter(Boolean).length > 5) return false;
+  // Verb-phrase junk: the audience is not cooking/working for an occupation.
+  if (/\b(?:cooking|baking|working|performing|singing|dancing|catering)\s+for\b/i.test(text)) return false;
+  if (/\bfor\s+(?:a\s+|an\s+|the\s+)?(?:baker|chef|barista|waiter|waitress|bartender|entertainer|performer)\b/i.test(text)) return false;
+  // "Locals visit/enjoy/will…" is a sentence, not a segment (unless qualified).
+  const words = text.replace(/[.,;:]+$/, "").split(" ");
+  if (words.length > 2 && PEOPLE_WORD.test(words[0] ?? "")
+    && /^(?:visit|visits|enjoy|enjoys|love|loves|come|comes|find|finds|will|can|are|is|were|was|have|has)$/i.test(words[1] ?? "")
+    && !/\b(?:who|looking for|seeking)\b/i.test(text)) return false;
+  return true;
+}
+
+const OFFER_PROVENANCE = /(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,].*\(\w[\w -]*\s*·\s*\d{4}-\d{2}-\d{2}\)/i;
+const OFFER_PRICE = /(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?\d/i;
+const OFFER_DEAL = /\b(?:\d+\s?%\s?off|discount|free\b|happy hour|set menu|package|deal|voucher|2[- ]for[- ]1|buy one|special offer|early bird)\b/i;
+
+function offerEntries(value: string): string[] {
+  return value.split(/;|\n/).map((entry) => entry.trim()).filter(Boolean);
+}
+function offerEntryName(entry: string): string {
+  return (entry.split(/\s*[—–-]\s*/)[0] ?? entry).trim();
+}
+/** An offer entry whose name is an occupation/abstract/nav noun. */
+export function hasJunkOfferEntry(value: string): boolean {
+  return offerEntries(value).some((entry) => {
+    const name = offerEntryName(entry);
+    // Comma noun lists ("baker, entertainment, pastries") are one entry
+    // here; any junk noun in the list poisons it.
+    return name.split(",").some((item) => isJunkBrandListItem(item.trim()));
+  });
+}
+
+/**
+ * An offer needs a named item with price/provenance or an explicit deal.
+ * Bare noun lists ("baker, entertainment, pastries", bare "Afternoon
+ * Tea") are keyword leakage, not offers.
+ */
+export function isValidCoreOfferValue(value: string): boolean {
+  const entries = offerEntries(value);
+  if (!entries.length) return false;
+  return entries.some((entry) => {
+    const name = offerEntryName(entry);
+    if (name.split(",").some((item) => isJunkBrandListItem(item.trim()))) return false;
+    if (OFFER_PROVENANCE.test(entry) || OFFER_DEAL.test(entry)) return true;
+    // Priced named item ("Ftira — EUR 8.00") counts for readiness;
+    // confirm-clean additionally requires channel+date provenance.
+    return OFFER_PRICE.test(entry) && name.split(/\s+/).length >= 1 && name.length >= 3;
+  });
+}
+
+/**
+ * Products/services: at least one real item and junk nouns must not
+ * dominate ("baker, entertainment, pastries" is 2/3 junk).
+ */
+export function isValidCoreProductsValue(value: string): boolean {
+  const items = value.split(/[,;\n]/).map((item) => item.trim()
+    .replace(/^(?:collections?|categories|products?|services?)\s*:\s*/i, "")).filter(Boolean);
+  if (!items.length) return false;
+  const junk = items.filter((item) => isJunkBrandListItem(item)).length;
+  return junk < items.length && junk * 2 < items.length + (items.length === 1 ? 1 : 0)
+    && !(items.length >= 2 && junk >= Math.ceil(items.length / 2));
+}
+
+/**
+ * Category must name a business type, not a person ("Baker") or a
+ * wrong-sector label contradicted by the rest of the Brand.
+ */
+export function isValidCoreCategoryValue(value: string, contextText = ""): boolean {
+  const text = value.replace(/\s+/g, " ").trim();
+  if (text.length < 3 || isNavActionItem(text)) return false;
+  const businessNoun = /\b(?:bakery|bakeries|bistro|restaurant|caf[eé]|bar|hotel|shop|store|retail|clinic|salon|studio|agency|company|producer|retailer|kitchen|deli|market|gallery|workshop|gym|school|service|services|brand|label|maker|craft|food|hospitality|fashion|software|technology|consultancy|practice|venue|experience|experiences|tour|tours|rental|rentals|estate|property|fitness|beauty|dental|medical|legal|financial|education|publisher|media|motorcycle|automotive|homeware|glassware|pottery|ceramics|satchels?|handbags?|jewellery|jewelry|clothing|apparel|florist|bakery-caf[eé])\b/i;
+  if (OCCUPATION_NOUN.test(text)) return false;
+  if (/^(?:master|head|chief)\s+\w+$/i.test(text) && !businessNoun.test(text)) return false;
+  if (ABSTRACT_JUNK_ITEM.test(text)) return false;
+  const context = contextText;
+  const foodContext = /\b(?:bakery|bakeries|bistro|restaurant|caf[eé]|afternoon tea|sunday roast|bistro menus?|seasonal menus?|ftira|rabbit|traditional maltese)\b/i.test(context);
+  const craftContext = /\b(?:glassware|pottery|ceramics|satchels?|handbags?|handmade craft|homeware)\b/i.test(context);
+  if (foodContext && !craftContext
+    && /\b(?:handmade craft|craft producer|retail\s*\/\s*craft|homeware)\b/i.test(text)) return false;
+  if (craftContext && !foodContext
+    && /\b(?:bakery|bistro|restaurant|caf[eé]|afternoon tea)\b/i.test(text)) return false;
+  // A lone word that is not a known business type is a keyword, not a category.
+  if (!/\s/.test(text) && !businessNoun.test(text) && !/^[A-Z][\w&/-]*$/.test(text)) return false;
+  if (!/\s/.test(text) && /^(?:baker|entertainment|pastries|menu|reservations?)$/i.test(text)) return false;
+  return true;
+}
+
+const SPECIFIC_OFFER_TERM = /\b(afternoon tea|sunday roast|bottomless brunch|happy hour)\b/i;
+const MENU_SET_ITEM = /\b(?:sunday roast|bistro menus?|seasonal menus?|set menu|brunch menu|à la carte|a la carte|tasting menu)\b/gi;
+
+/**
+ * Invented specific offers (sector-template leakage: afternoon tea on a
+ * traditional Maltese restaurant) must not bulk-confirm. Corroboration
+ * is price provenance, the term in evidence-ish context fields, or a
+ * real menu set in the same value (Manouche: "Afternoon Tea, Sunday
+ * Roast, Bistro Menus"). Sibling generated fields do not corroborate.
+ */
+export function hasUnsupportedSpecificOffer(value: string, evidenceContext = ""): boolean {
+  const term = value.match(SPECIFIC_OFFER_TERM)?.[1];
+  if (!term) return false;
+  if (OFFER_PROVENANCE.test(value)) return false;
+  if (new RegExp(term.replace(/\s+/g, "\\s+"), "i").test(evidenceContext)) return false;
+  const menuSet = value.replace(new RegExp(term, "gi"), " ").match(MENU_SET_ITEM) ?? [];
+  return menuSet.length < 2;
+}
+
+/** Voice centred on an occupation/abstract noun is keyword leakage. */
+export function isJunkVoiceValue(value: string): boolean {
+  const text = value.replace(/\s+/g, " ").trim();
+  if (/\bcentred on\s+(?:baker|chef|barista|entertainment|culture|menu|reservations?)\b/i.test(text)) return true;
+  if (/^(?:baker|chef|entertainment|culture)$/i.test(text)) return true;
+  return false;
+}
+
+const TRUNCATION_CAPS = new Set([80, 100, 120, 140, 160, 180, 200, 240, 250, 300, 320, 400, 500, 600, 700, 800, 900, 1_000, 1_200]);
+
+/**
+ * A field value that looks cut off: ellipsis, dangling function word or
+ * punctuation, or exactly a known slice cap with no terminal
+ * punctuation (the mid-word truncation signature). Such inferred
+ * values need review; they never count or bulk-confirm.
+ */
+export function looksTruncatedBrandValue(value: string): boolean {
+  const text = value.replace(/\s+/g, " ").trim();
+  if (!text) return false;
+  if (/(?:…|\.\.\.)\s*$/.test(text)) return true;
+  if (/[,;:]\s*$/.test(text) || /\s[-–—]\s*$/.test(text)) return true;
+  if (text.split(" ").length >= 3
+    && /\b(?:and|or|the|of|to|with|for|a|an|in|on|by|from|that|which|are|is|en|met|van|voor|een|het|de)\s*$/i.test(text)) return true;
+  if (TRUNCATION_CAPS.has(text.length) && text.split(" ").length >= 4
+    && !/[.!?)"'”’\]]$/.test(text)) return true;
+  return false;
+}
+
+/**
+ * Word-boundary truncation: never cut a word in half when a boundary
+ * exists inside the budget; ellipsis only when text was actually cut.
+ * A single token longer than the budget is hard-cut with ellipsis —
+ * there is no word boundary to back up to.
+ */
+export function truncateAtWordBoundary(value: string, maxChars: number, options: { ellipsis?: boolean } = {}): string {
+  const text = value.replace(/\s+/g, " ").trim();
+  if (maxChars <= 0) return "";
+  if (text.length <= maxChars) return text;
+  const ellipsis = options.ellipsis !== false;
+  const budget = Math.max(1, ellipsis ? maxChars - 1 : maxChars);
+  let cut = text.slice(0, budget);
+  const next = text[cut.length];
+  if (next && !/\s/.test(next) && !/\s$/.test(cut)) {
+    const boundary = Math.max(cut.lastIndexOf(" "), cut.lastIndexOf("\n"));
+    if (boundary > 0) cut = cut.slice(0, boundary);
+  }
+  cut = cut.replace(/[\s,:;—-]+$/, "").trimEnd();
+  // Drop a dangling function word left at the boundary.
+  cut = cut.replace(/\s+(?:and|or|the|of|to|with|for|a|an|in|on|by|from)$/i, "").trimEnd();
+  if (!cut) cut = text.slice(0, budget).trimEnd();
+  return ellipsis ? `${cut}…` : cut;
+}
+
 export type GroundingFieldState = "confirmed" | "suggested" | "missing";
 
 export type BrandGroundingReport = {
@@ -193,7 +390,13 @@ type FieldLike = { fieldKey: string; value: string; state: string };
 function stateOf(fields: readonly FieldLike[], key: string): GroundingFieldState {
   const field = fields.find((item) => item.fieldKey === key && item.state !== "stale" && item.value.trim());
   if (!field) return "missing";
-  return field.state === "confirmed" ? "confirmed" : "suggested";
+  if (field.state === "confirmed") return "confirmed";
+  // Inferred junk is missing, not suggested: a Nevertheless-sentence
+  // audience, bare-noun offers or a truncated value must not raise depth.
+  if (looksTruncatedBrandValue(field.value)) return "missing";
+  if (key === "audience.primary" && !isValidCoreAudienceValue(field.value)) return "missing";
+  if (key === "identity.offers" && (!isValidCoreOfferValue(field.value) || hasJunkOfferEntry(field.value))) return "missing";
+  return "suggested";
 }
 
 export function brandGroundingReport(fields: readonly FieldLike[]): BrandGroundingReport {
@@ -244,7 +447,10 @@ export function generationGroundingPack(
       (item) => item.fieldKey === deepField.fieldKey && item.state !== "stale" && item.value.trim(),
     );
     if (!field || used >= budgetChars) continue;
-    const value = field.value.replace(/\s+/g, " ").trim().slice(0, Math.min(900, budgetChars - used));
+    if (field.state !== "confirmed" && looksTruncatedBrandValue(field.value)) continue;
+    if (field.state !== "confirmed" && deepField.fieldKey === "identity.offers"
+      && (!isValidCoreOfferValue(field.value) || hasJunkOfferEntry(field.value))) continue;
+    const value = truncateAtWordBoundary(field.value, Math.min(900, budgetChars - used));
     if (!value) continue;
     if (field.state === "confirmed") {
       lines.push(`${deepField.label}: ${value} (${deepField.generationUse})`);

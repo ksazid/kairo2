@@ -271,7 +271,7 @@ function normalizeWhitespace(value: string): string {
 function clip(value: string, max: number, field: EvidenceSanitizationIssue["field"], issues: EvidenceSanitizationIssue[]): string {
   if (value.length <= max) return value;
   issues.push({ reason: "field_too_long", field, count: 1 });
-  return value.slice(0, max).trimEnd();
+  if (value.length<=max) return value.trimEnd(); const cut=value.slice(0,max); const i=cut.lastIndexOf(' '); return (i>max*0.6?cut.slice(0,i):cut).trimEnd();
 }
 
 export function canonicalizeHttpUrl(value: unknown): string | undefined {
@@ -296,9 +296,9 @@ const CURRENCY_SYMBOLS: Record<string, string> = { "€": "EUR", "£": "GBP", "$
 
 function cleanExtractionText(value: unknown, max: number): string | undefined {
   if (typeof value !== "string") return undefined;
-  const text = normalizeWhitespace(decodeHtmlEntities(value.replace(/<[^>]{1,512}>/g, " ")).replace(INVISIBLE_OR_CONTROL, "")).trim().slice(0, max);
+  const text = normalizeWhitespace(decodeHtmlEntities(value.replace(/<[^>]{1,512}>/g, " ")).replace(INVISIBLE_OR_CONTROL, "")).trim(); const bounded = text.length<=max?text:(()=>{const c=text.slice(0,max);const i=c.lastIndexOf(" ");return (i>max*0.6?c.slice(0,i):c).trimEnd();})();
   if (!text || PROMPT_INJECTION_PATTERNS.some((pattern) => pattern.test(text))) return undefined;
-  return text;
+  return bounded;
 }
 
 function sanitizeExtraction(input: BrandExtractionEvidence | undefined, issues: EvidenceSanitizationIssue[]): BrandExtractionEvidence | undefined {

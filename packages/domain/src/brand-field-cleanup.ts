@@ -89,6 +89,97 @@ export function isMenuNavHeading(value: string): boolean {
   return false;
 }
 
+
+/**
+ * Keyword nouns scraped from prose / schema are not offers. A bare
+ * occupation ("baker"), a venue type ("bakery", "bistro") or a section
+ * label ("entertainment", "culture") is never a product; "pastries"
+ * counts only with menu/dish evidence in prose — a bare structured
+ * "Products: Pastries" keyword list is the scrape that produced the
+ * Ta' Nenu "baker, entertainment, pastries" offers, not menu evidence.
+ * "Entertainment" survives only for an evidenced editorial brand.
+ */
+const JUNK_OFFER_ITEM = /^(?:baker|bakers|bakery|bakeries|bistro|bistros|culture|lifestyle)$/i;
+
+export function isJunkOfferItem(value: string, evidenceText = ""): boolean {
+  const text = value.replace(/\s+/g, " ").trim().replace(/[.:]+$/, "");
+  if (JUNK_OFFER_ITEM.test(text)) return true;
+  const prose = evidenceText.replace(/\b(?:products|categories|location|language|offer):[^.]*\.?/gi, " ");
+  if (/^entertainment$/i.test(text)) {
+    const editorial = /\b(?:news|journalism|editorial|publication|publisher|magazine|media outlet)\b/i.test(prose);
+    const food = /\b(?:restaurants?|dining|menus?|cuisine|diners?|ftira|rabbit)\b/i.test(prose);
+    return !(editorial && !food);
+  }
+  if (/^pastries$|^pastry$/i.test(text)) {
+    return !/\bpastries\b[^.]{0,60}\b(?:menu|served|baked|fresh|daily)\b|\b(?:menu|served|baked|fresh|daily)\b[^.]{0,60}\bpastries\b/i.test(prose);
+  }
+  return false;
+}
+
+/** Restaurant evidence strong enough to outrank a baker/bakery label. */
+export function hasRestaurantEvidence(text: string): boolean {
+  return /\brestaurants?\b/i.test(text)
+    && /\b(?:menus?|dining|reservations?|dishes|cuisine|tables?|guests?|diners?|ftira|rabbit|traditional)\b/i.test(text)
+    || /\b(?:ftira|rabbit|traditional\s+(?:maltese\s+)?(?:dishes|cuisine))\b/i.test(text)
+      && /\b(?:menus?|dining|reservations?|book a table)\b/i.test(text);
+}
+
+/**
+ * Category from restaurant evidence: "Traditional Maltese restaurant"
+ * only when traditional + Maltese + restaurant are all evidenced,
+ * otherwise plain "Restaurant". Undefined without restaurant evidence,
+ * so a craft bakery & bistro (Manouche) keeps its own label.
+ */
+export function restaurantCategoryFromEvidence(text: string): string | undefined {
+  if (!hasRestaurantEvidence(text)) return undefined;
+  if (/\btraditional\b/i.test(text) && /\bmaltese\b/i.test(text) && /\brestaurants?\b/i.test(text)) {
+    return "Traditional Maltese restaurant";
+  }
+  return "Restaurant";
+}
+
+/**
+ * Sector-template defaults (afternoon tea, Sunday roast, bistro…) must
+ * not be injected into generated fields without evidence in the source
+ * text. Returns the defaults present in `value` but absent from evidence.
+ */
+const SECTOR_DEFAULTS: ReadonlyArray<readonly [RegExp, RegExp]> = [
+  [/\bafternoon tea\b/i, /\bafternoon tea\b/i],
+  [/\bsunday roast\b/i, /\bsunday roast\b/i],
+  [/\bbistros?\b/i, /\bbistros?\b/i],
+  [/\bbaker(?:y|ies)\b/i, /\bbaker(?:y|ies)\b/i],
+  [/\bfresh bakes\b/i, /\b(?:fresh bakes|baked (?:every day|daily)|bakes are)\b/i],
+];
+
+export function unevidencedSectorDefaults(value: string, evidenceText: string): RegExp[] {
+  if (!evidenceText.trim()) return [];
+  return SECTOR_DEFAULTS.filter(([inValue, inEvidence]) => inValue.test(value) && !inEvidence.test(evidenceText))
+    .map(([inValue]) => inValue);
+}
+
+/**
+ * Strip list items / clauses carrying unevidenced sector defaults from a
+ * topic list. "Bakery and bistro menus, afternoon tea and dining
+ * experiences" with no bistro/afternoon-tea evidence becomes
+ * "Menus, dining experiences" (menu itself is evidenced).
+ */
+export function stripUnevidencedSectorDefaults(value: string, evidenceText: string): string {
+  const defaults = unevidencedSectorDefaults(value, evidenceText);
+  if (!defaults.length) return value;
+  const items = value.split(/[,;]/).map((item) => item.trim()).filter(Boolean).flatMap((item) => {
+    if (!defaults.some((pattern) => pattern.test(item))) return [item];
+    // Keep an evidenced remainder of a compound item ("…bistro menus"
+    // -> "Menus", "afternoon tea and dining experiences" -> the latter).
+    const parts = item.split(/\s+and\s+/i).map((part) => part.trim()).filter(Boolean)
+      .filter((part) => !defaults.some((pattern) => pattern.test(part))
+        && !/^(?:bakery|bakeries|baker|bakers|bistro|bistros)$/i.test(part));
+    if (parts.length) return parts;
+    if (/\bmenus?\b/i.test(item) && /\bmenus?\b/i.test(evidenceText)) return ["Menus"];
+    return [];
+  });
+  return items.join(", ");
+}
+
 const PEOPLE_SEGMENT = /\b(?:diners?|guests?|customers?|shoppers?|visitors?|tourists?|travell?ers?|famil(?:y|ies)|locals?|women|men|buyers?|patients?|readers?|developers?|households?|couples?|professionals?|businesses|collectors?|enthusiasts?|owners?|tenants?|landlords?|sellers?|students?|learners?|teams?|riders?|drivers?|founders?|leads?|audience|people|parents?|children|kids|foodies|brunch[- ]lovers?|coffee[- ]lovers?|residents?|neighbours?|neighbors?|clients?|members?|subscribers?|followers?|creators?|artists?|makers?|homeowners?|renters?|investors?|managers?|operators?|merchants?|retailers?)\b/i;
 
 /**
@@ -99,6 +190,17 @@ const PEOPLE_SEGMENT = /\b(?:diners?|guests?|customers?|shoppers?|visitors?|tour
 export function isValidAudienceValue(value: string): boolean {
   const text = value.replace(/\s+/g, " ").trim();
   if (text.length < 3 || isPlaceholderBrandValue(text)) return false;
+  if (isTruncatedClaim(text)) return false;
+  // A scraped sentence is not a segment, however many people it mentions
+  // (Ta' Nenu: "Nevertheless, whether you visit Valletta…, locals and
+  // tourists looking for a reason to linger…"). Discourse connectives,
+  // conditional/visit/reason openers mark prose, not an audience phrase.
+  if (/^(?:nevertheless|however|although|though|whether|visit|visiting|the reason|reason|in fact|meanwhile|instead|otherwise|therefore|thus|hence|moreover|furthermore|additionally|besides|indeed|actually|when|while|whilst|if|because|since|after|before|once|as)\b/i.test(text)) return false;
+  if (/\bwhether you\b|\breason to (?:visit|linger|return|come)\b/i.test(text)) return false;
+  // Verb-phrase junk describes an activity, not who is served
+  // ("locals cooking for baker…", "guests baking for entertainment").
+  if (/\b(?:locals?|tourists?|visitors?|guests?|diners?|customers?|families|shoppers?)\s+(?:cooking|baking|serving|working|preparing|catering)\s+for\b/i.test(text)) return false;
+  if (/\b(?:cooking|baking|serving|working)\s+for\s+(?:the\s+)?(?:baker|entertainment|pastries)\b/i.test(text)) return false;
   // "Guest rooms" is a facility, not a people segment.
   if (!PEOPLE_SEGMENT.test(text.replace(/\bguest rooms?\b/gi, " "))) return false;
   // First-person facility/about copy ("Our hotel has guest rooms…",
@@ -217,13 +319,18 @@ export function correctNearMissSpellings(value: string, vocabulary: readonly str
     if (w.length >= 4) counts.set(w, (counts.get(w) ?? 0) + 1);
   }
   const brandWords = new Set((brandName ?? "").toLowerCase().split(/[^a-zà-ÿ]+/i).filter((w) => w.length >= 4));
+  // Venue/sector words are never "corrected" into a junk noun: frequent
+  // "baker" in prose must not rewrite category "Bakery" to "Baker"
+  // (Ta' Nenu), and "baker" itself is never a correction target.
+  const protectedWords = new Set(["bakery", "bakeries", "bistro", "bistros", "restaurant", "restaurants", "pastries", "entertainment", "traditional", "maltese"]);
+  const junkTargets = new Set(["baker", "bakers"]);
   return value.replace(/[A-Za-zÀ-ÿ]{5,}/g, (word) => {
     const lower = word.toLowerCase();
-    if (brandWords.has(lower)) return word;
+    if (brandWords.has(lower) || protectedWords.has(lower)) return word;
     let best: string | undefined; let bestCount = 0;
     for (const candidateRaw of [...brandWords, ...counts.keys()]) {
       const candidate = candidateRaw.replace(/sses$/, "ss").replace(/ies$/, "y").replace(/s$/, "");
-      if (candidate.length < 4 || candidate === lower || lower === `${candidate}s` || lower === `${candidate}es` || (lower.endsWith("s") && candidate === lower.slice(0,-1)) || editDistance(lower, candidate) !== 1) continue;
+      if (junkTargets.has(candidate) || candidate.length < 4 || candidate === lower || lower === `${candidate}s` || lower === `${candidate}es` || (lower.endsWith("s") && candidate === lower.slice(0,-1)) || editDistance(lower, candidate) !== 1) continue;
       const count = brandWords.has(candidate) ? Number.MAX_SAFE_INTEGER : (counts.get(candidateRaw) ?? 0) + (counts.get(`${candidate}s`) ?? 0);
       if (count > bestCount) { best = candidate; bestCount = count; }
     }
@@ -302,12 +409,12 @@ function productKey(item: string): string {
 const UMBRELLA_CATEGORY = /^(?:bags?|leather bags?|products?|items?|collections?|range|goods)$/i;
 const CATEGORY_ITEM = /^(?:satchels?|handbags?|leather bags?|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|backpacks?|wallets?|purses?|belts?|scarves|shoes|footwear|womenswear|menswear|dresses|resort wear|ready-to-wear|garments|clothing|glassware|glassware sets|vases|candleholders|tumblers|lanterns|lighting|jewellery|pottery|ceramics|biryani|nihari|karahi|naan|curries|grills|jackets|fleece|packs|gear)$/i;
 
-function cleanProductItems(value: string, brandName?: string): string[] {
+function cleanProductItems(value: string, brandName?: string, evidenceText = ""): string[] {
   const brand = brandName?.toLowerCase();
   const items = value.split(/[,;]/)
     .map((i) => stripOfferNamePrefix(i.trim().replace(/^(?:collections?|categories|products?|services?)\s*:\s*/i, "")).replace(/\s+/g, " "))
     .filter(Boolean)
-    .filter((i) => !NAV_ITEM.test(i) && !isNavActionItem(i) && !isScraperJunkItem(i) && !/[…]$|\.\.\.$|'\d$/.test(i) && i.length <= 60)
+    .filter((i) => !NAV_ITEM.test(i) && !isNavActionItem(i) && !isScraperJunkItem(i) && !isJunkOfferItem(i, evidenceText) && !/[…]$|\.\.\.$|'\d$/.test(i) && i.length <= 60)
     .filter((i) => !/\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all|log ?in|sign ?in|my account|newsletter|subscribe)\b/i.test(i))
     .filter((i) => !/^(?:e-?mail|phone|telephone|contact(?: us)?|address|location|opening hours|directions|reviews?|ratings?)$/i.test(i)
       && !/@|https?:|www\.|^#{1,6}\s|\breviews?\b|\bratings?\b/i.test(i))
@@ -329,8 +436,8 @@ function cleanProductItems(value: string, brandName?: string): string[] {
 }
 
 /** Clean product/terminology list: drop nav labels, brand name, truncated items. */
-export function cleanProductList(value: string, brandName?: string): string | undefined {
-  const kept = cleanProductItems(value, brandName);
+export function cleanProductList(value: string, brandName?: string, evidenceText = ""): string | undefined {
+  const kept = cleanProductItems(value, brandName, evidenceText);
   return kept.length ? kept.slice(0, 10).join(", ") : undefined;
 }
 
@@ -351,8 +458,8 @@ export function groupProductItems(items: readonly string[]): GroupedProducts {
  * Products field with collections and categories split, never duplicated.
  * A single-kind list stays a plain list (no label churn).
  */
-export function formatGroupedProducts(groups: GroupedProducts, brandName?: string, flatItems?: readonly string[]): string | undefined {
-  const clean = (items: string[]) => cleanProductItems(items.join(", "), brandName);
+export function formatGroupedProducts(groups: GroupedProducts, brandName?: string, flatItems?: readonly string[], evidenceText = ""): string | undefined {
+  const clean = (items: string[]) => cleanProductItems(items.join(", "), brandName, evidenceText);
   const collections = clean(groups.collections);
   // Split only when collections exist; otherwise a plain list in source order.
   if (!collections.length) {
@@ -372,9 +479,9 @@ export function formatGroupedProducts(groups: GroupedProducts, brandName?: strin
   return parts.join("; ");
 }
 
-export function cleanProductsServices(value: string, brandName?: string): string | undefined {
-  const items = cleanProductItems(value, brandName);
-  return formatGroupedProducts(groupProductItems(items), brandName, items);
+export function cleanProductsServices(value: string, brandName?: string, evidenceText = ""): string | undefined {
+  const items = cleanProductItems(value, brandName, evidenceText);
+  return formatGroupedProducts(groupProductItems(items), brandName, items, evidenceText);
 }
 
 /** Flat item names from a possibly grouped products value. */
@@ -498,7 +605,7 @@ function cleanGeography(value: string, vocabulary: readonly string[]): string | 
 
 const GENERIC_OFFER_LABEL = /^(?:bags?|products?|items?|collections?|shop|range|goods)$/i;
 
-function cleanOffers(value: string, productHint?: string, evidenceQuote?: string): string | undefined {
+function cleanOffers(value: string, productHint?: string, evidenceQuote?: string, evidenceText = ""): string | undefined {
   if (isHardNoiseText(value)) return undefined;
   const entries = value.replace(SOCIAL_URL, " ").split(/;\s+(?=(?:[A-Z£€$₹]|GBP|EUR|USD|INR|Price observed))/)
     .map((e) => e.replace(/\s+/g, " ").trim())
@@ -530,7 +637,7 @@ function cleanOffers(value: string, productHint?: string, evidenceQuote?: string
       const label = stripOfferNamePrefix(labelled[1]!.trim());
       // A nav/action/info label is not an offer, priced or not
       // ("Order Online — EUR 1.00", "Finger Food Brochure N/A").
-      if (isScraperJunkItem(label) || isNavActionItem(label)) return "";
+      if (isScraperJunkItem(label) || isNavActionItem(label) || isJunkOfferItem(label, evidenceText)) return "";
       const usable = label && !GENERIC_OFFER_LABEL.test(label) && !isReviewOrCollabText(label)
         && !/^(?:i|my|we)\b/i.test(label) ? label : undefined;
       text = `${usable ?? fallbackName() ?? "Price observed"} — ${labelled[2]}`;
@@ -539,7 +646,7 @@ function cleanOffers(value: string, productHint?: string, evidenceQuote?: string
     } else {
       // Discount / unpriced offer: still strip review/merchandising prefixes.
       text = stripOfferNamePrefix(text);
-      if (isNavActionItem(text)) return "";
+      if (isNavActionItem(text) || isJunkOfferItem(text, evidenceText)) return "";
     }
     return text;
   }).filter(Boolean);
@@ -565,14 +672,23 @@ export function namedProductBeforePrice(text: string): string | undefined {
   return candidates.at(-1);
 }
 
-const FOOD_SIGNAL = /\b(?:bakery|bakeries|bistro|restaurant|caf[eé]|brasserie|patisserie|pâtisserie|dining|menus?|afternoon tea|sunday roast|brunch|takeaway|cuisine|diners?)\b/i;
+const FOOD_SIGNAL = /\b(?:bakery|bakeries|bistro|restaurant|caf[eé]|brasserie|patisserie|pâtisserie|dining|menus?|afternoon tea|sunday roast|brunch|takeaway|cuisine|diners?|ftira|rabbit|traditional maltese)\b/i;
 
-function cleanAudience(value: string, signalText = ""): string | undefined {
+function cleanAudience(value: string, signalText = "", evidenceText = ""): string | undefined {
   const text = stripNoise(value.replace(/^read more\s*/i, ""));
   if (!text) return undefined;
   const food = FOOD_SIGNAL.test(`${text} ${signalText}`);
   // Raw page snippet -> clean audience phrase from the signals inside it.
-  if (/^(?:new arrivals|shop|discover|explore)\b/i.test(text) || text.length > 140 || !isValidAudienceValue(text)) {
+  // A full scraped sentence that does not start with the people segment
+  // ("A favourite for locals and tourists…", "Afternoon Tea is served…
+  // for families and locals") is salvaged to the segment it names.
+  const startsWithPeople = /^(?:diners?|guests?|customers?|shoppers?|visitors?|tourists?|families|locals?|women|men|buyers?|patients?|readers?|developers?|households?|couples?|professionals?|businesses|collectors?|enthusiasts?|owners?|tenants?|landlords?|sellers?|students?|learners?|teams?|riders?|drivers?|founders?|parents?|children|kids|foodies|residents?|neighbours?|neighbors?|clients?|members?|creators?|artists?|makers?|homeowners?|renters?|investors?|gift buyers|homeware shoppers|outdoor enthusiasts|independent|busy|local)\b/i.test(text);
+  // Template audience phrases ("Product and engineering teams that
+  // plan…", "People and businesses seeking…") are not scraped sentences:
+  // only a finite-verb sentence that does not start with the segment is.
+  const scrapedSentence = !startsWithPeople && text.split(" ").length >= 8
+    && /\b(?:is|are|was|were|served|serves|delights|welcomes|offers|favourite|favorite)\b/i.test(text);
+  if (/^(?:new arrivals|shop|discover|explore)\b/i.test(text) || text.length > 140 || !isValidAudienceValue(text) || scrapedSentence) {
     const signals: string[] = [];
     if (food) {
       // Food brands serve diners/guests; a gift/home mention in passing
@@ -581,7 +697,9 @@ function cleanAudience(value: string, signalText = ""): string | undefined {
       if (/\bguests?\b/i.test(text.replace(/\bguest rooms?\b/gi, " "))) signals.push("guests");
       if (/\bfamil(?:y|ies)\b/i.test(text)) signals.push("families");
       if (/\blocals?\b/i.test(text)) signals.push("locals");
-      if (/\bvisitors?|tourists?\b/i.test(text)) signals.push("visitors");
+      if (/\btourists?\b/i.test(text)) signals.push("tourists");
+      else if (/\bvisitors?\b/i.test(text)) signals.push("visitors");
+      if (/\bcustomers?\b/i.test(text)) signals.push("customers");
       return signals.length ? titleCaseList(signals) : undefined;
     }
     if (/\bwomen'?s?\b/i.test(text)) signals.push("women");
@@ -598,7 +716,10 @@ function cleanAudience(value: string, signalText = ""): string | undefined {
   // Wrong-sector audience for a food brand is not clean evidence.
   if (food && /\b(?:gift buyers|homeware shoppers)\b/i.test(text)
     && !/\b(?:diners?|guests?|families|locals|visitors?)\b/i.test(text)) return undefined;
-  return text;
+  // Sector defaults in an audience phrase need source evidence too
+  // ("looking for bakery, bistro and seasonal menu experiences").
+  const cleaned = stripUnevidencedSectorDefaults(text, evidenceText);
+  return isValidAudienceValue(cleaned) ? cleaned : undefined;
 }
 
 function titleCaseList(items: string[]): string {
@@ -728,8 +849,16 @@ function cleanBoundaries(value: string, pageTitle?: string): string | undefined 
 const GENERIC_VOICE = /^(?:clear|warm|friendly|helpful|useful|approachable|engaging)(?:[,\s]+(?:and\s+)?(?:clear|warm|friendly|helpful|useful|audience-focused|approachable|engaging))*[.\s]*$/i;
 
 /** Voice must be brand-specific; generic/shop voice is rewritten or unknown. */
-export function cleanVoiceTone(value: string, signalText: string, productHint?: string): string | undefined {
-  const text = stripNoise(stripOfferNamePrefix(value));
+export function cleanVoiceTone(value: string, signalText: string, productHint?: string, evidenceText = ""): string | undefined {
+  const rawText = stripNoise(stripOfferNamePrefix(value));
+  if (!rawText) return undefined;
+  // Voice is never centred on a junk noun or an unevidenced sector
+  // default ("centred on baker", Ta' Nenu): drop that clause, keep the rest.
+  const centredJunk = /,?\s*centred on (?:baker|bakers|entertainment|pastries|email|phone|contact|login|the website)\b[^.,;]*/i;
+  const centredDefault = unevidencedSectorDefaults(rawText, evidenceText).length
+    ? /,?\s*centred on (?:afternoon tea|sunday roast|bakery|bistro)\b[^.,;]*/i : undefined;
+  const text = rawText.replace(centredJunk, "").replace(centredDefault ?? /$^/, "")
+    .replace(/\s+/g, " ").replace(/[,;\s]+$/, "").trim();
   if (!text) return undefined;
   const generic = /^(?:shop|buy|discover|explore)\b/i.test(value.trim()) || GENERIC_VOICE.test(text)
     || /\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent)\b/i.test(text)
@@ -739,7 +868,9 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
   if (!generic) return text;
   const facts = evidencedFacts(signalText);
   const craft = /\b(handcrafted|handmade|hand-stitched|craft|maker|glassblowing|lampwork)\b/i.test(signalText);
-  const product = productHint && !GENERIC_OFFER_LABEL.test(productHint) ? productHint.toLowerCase() : undefined;
+  const product = productHint && !GENERIC_OFFER_LABEL.test(productHint)
+    && !isJunkOfferItem(productHint) && !/\b(?:afternoon tea|sunday roast|bakery|bistro)\b/i.test(productHint)
+    ? productHint.toLowerCase() : undefined;
   if (!craft && !product && !facts.heritage && !FOOD_SIGNAL.test(signalText)) return undefined; // unknown stays unknown
   const food = FOOD_SIGNAL.test(signalText)
     && !/\b(?:glassware|glassblowing|pottery|ceramics|satchels?|handbags?)\b/i.test(signalText);
@@ -747,7 +878,7 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
     : facts.heritage ? "Heritage-led, warm and craft-focused"
     : craft ? "Warm, clear and craft-led" : "Warm and clear";
   const tail = [facts.craftPlace, facts.since].filter(Boolean).join(", ");
-  return `${lead}${product ? `, centred on ${product}` : ""}${tail ? ` ${tail}` : ""}`;
+  return `${lead}${product ? `, centred on ${product.replace(/\bmaltese\b/gi, "Maltese")}` : ""}${tail ? ` ${tail}` : ""}`;
 }
 
 export function isReviewOrCollabText(value: string): boolean {
@@ -815,7 +946,7 @@ function cleanObjective(value: string, evidenceQuote?: string, signalText = ""):
   return text;
 }
 
-function cleanPositioning(value: string, brandName: string | undefined, evidenceText = ""): string | undefined {
+function cleanPositioning(value: string, brandName: string | undefined, evidenceText = "", sourceText = ""): string | undefined {
   let text = stripNoise(value);
   if (!text) return undefined;
   const differentiator = `${value} ${evidenceText}`.match(/\b(handcrafted|handmade|hand-stitched|made|designed|blown) in (the UK|UK|England|Malta|Italy|London)\b/i)
@@ -829,6 +960,33 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
     const phrase = differentiator[0].replace(/^Made in/i, "handcrafted in").replace(/^(Handcrafted|Handmade|Hand-stitched|Designed|Blown)/, (m) => m.toLowerCase());
     text = `${text.replace(/[.\s]+$/, "")}, ${phrase}.`;
   }
+  // Restaurant evidence outranks a bakery/bistro label, and sector
+  // defaults without source evidence are removed from the serving list
+  // ("is a bakery serving afternoon tea" -> traditional Maltese
+  // restaurant serving its evidenced dishes, Ta' Nenu). A craft bakery
+  // & bistro with evidenced afternoon tea (Manouche) is untouched:
+  // it has no restaurant evidence and the default is evidenced.
+  const restaurantCategory = restaurantCategoryFromEvidence(`${sourceText} ${evidenceText}`);
+  if (restaurantCategory && /\b(?:baker|bakery|bistro)\b/i.test(text) && !/\brestaurant\b/i.test(text)) {
+    text = text.replace(/\b(?:craft\s+)?(?:bakery\s*&\s*bistro|bakery|bistro|baker)\b/gi, restaurantCategory.toLowerCase());
+  }
+  for (const phrase of ["afternoon tea", "sunday roast", "fresh bakes"]) {
+    if (unevidencedSectorDefaults(text, sourceText).some((pattern) => pattern.test(phrase))) {
+      text = text.replace(new RegExp(`\\b${phrase}\\b\\s*,\\s*`, "gi"), "")
+        .replace(new RegExp(`,\\s*${phrase}\\b`, "gi"), "")
+        .replace(new RegExp(`\\b${phrase}\\s+and\\s+`, "gi"), "")
+        .replace(new RegExp(`\\s+and\\s+${phrase}\\b`, "gi"), "")
+        .replace(new RegExp(`\\b${phrase}\\b`, "gi"), "");
+    }
+  }
+  if (/\bserving\s+(?:for|\.|,|$)/i.test(text) || /\bserving\s*$/i.test(text)) {
+    const dishes = ["traditional Maltese dishes", "ftira", "rabbit"]
+      .filter((dish) => new RegExp(`\\b${dish}\\b`, "i").test(sourceText));
+    text = dishes.length
+      ? text.replace(/\bserving\b\s*/i, `serving ${dishes.join(", ")} `)
+      : text.replace(/\s*\bserving\b\s*/i, " ");
+  }
+  text = text.replace(/\s+/g, " ").replace(/\s+([,.;:])/g, "$1").trim();
   // Grammar: bare adjectives become nouns, lists get an Oxford-style join.
   text = text
     .replace(/\bcrossbody(?=\s*(?:,|and|\.|$))/gi, "crossbody bags")
@@ -836,6 +994,22 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
     .replace(/,\s*([^,]+),\s*([^,]+?)\s+and\s+/g, ", $1, $2 and ")
     .replace(/\s+/g, " ").trim();
   if (!/[.!?]$/.test(text)) text += ".";
+  return text;
+}
+
+/**
+ * Category/sector from evidence, not a scraped occupation noun:
+ * restaurant evidence beats "Baker"/"Bakery" (Ta' Nenu), while a craft
+ * bakery & bistro without restaurant evidence keeps its label (Manouche).
+ */
+function cleanCategory(value: string, fieldKey: string, evidenceText: string): string | undefined {
+  const text = stripNoise(value);
+  if (!text) return undefined;
+  const restaurant = restaurantCategoryFromEvidence(evidenceText);
+  if (restaurant && /\b(?:baker|bakery|bistro)\b/i.test(text) && !/\brestaurant\b/i.test(text)) {
+    return fieldKey === "identity.sector" ? "Restaurants / Hospitality" : restaurant;
+  }
+  if (/^bakers?$/i.test(text)) return undefined; // occupation, not a category
   return text;
 }
 
@@ -868,10 +1042,14 @@ export function cleanBrandFieldProposals(
 ): BrandBrainProposal[] {
   const brandName = normaliseBrandName(context.brandName, context.pageTitle);
   const vocabulary = context.vocabulary ?? proposals.map((proposal) => proposal.value);
+  // Source evidence only: proposal values themselves must not "evidence"
+  // a sector default they injected (afternoon tea in the pillars value
+  // is not evidence the brand serves afternoon tea).
+  const evidenceText = context.vocabulary?.length ? context.vocabulary.join(" ") : "";
   const productHintRaw = proposals.find((x) => x.fieldKey === "identity.products-services")?.value ?? "";
-  const productItems = cleanProductList(correctNearMissSpellings(productHintRaw, vocabulary, brandName), brandName)?.split(",").map((x) => x.trim()) ?? [];
+  const productItems = cleanProductList(correctNearMissSpellings(productHintRaw, vocabulary, brandName), brandName, evidenceText)?.split(",").map((x) => x.trim()) ?? [];
   const productHint = (productItems.find((x) => /\b(?:satchels?|handbags?|glassware|vases|biryani|dresses|womenswear|menswear)\b/i.test(x) && !/collection/i.test(x))
-    ?? productItems.find((x) => !/collection/i.test(x) && !/^(?:bags?|products?|items?)$/i.test(x)))?.replace(/^(?:the\s+)/i, "");
+    ?? productItems.find((x) => !/collection/i.test(x) && !/^(?:bags?|products?|items?)$/i.test(x) && !isJunkOfferItem(x)))?.replace(/^(?:the\s+)/i, "");
   const signalText = `${context.pageTitle ?? ""} ` + proposals.map((x) => `${x.value} ${x.evidenceQuote ?? ""}`).join(" ") + " " + vocabulary.join(" ");
   const out: BrandBrainProposal[] = [];
   for (const proposal of proposals) {
@@ -881,7 +1059,7 @@ export function cleanBrandFieldProposals(
       // signals when possible, else dropped (unknown) — never displayed as-is.
       if (proposal.fieldKey === "voice.tone" || proposal.fieldKey === "identity.description") {
         const specific = proposal.fieldKey === "voice.tone"
-          ? cleanVoiceTone(rawValue, signalText, productHint)
+          ? cleanVoiceTone(rawValue, signalText, productHint, evidenceText)
           : cleanDescription(rawValue, {
             ...(brandName ? { brandName } : {}), ...(context.pageTitle ? { pageTitle: context.pageTitle } : {}),
             signalText, productItems,
@@ -901,7 +1079,7 @@ export function cleanBrandFieldProposals(
     }
     let value: string | undefined;
     switch (proposal.fieldKey) {
-      case "audience.primary": value = cleanAudience(rawValue, signalText); break;
+      case "audience.primary": value = cleanAudience(rawValue, signalText, evidenceText); break;
       case "identity.description": value = cleanDescription(rawValue, {
         ...(brandName ? { brandName } : {}), ...(context.pageTitle ? { pageTitle: context.pageTitle } : {}),
         signalText: `${signalText} ${proposal.evidenceQuote ?? ""}`, productItems,
@@ -917,10 +1095,14 @@ export function cleanBrandFieldProposals(
         value = crossBrandName(rawValue, brandName, domainTokenFromUrls(context.sourceUrls))
           ? undefined : stripNoise(rawValue);
         break;
-      case "positioning.value-proposition": value = cleanPositioning(rawValue, brandName, `${context.pageTitle ?? ""} ${proposal.evidenceQuote ?? ""}`); break;
-      case "identity.products-services": value = cleanProductsServices(rawValue, brandName); break;
+      case "positioning.value-proposition": value = cleanPositioning(rawValue, brandName, `${context.pageTitle ?? ""} ${proposal.evidenceQuote ?? ""}`, evidenceText); break;
+      case "identity.category":
+      case "identity.sector":
+      case "identity.subsector": value = cleanCategory(rawValue, proposal.fieldKey,
+        evidenceText || signalText.replace(/Restaurants?\s*\/\s*Hospitality|Restaurant, food and hospitality/gi, " ")); break;
+      case "identity.products-services": value = cleanProductsServices(rawValue, brandName, evidenceText); break;
       case "content.terminology": {
-        value = cleanProductList(rawValue, brandName);
+        value = cleanProductList(rawValue, brandName, evidenceText);
         if (value) {
           // Exact spelling includes case: restore product/collection casing.
           const casing = new Map(productItems.map((item) => [item.toLowerCase(), item]));
@@ -934,10 +1116,10 @@ export function cleanBrandFieldProposals(
       case "identity.geography": value = cleanGeography(rawValue, [signalText]); break;
       case "identity.language": value = cleanLanguage(rawValue, signalText); break;
       case "audience.pains": value = cleanPains(rawValue); break;
-      case "identity.offers": value = cleanOffers(rawValue, productHint ? productHint[0]!.toUpperCase() + productHint.slice(1) : undefined, proposal.evidenceQuote ?? rawValue); break;
-      case "voice.tone": value = cleanVoiceTone(rawValue, signalText, productHint); break;
+      case "identity.offers": value = cleanOffers(rawValue, productHint ? productHint[0]!.toUpperCase() + productHint.slice(1) : undefined, proposal.evidenceQuote ?? rawValue, evidenceText); break;
+      case "voice.tone": value = cleanVoiceTone(rawValue, signalText, productHint, evidenceText); break;
       default: value = TOPIC_FIELDS.has(proposal.fieldKey)
-        ? dedupeTopics(rawValue) || undefined
+        ? stripUnevidencedSectorDefaults(dedupeTopics(rawValue), evidenceText) || undefined
         : stripNoise(rawValue);
     }
     if (!value) continue; // unknown stays unknown
@@ -961,7 +1143,21 @@ export function cleanBrandFieldProposals(
     // Raw page title is not a category.
     if (proposal.fieldKey === "identity.category" && context.pageTitle
       && (value === context.pageTitle || value.includes("|"))) continue;
-    if (TOPIC_FIELDS.has(proposal.fieldKey)) value = dedupeTopics(value);
+    if (TOPIC_FIELDS.has(proposal.fieldKey)) value = stripUnevidencedSectorDefaults(dedupeTopics(value), evidenceText);
+    if (!value) continue;
+    // Never store a value truncated mid-word / mid-phrase: keep a
+    // complete leading sentence, trim a dangling list tail, else drop.
+    if (/(?:…|\.\.\.)\s*$/.test(value)) {
+      const complete = value.match(/^[^.!?]*[.!?](?=\s|$)/)?.[0]?.trim();
+      if (!complete || complete.length < 12) continue;
+      value = complete;
+    } else {
+      while (/\b(?:and|or|the|of|to|with|for|a|an|in|on|are|is|by|from|that|which)\s*$/i.test(value)
+        && value.split(" ").length > 3) {
+        value = value.replace(/\s+\S+\s*$/, "").replace(/[,;\s]+$/, "").trim();
+      }
+    }
+    if (!value) continue;
     value = correctNearMissSpellings(value, vocabulary, brandName);
     if (brandName && context.pageTitle && value.includes(context.pageTitle)) {
       value = value.split(context.pageTitle).join(brandName);

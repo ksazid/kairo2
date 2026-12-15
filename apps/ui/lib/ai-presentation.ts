@@ -153,7 +153,8 @@ export function truncateDisplayText(value: string, maxChars: number): string {
   const next = value[cut.length];
   if (next && !/\s/.test(next) && !/\s$/.test(cut)) {
     const boundary = Math.max(cut.lastIndexOf(" "), cut.lastIndexOf("\n"));
-    if (boundary > 0) cut = cut.slice(0, boundary);
+    // No boundary: one long token — ellipsis only, no mid-word fragment.
+    cut = boundary > 0 ? cut.slice(0, boundary) : "";
   }
   cut = cut.replace(/[\s,:;—-]+$/, "").trimEnd();
   return cut ? `${cut}…` : "…";

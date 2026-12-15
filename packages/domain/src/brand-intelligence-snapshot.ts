@@ -5,6 +5,7 @@ import {
   type BrandBrainActivationSnapshot,
   type BrandBrainValueOrigin,
 } from "./brand-brain-activation";
+import { truncateAtWordBoundary } from "./brand-grounding";
 
 export const BRAND_INTELLIGENCE_SNAPSHOT_SCHEMA_VERSION = "1" as const;
 
@@ -185,9 +186,9 @@ function section<K extends Exclude<keyof BrandIntelligenceAgentContext, "brandNa
     .filter((field) => field.section === sectionName && field.state !== "stale")
     .sort((left, right) => left.fieldKey.localeCompare(right.fieldKey))
     .map((field) => `${field.fieldKey}: ${field.value}`)
-    .join(" · ")
-    .slice(0, 8_000);
-  return value ? ({ [key]: value } as Partial<Pick<BrandIntelligenceAgentContext, K>>) : {};
+    .join(" · ");
+  const bounded = truncateAtWordBoundary(value, 8_000);
+  return bounded ? ({ [key]: bounded } as Partial<Pick<BrandIntelligenceAgentContext, K>>) : {};
 }
 
 function projectPerformanceMemory(brandId: string, learnings: readonly CandidateLearning[]): BrandIntelligencePerformanceMemory[] {

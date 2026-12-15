@@ -39,6 +39,7 @@ describe("shared AI presentation policy", () => {
     expect(cut).not.toContain("Ħad");
     expect(cut.endsWith("…")).toBe(true);
     expect(truncateDisplayText("Visit Ħamrun today", 100)).toBe("Visit Ħamrun today");
+    expect(truncateDisplayText("Supercalifragilisticexpialidocious", 10)).toBe("…");
     const emoji = truncateDisplayText(`Riders ${"🏍️ ".repeat(30)}Malta`, 20);
     expect(emoji).not.toMatch(/[\uD800-\uDBFF]…$/);
     const title = presentAiText("Exploring the quiet limestone streets and gardens around Ħad-Dingli in Malta this weekend morning", "title");
