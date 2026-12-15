@@ -5,6 +5,7 @@ import {
   saveAllInParallel, stableRequestId, withConfirmedSteps, yesRightSteps,
   type BrainFieldLike, type FreePost, type YesRightStep,
 } from "../lib/value-first";
+import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
 import { monogram } from "../lib/template-studio";
 import { TemplateStudio, type StudioInitial, type StudioPhoto, type StudioSavePayload } from "./template-studio";
 import { WhatsAppIntake } from "./whatsapp-intake";
@@ -13,7 +14,7 @@ async function saveManualDraft(input:{brandId:string;title:string;caption:string
  const format=manualDraftFormat(input.format);
  const signature=JSON.stringify([input.brandId,input.title,input.caption,format,input.intent??"",input.template??null]);
  const response=await fetch("/api/content/manual-draft",{method:"POST",headers:{"content-type":"application/json"},
-  body:JSON.stringify({brandId:input.brandId,title:input.title.slice(0,240),caption:input.caption,intent:input.intent??"",audience:"",cta:"",format,mediaAssetIds:[],...(input.template?{template:input.template}:{}),requestId:stableRequestId(signature)})});
+  body:JSON.stringify({brandId:input.brandId,title:truncateDisplayText(input.title,240),caption:input.caption,intent:input.intent??"",audience:"",cta:"",format,mediaAssetIds:[],...(input.template?{template:input.template}:{}),requestId:stableRequestId(signature)})});
  const body=await response.json().catch(()=>null) as {destination?:string;error?:string;templateMedia?:{engine?:string;fallbackReason?:string}}|null;
  if(!response.ok||!body?.destination?.startsWith("/content/"))throw new Error(body?.error||"The save could not be confirmed. Retry to check the same draft.");
  return {destination:body.destination,engine:body.templateMedia?.engine,fallbackReason:body.templateMedia?.fallbackReason};
@@ -27,11 +28,11 @@ function PostArtwork({brandName,post}:{brandName:string;post:FreePost}){
    aria-label={`Artwork preview: ${post.headline} — photo placeholder, add your photo`}
    style={{background:post.palette.bg,color:post.palette.fg,borderColor:post.palette.accent}}>
   <span className="value-first-artwork-brand">
-   <i style={{background:post.palette.accent,color:post.palette.bg}}>{monogram(brandName)}</i>{brandName}
+   <i style={{background:post.palette.accent,color:post.palette.bg}}>{monogram(brandName)}</i><span title={brandName}>{cardDisplayText(brandName,60)}</span>
   </span>
   <span className="value-first-artwork-photo">Add your photo</span>
-  <strong>{post.headline}</strong>
-  <span className="value-first-artwork-cta" style={{background:post.palette.fg,color:post.palette.bg}}>{post.cta}</span>
+  <strong title={post.headline}>{cardDisplayText(post.headline,96)}</strong>
+  <span className="value-first-artwork-cta" title={post.cta} style={{background:post.palette.fg,color:post.palette.bg}}>{cardDisplayText(post.cta,48)}</span>
  </div>;
 }
 
@@ -108,7 +109,7 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
  const allSaved=posts.length>0&&posts.every(p=>saved[p.template]);
  return <section className="value-first" aria-label="Value first onboarding">
   <header><strong>Get 3 free posts</strong><small>No card. No connect yet. Confirm what we found, see posts, then connect.</small></header>
-  {steps.map(s=><div key={s.fieldKey} className="value-first-step"><span><strong>{s.label}</strong><small>{s.value}</small></span>
+  {steps.map(s=><div key={s.fieldKey} className="value-first-step"><span><strong>{s.label}</strong><small title={s.value}>{cardDisplayText(s.value,240)}</small></span>
    {s.value.startsWith("Not known yet")?<b>Missing</b>:s.confirmed?<b>Yes, that’s right ✓</b>
     :<button type="button" disabled={confirming!==null} aria-busy={confirming===s.fieldKey}
       onClick={()=>void confirmStep(s)}>{confirming===s.fieldKey?"Confirming…":"Yes, that’s right"}</button>}</div>)}
@@ -117,10 +118,10 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
    <div className="value-first-posts">{posts.map(p=><article key={p.template} className="value-first-post">
     <PostArtwork brandName={brand} post={p}/>
     <small>{p.day} · {p.label}</small>
-    <strong>{p.headline}</strong>
-    <p>{p.caption}</p>
-    <p className="value-first-why"><b>Why this post:</b> {p.why}</p>
-    <p className="value-first-cta-line"><b>Call to action:</b> {p.cta}</p>
+    <strong title={p.headline}>{cardDisplayText(p.headline,96)}</strong>
+    <p title={p.caption}>{cardDisplayText(p.caption,240)}</p>
+    <p className="value-first-why" title={p.why}><b>Why this post:</b> {cardDisplayText(p.why,240)}</p>
+    <p className="value-first-cta-line" title={p.cta}><b>Call to action:</b> {cardDisplayText(p.cta,80)}</p>
     <div className="value-first-post-actions">
      {brandId?<a href={changeDesignHref(brandId,p)}>Change design</a>:null}
      {brandId?<a href={changeDesignHref(brandId,p,{replaceImage:true})}>Replace image</a>:null}
@@ -142,9 +143,9 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
    </div>
   </>
    :<p>Confirm a product/offer above and your 3 free post previews appear here — nothing invented.</p>}
-  <div className="value-first-dodont"><div><strong>Do</strong>{dd.do.length?dd.do.map(v=><p key={v}>{v}</p>):<p>Add voice tone / signature phrases.</p>}</div>
-   <div><strong>Don’t</strong>{dd.dont.length?dd.dont.map(v=><p key={v}>{v}</p>):<p>Add never-say words / excluded topics.</p>}</div>
-   <div><strong>Claims to avoid</strong><p>{dd.claims||"Verify superlatives, prices and awards before repeating."}</p></div></div>
+  <div className="value-first-dodont"><div><strong>Do</strong>{dd.do.length?dd.do.map(v=><p key={v} title={v}>{cardDisplayText(v,180)}</p>):<p>Add voice tone / signature phrases.</p>}</div>
+   <div><strong>Don’t</strong>{dd.dont.length?dd.dont.map(v=><p key={v} title={v}>{cardDisplayText(v,180)}</p>):<p>Add never-say words / excluded topics.</p>}</div>
+   <div><strong>Claims to avoid</strong><p title={dd.claims||undefined}>{dd.claims?cardDisplayText(dd.claims,180):"Verify superlatives, prices and awards before repeating."}</p></div></div>
  </section>;
 }
 

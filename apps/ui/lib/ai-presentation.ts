@@ -157,7 +157,51 @@ export function truncateDisplayText(value: string, maxChars: number): string {
     cut = boundary > 0 ? cut.slice(0, boundary) : "";
   }
   cut = cut.replace(/[\s,:;—-]+$/, "").trimEnd();
+  // Drop a dangling function word left at the boundary ("…treatments and…").
+  cut = cut.replace(/\s+(?:and|or|the|of|to|with|for|a|an|in|on|by|from)$/i, "").trimEnd();
   return cut ? `${cut}…` : "…";
+}
+
+// Lengths at which extraction caps slice field values. A card value that
+// is exactly a cap long with no terminal punctuation is the mid-word
+// truncation signature ("…Body treat", "…first establis", "…running Hun").
+const CARD_TRUNCATION_CAPS = new Set([80, 100, 120, 140, 160, 180, 200, 240, 250, 300, 320, 400, 500, 600, 700, 800, 900, 1_000, 1_200]);
+
+/**
+ * Display text for setup / value-first / readiness cards. Display-only —
+ * the stored/confirmed value is never changed.
+ *
+ * - Longer than the card budget: word-boundary cut with ellipsis.
+ * - Already cap-truncated upstream (exact cap length, dangling function
+ *   word, trailing list punctuation, or a 1-letter fragment tail): drop
+ *   the partial final word and mark the cut with an ellipsis, so a card
+ *   never presents a mid-word fragment as a finished value.
+ * - Anything else: shown exactly as stored.
+ */
+export function cardDisplayText(value: string | null | undefined, maxChars: number): string {
+  const text = (value ?? "").replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  if (text.length > maxChars) return truncateDisplayText(text, maxChars);
+  const words = text.split(" ");
+  const capTruncated = CARD_TRUNCATION_CAPS.has(text.length) && words.length >= 4
+    && !/[.!?)\"'”’\]]$/.test(text);
+  const dangling = (words.length >= 3
+    && /\b(?:and|or|the|of|to|with|for|a|an|in|on|by|from|that|which|are|is)$/i.test(text))
+    || (words.length >= 2 && (/[,;:]$/.test(text) || /\s[-–—]$/.test(text)));
+  const last = words.at(-1) ?? "";
+  const fragmentTail = (/^[a-z]$/i.test(last) && !/^(?:a|i)$/i.test(last))
+    || /\b(?:of|the|in|to|for)\s+[A-Z][a-z]$/u.test(text);
+  if (!capTruncated && !dangling && !fragmentTail) return text;
+  // Trailing list punctuation alone: keep every word, just mark the cut.
+  if (!capTruncated && !fragmentTail && /[,;:]$/.test(text)
+    && !/\b(?:and|or|the|of|to|with|for|a|an|in|on|by|from|that|which|are|is)$/i.test(text)) {
+    return `${text.replace(/[,;:]+$/, "")}…`;
+  }
+  // Dangling function word is a cut tail: drop just that token.
+  // Cap/fragment tails may be half a word, so the final token goes either way.
+  const kept = words.slice(0, -1).join(" ").replace(/[\s,:;—-]+$/, "").trimEnd()
+    .replace(/\s+(?:and|or|the|of|to|with|for|a|an|in|on|by|from)$/i, "").trimEnd();
+  return kept ? `${kept}…` : "…";
 }
 
 function limitText(value: string, limits: { maxWords: number; maxChars: number }): string {

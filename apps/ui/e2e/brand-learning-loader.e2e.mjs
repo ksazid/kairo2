@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 
 const api = "http://127.0.0.1:4189";
 const app = "http://127.0.0.1:4173";
-const steps = ["Reading site", "Learning products", "Saving your brand facts"];
+const steps = ["Reading site", "Learning your offer", "Saving your brand facts"];
 
 function screenshotPath(testInfo, name) {
   return process.env.KAIRO_LOADER_SCREENSHOTS

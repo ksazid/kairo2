@@ -6,6 +6,7 @@ import {
 } from "@kairo/domain/brand-grounding";
 import { brandExamplePosts } from "@kairo/domain/brand-examples";
 import type { BrandBrainRuntimeData, BrandSourceUi } from "../../lib/brand-brain-runtime";
+import { cardDisplayText } from "../../lib/ai-presentation";
 
 /**
  * Deep brand grounding: research routes (official / owner-supplied only),
@@ -110,11 +111,11 @@ export function BrandGroundingPanel({ runtime, sources, brandName, onOpenTab }: 
           </div>
         </header>
         <article className={`brand-example format-${example.format}`} aria-label={example.title}>
-          <span className="brand-example-kicker">{example.title}</span>
-          <strong className="brand-example-hook">{example.hook}</strong>
-          <ul>{example.body.map((line) => <li key={line}>{line}</li>)}</ul>
-          <p className="brand-example-caption">{example.caption}</p>
-          <p className="brand-example-cta">{example.cta}</p>
+          <span className="brand-example-kicker" title={example.title}>{cardDisplayText(example.title, 80)}</span>
+          <strong className="brand-example-hook" title={example.hook}>{cardDisplayText(example.hook, 120)}</strong>
+          <ul>{example.body.map((line) => <li key={line} title={line}>{cardDisplayText(line, 180)}</li>)}</ul>
+          <p className="brand-example-caption" title={example.caption}>{cardDisplayText(example.caption, 240)}</p>
+          <p className="brand-example-cta" title={example.cta}>{cardDisplayText(example.cta, 80)}</p>
           <small>
             {example.missing.length
               ? `Still to confirm: ${example.missing.join(", ")}.`

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createBrand } from "../../../lib/api";
+import { cardDisplayText, truncateDisplayText } from "../../../lib/ai-presentation";
 import { SubmitButton } from "./submit-button";
 
 type SearchParams = Promise<{ error?: string; connect?: string }>;
@@ -28,7 +29,7 @@ export default async function NewBrandPage({ searchParams }: { searchParams: Sea
       enrichmentIncomplete = brand.enrichmentIncomplete === true;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Kairo could not create this Brand.";
-      redirect(`/brands/new?error=${encodeURIComponent(message.slice(0, 180))}`);
+      redirect(`/brands/new?error=${encodeURIComponent(truncateDisplayText(message, 180))}`);
     }
     if (formData.get("connectInstagram") === "yes") {
       // Brand exists now, so the authorised connect flow can attach to it.
@@ -43,7 +44,7 @@ export default async function NewBrandPage({ searchParams }: { searchParams: Sea
       <ol className="k-stepper" aria-label="Guided setup"><li className="is-current"><a href="/brands/new" aria-current="step"><b>1</b><span><strong>Link + Instagram (optional)</strong><small>Website link, or connect Instagram</small></span></a></li><li className="is-next"><a href="/setup"><b>2</b><span><strong>Confirm 2 things</strong><small>Audience and offer</small></span></a></li><li className="is-next"><a href="/setup"><b>3</b><span><strong>Your first week</strong><small>3 free posts</small></span></a></li><li className="is-next"><a href="/setup"><b>4</b><span><strong>Connect to publish</strong><small>Only if not connected at step 1</small></span></a></li></ol><p className="onboarding-eyebrow">Step 1 of 4</p>
       <h1 id="new-brand-title">Add your brand</h1>
       <p>Get 3 free posts — no card. Add a public link and Kairo learns your Brand DNA from it. Connecting Instagram is optional: if you connect, Kairo analyses only your last 12 authorised posts. No scraping, and nothing publishes without your approval.</p>
-      {params.error ? <p className="auth-error" role="alert">{params.error}</p> : null}
+      {params.error ? <p className="auth-error" role="alert" title={params.error}>{cardDisplayText(params.error, 240)}</p> : null}
       <form action={submit} className="onboarding-form">
         <label>Brand name<input name="brandName" required maxLength={120} placeholder="e.g. Dukeman" autoComplete="organization"/></label>
         <label>Public website or profile URL<input name="publicSourceUrl" required type="url" placeholder="https://example.com" autoComplete="url"/></label>

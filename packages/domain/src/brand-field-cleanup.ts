@@ -101,9 +101,14 @@ export function isMenuNavHeading(value: string): boolean {
  */
 const JUNK_OFFER_ITEM = /^(?:baker|bakers|bakery|bakeries|bistro|bistros|culture|lifestyle)$/i;
 
+/** Duration / price-prefix fragments from a price-list scrape
+ *  ("MINUTES", "45 minutes", "from", "from from") are column chrome,
+ *  never a named offer or service (Elena Salon). */
+const DURATION_OR_FROM_ITEM = /^(?:\d+\s*)?(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|duration)$|^(?:from\s*)+$|^\d+\s*(?:minutes?|mins?|hours?|hrs?)\s+from$|^\d+$/i;
+
 export function isJunkOfferItem(value: string, evidenceText = ""): boolean {
   const text = value.replace(/\s+/g, " ").trim().replace(/[.:]+$/, "");
-  if (JUNK_OFFER_ITEM.test(text)) return true;
+  if (JUNK_OFFER_ITEM.test(text) || DURATION_OR_FROM_ITEM.test(text)) return true;
   const prose = evidenceText.replace(/\b(?:products|categories|location|language|offer):[^.]*\.?/gi, " ");
   if (/^entertainment$/i.test(text)) {
     const editorial = /\b(?:news|journalism|editorial|publication|publisher|magazine|media outlet)\b/i.test(prose);
@@ -137,6 +142,59 @@ export function restaurantCategoryFromEvidence(text: string): string | undefined
   }
   return "Restaurant";
 }
+
+/**
+ * Salon / spa / aesthetic-clinic evidence: an explicit salon/spa/barber
+ * label, or a cluster of salon services (hair/blowdry/facials/manicure/
+ * waxing/aesthetic…). A single stray "beauty" or "hair" word, a fashion
+ * boutique and a medical/dental clinic are not salons (Elena Salon was
+ * read as fashion retail with sector unknown).
+ */
+const SALON_SERVICES: ReadonlyArray<readonly [string, RegExp]> = [
+  ["hair styling", /\bhair\s+(?:styling|salon|colour|color|cut|care|treatments?)\b|\bhairdress\w*\b/i],
+  ["blow-dry", /\bblow[-\s]?dry\b/i],
+  ["facials", /\bfacials?\b/i],
+  ["manicure", /\bmanicures?\b/i],
+  ["pedicure", /\bpedicures?\b/i],
+  ["waxing", /\bwaxing\b/i],
+  ["aesthetic treatments", /\baesthetics?\b/i],
+  ["beauty treatments", /\bbeauty\s+(?:salon|treatments?|therapy|studio)\b/i],
+  ["nail treatments", /\bnail\s+(?:salon|bar|treatments?|care|extensions?)\b/i],
+  ["brows and lashes", /\b(?:brows?|lashes|lash\s+(?:lift|extensions?))\b/i],
+  ["massage", /\bmassage\b/i],
+];
+
+export function salonServicesFromEvidence(text: string): string[] {
+  return SALON_SERVICES.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
+}
+
+export function hasSalonEvidence(text: string): boolean {
+  const services = salonServicesFromEvidence(text);
+  if (/\b(?:hair\s+(?:&|and)\s+beauty\s+salon|hair\s+salon|beauty\s+salon|nail\s+salon|barbershop|day\s+spa|aesthetic\s+clinic|beauty\s+clinic)\b/i.test(text)) return true;
+  if (/\bsalons?\b/i.test(text) && services.length >= 1) return true;
+  if (/\bspas?\b/i.test(text) && services.length >= 1) return true;
+  // Service cluster without the word salon (aesthetic clinic menus).
+  // Strong medical signals keep a clinic a clinic.
+  const medical = /\b(?:hospitals?|dental|dentists?|doctors?|patients?|medical\s+cent(?:er|re)|physiotherap\w*)\b/i.test(text);
+  return services.length >= 2 && !medical;
+}
+
+/** Category from salon evidence, e.g. "Hair & beauty salon". */
+export function salonCategoryFromEvidence(text: string): string | undefined {
+  if (!hasSalonEvidence(text)) return undefined;
+  const hair = /\bhair\b|\bblow[-\s]?dry\b|\bhairdress\w*\b/i.test(text);
+  const beauty = /\bfacials?\b|\bmanicures?\b|\bpedicures?\b|\bwaxing\b|\baesthetics?\b|\bbeauty\b|\bnail\s+(?:salon|bar|treatments?)\b|\b(?:brows?|lashes)\b/i.test(text);
+  if (hair && beauty) return "Hair & beauty salon";
+  if (hair) return /\bbarbershop\b/i.test(text) ? "Barbershop" : "Hair salon";
+  if (/\baesthetic\s+clinic\b/i.test(text)) return "Aesthetic clinic";
+  if (beauty) return "Beauty salon";
+  if (/\bspas?\b/i.test(text)) return "Spa";
+  return "Salon";
+}
+
+export const SALON_SECTOR_LABEL = "Salons / Spas / Beauty";
+export const SALON_PILLARS = "Hair and beauty services, treatment results, behind the scenes";
+export const SALON_TOPICS = "Hair and beauty service guidance, treatment results and aftercare, behind the scenes at the salon, appointment guidance";
 
 /**
  * Sector-template defaults (afternoon tea, Sunday roast, bistro…) must
@@ -330,7 +388,7 @@ export function correctNearMissSpellings(value: string, vocabulary: readonly str
   // Venue/sector words are never "corrected" into a junk noun: frequent
   // "baker" in prose must not rewrite category "Bakery" to "Baker"
   // (Ta' Nenu), and "baker" itself is never a correction target.
-  const protectedWords = new Set(["bakery", "bakeries", "bistro", "bistros", "restaurant", "restaurants", "pastries", "entertainment", "traditional", "maltese", "right", "light"]);
+  const protectedWords = new Set(["bakery", "bakeries", "bistro", "bistros", "restaurant", "restaurants", "pastries", "entertainment", "traditional", "maltese", "right", "light", "salon", "salons", "blowdry", "facials", "manicure", "pedicure", "waxing", "aesthetic", "aesthetics", "sliema", "minutes"]);
   const junkTargets = new Set(["baker", "bakers"]);
   return value.replace(/[A-Za-zÀ-ÿ]{5,}/g, (word) => {
     const lower = word.toLowerCase();
@@ -406,7 +464,19 @@ export function stripOfferNamePrefix(value: string): string {
     if (next === text) break;
     text = next;
   }
-  return text;
+  return stripOfferDurationTail(text);
+}
+
+/**
+ * Price-list column chrome glued to a service name ("Blowdry 45 MINUTES
+ * from", "Facial treatment from from") is not part of the name.
+ */
+export function stripOfferDurationTail(value: string): string {
+  return value.replace(/\s+/g, " ").trim()
+    .replace(/\s+\d+\s*(?:minutes?|mins?|hours?|hrs?)\b.*$/i, "")
+    .replace(/(?:\s+from)+\s*$/i, "")
+    .replace(/\s+(?:minutes?|mins?|duration)\s*$/i, "")
+    .trim();
 }
 
 function productKey(item: string): string {
@@ -415,7 +485,7 @@ function productKey(item: string): string {
 }
 
 const UMBRELLA_CATEGORY = /^(?:bags?|leather bags?|products?|items?|collections?|range|goods)$/i;
-const CATEGORY_ITEM = /^(?:satchels?|handbags?|leather bags?|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|backpacks?|wallets?|purses?|belts?|scarves|shoes|footwear|womenswear|menswear|dresses|resort wear|ready-to-wear|garments|clothing|glassware|glassware sets|vases|candleholders|tumblers|lanterns|lighting|jewellery|pottery|ceramics|biryani|nihari|karahi|naan|curries|grills|jackets|fleece|packs|gear)$/i;
+const CATEGORY_ITEM = /^(?:satchels?|handbags?|leather bags?|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|backpacks?|wallets?|purses?|belts?|scarves|shoes|footwear|womenswear|menswear|dresses|resort wear|ready-to-wear|garments|clothing|glassware|glassware sets|vases|candleholders|tumblers|lanterns|lighting|jewellery|pottery|ceramics|biryani|nihari|karahi|naan|curries|grills|jackets|fleece|packs|gear|blowdry|blow-dry|facials?|manicure|pedicure|waxing|hair styling|hair colour|hair color|aesthetic treatments?|beauty treatments?|nail treatments?)$/i;
 
 function cleanProductItems(value: string, brandName?: string, evidenceText = ""): string[] {
   const brand = brandName?.toLowerCase();
@@ -569,6 +639,56 @@ export function cleanCompetitors(value: string, brandName?: string): string | un
 
 const MALTA_PLACES = ["Valletta","Birkirkara","Sliema","St Julian's","San Gwann","San Ġwann","Mellieha","Mellieħa","Mdina","Ta' Qali","Attard","Zejtun","Żejtun","Burmarrad","Qawra","Bugibba","Marsaskala","Mosta","Naxxar","Swieqi","Pembroke","Gzira","Msida","Hamrun","Paola","Fgura","Zabbar","Żabbar","Rabat","Gozo","Victoria"];
 
+const MALTA_LOCALITY_VARIANTS: ReadonlyArray<readonly [string, RegExp]> = [
+  ["Sliema", /\bSliema\b/i],
+  ["St Julian's", /\b(?:St\.?|Saint)\s+Julian'?s\b|\bSan\s+Giljan\b/i],
+  ["Valletta", /\bValletta\b/i],
+  ["Birkirkara", /\bBirkirkara\b/i],
+  ["Mdina", /\bMdina\b/i],
+  ["Mellieha", /\bMellie[ħh]a\b/i],
+  ["San Gwann", /\bSan\s+[GĠ]wann\b/i],
+  ["Attard", /\bAttard\b/i], ["Mosta", /\bMosta\b/i], ["Naxxar", /\bNaxxar\b/i],
+  ["Swieqi", /\bSwieqi\b/i], ["Pembroke", /\bPembroke\b/i], ["Gzira", /\bGzira\b/i],
+  ["Msida", /\bMsida\b/i], ["Hamrun", /\b[ĦH]amrun\b/i], ["Paola", /\bPaola\b/i],
+  ["Fgura", /\bFgura\b/i], ["Zabbar", /\b[ŻZ]abbar\b/i], ["Rabat", /\bRabat\b/i],
+  ["Zejtun", /\b[ŻZ]ejtun\b/i], ["Qawra", /\bQawra\b/i], ["Bugibba", /\bBugibba\b/i],
+  ["Marsaskala", /\bMarsaskala\b/i], ["Burmarrad", /\bBurmarrad\b/i],
+  ["Ta' Qali", /\bTa'\s+Qali\b/i], ["Victoria", /\bVictoria\b/i], ["Gozo", /\bGozo\b/i],
+];
+
+/**
+ * Malta localities with real address context (street / visit-us /
+ * located-at), in order of appearance. Passing mentions ("clients
+ * travel from Gozo", "near Sliema") are not addresses and never win
+ * geography over an address (Elena Salon: Sliema/St Julian's, not Gozo).
+ */
+export function addressLocalitiesFromEvidence(text: string): string[] {
+  const hits: Array<{ place: string; index: number }> = [];
+  for (const [place, pattern] of MALTA_LOCALITY_VARIANTS) {
+    for (const match of text.matchAll(new RegExp(pattern.source, "gi"))) {
+      const index = match.index ?? 0;
+      const before = text.slice(Math.max(0, index - 90), index);
+      const after = text.slice(index, index + match[0].length + 45);
+      // "from Gozo" / "near Sliema" directly before the place = passing.
+      if (/\b(?:from|near|close to|travel(?:ling)? from|visiting from|delivery to|areas? served)\s*$/i.test(before)) continue;
+      const addressContext = /\b(?:triq|street|road|avenue|address|visit us|find us|located at|based at|salon at|clinic at|shop at|store at|restaurant at)\b/i.test(before)
+        || /\d+\s+[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+){0,3},?\s*$/u.test(before)
+        || /^[^,.;]{0,30},\s*Malta\b/i.test(after) && /\b(?:triq|street|road|avenue|address|visit us|located|based)\b/i.test(before);
+      if (addressContext) hits.push({ place, index });
+    }
+  }
+  const ordered = [...new Map(hits.sort((a, b) => a.index - b.index).map((hit) => [hit.place, hit.place])).values()];
+  // Victoria is in Gozo: the town is the address, Gozo the island.
+  return ordered.includes("Victoria") ? ordered.filter((place) => place !== "Gozo") : ordered;
+}
+
+export function formatAddressLocalities(localities: readonly string[]): string {
+  if (localities.length === 1 && localities[0] === "Gozo") return "Gozo, Malta";
+  const joined = localities.length > 1
+    ? `${localities.slice(0, -1).join(", ")} and ${localities.at(-1)}` : localities[0] ?? "";
+  return `${joined}, Malta`;
+}
+
 function cleanGeography(value: string, vocabulary: readonly string[]): string | undefined {
   const rawText = stripNoise(value); if (!rawText) return undefined;
   // Nav segments and repeated localities are scrape mess, not a place:
@@ -584,14 +704,29 @@ function cleanGeography(value: string, vocabulary: readonly string[]): string | 
   // guard: never rewrite a value that itself names another country, and
   // never invent Malta from vocabulary alone when the value is elsewhere.
   const nonMaltaCountry = /\b(?:Netherlands|Nederland|Morocco|Maroc|United Kingdom|UK|England|Scotland|Wales|India|Italy|France|Spain|Germany|Ireland|Belgium|United States|USA|Australia)\b/i.test(text);
+  // Address evidence beats a structured/passing locality: "Gozo, Malta"
+  // with salon addresses in Sliema and St Julian's is Sliema/St Julian's.
+  const addressLocalities = nonMaltaCountry ? [] : addressLocalitiesFromEvidence(vocabulary.join(" "));
+  if (addressLocalities.length >= 1 && addressLocalities.length <= 2
+    && /\b(?:malta|gozo)\b/i.test(text)) {
+    const valueLocalities = MALTA_LOCALITY_VARIANTS
+      .filter(([, pattern]) => pattern.test(text)).map(([place]) => place);
+    const coversAll = addressLocalities.every((place) => valueLocalities.includes(place));
+    // 1-2 address localities are the geography; passing mentions
+    // ("from Gozo") must not expand it into multiple locations.
+    if (!coversAll || !/online\s+(?:store|shop)\b/i.test(text)) {
+      return formatAddressLocalities(addressLocalities);
+    }
+  }
   if (!nonMaltaCountry && !/multiple locations/i.test(text)
     && (/\b(?:malta|gozo)\b/i.test(text) || MALTA_PLACES.some((place) => new RegExp(`\\b${place.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text)))) {
     const haystack = vocabulary.join(" ");
     const found = MALTA_PLACES.filter((place, index, all) =>
       all.findIndex((x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "") === place.normalize("NFD").replace(/[\u0300-\u036f]/g, "")) === index
       && new RegExp(`\\b${place.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(haystack));
-    if (found.length >= 3 && /malta/i.test(`${text} ${haystack}`)) {
-      return `Malta (multiple locations: ${found.slice(0, 4).join(", ")})`;
+    const multi = addressLocalities.length >= 3 ? addressLocalities : found;
+    if (multi.length >= 3 && /malta/i.test(`${text} ${haystack}`)) {
+      return `Malta (multiple locations: ${multi.slice(0, 4).join(", ")})`;
     }
   }
   // Scraped suffix junk ("Valletta, Malta — online stone"): keep only a
@@ -646,7 +781,11 @@ function cleanOffers(value: string, productHint?: string, evidenceQuote?: string
     const labelled = text.match(/^([^—–-]+?)\s*[—–-]\s*((?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,].*)$/i)
       ?? text.match(/^(.+?)\s+((?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,].*)$/i);
     if (labelled) {
-      const label = stripOfferNamePrefix(labelled[1]!.trim());
+      // Duration/from column labels ("MINUTES", "from from") are not
+      // offers, priced or not; a real service keeps its name with the
+      // duration tail stripped ("Blowdry 45 MINUTES from" -> "Blowdry").
+      if (isJunkOfferItem(labelled[1]!.trim(), evidenceText)) return "";
+      const label = stripOfferDurationTail(stripOfferNamePrefix(labelled[1]!.trim()));
       // A nav/action/info label is not an offer, priced or not
       // ("Order Online — EUR 1.00", "Finger Food Brochure N/A").
       if (isScraperJunkItem(label) || isNavActionItem(label) || isJunkOfferItem(label, evidenceText)) return "";
@@ -657,7 +796,8 @@ function cleanOffers(value: string, productHint?: string, evidenceQuote?: string
       text = `${fallbackName() ?? "Price observed"} — ${text}`;
     } else {
       // Discount / unpriced offer: still strip review/merchandising prefixes.
-      text = stripOfferNamePrefix(text);
+      if (isJunkOfferItem(text, evidenceText)) return "";
+      text = stripOfferDurationTail(stripOfferNamePrefix(text));
       if (isNavActionItem(text) || isJunkOfferItem(text, evidenceText)) return "";
     }
     return text;
@@ -678,7 +818,9 @@ export function namedProductBeforePrice(text: string): string | undefined {
   const beforePrice = text.split(/(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?\d/i)[0] ?? "";
   const candidates = [...beforePrice.matchAll(/\b((?:The\s+)?[A-Z][\p{L}'-]+(?:\s+(?:[A-Z][\p{L}'-]+|in|of|&)){1,5})\b/gu)]
     .map((m) => stripOfferNamePrefix(m[1]!.trim()).replace(/^(?:Shop|Bags?|Products?|Items?|Collections?)\s+/i, "").trim())
-    .filter((name) => name.split(" ").length >= 2 && !GENERIC_OFFER_LABEL.test(name)
+    .map((name) => stripOfferDurationTail(name))
+    .filter((name) => name.split(" ").length >= 2 && !GENERIC_OFFER_LABEL.test(name) && !isJunkOfferItem(name)
+      && !/\b(?:minutes?|mins?|duration)\b/i.test(name)
       && !/^(?:New In|Shop|Bestsellers?|Collections?|Verified Buyer)$/i.test(name)
       && !/\bverified\s+(?:buyer|review|purchase)\b/i.test(name) && !isReviewOrCollabText(name));
   return candidates.at(-1);
@@ -689,6 +831,19 @@ const FOOD_SIGNAL = /\b(?:bakery|bakeries|bistro|restaurant|caf[eé]|brasserie|p
 function cleanAudience(value: string, signalText = "", evidenceText = ""): string | undefined {
   const text = stripNoise(value.replace(/^read more\s*/i, ""));
   if (!text) return undefined;
+  // Salon evidence beats a fashion-retail audience ("Shoppers looking
+  // for dresses…"): a salon serves clients and guests (Elena Salon).
+  const salonEvidence = `${signalText} ${evidenceText}`;
+  if (hasSalonEvidence(salonEvidence)
+    && (/\b(?:shoppers?|fashion|dresses|collections?|gift buyers|homeware|diners?)\b/i.test(text)
+      || !isValidAudienceValue(text)
+      // Scraped about-sentence or a bare "Guests" salvaged from it:
+      // the salon segment is clients and guests, not food salvage.
+      || text.length > 90
+      || (!/\bclients?\b/i.test(text) && !/\b(?:women|men|locals?|families)\b/i.test(text)))) {
+    const services = salonServicesFromEvidence(salonEvidence).slice(0, 3);
+    return `Clients and guests looking for ${services.length ? joinList(services) : "hair, beauty and aesthetic treatments"}`;
+  }
   const food = FOOD_SIGNAL.test(`${text} ${signalText}`);
   // Raw page snippet -> clean audience phrase from the signals inside it.
   // A full scraped sentence that does not start with the people segment
@@ -812,8 +967,48 @@ function cleanSignature(value: string, signalText = ""): string | undefined {
 
 const BOUNDARY_CLAIM = /\b(?:best|leading|original|first|only|number one|#1|guaranteed|handcrafted in|handmade in|hand-stitched in|made in|designed in|since (?:18|19|20)\d{2}|founded|established|heritage|family[- ]run)\b/i;
 
+const FOREIGN_CLAIM_PLACES = [
+  "Soho", "Mayfair", "Chelsea", "Kensington", "Shoreditch", "Camden", "Notting Hill",
+  "Brooklyn", "Manhattan", "Beverly Hills", "Hollywood", "Dubai", "Marina Bay",
+];
+
+/**
+ * A claim phrase that is a fragment ("only 15", "only 15 minutes from…",
+ * a bare price) or anchored to a foreign place with no address evidence
+ * there ("best hair salon in Soho" on a Malta salon) is scrape leakage,
+ * not a claim to verify. A corroborated local claim ("first … in
+ * Sliema", with Sliema address evidence) is kept.
+ */
+export function isJunkClaimPhrase(phrase: string, evidenceText = ""): boolean {
+  const text = phrase.replace(/\s+/g, " ").trim().replace(/[.;]+$/, "");
+  if (!text || isTruncatedClaim(text)) return true;
+  // Fragment: superlative + bare number / duration / price, nothing else.
+  if (/^(?:the\s+)?(?:only|first|best|leading|original|number one|#1)\s+(?:€|£|\$|eur|gbp|usd)?\s?\d+(?:\.\d+)?\s*(?:minutes?|mins?|hours?|hrs?|%|euros?|pounds?)?$/i.test(text)) return true;
+  // Travel-time / price fragments are not boundary claims.
+  if (/\bonly\s+\d+\s*(?:minutes?|mins?|hours?|hrs?)\b/i.test(text)) return true;
+  if (/^(?:the\s+)?only\s+(?:from\s+)?(?:€|£|\$|eur|gbp|usd)\s?\d/i.test(text)) return true;
+  const evidence = evidenceText || text;
+  for (const place of FOREIGN_CLAIM_PLACES) {
+    if (!new RegExp(`\\b${place}\\b`, "i").test(text)) continue;
+    const addressThere = new RegExp(
+      `(?:triq|street|road|avenue|address|visit us|located (?:at|in)|based (?:at|in)|salon (?:at|in)|shop (?:at|in))[^.]{0,70}\\b${place}\\b`, "i").test(evidence);
+    if (!addressThere) return true;
+  }
+  // "best … in <Place>" where the place occurs only inside this claim
+  // and is not a Malta locality: uncorroborated foreign leakage.
+  const placeMatch = text.match(/\bin\s+([A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+)?)\s*$/u);
+  if (placeMatch && evidenceText) {
+    const place = placeMatch[1]!;
+    const isMalta = MALTA_LOCALITY_VARIANTS.some(([, pattern]) => pattern.test(place))
+      || /^(?:malta|gozo)$/i.test(place);
+    const occurrences = evidenceText.match(new RegExp(`\\b${place.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"))?.length ?? 0;
+    if (!isMalta && occurrences <= 1) return true;
+  }
+  return false;
+}
+
 /** Concise evidenced claim phrases that need owner proof before repeating. */
-export function boundaryClaimPhrases(text: string): string[] {
+export function boundaryClaimPhrases(text: string, evidenceText = text): string[] {
   const facts = evidencedFacts(text);
   const phrases: string[] = [];
   if (facts.craftPlace) phrases.push(facts.craftPlace);
@@ -828,14 +1023,14 @@ export function boundaryClaimPhrases(text: string): string[] {
     while (/\b(?:and|or|the|of|to|with|for|a|an|in|on|are|is|by|from|that|which)$/i.test(phrase)) {
       phrase = phrase.replace(/\s+\S+$/, "").trim();
     }
-    if (phrase.split(" ").length <= 8 && !isTruncatedClaim(phrase) && !isReviewOrCollabText(phrase)) {
+    if (phrase.split(" ").length <= 8 && !isTruncatedClaim(phrase) && !isJunkClaimPhrase(phrase, evidenceText) && !isReviewOrCollabText(phrase)) {
       phrases.push(phrase.toLowerCase());
     }
   }
   return dedupeClaimPhrases(phrases).slice(0, 4);
 }
 
-function cleanBoundaries(value: string, pageTitle?: string): string | undefined {
+function cleanBoundaries(value: string, pageTitle?: string, evidenceText = ""): string | undefined {
   // A claim buried in structured-data/social noise is not recoverable.
   if (isHardNoiseText(value)) return undefined;
   const text = stripNoise(stripOfferNamePrefix(value.replace(/^verify before repeating:\s*/i, "")));
@@ -845,16 +1040,18 @@ function cleanBoundaries(value: string, pageTitle?: string): string | undefined 
   const isSeoTitle = Boolean(pageTitle && text.toLowerCase().includes(pageTitle.toLowerCase()))
     || /^(?:shop|buy|discover|explore)\b/i.test(text) || text.length > 180;
   if (isSeoTitle) {
-    const phrases = boundaryClaimPhrases(text);
+    const phrases = boundaryClaimPhrases(text, evidenceText || text);
     return phrases.length ? `Verify before repeating: ${phrases.join("; ")}` : undefined;
   }
-  // Semicolon claim lists: dedupe and drop truncated fragments.
+  // Semicolon claim lists: dedupe and drop truncated / fragment /
+  // foreign-place claims, keeping corroborated local ones.
   if (text.includes(";")) {
-    const phrases = dedupeClaimPhrases(text.split(";").map((part) => part.trim()));
+    const phrases = dedupeClaimPhrases(text.split(";").map((part) => part.trim())
+      .filter((phrase) => !isJunkClaimPhrase(phrase, evidenceText || text)));
     return phrases.length ? `Verify before repeating: ${phrases.join("; ")}` : undefined;
   }
   const claim = text.split(/(?<=[.!?])\s/)[0]!.trim();
-  if (isNoiseText(claim) || isTruncatedClaim(claim)) return undefined;
+  if (isNoiseText(claim) || isTruncatedClaim(claim) || isJunkClaimPhrase(claim, evidenceText || text)) return undefined;
   return `Verify before repeating: ${claim.replace(/[.\s]+$/, "")}`;
 }
 
@@ -872,6 +1069,18 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
   const text = rawText.replace(centredJunk, "").replace(centredDefault ?? /$^/, "")
     .replace(/\s+/g, " ").replace(/[,;\s]+$/, "").trim();
   if (!text) return undefined;
+  // Salon voice is style/beauty-led, never craft/food/fashion-led and
+  // never "centred on services" (Elena Salon).
+  const salonEvidence = `${signalText} ${evidenceText}`;
+  if (hasSalonEvidence(salonEvidence)) {
+    const hair = /\bhair\b|\bblow[-\s]?dry\b/i.test(salonEvidence);
+    if (/\b(?:style-led|beauty-led)\b/i.test(text)
+      && !/\b(?:craft-led|food-led|fashion-led)\b/i.test(text)
+      && !/\bcentred on services\b/i.test(text)) return text;
+    return hair
+      ? "Warm, polished and style-led, centred on hair and beauty treatments"
+      : "Warm, polished and beauty-led, centred on beauty treatments";
+  }
   // Fashion/retail signals beat a stray menu/resort word: food-led voice
   // on a boutique is sector leakage, rewrite lead to style-led.
   const retailSignal = /\b(?:boutique|womenswear|menswear|resort wear|dresses|clothing|fashion|jewellery|jewelry|scarves|silk|linen|cashmere)\b/i.test(signalText);
@@ -951,6 +1160,11 @@ function cleanObjective(value: string, evidenceQuote?: string, signalText = ""):
   // A restaurant objective is tables/orders, never the retail template —
   // even when "handmade" made the scraper classify it as craft/fashion.
   const signals = `${signalText} ${evidence}`;
+  // A salon objective is appointments, never tables or online sales.
+  if (hasSalonEvidence(signals)
+    && /\b(?:fill tables|sell (?:products )?online|takeaway|dining)\b/i.test(text)) {
+    return "Book appointments";
+  }
   const retailSignals = /\b(?:boutique|womenswear|menswear|resort wear|dresses|clothing|fashion|jewellery|jewelry|scarves|shop online|online store|collections?)\b/i.test(signals);
   const foodVenueSignals = /\b(?:restaurants?|bakery|bakeries|bistros?|caf[eé]s?|dining room|book a table|afternoon tea|sunday roast|cuisine|takeaway)\b/i.test(signals);
   if (/\bfill tables\b/i.test(text) && retailSignals && !foodVenueSignals) {
@@ -991,6 +1205,17 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
   // restaurant serving its evidenced dishes, Ta' Nenu). A craft bakery
   // & bistro with evidenced afternoon tea (Manouche) is untouched:
   // it has no restaurant evidence and the default is evidenced.
+  // Fashion/craft/food positioning on a salon is sector leakage:
+  // rewrite from the evidenced salon category and services.
+  const salonText = `${sourceText} ${evidenceText}`;
+  const salonCategory = salonCategoryFromEvidence(salonText);
+  if (salonCategory && /\b(?:fashion|dresses|collections?|craft|handmade|homeware|bakery|bistro|restaurant|dining|menus?)\b/i.test(text)
+    && !/\b(?:salon|spa|barbershop|aesthetic clinic)\b/i.test(text.replace(new RegExp((brandName ?? "$^").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " "))) {
+    const services = salonServicesFromEvidence(salonText).slice(0, 4);
+    const serviceList = services.length > 1
+      ? `${services.slice(0, -1).join(", ")} and ${services.at(-1)}` : services[0] ?? "hair and beauty treatments";
+    return `${brandName ?? "The salon"} is a ${salonCategory.toLowerCase()} offering ${serviceList} for clients and guests.`;
+  }
   const restaurantCategory = restaurantCategoryFromEvidence(`${sourceText} ${evidenceText}`);
   if (restaurantCategory && /\b(?:baker|bakery|bistro)\b/i.test(text) && !/\brestaurant\b/i.test(text)) {
     text = text.replace(/\b(?:craft\s+)?(?:bakery\s*&\s*bistro|bakery|bistro|baker)\b/gi, restaurantCategory.toLowerCase());
@@ -1030,6 +1255,19 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
 function cleanCategory(value: string, fieldKey: string, evidenceText: string): string | undefined {
   const text = stripNoise(value);
   if (!text) return undefined;
+  // Salon service evidence beats a fashion/retail/craft/food label.
+  const salonCategory = salonCategoryFromEvidence(evidenceText);
+  if (salonCategory) {
+    if (fieldKey === "identity.sector" && !/salons?\s*\/\s*spas?|beauty/i.test(text)) return SALON_SECTOR_LABEL;
+    if (fieldKey === "identity.subsector" && !/hair|beauty|aesthetic|salon|spa|barber/i.test(text)) {
+      return salonCategory === "Hair & beauty salon" ? "Hair & beauty"
+        : salonCategory === "Aesthetic clinic" ? "Aesthetics" : salonCategory;
+    }
+    if (fieldKey === "identity.category" && text.toLowerCase() !== salonCategory.toLowerCase()
+      && !/\b(?:hair & beauty salon|hair salon|beauty salon|aesthetic clinic|barbershop|spa)\b/i.test(text)) {
+      return salonCategory;
+    }
+  }
   const restaurant = restaurantCategoryFromEvidence(evidenceText);
   if (restaurant && /\b(?:baker|bakery|bistro)\b/i.test(text) && !/\brestaurant\b/i.test(text)) {
     return fieldKey === "identity.sector" ? "Restaurants / Hospitality" : restaurant;
@@ -1073,7 +1311,7 @@ export function cleanBrandFieldProposals(
   const evidenceText = context.vocabulary?.length ? context.vocabulary.join(" ") : "";
   const productHintRaw = proposals.find((x) => x.fieldKey === "identity.products-services")?.value ?? "";
   const productItems = cleanProductList(correctNearMissSpellings(productHintRaw, vocabulary, brandName), brandName, evidenceText)?.split(",").map((x) => x.trim()) ?? [];
-  const productHint = (productItems.find((x) => /\b(?:satchels?|handbags?|glassware|vases|biryani|dresses|womenswear|menswear)\b/i.test(x) && !/collection/i.test(x))
+  const productHint = (productItems.find((x) => /\b(?:satchels?|handbags?|glassware|vases|biryani|dresses|womenswear|menswear|blowdry|blow-dry|facials?|manicure|waxing)\b/i.test(x) && !/collection/i.test(x))
     ?? productItems.find((x) => !/collection/i.test(x) && !/^(?:bags?|products?|items?)$/i.test(x) && !isJunkOfferItem(x)))?.replace(/^(?:the\s+)/i, "");
   const signalText = `${context.pageTitle ?? ""} ` + proposals.map((x) => `${x.value} ${x.evidenceQuote ?? ""}`).join(" ") + " " + vocabulary.join(" ");
   const out: BrandBrainProposal[] = [];
@@ -1110,7 +1348,7 @@ export function cleanBrandFieldProposals(
         signalText: `${signalText} ${proposal.evidenceQuote ?? ""}`, productItems,
       }); break;
       case "voice.vocabulary": value = cleanSignature(rawValue, signalText); break;
-      case "boundaries.claims-to-avoid": value = cleanBoundaries(rawValue, context.pageTitle); break;
+      case "boundaries.claims-to-avoid": value = cleanBoundaries(rawValue, context.pageTitle, evidenceText); break;
       case "content.competitors-watchlist": value = cleanCompetitors(rawValue, brandName); break;
       case "content.visual-direction":
       case "content.imagery-direction": value = cleanVisualDirection(rawValue, brandName, domainTokenFromUrls(context.sourceUrls)); break;
@@ -1143,9 +1381,19 @@ export function cleanBrandFieldProposals(
       case "audience.pains": value = cleanPains(rawValue); break;
       case "identity.offers": value = cleanOffers(rawValue, productHint ? productHint[0]!.toUpperCase() + productHint.slice(1) : undefined, proposal.evidenceQuote ?? rawValue, evidenceText); break;
       case "voice.tone": value = cleanVoiceTone(rawValue, signalText, productHint, evidenceText); break;
-      default: value = TOPIC_FIELDS.has(proposal.fieldKey)
-        ? stripUnevidencedSectorDefaults(dedupeTopics(rawValue), evidenceText) || undefined
-        : stripNoise(rawValue);
+      default: {
+        // Fashion/craft/food pillar templates on a salon become salon
+        // pillars/topics: services, results, behind the scenes.
+        const salonTopics = TOPIC_FIELDS.has(proposal.fieldKey) && hasSalonEvidence(`${signalText} ${evidenceText}`)
+          && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|afternoon tea|fashion|dresses)\b/i.test(rawValue)
+          && !/\b(?:behind the scenes|treatment results)\b/i.test(rawValue)
+          ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? SALON_PILLARS : SALON_TOPICS)
+          : undefined;
+        value = salonTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey)
+          ? stripUnevidencedSectorDefaults(dedupeTopics(rawValue), evidenceText) || undefined
+          : stripNoise(rawValue));
+        break;
+      }
     }
     if (!value) continue; // unknown stays unknown
     // Food evidence outweighs generic craft/handmade wording: a bakery/

@@ -52,6 +52,23 @@ describe("Flow 1A Brand DNA UI formatter", () => {
     expect(result.intelligence.status).toBe("Needs enrichment");
   });
 
+  it("card values and chips never end in a mid-word fragment", () => {
+    const capped = "Facials, manicures, pedicures, massages, hair styling, colouring, waxing, threading, lashes, brows and gentle Body treat";
+    expect(capped.length).toBe(120);
+    const result = formatBrandDnaForUi([
+      field("identity.description", capped),
+      field("identity.products-services", "Body treatments and wellness rituals for guests who want calm relaxing care every single week, Facials"),
+    ]);
+    const description = result.sections.find((section) => section.id === "identity")
+      ?.fields.find((item) => item.fieldKey === "identity.description");
+    expect(description?.value).toMatch(/Body…$/);
+    expect(description?.value).not.toContain("treat");
+    const chips = result.sections.find((section) => section.id === "products-services")?.chips ?? [];
+    expect(chips[0]).toMatch(/…$/);
+    expect(chips[0]).not.toMatch(/\b(?:and|the|of)…$/);
+    expect(chips[0]!.length).toBeLessThanOrEqual(65);
+  });
+
   it("summarizes long primary text and keeps evidence metadata out of display values", () => {
     const result = formatBrandDnaForUi([
       field("identity.description", `Acme helps restaurant operators. ${"Detailed crawler evidence ".repeat(40)}`, ["source-a", "source-b"]),

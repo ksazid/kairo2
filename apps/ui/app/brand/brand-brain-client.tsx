@@ -62,6 +62,7 @@ import { BrandGroundingPanel } from "./brand-grounding-panel";
 import { BrandLearningLoader } from "../../components/brand-learning-loader";
 import { ValueFirstPanel } from "../value-first-panels";
 import type { YesRightStep } from "../../lib/value-first";
+import { cardDisplayText } from "../../lib/ai-presentation";
 
 type TabId = "overview" | "dna" | "discovery" | "sources" | "learning";
 
@@ -464,7 +465,7 @@ function OverviewPanel({ brandName, runtime, sources, fields, editingField, fiel
           <Link href={`/discover${brandId ? `?brand=${encodeURIComponent(brandId)}` : ""}`}>Go to Ideas</Link>
         </div>
       </div>
-      {runtime?.sectorClassification && runtime.sectorClassification.status !== "ready" ? <p role="status">{runtime.sectorClassification.reason} <button className="brand-text-button" type="button" onClick={reviewSuggestions}>Review Brand sector</button></p> : null}
+      {runtime?.sectorClassification && runtime.sectorClassification.status !== "ready" ? <p role="status" title={runtime.sectorClassification.reason}>{cardDisplayText(runtime.sectorClassification.reason, 240)} <button className="brand-text-button" type="button" onClick={reviewSuggestions}>Review Brand sector</button></p> : null}
       <p role="status">{runtime?.readiness.generationReady
         ? "Ready to generate content: audience, voice tone, content pillars and preferred topics are in place (visual direction is also needed for carousels and Reels)."
         : `Ready to find ideas is not the same as ready to generate content. Still needed to generate: ${(runtime?.readiness.generationGaps?.length ? runtime.readiness.generationGaps : ["voice tone", "content pillars", "preferred topics"]).join(", ")}.`}</p>
@@ -604,7 +605,7 @@ function LearningPanel({ learnings, brandId }: { learnings: BrandLearningUi[]; b
 }
 
 function FieldReviewRow({ field, expanded, draft, setDraft, onEdit, onSave, onCancel, saving }: { field: BrandBrainField; expanded: boolean; draft: string; setDraft: (value: string) => void; onEdit: () => void; onSave: () => void; onCancel: () => void; saving: boolean }) {
-  return <section className={`brand-review-row ${expanded ? "is-expanded" : ""}`}><header><span><UserRound aria-hidden="true"/><span><strong>{field.label}</strong><small>{field.description}</small></span></span><StateLabel state={field.state}/>{expanded ? <ChevronDown aria-hidden="true"/> : <button type="button" onClick={onEdit} aria-label={`Edit ${field.label}`}><ChevronRight aria-hidden="true"/></button>}</header>{expanded ? <div className="brand-inline-editor"><label htmlFor={`overview-${field.key}`}>{field.description}</label><textarea id={`overview-${field.key}`} value={draft} onChange={(event) => setFieldDraftOrNoop(setDraft, event.target.value)} rows={3}/><div className="brand-evidence"><small>Evidence</small><span>{field.evidence.map((item) => <i key={item}>{item}</i>)}</span><p>{field.origin ? `${originLabel(field.origin)} · ${confidenceLabel(field.confidence)}` : "Evidence unavailable"}</p></div><div className="brand-editor-actions"><button type="button" onClick={onSave} disabled={saving}>{saving ? "Saving…" : "Save & confirm"}</button><button type="button" onClick={onCancel} disabled={saving}>Cancel</button></div></div> : <p>{field.value}</p>}</section>;
+  return <section className={`brand-review-row ${expanded ? "is-expanded" : ""}`}><header><span><UserRound aria-hidden="true"/><span><strong>{field.label}</strong><small>{field.description}</small></span></span><StateLabel state={field.state}/>{expanded ? <ChevronDown aria-hidden="true"/> : <button type="button" onClick={onEdit} aria-label={`Edit ${field.label}`}><ChevronRight aria-hidden="true"/></button>}</header>{expanded ? <div className="brand-inline-editor"><label htmlFor={`overview-${field.key}`}>{field.description}</label><textarea id={`overview-${field.key}`} value={draft} onChange={(event) => setFieldDraftOrNoop(setDraft, event.target.value)} rows={3}/><div className="brand-evidence"><small>Evidence</small><span>{field.evidence.map((item) => <i key={item} title={item}>{cardDisplayText(item, 160)}</i>)}</span><p>{field.origin ? `${originLabel(field.origin)} · ${confidenceLabel(field.confidence)}` : "Evidence unavailable"}</p></div><div className="brand-editor-actions"><button type="button" onClick={onSave} disabled={saving}>{saving ? "Saving…" : "Save & confirm"}</button><button type="button" onClick={onCancel} disabled={saving}>Cancel</button></div></div> : <p title={field.value}>{cardDisplayText(field.value, 320)}</p>}</section>;
 }
 
 function editableValue(value?: string) {
@@ -630,11 +631,11 @@ function BrandFieldRow({ field, editing, draft, setDraft, onEdit, onSave, onConf
       {editing ? sector
         ? <select ref={selectorRef} aria-label="Edit Brand sector" value={draft} onChange={(event) => setDraft(event.target.value)}><option value="">Choose a sector</option>{BRAND_SECTOR_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
         : <textarea aria-label={`Edit ${field.label}`} value={draft} onChange={(event) => setDraft(event.target.value)} rows={2}/>
-        : <p>{sector ? brandSectorLabel(field.value) : field.value}</p>}
+        : <p title={sector ? brandSectorLabel(field.value) : field.value}>{cardDisplayText(sector ? brandSectorLabel(field.value) : field.value, 320)}</p>}
       {sectorError && editing ? <p role="alert">{sectorError}</p> : null}
       {sectorSaved && !editing ? <p>Sector confirmed.{discoverHref ? "" : " Review the remaining requirements before finding ideas."}</p> : null}
     </div>
-    <div className="brand-field-evidence">{field.evidence.map((item) => <span key={item}>{item}</span>)}{field.origin ? <small>{originLabel(field.origin)} · {confidenceLabel(field.confidence)} confidence — confirm to use</small> : null}</div>
+    <div className="brand-field-evidence">{field.evidence.map((item) => <span key={item} title={item}>{cardDisplayText(item, 160)}</span>)}{field.origin ? <small>{originLabel(field.origin)} · {confidenceLabel(field.confidence)} confidence — confirm to use</small> : null}</div>
     <StateLabel state={field.state}/>
     <div className="brand-field-actions">{editing ? <>
       <button className="save" type="button" onClick={onSave} disabled={saving || (sector && !draft)}><Check aria-hidden="true"/>{saving ? "Saving…" : sectorReview ? "Confirm sector" : "Save"}</button>

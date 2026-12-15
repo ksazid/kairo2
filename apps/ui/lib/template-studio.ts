@@ -1,3 +1,5 @@
+import { truncateDisplayText } from "./ai-presentation";
+
 // Template Studio (lite) + WhatsApp intake pure logic.
 // Catalog ids are exactly the backend-known template ids (RESTAURANT_TEMPLATES
 // in @kairo/domain); sector/goal tags are gallery metadata only, so saving a
@@ -86,13 +88,13 @@ export function parseStudioInitial(params: {
   style?: string; replace?: string;
 }): StudioInitialInput | undefined {
   const templateId = TEMPLATE_CATALOG.some((x) => x.id === params.template) ? params.template : undefined;
-  const headline = params.headline?.trim().slice(0, 240) || undefined;
+  const headline = params.headline?.trim() ? truncateDisplayText(params.headline.trim(), 240) : undefined;
   if (!templateId && !headline) return undefined;
   return {
     ...(templateId ? { templateId } : {}),
     ...(headline ? { headline } : {}),
-    ...(params.caption?.trim() ? { body: params.caption.trim().slice(0, 300) } : {}),
-    ...(params.cta?.trim() ? { cta: params.cta.trim().slice(0, 80) } : {}),
+    ...(params.caption?.trim() ? { body: truncateDisplayText(params.caption.trim(), 300) } : {}),
+    ...(params.cta?.trim() ? { cta: truncateDisplayText(params.cta.trim(), 80) } : {}),
     ...(["clean", "bold", "elegant", "playful", "dark"].includes(params.style ?? "")
       ? { styleId: params.style } : {}),
     ...(params.replace === "1" ? { replaceImage: true } : {}),
@@ -220,7 +222,7 @@ export interface IntakeBriefInput {
 export function intakeBrief(input: IntakeBriefInput): { title: string; caption: string } {
   const description = input.description.trim();
   const source = input.kind === "photo" ? "Photo brief" : input.kind === "voice" ? "Voice-note brief" : "WhatsApp brief";
-  const title = (description.split(/[.!?\n]/)[0]?.trim() || `${source} for ${input.brand}`).slice(0, 120);
+  const title = truncateDisplayText(description.split(/[.!?\n]/)[0]?.trim() || `${source} for ${input.brand}`, 120);
   const caption = [description,
     input.offer?.trim() ? `Offer: ${input.offer.trim()}` : "",
     input.price?.trim() ? `Price (owner-stated, verify channel/date): ${input.price.trim()}` : "",
