@@ -304,17 +304,19 @@ if(meta){
   });
   registerInstagramConnectionRoutes(app,{coreStore,identityVerifier,requireOwner:requireBrandOwner,service:connectionService});
   const direct=metaDirectInstagramConfig(meta.graphVersion);
-  if(direct){
-    registerMetaChannelConnectionRoutes(app,{coreStore,identityVerifier,requireOwner:requireBrandOwner,service:new MetaChannelConnectionService({
-      brands:coreStore,
-      publishing:publishingStore,
-      knowledge:coreStore,
-      repo:new PgMetaConnectionRepository(pool),
-      vault,
-      directInstagram:new MetaDirectInstagramOAuthClient(direct.appId,direct.appSecret,direct.graphVersion,direct.redirectUri),
-      facebook:new MetaFacebookOAuthClient(meta.appId,meta.appSecret,meta.graphVersion,meta.redirectUri),
-    })});
-  }
+  // Meta channel routes (connect/disconnect/refresh analysis) must register
+  // whenever Meta config exists. Direct Instagram Login is optional: gating
+  // registration on it made refresh/disconnect 404 on Facebook-login-only
+  // deployments even though publishing worked.
+  registerMetaChannelConnectionRoutes(app,{coreStore,identityVerifier,requireOwner:requireBrandOwner,service:new MetaChannelConnectionService({
+    brands:coreStore,
+    publishing:publishingStore,
+    knowledge:coreStore,
+    repo:new PgMetaConnectionRepository(pool),
+    vault,
+    ...(direct?{directInstagram:new MetaDirectInstagramOAuthClient(direct.appId,direct.appSecret,direct.graphVersion,direct.redirectUri)}:{}),
+    facebook:new MetaFacebookOAuthClient(meta.appId,meta.appSecret,meta.graphVersion,meta.redirectUri),
+  })});
   instagramMetricRunner=new InstagramMetricCollectionRunner(
     new PgMetricCollectionJobStore(pool),
     new PerformanceCollectionWorker([new InstagramMetricCollector(vault,meta.graphVersion)]),
