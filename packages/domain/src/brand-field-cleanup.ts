@@ -66,12 +66,14 @@ export function isScraperJunkItem(value: string): boolean {
  * (Manouche: "Order Online, Reservations, Allergen Information,
  * Finger Food Brochure N/A" became the offers field).
  */
-const NAV_ACTION_ITEM = /^(?:order online|order now|reservations?|book(?: a table| now| online)?|allergen information|allergens?|find us|locations?|our locations?|opening hours|brochures?|menus?|a la carte|à la carte|our team|the team|concept|our process|our story|about(?: us)?|contact(?: us)?|culture|n\/a|not available|coming soon|view (?:menu|all)|see (?:menu|all)|download(?: menu| brochure)?|private (?:dining|events) enquir(?:y|ies))$/i;
+const NAV_ACTION_ITEM = /^(?:order online|order now|reservations?|book(?: a table| now| online)?|allergen information|allergens?|find us|locations?|our locations?|opening hours|brochures?|menus?|a la carte|à la carte|our team|the team|concept|our process|our story|about(?: us)?|contact(?: us)?|culture|n\/a|not available|coming soon|view (?:menu|all)|see (?:menu|all)|download(?: menu| brochure)?|private (?:dining|events) enquir(?:y|ies)|home|all services|services|our services|all products|products|classes|timetable|schedule)$/i;
 
 export function isNavActionItem(value: string): boolean {
   const text = value.replace(/\s+/g, " ").trim().replace(/[.:]+$/, "");
   if (!text) return true;
   if (NAV_ACTION_ITEM.test(text)) return true;
+  // "<Brand> home" logo/nav label (Move Better Studio home).
+  if (/\bhome$/i.test(text) && !/\bhomeware\b/i.test(text)) return true;
   // A brochure / N/A suffix marks a download label, not a sellable offer.
   if (/\bbrochure\b/i.test(text) || /\bn\/a\b/i.test(text)) return true;
   return false;
@@ -114,6 +116,11 @@ export function isJunkOfferItem(value: string, evidenceText = ""): boolean {
     const editorial = /\b(?:news|journalism|editorial|publication|publisher|magazine|media outlet)\b/i.test(prose);
     const food = /\b(?:restaurants?|dining|menus?|cuisine|diners?|ftira|rabbit)\b/i.test(prose);
     return !(editorial && !food);
+  }
+  if (/^sports?$/.test(text.toLowerCase())) {
+    // Editorial sport section is a real offering; a bare "sport" tail on
+    // a fitness/service list is a truncated fragment (Move Better).
+    return !/\b(?:news|journalism|editorial|publication|publisher|magazine|media outlet)\b/i.test(prose);
   }
   if (/^pastries$|^pastry$/i.test(text)) {
     return !/\bpastries\b[^.]{0,60}\b(?:menu|served|baked|fresh|daily)\b|\b(?:menu|served|baked|fresh|daily)\b[^.]{0,60}\bpastries\b/i.test(prose);
@@ -195,6 +202,49 @@ export function salonCategoryFromEvidence(text: string): string | undefined {
 export const SALON_SECTOR_LABEL = "Salons / Spas / Beauty";
 export const SALON_PILLARS = "Hair and beauty services, treatment results, behind the scenes";
 export const SALON_TOPICS = "Hair and beauty service guidance, treatment results and aftercare, behind the scenes at the salon, appointment guidance";
+
+/**
+ * Fitness / coaching evidence: personal training, gym, Pilates, boxing,
+ * nutrition coaching cluster. A boutique, salon or restaurant mentioning
+ * "sport"/"training" in passing is not fitness (Move Better Studio was
+ * read as unknown kind, so retail templates filled audience/objective).
+ */
+const FITNESS_SERVICES: ReadonlyArray<readonly [string, RegExp]> = [
+  ["personal training", /\bpersonal\s+train(?:ing|ers?)\b/i],
+  ["partner and small group training", /\b(?:partner|small\s+group|semi[- ]private)\s+train(?:ing)?\b/i],
+  ["Pilates", /\bpilates\b/i],
+  ["boxing", /\bboxing\b/i],
+  ["nutrition coaching", /\bnutrition\s+coach(?:ing)?\b/i],
+  ["strength training", /\bstrength\s+(?:training|coaching)\b/i],
+  ["yoga", /\byoga\s+(?:studio|classes|instructor|sessions?)\b/i],
+  ["group classes", /\b(?:fitness|training|exercise)\s+classes\b/i],
+  ["gym membership", /\bgym\s+(?:membership|members?)\b/i],
+];
+
+export function fitnessServicesFromEvidence(text: string): string[] {
+  return FITNESS_SERVICES.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
+}
+
+export function hasFitnessEvidence(text: string): boolean {
+  const services = fitnessServicesFromEvidence(text);
+  if (/\b(?:personal\s+train(?:ing|ers?)|fitness\s+(?:studio|coach(?:ing)?|centre|center)|gyms?|crossfit|bootcamps?)\b/i.test(text)
+    && services.length >= 1) return true;
+  return services.length >= 2;
+}
+
+export function fitnessCategoryFromEvidence(text: string): string | undefined {
+  if (!hasFitnessEvidence(text)) return undefined;
+  if (/\bpersonal\s+train/i.test(text)) return "Personal training studio";
+  if (/\bpilates\b/i.test(text) && !/\bgyms?\b/i.test(text)) return "Pilates studio";
+  if (/\byoga\b/i.test(text)) return "Yoga studio";
+  if (/\bgyms?\b/i.test(text)) return "Gym";
+  return "Fitness studio";
+}
+
+export const FITNESS_SECTOR_LABEL = "Fitness & coaching";
+export const FITNESS_OBJECTIVE = "Book sessions and join programmes";
+export const FITNESS_PILLARS = "Training guidance, coaching and session results, behind the scenes";
+export const FITNESS_TOPICS = "Training guidance, session and programme highlights, nutrition basics, member progress and booking guidance";
 
 /**
  * Sector-template defaults (afternoon tea, Sunday roast, bistro…) must
@@ -446,7 +496,7 @@ export function dedupeTopics(value: string): string {
 }
 
 
-const NAV_ITEM = /^(?:new in|new arrivals|shop(?: all| by.*| now)?|sale|bestsellers?|best sellers?|men'?s|women'?s|unisex|collections?|gift cards?|about(?: us)?|contact(?: us)?|home|search|account|cart(?:\s+(?:drawer|item count|items?|count))?|bag|basket|checkout|wishlist|\d+|stores?|journal|blog|autumn\s*\|\s*winter.*|spring\s*\|\s*summer.*|ss\d{2}|aw\d{2}|order online|order now|reservations?|book(?: a table| now| online)?|allergen information|find us|locations?|opening hours|a la carte|à la carte|our team|concept|our process|n\/a)$/i;
+const NAV_ITEM = /^(?:new in|new arrivals|shop(?: all| by.*| now)?|sale|bestsellers?|best sellers?|men'?s|women'?s|unisex|collections?|gift cards?|about(?: us)?|contact(?: us)?|home|search|account|cart(?:\s+(?:drawer|item count|items?|count))?|bag|basket|checkout|wishlist|\d+|stores?|journal|blog|autumn\s*\|\s*winter.*|spring\s*\|\s*summer.*|ss\d{2}|aw\d{2}|order online|order now|reservations?|book(?: a table| now| online)?|allergen information|find us|locations?|opening hours|a la carte|à la carte|our team|concept|our process|n\/a|all services|services|our services|all products|classes|timetable|schedule)$/i;
 
 /**
  * Review-widget / merchandising prefixes are not part of a product name:
@@ -492,7 +542,7 @@ function cleanProductItems(value: string, brandName?: string, evidenceText = "")
   const items = value.split(/[,;]/)
     .map((i) => stripOfferNamePrefix(i.trim().replace(/^(?:collections?|categories|products?|services?)\s*:\s*/i, "")).replace(/\s+/g, " "))
     .filter(Boolean)
-    .filter((i) => !NAV_ITEM.test(i) && !isNavActionItem(i) && !isScraperJunkItem(i) && !isJunkOfferItem(i, evidenceText) && !hasFragmentTail(i) && !/[…]$|\.\.\.$|'\d$/.test(i) && i.length <= 60)
+    .filter((i) => !NAV_ITEM.test(i) && !isNavActionItem(i) && !isScraperJunkItem(i) && !isJunkOfferItem(i, evidenceText) && !hasFragmentTail(i) && !/^[A-Z][a-z]{1,2}$/.test(i) && !/[…]$|\.\.\.$|'\d$/.test(i) && i.length <= 60)
     .filter((i) => !/\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all|log ?in|sign ?in|my account|newsletter|subscribe|cart drawer|cart item count|item count|add to (?:cart|bag|basket)|checkout)\b/i.test(i) && !/^\d+$/.test(i))
     .filter((i) => !/^(?:e-?mail|phone|telephone|contact(?: us)?|address|location|opening hours|directions|reviews?|ratings?)$/i.test(i)
       && !/@|https?:|www\.|^#{1,6}\s|\breviews?\b|\bratings?\b/i.test(i))
@@ -833,6 +883,14 @@ function cleanAudience(value: string, signalText = "", evidenceText = ""): strin
   if (!text) return undefined;
   // Salon evidence beats a fashion-retail audience ("Shoppers looking
   // for dresses…"): a salon serves clients and guests (Elena Salon).
+  const fitnessEvidence = `${signalText} ${evidenceText}`;
+  if (hasFitnessEvidence(fitnessEvidence)
+    && (/\b(?:shoppers?|fashion|dresses|collections?|gift buyers|homeware|diners?|patients?)\b/i.test(text)
+      || !isValidAudienceValue(text) || text.length > 90
+      || (!/\b(?:clients?|members?)\b/i.test(text) && !/\b(?:women|men|locals?|beginners?)\b/i.test(text)))) {
+    const services = fitnessServicesFromEvidence(fitnessEvidence).slice(0, 3);
+    return `Clients and members looking for ${services.length ? joinList(services) : "personal training and coaching"}`;
+  }
   const salonEvidence = `${signalText} ${evidenceText}`;
   if (hasSalonEvidence(salonEvidence)
     && (/\b(?:shoppers?|fashion|dresses|collections?|gift buyers|homeware|diners?)\b/i.test(text)
@@ -982,6 +1040,10 @@ const FOREIGN_CLAIM_PLACES = [
 export function isJunkClaimPhrase(phrase: string, evidenceText = ""): boolean {
   const text = phrase.replace(/\s+/g, " ").trim().replace(/[.;]+$/, "");
   if (!text || isTruncatedClaim(text)) return true;
+  // Contact-form labels are not claims ("best days or times (optional)
+  // anything else?", "only on you", bare "only" — Move Better Studio).
+  if (/\(optional\)|\banything else\b|\bbest (?:days?|times?|time to contact)\b|\bpreferred (?:days?|times?|contact)\b|\bonly on you\b|^(?:the\s+)?only$/i.test(text)) return true;
+  if (/\?$/.test(text) && /\b(?:best|only|first)\b/i.test(text)) return true;
   // Fragment: superlative + bare number / duration / price, nothing else.
   if (/^(?:the\s+)?(?:only|first|best|leading|original|number one|#1)\s+(?:€|£|\$|eur|gbp|usd)?\s?\d+(?:\.\d+)?\s*(?:minutes?|mins?|hours?|hrs?|%|euros?|pounds?)?$/i.test(text)) return true;
   // Travel-time / price fragments are not boundary claims.
@@ -1023,6 +1085,7 @@ export function boundaryClaimPhrases(text: string, evidenceText = text): string[
     while (/\b(?:and|or|the|of|to|with|for|a|an|in|on|are|is|by|from|that|which)$/i.test(phrase)) {
       phrase = phrase.replace(/\s+\S+$/, "").trim();
     }
+    if (/\(optional\)|anything else|best (?:days|times)/i.test(phrase)) continue;
     if (phrase.split(" ").length <= 8 && !isTruncatedClaim(phrase) && !isJunkClaimPhrase(phrase, evidenceText) && !isReviewOrCollabText(phrase)) {
       phrases.push(phrase.toLowerCase());
     }
@@ -1069,6 +1132,10 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
   const text = rawText.replace(centredJunk, "").replace(centredDefault ?? /$^/, "")
     .replace(/\s+/g, " ").replace(/[,;\s]+$/, "").trim();
   if (!text) return undefined;
+  if (hasFitnessEvidence(`${signalText} ${evidenceText}`)
+    && /\b(?:food-led|craft-led|fashion-led|style-led|centred on (?:services|products|collections))\b/i.test(text)) {
+    return "Warm, encouraging and coaching-led, centred on training and progress";
+  }
   // Salon voice is style/beauty-led, never craft/food/fashion-led and
   // never "centred on services" (Elena Salon).
   const salonEvidence = `${signalText} ${evidenceText}`;
@@ -1129,10 +1196,18 @@ function cleanVisualDirection(value: string, brandName?: string, domainToken?: s
   return text;
 }
 
-function cleanPains(value: string): string | undefined {
+function cleanPains(value: string, signalText = ""): string | undefined {
   const text = stripNoise(value)?.replace(/\bchoosing the light size\b/i, "Choosing the right size")
     .replace(/\blight size and fit\b/i, "right size and fit");
   if (!text) return undefined;
+  // Retail material/size pains on a fitness brand are leakage; a fitness
+  // pain needs fitness evidence (consistency/motivation/time), else unknown.
+  if (hasFitnessEvidence(signalText)
+    && /\b(?:material|marks|scratches?|stains?|size and fit|choosing the right size|care for)\b/i.test(text)) {
+    if (/\b(?:consistency|motivation|staying on track)\b/i.test(signalText)) return "Staying consistent and motivated between sessions";
+    if (/\b(?:busy|no time|fit (?:training|exercise) in)\b/i.test(signalText)) return "Finding time to train consistently";
+    return undefined;
+  }
   // A menu-item description is not a customer pain (Spicee Test9).
   const painSignal = /\b(?:too spicy|fragile|break|difficult|hard to choose|expensive|slow|queue|bland|worried|afraid|problem|complaint|disappointed|scratches?|stains?|which size|care for|too heavy|hurts|digs|waiting|delay)\b/i.test(text);
   if (!painSignal && /\b(?:served with|cooked in|garnished|ingredients?|sauce|rice|curry|dish|menu)\b/i.test(text)) return undefined;
@@ -1160,6 +1235,11 @@ function cleanObjective(value: string, evidenceQuote?: string, signalText = ""):
   // A restaurant objective is tables/orders, never the retail template —
   // even when "handmade" made the scraper classify it as craft/fashion.
   const signals = `${signalText} ${evidence}`;
+  // A fitness objective is sessions/programmes, never online sales/tables.
+  if (hasFitnessEvidence(signals)
+    && /\b(?:fill tables|sell (?:products )?online|takeaway|dining|book appointments)\b/i.test(text)) {
+    return FITNESS_OBJECTIVE;
+  }
   // A salon objective is appointments, never tables or online sales.
   if (hasSalonEvidence(signals)
     && /\b(?:fill tables|sell (?:products )?online|takeaway|dining)\b/i.test(text)) {
@@ -1207,6 +1287,15 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
   // it has no restaurant evidence and the default is evidenced.
   // Fashion/craft/food positioning on a salon is sector leakage:
   // rewrite from the evidenced salon category and services.
+  const fitnessText = `${sourceText} ${evidenceText}`;
+  if (hasFitnessEvidence(fitnessText)
+    && (/\b(?:products and services on its website|fashion|dresses|collections?|craft|handmade|homeware|bakery|bistro|restaurant|dining|menus?|sell products)\b/i.test(text)
+      || text.split(" ").length <= 8)) {
+    const services = fitnessServicesFromEvidence(fitnessText).slice(0, 4);
+    const list = services.length > 1 ? `${services.slice(0, -1).join(", ")} and ${services.at(-1)}` : services[0] ?? "personal training and coaching";
+    const since = evidencedFacts(fitnessText).since;
+    return `${brandName ?? "The studio"} is a ${(fitnessCategoryFromEvidence(fitnessText) ?? "fitness studio").toLowerCase()} offering ${list} for clients and members${since ? `, ${since}` : ""}.`;
+  }
   const salonText = `${sourceText} ${evidenceText}`;
   const salonCategory = salonCategoryFromEvidence(salonText);
   if (salonCategory && /\b(?:fashion|dresses|collections?|craft|handmade|homeware|bakery|bistro|restaurant|dining|menus?)\b/i.test(text)
@@ -1255,6 +1344,12 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
 function cleanCategory(value: string, fieldKey: string, evidenceText: string): string | undefined {
   const text = stripNoise(value);
   if (!text) return undefined;
+  const fitnessCategory = fitnessCategoryFromEvidence(evidenceText);
+  if (fitnessCategory) {
+    if (fieldKey === "identity.sector" && !/fitness|coaching/i.test(text)) return FITNESS_SECTOR_LABEL;
+    if (fieldKey === "identity.subsector" && !/personal training|pilates|yoga|gym|fitness|boxing/i.test(text)) return fitnessCategory;
+    if (fieldKey === "identity.category" && !/\b(?:personal training|pilates|yoga|fitness|gym|boxing)\b/i.test(text)) return fitnessCategory;
+  }
   // Salon service evidence beats a fashion/retail/craft/food label.
   const salonCategory = salonCategoryFromEvidence(evidenceText);
   if (salonCategory) {
@@ -1320,6 +1415,27 @@ export function cleanBrandFieldProposals(
     if (isPlaceholderBrandValue(rawValue)) {
       // Generic voice/description placeholders are rewritten from evidenced
       // signals when possible, else dropped (unknown) — never displayed as-is.
+      if (proposal.fieldKey === "audience.primary") {
+        const specific = cleanAudience(rawValue, signalText, evidenceText);
+        if (specific && !isPlaceholderBrandValue(specific)) {
+          out.push({ ...proposal, value: specific, evidence: "inferred", confidence: "medium",
+            evidenceQuote: proposal.evidenceQuote ?? rawValue });
+        } else {
+          // No evidenced segment: keep the honest gap, unlabelled.
+          out.push({ ...proposal, evidenceQuote: undefined, confidence: undefined });
+        }
+        continue;
+      }
+      if (proposal.fieldKey === "positioning.value-proposition") {
+        const specific = cleanPositioning(rawValue, brandName, `${context.pageTitle ?? ""} ${proposal.evidenceQuote ?? ""}`, evidenceText);
+        if (specific && !isPlaceholderBrandValue(specific)) {
+          out.push({ ...proposal, value: specific, evidence: "inferred", confidence: "medium",
+            evidenceQuote: proposal.evidenceQuote ?? rawValue });
+        } else {
+          out.push({ ...proposal, evidenceQuote: undefined, confidence: undefined });
+        }
+        continue;
+      }
       if (proposal.fieldKey === "voice.tone" || proposal.fieldKey === "identity.description") {
         const specific = proposal.fieldKey === "voice.tone"
           ? cleanVoiceTone(rawValue, signalText, productHint, evidenceText)
@@ -1378,17 +1494,21 @@ export function cleanBrandFieldProposals(
       case "positioning.differentiation": value = cleanDifferentiation(rawValue); break;
       case "identity.geography": value = cleanGeography(rawValue, [signalText]); break;
       case "identity.language": value = cleanLanguage(rawValue, signalText); break;
-      case "audience.pains": value = cleanPains(rawValue); break;
+      case "audience.pains": value = cleanPains(rawValue, signalText); break;
       case "identity.offers": value = cleanOffers(rawValue, productHint ? productHint[0]!.toUpperCase() + productHint.slice(1) : undefined, proposal.evidenceQuote ?? rawValue, evidenceText); break;
       case "voice.tone": value = cleanVoiceTone(rawValue, signalText, productHint, evidenceText); break;
       default: {
         // Fashion/craft/food pillar templates on a salon become salon
         // pillars/topics: services, results, behind the scenes.
-        const salonTopics = TOPIC_FIELDS.has(proposal.fieldKey) && hasSalonEvidence(`${signalText} ${evidenceText}`)
+        const fitnessTopics = TOPIC_FIELDS.has(proposal.fieldKey) && hasFitnessEvidence(`${signalText} ${evidenceText}`)
+          && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|afternoon tea|fashion|dresses|brand story)\b/i.test(rawValue)
+          ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? FITNESS_PILLARS : FITNESS_TOPICS)
+          : undefined;
+        const salonTopics = fitnessTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey) && hasSalonEvidence(`${signalText} ${evidenceText}`)
           && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|afternoon tea|fashion|dresses)\b/i.test(rawValue)
           && !/\b(?:behind the scenes|treatment results)\b/i.test(rawValue)
           ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? SALON_PILLARS : SALON_TOPICS)
-          : undefined;
+          : undefined);
         value = salonTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey)
           ? stripUnevidencedSectorDefaults(dedupeTopics(rawValue), evidenceText) || undefined
           : stripNoise(rawValue));

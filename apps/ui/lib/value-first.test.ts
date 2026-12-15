@@ -85,3 +85,15 @@ describe("missing audience honesty", () => {
     expect(steps.map((s) => s.value).join(" ")).not.toContain("Thoughtfully Made");
   });
 });
+
+describe("placeholder audience is not confirmable (Move Better)", () => {
+  it("placeholder audience renders Missing, never a Yes step value", () => {
+    const steps = yesRightSteps([
+      { fieldKey: "audience.primary", value: "Primary audience to be confirmed from public source evidence", state: "suggested" },
+      { fieldKey: "identity.products-services", value: "Personal Training, Pilates, Boxing", state: "suggested" },
+    ]);
+    expect(steps[0]?.value).toMatch(/^Not known yet/);
+    expect(steps[0]?.confirmed).toBe(false);
+    expect(steps[1]?.value).toContain("Pilates");
+  });
+});
