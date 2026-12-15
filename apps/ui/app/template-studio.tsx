@@ -5,7 +5,7 @@ import { STYLE_PRESETS, steerVariant, type Steering, type StylePresetId } from "
 import {
   BADGE_SHAPES, DEFAULT_LAYERS, FONT_PAIRS, GOALS, SECTORS, STICKERS,
   brandTemplateKey, filterTemplates, monogram, moveLayer, parseBrandTemplates,
-  stockSearchPhrases, studioCaption, studioIntent, studioThumbnail, upsertBrandTemplate,
+  recommendedTemplates, stockSearchPhrases, studioCaption, studioIntent, studioThumbnail, upsertBrandTemplate,
   type BadgeShape, type FontPairId, type LayerId, type SavedBrandTemplate,
   type StickerId, type StudioDesign, type StudioLayer,
 } from "../lib/template-studio";
@@ -22,10 +22,11 @@ export interface StudioInitial {
   styleId?: string; replaceImage?: boolean;
 }
 
-export function TemplateStudio({ brandId, brand, photos, onSave, initial }: {
+export function TemplateStudio({ brandId, brand, photos, onSave, initial, dnaFields }: {
   brandId?: string; brand: string; photos: StudioPhoto[];
   onSave: (payload: StudioSavePayload) => Promise<void>;
   initial?: StudioInitial;
+  dnaFields?: Array<{ fieldKey: string; value: string; state: string }>;
 }) {
   const [query, setQuery] = useState("");
   const [sector, setSector] = useState("");
@@ -57,6 +58,10 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial }: {
   const pending = useRef(false);
 
   const gallery = useMemo(() => filterTemplates(query, sector, goal, formatFilter), [query, sector, goal, formatFilter]);
+  const recommended = useMemo(
+    () => recommendedTemplates(brand, dnaFields ?? [], photos.length > 0, 6),
+    [brand, dnaFields, photos.length],
+  );
   const template = gallery.find((x) => x.id === templateId) ?? filterTemplates("", "", "", "").find((x) => x.id === templateId)!;
   const preset = STYLE_PRESETS.find((s) => s.id === style)!;
   const fonts = FONT_PAIRS.find((f) => f.id === fontPair)!;
@@ -87,6 +92,16 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial }: {
     if (autoHeadline.current !== null && headline === autoHeadline.current) {
       const next = `${label} at ${brand}`;
       autoHeadline.current = next; setHeadline(next);
+    }
+  }
+  function pickRecommended(item: ReturnType<typeof recommendedTemplates>["items"][number]) {
+    setTemplateId(item.template.id);
+    // DNA-filled words only replace still-auto copy; a seeded/edited post
+    // keeps its own words when only the design changes.
+    if (autoHeadline.current !== null && headline === autoHeadline.current) {
+      autoHeadline.current = item.headline; setHeadline(item.headline);
+      if (!body.trim()) setBody(item.body);
+      setCta(item.cta);
     }
   }
   function steer(s: Steering) { setHistory((h) => [...h, headline]); setHeadline(steerVariant(headline, s, brand)); }
@@ -149,6 +164,26 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial }: {
   return <div className="ts-studio">
     <div className="ts-grid">
       <div className="ts-controls">
+        <fieldset className="ts-recommended"><legend>Recommended for your brand</legend>
+          <p className="ts-note">{recommended.confirmedFields
+            ? `Chosen from ${recommended.confirmedFields} confirmed Brand DNA field${recommended.confirmedFields === 1 ? "" : "s"}${recommended.sector ? ` · sector ${recommended.sector}` : ""}${photos.length ? " · owner photo available" : " · works without a photo"}. Proof and price templates stay down-ranked without evidence.`
+            : "No confirmed Brand DNA yet — these are sector-neutral picks. Confirm Brand DNA and recommendations personalise; proof and price templates stay down-ranked without evidence."}</p>
+          <div className="ts-recommended-row" role="group" aria-label="Recommended templates for your brand">
+            {recommended.items.map((item) => { const thumb = studioThumbnail(item.template, brand); return (
+              <button key={item.template.id} type="button" className="ts-card ts-recommended-card" aria-pressed={templateId === item.template.id}
+                onClick={() => pickRecommended(item)}>
+                <span className="ts-thumb" aria-hidden="true"
+                  style={{ background: thumb.palette.bg, color: thumb.palette.fg, borderColor: thumb.palette.accent }}>
+                  <span className="ts-thumb-brand"><i style={{ background: thumb.palette.accent, color: thumb.palette.bg }}>{thumb.monogram}</i>{thumb.brand}</span>
+                  <span className="ts-thumb-photo">{photos.length ? "Your photo" : "Add your photo"}</span>
+                  <strong>{item.headline}</strong>
+                </span>
+                <strong>{item.template.label}</strong>
+                <small>{item.template.format} · {item.template.goal}</small>
+                <small>{item.reasons.length ? item.reasons.join(" · ") : "Sector-neutral fit"}</small>
+              </button>); })}
+          </div>
+        </fieldset>
         <fieldset><legend>Find a template</legend>
           <label>Search templates<input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Try checklist, myth, proof, countdown…" /></label>
           <div className="ts-row">
