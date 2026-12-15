@@ -59,7 +59,7 @@ export function BrandLearningLoader({ active, label = "Learning your brand", ful
           <h2>Building your brand profile</h2>
           <p>Reading your public website and preparing your first brand profile…</p>
           <div className="kairo-processing-chips" aria-hidden="true">
-            <span><b>✓</b> Sector</span><span><b>✓</b> Menu &amp; prices</span><span>Voice…</span>
+            <span><b>✓</b> Sector</span><span><b>✓</b> Products &amp; prices</span><span>Voice…</span>
           </div>
           <ol className="brand-learning-steps kairo-processing-steps">
             {BRAND_LEARNING_STEPS.map((name, index) => {

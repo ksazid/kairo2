@@ -38,7 +38,7 @@ export function flowBSteps(input: { brandId?: string; fields: FlowBField[] }): F
 export function flowBBlockedReason(input: { brandId?: string; fields: FlowBField[] }): string | undefined {
   if (!input.brandId) return "Add your brand link first — it takes about a minute.";
   const yes = yesRightSteps(input.fields);
-  if (!yes.length) return "Kairo could not find an audience or offer yet. Add them in Brand facts, or review the source link.";
+  if (yes.some((s) => s.value.startsWith("Not known yet")) || yes.length < 2) return "Kairo could not find an audience or offer yet. Add them in Brand facts, or review the source link.";
   if (!yes.every((s) => s.confirmed)) return "Confirm the audience and offer above to see your 3 free posts.";
   if (!freePosts("brand", input.fields).length) return "Confirm one product or offer so the free posts use real facts, nothing invented.";
   return undefined;

@@ -569,7 +569,7 @@ export function deepExtractionProposals(
       && !isJunkOfferItem(name, all));
     const categories = uniqueText([...(extraction?.categories ?? []), ...evidence.categories])
       .filter((name) => !isCodeLikeText(name) && !isScraperJunkItem(name) && !isNavActionItem(name)
-      && !isJunkOfferItem(name, all) && !/^(?:home|contact|about|shop|cart|menu|search|account|log ?in|sign ?in|book(?: an)? appointment|find a doctor|doctors?'? login|patient portal|locations?|contact us|our team|careers?)$/i.test(name)
+      && !isJunkOfferItem(name, all) && !/^(?:home|contact|about|shop|cart(?:\s+(?:drawer|item count|items?|count))?|checkout|wishlist|\d+|menu|search|account|log ?in|sign ?in|book(?: an)? appointment|find a doctor|doctors?'? login|patient portal|locations?|contact us|our team|careers?)$/i.test(name)
         && !/@|https?:|www\./i.test(name)
         && !/\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all|newsletter|subscribe)\b/i.test(name));
     const kindForProducts = websiteAudienceKind(title, raw);
@@ -705,7 +705,8 @@ export function deepExtractionProposals(
       // Restaurant evidence beats a handmade/craft classification: a
       // restaurant objective is tables, never "sell products online".
       const restaurant = kind === "hospitality"
-        || /\b(?:restaurants?|caf[eé]s?|dining|cuisine|takeaway|book a table)\b/i.test(all);
+        || (/\b(?:restaurants?|caf[eé]s?|bakery|bakeries|bistros?|dining room|cuisine|takeaway|book a table)\b/i.test(all)
+          && kind !== "fashion" && kind !== "craft");
       addInferred("goals", "goals.objectives",
         restaurant
           ? `Fill tables${repeatEvidence ? " and grow repeat local customers" : ""}`
@@ -1397,10 +1398,17 @@ function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKin
   if (/\b(?:hospitals?|clinics?|healthcare|medical cent(?:er|re)|dental|dentists?|physiotherap\w*|patients?|doctors?)\b/i.test(text)
     && /\b(?:hospitals?|clinics?|healthcare|medical|dental|patients?|treatments?|appointments?)\b/i.test(text)) return "clinic";
   if (/\b(?:real estate|estate agents?|estate agency|properties (?:for sale|to let)|property (?:sales|lettings?|management)|lettings?|penthouses?|maisonettes?)\b/i.test(text)) return "realestate";
+  // Strong fashion retail beats stray food words: "resort wear", an
+  // ecommerce "menu" and "collections" do not make a women's boutique
+  // hospitality (Vallettina). Explicit food venues still win below.
+  const strongFashion = /\b(?:women'?s boutique|boutique|womenswear|menswear|resort wear|ready-to-wear|dresses|clothing collections?|garments?|silk|linen|cashmere|scarves|jewellery|jewelry)\b/i.test(text)
+    && /\b(?:boutique|womenswear|menswear|resort wear|dresses|clothing|fashion|collections?|scarves|jewellery|jewelry)\b/i.test(text);
+  const explicitFoodVenue = /\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|brasseries?|patisserie|pâtisserie|eater(?:y|ies)|dining room|cuisine|chefs?|takeaway|book a table|afternoon tea|sunday roast|traditional\s+(?:maltese\s+)?(?:dishes|cuisine))\b/i.test(text);
+  if (strongFashion && !explicitFoodVenue) return "fashion";
   // Explicit food evidence beats secondary handmade/fashion signals
   // ("handmade pasta" and "craft bakery & bistro" are hospitality,
   // not craft retailers — Manouche was misread as homeware retail).
-  if (/\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|brasseries?|patisserie|pâtisserie|eater(?:y|ies)|dining|cuisine|chefs?|takeaway|book a table|afternoon tea|sunday roast|traditional\s+(?:maltese\s+)?(?:dishes|cuisine))\b/i.test(text)
+  if (explicitFoodVenue
     && /\b(?:menus?|food|dishes|dining|tables?|reservations?|takeaway|cuisine|baked|bakes?|pastries|bread|guests?|breakfast|brunch|lunch|coffee|tea|roast|ftira|rabbit)\b/i.test(text)) return "hospitality";
   if (/\b(?:womenswear|menswear|fashion designer|designer fashion|clothing collections?|garments?|resort wear|prints? and heritage|satchels?|handbags?|leather (?:bags?|goods)|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|dresses)\b/i.test(text)) return "fashion";
   if (/\b(?:handmade|hand-blown|blown glass|glassware|glassblowing|artisan|craft(?:ed|s)?|pottery|ceramics?)\b/i.test(text)) return "craft";
@@ -1445,8 +1453,11 @@ function isAutomotiveText(value: string): boolean {
 }
 
 function isFoodHospitalityText(value: string): boolean {
-  return /\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|brasseries?|patisserie|pâtisserie|dining|chefs?|cuisine|hotels?|resorts?|hospitality|hotel guests|guest rooms|room reservations|afternoon tea|sunday roast)\b/i.test(value)
-    || /\b(?:menus?|food)\b.{0,70}\b(?:seasonal|order|delivery|takeaway|dishes)\b/i.test(value);
+  // "resort wear" is fashion, not a resort hotel; an ecommerce "menu"
+  // is navigation, not a food menu.
+  const withoutResortWear = value.replace(/\bresort wear\b/gi, " ");
+  return /\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|brasseries?|patisserie|pâtisserie|dining room|chefs?|cuisine|hotels?|resorts?|hospitality|hotel guests|guest rooms|room reservations|afternoon tea|sunday roast)\b/i.test(withoutResortWear)
+    || /\b(?:seasonal menu|restaurant menu|food menu|dishes)\b/i.test(value);
 }
 
 function publicHostname(value: string | undefined): string {

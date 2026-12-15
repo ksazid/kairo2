@@ -109,7 +109,7 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
  return <section className="value-first" aria-label="Value first onboarding">
   <header><strong>Get 3 free posts</strong><small>No card. No connect yet. Confirm what we found, see posts, then connect.</small></header>
   {steps.map(s=><div key={s.fieldKey} className="value-first-step"><span><strong>{s.label}</strong><small>{s.value}</small></span>
-   {s.confirmed?<b>Yes, that’s right ✓</b>
+   {s.value.startsWith("Not known yet")?<b>Missing</b>:s.confirmed?<b>Yes, that’s right ✓</b>
     :<button type="button" disabled={confirming!==null} aria-busy={confirming===s.fieldKey}
       onClick={()=>void confirmStep(s)}>{confirming===s.fieldKey?"Confirming…":"Yes, that’s right"}</button>}</div>)}
   {confirmError?<p role="alert">{confirmError}</p>:null}

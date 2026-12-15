@@ -96,11 +96,15 @@ export function changeDesignHref(brandId:string,post:FreePost,options?:{replaceI
 }
 export interface YesRightStep{label:string;value:string;confirmed:boolean;fieldKey:string;section:string;version?:number}
 export function yesRightSteps(fields:Array<BrainFieldLike>):YesRightStep[]{
- const pick=(re:RegExp,label:string,section:string)=>{
-  const f=fields.find(x=>re.test(x.fieldKey)&&x.value&&x.state!=="stale");
+ // Exact fields only: audience.motivations (why-choose copy) must never
+ // be relabelled Audience when audience.primary is missing (Vallettina).
+ const pick=(keys:string[],label:string,section:string)=>{
+  const f=keys.map(k=>fields.find(x=>x.fieldKey===k&&x.value&&x.state!=="stale")).find(Boolean);
   return f?{label,value:f.value,confirmed:f.state==="confirmed",fieldKey:f.fieldKey,section:f.section??section,...(f.version?{version:f.version}:{})}:null;
  };
- return [pick(/audience/,"Audience","audience"),pick(/products|offerings/,"Offer","identity")].filter(Boolean) as YesRightStep[];
+ const audience=pick(["audience.primary"],"Audience","audience")
+  ?? {label:"Audience",value:"Not known yet — add who you serve before confirming.",confirmed:false,fieldKey:"audience.primary",section:"audience"};
+ return [audience,pick(["identity.products-services","offerings.products","identity.offerings"],"Offer","identity")].filter(Boolean) as YesRightStep[];
 }
 /** Fields with locally-confirmed Yes steps applied, so the first-week
  *  cards and the confirm gate update immediately after a successful Yes

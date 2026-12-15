@@ -72,7 +72,7 @@ const FIELD_DEFS: Array<{ key: string; label: string; description: string; secti
   { key: "geography", label: "Location & service area", description: "Where you are and who you serve locally", section: "identity", candidates: ["identity.geography"] },
   { key: "pains", label: "Customer pains", description: "Problems and objections customers raise", section: "audience", candidates: ["audience.pains"] },
   { key: "motivations", label: "Why customers choose you", description: "Review themes in customers' words", section: "audience", candidates: ["audience.motivations"] },
-  { key: "terminology", label: "Menu / product terminology", description: "Exact names, spelled your way", section: "content-strategy", candidates: ["content.terminology"] },
+  { key: "terminology", label: "Product terminology", description: "Exact names, spelled your way", section: "content-strategy", candidates: ["content.terminology"] },
   { key: "competitors", label: "Competitors to watch", description: "Format awareness, never copying", section: "content-strategy", candidates: ["content.competitors-watchlist"] },
 ];
 

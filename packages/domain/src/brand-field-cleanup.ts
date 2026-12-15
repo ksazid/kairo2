@@ -239,10 +239,18 @@ export function crossBrandName(value: string, brandName?: string, domainToken?: 
   return undefined;
 }
 
+/** Mid-word cap fragment tail: "...location in v", "The Art of Gi". */
+export function hasFragmentTail(value: string): boolean {
+  const text = value.replace(/\s+/g, " ").trim();
+  const last = text.split(/[\s,;]+/).filter(Boolean).at(-1) ?? "";
+  if (/^[a-z]$/i.test(last) && !/^(?:a|i)$/i.test(last)) return true;
+  return /\b(?:of|the|in|to|for)\s+[A-Z][a-z]$/u.test(text);
+}
+
 /** Truncated claim fragment: ellipsis or a dangling function word. */
 export function isTruncatedClaim(value: string): boolean {
   const text = value.replace(/\s+/g, " ").trim();
-  return /(?:…|\.\.\.)\s*$/.test(text)
+  return hasFragmentTail(text) || /(?:…|\.\.\.)\s*$/.test(text)
     || /\b(?:and|or|the|of|to|with|for|a|an|in|on|are|is|by|from|that|which)\s*$/i.test(text);
 }
 
@@ -322,7 +330,7 @@ export function correctNearMissSpellings(value: string, vocabulary: readonly str
   // Venue/sector words are never "corrected" into a junk noun: frequent
   // "baker" in prose must not rewrite category "Bakery" to "Baker"
   // (Ta' Nenu), and "baker" itself is never a correction target.
-  const protectedWords = new Set(["bakery", "bakeries", "bistro", "bistros", "restaurant", "restaurants", "pastries", "entertainment", "traditional", "maltese"]);
+  const protectedWords = new Set(["bakery", "bakeries", "bistro", "bistros", "restaurant", "restaurants", "pastries", "entertainment", "traditional", "maltese", "right", "light"]);
   const junkTargets = new Set(["baker", "bakers"]);
   return value.replace(/[A-Za-zÀ-ÿ]{5,}/g, (word) => {
     const lower = word.toLowerCase();
@@ -380,7 +388,7 @@ export function dedupeTopics(value: string): string {
 }
 
 
-const NAV_ITEM = /^(?:new in|new arrivals|shop(?: all| by.*| now)?|sale|bestsellers?|best sellers?|men'?s|women'?s|unisex|collections?|gift cards?|about(?: us)?|contact(?: us)?|home|search|account|cart|bag|basket|wishlist|stores?|journal|blog|autumn\s*\|\s*winter.*|spring\s*\|\s*summer.*|ss\d{2}|aw\d{2}|order online|order now|reservations?|book(?: a table| now| online)?|allergen information|find us|locations?|opening hours|a la carte|à la carte|our team|concept|our process|n\/a)$/i;
+const NAV_ITEM = /^(?:new in|new arrivals|shop(?: all| by.*| now)?|sale|bestsellers?|best sellers?|men'?s|women'?s|unisex|collections?|gift cards?|about(?: us)?|contact(?: us)?|home|search|account|cart(?:\s+(?:drawer|item count|items?|count))?|bag|basket|checkout|wishlist|\d+|stores?|journal|blog|autumn\s*\|\s*winter.*|spring\s*\|\s*summer.*|ss\d{2}|aw\d{2}|order online|order now|reservations?|book(?: a table| now| online)?|allergen information|find us|locations?|opening hours|a la carte|à la carte|our team|concept|our process|n\/a)$/i;
 
 /**
  * Review-widget / merchandising prefixes are not part of a product name:
@@ -414,8 +422,8 @@ function cleanProductItems(value: string, brandName?: string, evidenceText = "")
   const items = value.split(/[,;]/)
     .map((i) => stripOfferNamePrefix(i.trim().replace(/^(?:collections?|categories|products?|services?)\s*:\s*/i, "")).replace(/\s+/g, " "))
     .filter(Boolean)
-    .filter((i) => !NAV_ITEM.test(i) && !isNavActionItem(i) && !isScraperJunkItem(i) && !isJunkOfferItem(i, evidenceText) && !/[…]$|\.\.\.$|'\d$/.test(i) && i.length <= 60)
-    .filter((i) => !/\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all|log ?in|sign ?in|my account|newsletter|subscribe)\b/i.test(i))
+    .filter((i) => !NAV_ITEM.test(i) && !isNavActionItem(i) && !isScraperJunkItem(i) && !isJunkOfferItem(i, evidenceText) && !hasFragmentTail(i) && !/[…]$|\.\.\.$|'\d$/.test(i) && i.length <= 60)
+    .filter((i) => !/\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all|log ?in|sign ?in|my account|newsletter|subscribe|cart drawer|cart item count|item count|add to (?:cart|bag|basket)|checkout)\b/i.test(i) && !/^\d+$/.test(i))
     .filter((i) => !/^(?:e-?mail|phone|telephone|contact(?: us)?|address|location|opening hours|directions|reviews?|ratings?)$/i.test(i)
       && !/@|https?:|www\.|^#{1,6}\s|\breviews?\b|\bratings?\b/i.test(i))
     .filter((i) => i.toLowerCase() !== brand && !/^(?:the\s+)?(?:shop|buy|discover|explore)\b/i.test(i));
@@ -492,7 +500,7 @@ export function productItemNames(value: string): string[] {
 function cleanMotivations(value: string): string | undefined {
   if (/^(?:shop|buy|discover|explore)\b/i.test(value.trim())) return undefined;
   const text = stripNoise(stripOfferNamePrefix(value).replace(/^(?:#{1,6}\s*)?(?:overview|menu|about(?: us)?)\s*[:\-–—]?\s*/i, ""));
-  if (!text || isReviewOrCollabText(text)) return undefined;
+  if (!text || isReviewOrCollabText(text) || isTruncatedClaim(text)) return undefined;
   if (/\b(?:return|refund|exchange|dust bag|delivery|shipping|checkout|warranty|please)\b/i.test(text)) return undefined;
   if (!/\b(?:love|choose|praise|designed|versatile|quality|unique|handmade|handcrafted|crafted|durable|lasts?|known for|famous|original|leading|authentic|flavou?r|friendly|value)\b/i.test(text)) return undefined;
   return text;
@@ -586,6 +594,10 @@ function cleanGeography(value: string, vocabulary: readonly string[]): string | 
       return `Malta (multiple locations: ${found.slice(0, 4).join(", ")})`;
     }
   }
+  // Scraped suffix junk ("Valletta, Malta — online stone"): keep only a
+  // real online-store/shop suffix, drop other em-dash tails.
+  const withoutSuffixJunk = text.replace(/\s*—\s*online\s+(?!store\b|shop\b).*$/i, "").trim();
+  if (withoutSuffixJunk !== text) return withoutSuffixJunk;
   const vocabularyText = vocabulary.join(" ");
   // A restaurant's "order online" is takeaway, not an online store.
   const online = /\b(?:shop online|online store|delivery worldwide|ships? worldwide|e-?commerce)\b/i.test(vocabularyText)
@@ -860,6 +872,13 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
   const text = rawText.replace(centredJunk, "").replace(centredDefault ?? /$^/, "")
     .replace(/\s+/g, " ").replace(/[,;\s]+$/, "").trim();
   if (!text) return undefined;
+  // Fashion/retail signals beat a stray menu/resort word: food-led voice
+  // on a boutique is sector leakage, rewrite lead to style-led.
+  const retailSignal = /\b(?:boutique|womenswear|menswear|resort wear|dresses|clothing|fashion|jewellery|jewelry|scarves|silk|linen|cashmere)\b/i.test(signalText);
+  const foodVenue = /\b(?:restaurants?|bakery|bakeries|bistros?|caf[eé]s?|dining room|book a table|afternoon tea|sunday roast|cuisine)\b/i.test(signalText);
+  if (/\bfood-led\b/i.test(text) && retailSignal && !foodVenue) {
+    return text.replace(/food-led/i, "style-led");
+  }
   const generic = /^(?:shop|buy|discover|explore)\b/i.test(value.trim()) || GENERIC_VOICE.test(text)
     || /\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent)\b/i.test(text)
     || /\bcentred on (?:email|phone|contact|login|the website)\b/i.test(text)
@@ -872,8 +891,8 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
     && !isJunkOfferItem(productHint) && !/\b(?:afternoon tea|sunday roast|bakery|bistro)\b/i.test(productHint)
     ? productHint.toLowerCase() : undefined;
   if (!craft && !product && !facts.heritage && !FOOD_SIGNAL.test(signalText)) return undefined; // unknown stays unknown
-  const food = FOOD_SIGNAL.test(signalText)
-    && !/\b(?:glassware|glassblowing|pottery|ceramics|satchels?|handbags?)\b/i.test(signalText);
+  const food = FOOD_SIGNAL.test(signalText) && foodVenue
+    && !/\b(?:glassware|glassblowing|pottery|ceramics|satchels?|handbags?|boutique|womenswear|resort wear|dresses)\b/i.test(signalText);
   const lead = food ? "Warm, welcoming and food-led"
     : facts.heritage ? "Heritage-led, warm and craft-focused"
     : craft ? "Warm, clear and craft-led" : "Warm and clear";
@@ -902,7 +921,8 @@ function cleanVisualDirection(value: string, brandName?: string, domainToken?: s
 }
 
 function cleanPains(value: string): string | undefined {
-  const text = stripNoise(value);
+  const text = stripNoise(value)?.replace(/\bchoosing the light size\b/i, "Choosing the right size")
+    .replace(/\blight size and fit\b/i, "right size and fit");
   if (!text) return undefined;
   // A menu-item description is not a customer pain (Spicee Test9).
   const painSignal = /\b(?:too spicy|fragile|break|difficult|hard to choose|expensive|slow|queue|bland|worried|afraid|problem|complaint|disappointed|scratches?|stains?|which size|care for|too heavy|hurts|digs|waiting|delay)\b/i.test(text);
@@ -931,6 +951,11 @@ function cleanObjective(value: string, evidenceQuote?: string, signalText = ""):
   // A restaurant objective is tables/orders, never the retail template —
   // even when "handmade" made the scraper classify it as craft/fashion.
   const signals = `${signalText} ${evidence}`;
+  const retailSignals = /\b(?:boutique|womenswear|menswear|resort wear|dresses|clothing|fashion|jewellery|jewelry|scarves|shop online|online store|collections?)\b/i.test(signals);
+  const foodVenueSignals = /\b(?:restaurants?|bakery|bakeries|bistros?|caf[eé]s?|dining room|book a table|afternoon tea|sunday roast|cuisine|takeaway)\b/i.test(signals);
+  if (/\bfill tables\b/i.test(text) && retailSignals && !foodVenueSignals) {
+    text = "Sell products online";
+  }
   if (/\bsell (?:products )?online\b/i.test(text)
     && /\b(?:restaurants?|caf[eé]s?|dining|menus?|takeaway|book a table|reservations?|diners?)\b/i.test(signals)
     && !/\b(?:online store|shop online|e-?commerce|merchandise shop)\b/i.test(signals)) {
@@ -940,7 +965,7 @@ function cleanObjective(value: string, evidenceQuote?: string, signalText = ""):
   if (/\brepeat\b/i.test(text) && !/\b(?:repeat|returning|loyalty|members?|subscri(?:be|ption))\b/i.test(evidence)) {
     text = text.replace(/\s+and grow repeat(?: local)? customers/i, "").replace(/\s+and grow repeat\b/i, "").trim();
   }
-  if (/\bonline\b/i.test(text) && evidence && !/\b(?:online|shop|store|order|collections?|cart|checkout|GBP|EUR|£|€)\b/i.test(evidence)) {
+  if (/\bonline\b/i.test(text) && evidence && !/\b(?:online|shop|store|order|collections?|cart|checkout|GBP|EUR|£|€)\b/i.test(`${evidence} ${signals}`)) {
     text = text.replace(/\s+online/i, "").trim();
   }
   return text;
@@ -1158,6 +1183,14 @@ export function cleanBrandFieldProposals(
       }
     }
     if (!value) continue;
+    if (hasFragmentTail(value)) {
+      // Drop a truncated list tail ("..., The Art of Gi"); a truncated
+      // sentence with no complete list remainder stays unknown.
+      const items = value.split(/[,;]/).map((item) => item.trim()).filter(Boolean);
+      const kept = items.filter((item) => !hasFragmentTail(item));
+      if (items.length < 2 || kept.length === items.length || !kept.length) continue;
+      value = kept.join(", ");
+    }
     value = correctNearMissSpellings(value, vocabulary, brandName);
     if (brandName && context.pageTitle && value.includes(context.pageTitle)) {
       value = value.split(context.pageTitle).join(brandName);

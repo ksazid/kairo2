@@ -99,3 +99,22 @@ describe("Ta' Nenu confirm-clean exclusion", () => {
     expect(cleanConfirmableFields(good)).toHaveLength(good.length);
   });
 });
+
+describe("Vallettina confirm-clean exclusion", () => {
+  it("sector leakage/cart/fragment junk is not clean", () => {
+    const context = [
+      { fieldKey: "identity.category", section: "identity", value: "Fashion / retail — resort wear", state: "inferred" },
+      { fieldKey: "identity.products-services", section: "identity", value: "Dresses, scarves, jewellery", state: "inferred" },
+    ];
+    const junk = [
+      { fieldKey: "voice.tone", section: "voice", value: "Warm, welcoming and food-led, centred on dresses", state: "inferred" },
+      { fieldKey: "goals.objectives", section: "goals", value: "Fill tables", state: "inferred" },
+      { fieldKey: "identity.products-services", section: "identity", value: "Scarves, Cart drawer, Cart item count, 0", state: "inferred" },
+      { fieldKey: "identity.geography", section: "identity", value: "Valletta, Malta — online stone", state: "inferred" },
+      { fieldKey: "audience.pains", section: "audience", value: "Choosing the light size and fit", state: "inferred" },
+      { fieldKey: "identity.offers", section: "identity", value: "The Resort Wear, Scarves, Jewelry, The Art of Gi", state: "inferred" },
+      { fieldKey: "boundaries.claims-to-avoid", section: "boundaries", value: "Verify before repeating: only to the boutique's location in v", state: "inferred" },
+    ];
+    for (const f of junk) expect(isCleanSuggestion(f, [...context, ...junk]), f.fieldKey).toBe(false);
+  });
+});
