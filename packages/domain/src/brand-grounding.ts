@@ -188,13 +188,14 @@ export const BASIC_GENERATION_FIELDS = [
  */
 
 const OCCUPATION_NOUN = /^(?:master\s+|head\s+|chief\s+)?(?:baker|chef|barista|waiter|waitress|bartender|hairdresser|barber|therapist|dentist|doctor|nurse|teacher|trainer|coach|driver|rider|mechanic|plumber|electrician|artist|maker|photographer|designer|developer|consultant|manager|owner|founder|entertainer|performer|singer|musician)$/i;
-const ABSTRACT_JUNK_ITEM = /^(?:entertainment|culture|experience|experiences|quality|service|services|hospitality|atmosphere|ambience|ambiance|lifestyle|community|tradition|heritage|passion|craft|excellence|innovation|solutions?|products?|offerings?|menu|menus|reservations?|events?|news|blog|gallery|about|contact|home)$/i;
+const ABSTRACT_JUNK_ITEM = /^(?:entertainment|culture|experience|experiences|quality|service|services|hospitality|atmosphere|ambience|ambiance|lifestyle|community|tradition|heritage|passion|craft|excellence|innovation|solutions?|products?|offerings?|menu|menus|reservations?|events?|news|blog|gallery|about|contact|home|cart(?:\s+(?:drawer|item count|items?|count))?|bag|basket|checkout|wishlist|search|account|\d+)$/i;
 
 /** A list item that is an occupation, abstract noun or nav label. */
 export function isJunkBrandListItem(item: string): boolean {
   const text = item.replace(/\s+/g, " ").trim().replace(/[.:]+$/, "");
   if (!text) return true;
-  return isNavActionItem(text) || OCCUPATION_NOUN.test(text) || ABSTRACT_JUNK_ITEM.test(text);
+  return isNavActionItem(text) || OCCUPATION_NOUN.test(text) || ABSTRACT_JUNK_ITEM.test(text)
+    || /\b(?:cart drawer|cart item count|item count|add to (?:cart|bag|basket)|checkout|wishlist)\b/i.test(text);
 }
 
 const PEOPLE_WORD = /\b(?:diners?|guests?|customers?|shoppers?|visitors?|tourists?|travell?ers?|famil(?:y|ies)|locals?|women|men|buyers?|patients?|readers?|developers?|households?|couples?|professionals?|businesses|collectors?|enthusiasts?|owners?|tenants?|landlords?|sellers?|students?|learners?|teams?|riders?|drivers?|founders?|parents?|children|kids|foodies|residents?|neighbours?|neighbors?|clients?|members?|creators?|artists?|makers?|homeowners?|renters?|investors?|managers?|operators?|merchants?|retailers?|people|audience)\b/i;
@@ -323,6 +324,7 @@ export function hasUnsupportedSpecificOffer(value: string, evidenceContext = "")
 export function isJunkVoiceValue(value: string): boolean {
   const text = value.replace(/\s+/g, " ").trim();
   if (/\bcentred on\s+(?:baker|chef|barista|entertainment|culture|menu|reservations?)\b/i.test(text)) return true;
+  if (/\bfood-led\b/i.test(text) && /\b(?:dresses|resort wear|womenswear|clothing|boutique|fashion|jewellery|jewelry|scarves)\b/i.test(text)) return true;
   if (/^(?:baker|chef|entertainment|culture)$/i.test(text)) return true;
   return false;
 }
@@ -344,6 +346,13 @@ export function looksTruncatedBrandValue(value: string): boolean {
     && /\b(?:and|or|the|of|to|with|for|a|an|in|on|by|from|that|which|are|is|en|met|van|voor|een|het|de)\s*$/i.test(text)) return true;
   if (TRUNCATION_CAPS.has(text.length) && text.split(" ").length >= 4
     && !/[.!?)"'”’\]]$/.test(text)) return true;
+  // Mid-word cap fragments: "...location in v", "The Art of Gi" as a
+  // list tail. A final 1-letter token (not a/I) or a capitalised
+  // 2-letter fragment after of/the is a cut word, not a value.
+  const last = text.split(/[\s,;]+/).filter(Boolean).at(-1) ?? "";
+  if (/^[a-z]$/i.test(last) && !/^(?:a|i)$/i.test(last)) return true;
+  if (/\b(?:of|the|in|to|for)\s+[A-Z][a-z]$/u.test(text)) return true;
+  if (/[,;]\s*[^,;]*\b(?:of|the)\s+[A-Z][a-z]$/u.test(text)) return true;
   return false;
 }
 

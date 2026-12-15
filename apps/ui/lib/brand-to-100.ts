@@ -26,7 +26,7 @@ export interface BrainFieldLike {
 
 const JUNK = /\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all (?:properties|products|listings)|reviews?,\s*ratings?|centred on (?:email|phone|contact|login))\b|[\w.+-]+@[\w-]+\.[\w.]+|^#{1,6}\s|…$|\.\.\.$|^(?:e-?mail|phone|contact)\s*,|,\s*(?:e-?mail|phone|contact)\s*(?:,|$)|\(\s*0\s*\)|^(?:niet|geen)\b|\bNIET\b|https?:\/\/|www\.|\bprice observed\b|\bconfirm before\b/i;
 const PLACEHOLDER = /^(?:not known yet|no evidence yet|unknown|n\/a|none|tbc|to be confirmed|placeholder|coming soon|general audience|target audience|your customers|everyone|anyone)$/i;
-const JUNK_ITEM = /^(?:home|contact(?: us)?|about(?: us)?|menu|search|cart|bag|basket|account|log ?in|sign ?in|sign ?up|reviews?|ratings?|cookie.*|newsletter|subscribe.*|privacy.*|terms.*|checkout|wishlist|new in|sale|shop(?: all| now)?|niet|geen|order online|order now|reservations?|book(?: a table| now| online)?|allergen information|find us|locations?|opening hours|a la carte|à la carte|our team|concept|our process|culture|n\/a)$/i;
+const JUNK_ITEM = /^(?:home|contact(?: us)?|about(?: us)?|menu|search|cart(?:\s+(?:drawer|item count|items?|count))?|bag|basket|checkout|wishlist|\d+|account|log ?in|sign ?in|sign ?up|reviews?|ratings?|cookie.*|newsletter|subscribe.*|privacy.*|terms.*|checkout|wishlist|new in|sale|shop(?: all| now)?|niet|geen|order online|order now|reservations?|book(?: a table| now| online)?|allergen information|find us|locations?|opening hours|a la carte|à la carte|our team|concept|our process|culture|n\/a)$/i;
 const FOOD_CONTEXT = /\b(?:bakery|bakeries|bistro|restaurant|caf[eé]|afternoon tea|sunday roast|bistro menus?|seasonal menus?)\b/i;
 const VISUAL_FIELDS = new Set([
   "content.visual-direction", "content.imagery-direction", "content.color-direction",
@@ -65,6 +65,19 @@ export function isCleanSuggestion(field: BrainFieldLike, contextFields: readonly
     && value.split(/[,;\n]/).some((item) => isJunkBrandListItem(item.trim()))) return false;
   // Voice centred on a keyword noun is leakage, not voice.
   if (field.fieldKey.startsWith("voice.") && isJunkVoiceValue(value)) return false;
+  // Sector-template leakage against the rest of the Brand is never clean:
+  // food-led/Fill tables/Menu on fashion retail, cart UI in products,
+  // location suffix junk, pain typo.
+  const allContext = contextFields.map((other) => other.value).join(" ");
+  const retailContext = /\b(?:fashion|boutique|womenswear|resort wear|dresses|clothing|jewellery|jewelry|scarves|retail)\b/i.test(allContext);
+  const foodVenueContext = /\b(?:restaurant|bakery|bistro|caf[eé]|dining room|book a table|afternoon tea|sunday roast)\b/i.test(allContext);
+  if (retailContext && !foodVenueContext
+    && /\b(?:food-led|fill tables|menu & prices|dining experiences|takeaway orders)\b/i.test(value)) return false;
+  if (/\b(?:cart drawer|cart item count|add to (?:cart|bag|basket))\b/i.test(value)) return false;
+  if (field.fieldKey === "identity.geography" && /—\s*online\s+(?!store\b|shop\b)\w+/i.test(value)) return false;
+  if (field.fieldKey === "audience.pains" && /\b(?:light size|right fit and size guide)\b/i.test(value) && /light size/i.test(value)) return false;
+  if (field.fieldKey === "content.terminology" && retailContext && !foodVenueContext
+    && /^menu$/i.test(value.trim())) return false;
   // Invented specific offers (afternoon tea with no provenance, no
   // evidence-field mention and no menu set) never bulk-confirm.
   const evidenceContext = contextFields
@@ -137,9 +150,9 @@ export const DEEP_FIELDS: Array<{ fieldKey: string; section: string; label: stri
   { fieldKey: "voice.examples", section: "voice", label: "Approved examples", prompt: "Paste 1–2 of your best past captions, for voice only.", placeholder: "Paste a caption you love…" },
   { fieldKey: "content.pillars", section: "content-strategy", label: "Content pillars", prompt: "What should you talk about every week?", placeholder: "e.g. Maker process, product stories, gift ideas" },
   { fieldKey: "content.visual-direction", section: "content-strategy", label: "Visual direction", prompt: "How should content look and feel?", placeholder: "e.g. Close-ups of materials and maker process" },
-  { fieldKey: "content.terminology", section: "content-strategy", label: "Menu / product terminology", prompt: "Exact names, spelled your way.", placeholder: "e.g. biryani, nihari, karahi, naan" },
+  { fieldKey: "content.terminology", section: "content-strategy", label: "Product terminology", prompt: "Exact names, spelled your way.", placeholder: "e.g. exact product or dish names" },
   { fieldKey: "content.competitors-watchlist", section: "content-strategy", label: "Competitors to watch", prompt: "Name competitors for format awareness, never copying.", placeholder: "e.g. Competitor A, Competitor B" },
-  { fieldKey: "goals.objectives", section: "goals", label: "Primary objective", prompt: "What should content accomplish?", placeholder: "e.g. Fill tables and drive takeaway orders" },
+  { fieldKey: "goals.objectives", section: "goals", label: "Primary objective", prompt: "What should content accomplish?", placeholder: "e.g. Sell products online, fill tables, or generate enquiries" },
   { fieldKey: "boundaries.excluded-topics", section: "boundaries", label: "Excluded topics", prompt: "Topics Kairo must avoid — or confirm none.", placeholder: "e.g. No excluded topics" },
   { fieldKey: "boundaries.claims-to-avoid", section: "boundaries", label: "Claims to verify", prompt: "Claims Kairo must verify before repeating.", placeholder: "e.g. Verify before repeating: first, leading, since 1968" },
 ];

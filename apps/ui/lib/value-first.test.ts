@@ -73,3 +73,15 @@ describe("first-week cards (artwork/why/CTA, post-specific design, parallel save
   expect(Date.now()-started).toBeLessThan(150);
  });
 });
+
+describe("missing audience honesty", () => {
+  it("motivations copy is never relabelled Audience", () => {
+    const steps = yesRightSteps([
+      { fieldKey: "audience.motivations", value: "Thoughtfully Made Carefully selected fabrics — chosen for the", state: "suggested" },
+      { fieldKey: "identity.products-services", value: "Dresses, scarves", state: "suggested" },
+    ]);
+    expect(steps[0]).toMatchObject({ label: "Audience", fieldKey: "audience.primary" });
+    expect(steps[0]?.value).toMatch(/^Not known yet/);
+    expect(steps.map((s) => s.value).join(" ")).not.toContain("Thoughtfully Made");
+  });
+});
