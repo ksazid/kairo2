@@ -2,7 +2,10 @@ import { automaticPublishingBlock } from "@kairo/contracts";
 import type { PublishMediaItem } from "@kairo/domain/publishing";
 import { INSTAGRAM_REEL_PENDING, type PublishingAdapter, type PublishingJob, type ProviderPublishResult } from "./publishing";
 import { channelContentFits } from "./content-channel-adapters";
+import { publishableCaption, publicCopyFindings } from "@kairo/domain/publishable-copy";
 
+function publicCaption(job: PublishingJob): string { return publishableCaption(job.content); }
+function blockedCopy(job: PublishingJob): boolean { return publicCopyFindings(job.channel, job.content).length > 0; }
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 export interface PublishingSecretResolver {
@@ -39,12 +42,13 @@ export class LinkedInOrganizationAdapter implements PublishingAdapter {
   supports(job: PublishingJob) {
     return (
       job.contentType === "text" &&
-      channelContentFits("linkedin", job.contentType, job.content) &&
+      channelContentFits("linkedin", job.contentType, publicCaption(job)) && !blockedCopy(job) &&
       /^urn:li:organization:\d+$/.test(job.accountRef)
     );
   }
 
   async publish(job: PublishingJob): Promise<ProviderPublishResult> {
+    if (blockedCopy(job)) return { status: "failed", failureCode: "caption-not-publishable", retryable: false };
     const token = await credential(this.secrets, job.credentialRef);
     if (!token) return { status: "failed", failureCode: "credential-unavailable", retryable: false };
 
@@ -59,7 +63,7 @@ export class LinkedInOrganizationAdapter implements PublishingAdapter {
         },
         body: JSON.stringify({
           author: job.accountRef,
-          commentary: job.content,
+          commentary: publicCaption(job),
           visibility: "PUBLIC",
           distribution: {
             feedDistribution: "MAIN_FEED",
@@ -101,7 +105,7 @@ export class InstagramProfessionalAdapter implements PublishingAdapter {
 
   supports(job: PublishingJob) {
     if (automaticPublishingBlock("instagram", job.contentType) || (job.authMethod ?? "facebook-login") !== this.authMethod) return false;
-    if (!channelContentFits("instagram", job.contentType, job.content) || !/^\d+$/.test(job.accountRef)) return false;
+    if (blockedCopy(job) || !channelContentFits("instagram", job.contentType, publicCaption(job)) || !/^\d+$/.test(job.accountRef)) return false;
     const items = media(job);
     if (job.contentType === "image") {
       return items.length === 1 && items[0]?.kind === "image" && safeMedia(items[0].url);
@@ -116,6 +120,7 @@ export class InstagramProfessionalAdapter implements PublishingAdapter {
   }
 
   async publish(job: PublishingJob): Promise<ProviderPublishResult> {
+    if (blockedCopy(job)) return { status: "failed", failureCode: "caption-not-publishable", retryable: false };
     const token = await credential(this.secrets, job.credentialRef);
     if (!token) return { status: "failed", failureCode: "credential-unavailable", retryable: false };
     const host = this.authMethod === "instagram-login" ? "graph.instagram.com" : "graph.facebook.com";
@@ -135,7 +140,7 @@ export class InstagramProfessionalAdapter implements PublishingAdapter {
     let container: string | undefined;
     try {
       const item = media(job)[0];
-      const create = await this.post(base, token, job.accountRef, "media", { image_url: item?.url, caption: job.content });
+      const create = await this.post(base, token, job.accountRef, "media", { image_url: item?.url, caption: publicCaption(job) });
       if (!create.ok) return instagramFailure(create);
       container = (await create.json() as { id?: string }).id;
       if (!container) return { status: "unknown" };
@@ -157,7 +162,7 @@ export class InstagramProfessionalAdapter implements PublishingAdapter {
       if (!container) {
         const item = media(job)[0];
         const create = await this.post(base, token, job.accountRef, "media", {
-          media_type: "REELS", video_url: item?.url, caption: job.content,
+          media_type: "REELS", video_url: item?.url, caption: publicCaption(job),
           share_to_feed: job.options?.instagram?.shareToFeed ?? false,
         }, signal);
         if (!create.ok) return instagramFailure(create);
@@ -223,7 +228,7 @@ export class InstagramProfessionalAdapter implements PublishingAdapter {
       const createParent = await this.post(base, token, job.accountRef, "media", {
         media_type: "CAROUSEL",
         children: children.join(","),
-        caption: job.content,
+        caption: publicCaption(job),
       }, signal);
       if (!createParent.ok) return await instagramFailure(createParent, undefined, stage, true);
       parent = (await createParent.json() as { id?: string }).id;
@@ -285,18 +290,19 @@ export class FacebookPageAdapter implements PublishingAdapter {
   readonly channel = "facebook" as const;
   constructor(private secrets: PublishingSecretResolver, private graphVersion: string, private fetchImpl: FetchLike = fetch) {}
   supports(job: PublishingJob) {
-    if (automaticPublishingBlock("facebook", job.contentType) || job.authMethod !== "facebook-login" || !/^\d+$/.test(job.accountRef) || !channelContentFits("facebook", job.contentType, job.content)) return false;
+    if (automaticPublishingBlock("facebook", job.contentType) || job.authMethod !== "facebook-login" || !/^\d+$/.test(job.accountRef) || blockedCopy(job) || !channelContentFits("facebook", job.contentType, publicCaption(job))) return false;
     if (job.contentType === "text") return true;
     const items = media(job);
     return job.contentType === "image" && items.length === 1 && items[0]?.kind === "image" && safeMedia(items[0].url);
   }
   async publish(job: PublishingJob): Promise<ProviderPublishResult> {
+    if (blockedCopy(job)) return { status: "failed", failureCode: "caption-not-publishable", retryable: false };
     const token = await credential(this.secrets, job.credentialRef);
     if (!token) return { status: "failed", failureCode: "credential-unavailable", retryable: false };
     const base = `https://graph.facebook.com/${requiredGraph(this.graphVersion)}/${job.accountRef}`;
     try {
       const image = job.contentType === "image" ? media(job)[0] : undefined;
-      const response = await this.fetchImpl(`${base}/${image ? "photos" : "feed"}`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(image ? { url: image.url, caption: job.content, published: true } : { message: job.content }) });
+      const response = await this.fetchImpl(`${base}/${image ? "photos" : "feed"}`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(image ? { url: image.url, caption: publicCaption(job), published: true } : { message: publicCaption(job) }) });
       if (!response.ok) { const outcome = await instagramFailure(response, undefined, "publish"); return outcome.status === "failed" && outcome.retryable ? { status: "unknown", failureCode: outcome.failureCode } : outcome; }
       const result = await response.json() as { id?: unknown; post_id?: unknown };
       const id = typeof result.post_id === "string" ? result.post_id : typeof result.id === "string" ? result.id : undefined;

@@ -63,6 +63,29 @@ describe("VS-15 Instagram Reel publishing", () => {
     expect(calls.filter((call) => call.url.includes("/container-r?")).length).toBe(2);
   });
 
+  it("sends only caption text from reelPlan JSON, never internal JSON", async () => {
+    const bodies: unknown[] = [];
+    const adapter = new InstagramProfessionalAdapter(secrets, "v24.0", async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/123/media")) { bodies.push(JSON.parse(String(init?.body))); return json({ id: "container-json" }); }
+      if (url.includes("/container-json?")) return json({ status_code: "FINISHED" });
+      if (url.endsWith("/123/media_publish")) return json({ id: "media-json" });
+      throw new Error(`unexpected ${url}`);
+    }, { maxChecks: 1, intervalMs: 0, sleep: async () => undefined });
+    const content = JSON.stringify({ caption: "Somewhere by the water.", altText: "Waterfront", reelPlan: { hookText: "Somewhere", audioLane: "original" } });
+    expect(adapter.supports(job({ content }))).toBe(true);
+    expect((await adapter.publish(job({ content }))).status).toBe("published");
+    expect(bodies[0]).toMatchObject({ caption: "Somewhere by the water." });
+    expect(JSON.stringify(bodies[0])).not.toContain("reelPlan");
+  });
+  it("refuses TEST DRAFT captions without calling Meta", async () => {
+    let calls = 0;
+    const adapter = new InstagramProfessionalAdapter(secrets, "v24.0", async () => { calls += 1; return json({ id: "x" }); });
+    const content = JSON.stringify({ caption: "TEST DRAFT — do not publish yet.\n\nSomewhere by the water.", reelPlan: {} });
+    expect(adapter.supports(job({ content }))).toBe(false);
+    expect(await adapter.publish(job({ content }))).toEqual({ status: "failed", failureCode: "caption-not-publishable", retryable: false });
+    expect(calls).toBe(0);
+  });
   it("fails safely on provider processing ERROR and retains the container correlation", async () => {
     const adapter = new InstagramProfessionalAdapter(secrets, "v24.0", async (input) => {
       const url = String(input);
