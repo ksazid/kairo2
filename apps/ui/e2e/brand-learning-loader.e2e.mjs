@@ -10,17 +10,50 @@ function screenshotPath(testInfo, name) {
     : testInfo.outputPath(name);
 }
 
-async function expectLoader(page, step = 1) {
-  const progress = page.getByRole("progressbar", { name: "Learning your brand" });
-  await expect(progress).toBeVisible();
-  await expect(progress).toHaveAttribute("aria-valuemin", "0");
-  await expect(progress).toHaveAttribute("aria-valuemax", "3");
-  await expect(progress).toHaveAttribute("aria-valuenow", String(step));
-  await expect(progress).toHaveAttribute("aria-valuetext", `${steps[step - 1]} — step ${step} of 3`);
-  const list = page.locator(".brand-learning-steps");
-  for (const name of steps) await expect(list.getByText(name, { exact: true })).toBeVisible();
-  await expect(list.locator('[aria-current="step"]')).toContainText(steps[step - 1]);
-  return progress;
+// The steps advance every 1.6s, so a sequence of separate expects races
+// the timer under load: by the last check the step has moved on and the
+// exact-step assertion can never pass again. Snapshot the whole loader
+// atomically instead and assert it is internally consistent at whatever
+// step it has reached (>= minStep), which is the same contract.
+async function expectLoader(page, minStep = 1) {
+  let observed = 0;
+  await expect.poll(async () => {
+    const state = await page.evaluate(() => {
+      const progress = document.querySelector('[role="progressbar"][aria-label="Learning your brand"]');
+      const list = document.querySelector(".brand-learning-steps");
+      if (!progress || !list) return null;
+      const rect = progress.getBoundingClientRect();
+      return {
+        visible: rect.width > 0 && rect.height > 0,
+        min: progress.getAttribute("aria-valuemin"),
+        max: progress.getAttribute("aria-valuemax"),
+        now: Number(progress.getAttribute("aria-valuenow")),
+        text: progress.getAttribute("aria-valuetext"),
+        labels: [...list.querySelectorAll("li")].map((item) => item.textContent.trim()),
+        current: list.querySelector('[aria-current="step"]')?.textContent.trim() ?? null,
+      };
+    }).catch(() => null);
+    if (!state?.visible || state.min !== "0" || state.max !== "3") return 0;
+    if (!(state.now >= minStep && state.now <= steps.length)) return 0;
+    if (state.text !== `${steps[state.now - 1]} — step ${state.now} of 3`) return 0;
+    if (!steps.every((name) => state.labels.some((label) => label.includes(name)))) return 0;
+    if (!state.current?.includes(steps[state.now - 1])) return 0;
+    observed = state.now;
+    return state.now;
+  }).toBeGreaterThanOrEqual(minStep);
+  return observed;
+}
+
+// Submit lands on the guided setup step; the setup result region itself
+// lives on Brand (same pattern as brand-onboarding.e2e.mjs).
+async function openBrandResult(page) {
+  await expect(page).toHaveURL(/\/setup\?brand=brand-2&setup=created(-needs-enrichment)?$/);
+  await expect(page.getByRole("heading", { name: "Set up Studio North", exact: true })).toBeVisible();
+  await expect(page.getByRole("progressbar", { name: "Learning your brand" })).toHaveCount(0);
+  const setup = new URL(page.url()).searchParams.get("setup");
+  await page.goto(`/brand?brand=brand-2&setup=${setup}`);
+  await expect(page.getByRole("region", { name: "Brand setup result" })).toContainText("Studio North was added.");
+  await expect(page.getByRole("progressbar", { name: "Learning your brand" })).toHaveCount(0);
 }
 
 test.beforeEach(async ({ request, context }) => {
@@ -33,7 +66,7 @@ test("adding a brand shows the animated learning steps while the button is disab
   await request.post(`${api}/__e2e/onboarding`, { data: { mode: "ready" } });
   // Hold the server action open so the waiting state can be inspected.
   await page.route("**/brands/new*", async route => {
-    if (route.request().method() === "POST") await new Promise(resolve => setTimeout(resolve, 4_000));
+    if (route.request().method() === "POST") await new Promise(resolve => setTimeout(resolve, 6_000));
     await route.continue();
   });
   await page.goto("/brands/new");
@@ -59,19 +92,21 @@ test("adding a brand shows the animated learning steps while the button is disab
   await expect(page.getByText("Building your brand profile")).toBeVisible();
   await page.screenshot({ path: screenshotPath(testInfo, "brand-learning-loader-onboarding-mobile.png") });
 
-  await expect(page.getByRole("region", { name: "Brand setup result" })).toContainText("Studio North was added.");
-  await expect(page.getByRole("progressbar", { name: "Learning your brand" })).toHaveCount(0);
+  await openBrandResult(page);
 });
 
 test("adding a source shows the same loader while Save source is disabled", async ({ page }, testInfo) => {
   await page.route("**/api/brain", async route => {
     if ((route.request().postData() ?? "").includes("add-source")) {
-      await new Promise(resolve => setTimeout(resolve, 3_000));
+      await new Promise(resolve => setTimeout(resolve, 5_000));
     }
     await route.continue();
   });
   await page.goto("/brand?brand=brand-1");
-  await page.getByRole("tab", { name: "Brand sources", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Brand voice & facts", exact: true })).toBeVisible();
+  const sourcesTab = page.getByRole("tab", { name: "Brand sources", exact: true });
+  await sourcesTab.click();
+  await expect(sourcesTab).toHaveAttribute("aria-selected", "true");
   const panel = page.getByRole("tabpanel", { name: "Brand sources", exact: true });
   await panel.getByRole("button", { name: "Add source", exact: true }).click();
   await panel.getByLabel("Public website or profile URL").fill("https://unavailable.example/about");
@@ -83,7 +118,8 @@ test("adding a source shows the same loader while Save source is disabled", asyn
   await expectLoader(page, 1);
   await panel.screenshot({ path: screenshotPath(testInfo, "brand-learning-loader-add-source-desktop.png") });
 
-  await expect(panel.getByRole("status")).toContainText("Source saved, but Kairo could not analyze that page.");
+  await expect(panel.getByRole("status").filter({ hasText: "Source saved" }))
+    .toContainText("Source saved, but Kairo could not analyze that page.");
   await expect(page.getByRole("progressbar", { name: "Learning your brand" })).toHaveCount(0);
 });
 
@@ -91,7 +127,7 @@ test("reduced motion keeps the steps and progress but stops the animation", asyn
   await page.emulateMedia({ reducedMotion: "reduce" });
   await request.post(`${api}/__e2e/onboarding`, { data: { mode: "ready" } });
   await page.route("**/brands/new*", async route => {
-    if (route.request().method() === "POST") await new Promise(resolve => setTimeout(resolve, 2_500));
+    if (route.request().method() === "POST") await new Promise(resolve => setTimeout(resolve, 5_000));
     await route.continue();
   });
   await page.goto("/brands/new");
@@ -102,7 +138,5 @@ test("reduced motion keeps the steps and progress but stops the animation", asyn
   await expectLoader(page, 1);
   const animation = await page.locator(".kairo-intelligence-spark").evaluate(el => getComputedStyle(el).animationName);
   expect(animation).toBe("none");
-  await expect(page.getByRole("region", { name: "Brand setup result" })).toContainText("Studio North was added.");
+  await openBrandResult(page);
 });
-
-// Full-page spark loader verified locally (3/3).

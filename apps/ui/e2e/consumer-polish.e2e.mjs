@@ -87,16 +87,28 @@ test("alt text can be authored on a draft and the time-zone picker persists", as
 
   const alt = page.getByLabel("Alt text", { exact: true });
   await expect(alt).toBeVisible();
+  await expect(alt).toBeEnabled();
   await alt.fill("A rider in a helmet checking the road ahead.");
-  await expect(page.getByText(/Unsaved changes/)).toBeVisible();
-  await expect(page.getByRole("button", { name: /Save version/ })).toBeVisible();
+  // "Unsaved changes" now appears in the approval bar, the Draft tools
+  // status and the Before-approval list, so a bare substring locator is a
+  // strict-mode violation. Assert the exact bar label and the exact
+  // Draft-tools status instead (stronger, not weaker).
+  await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({
+    hasText: "Unsaved changes — kept on this device. Save version to keep them.",
+  })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save version", exact: true })).toBeEnabled();
 
   await page.goto("/settings?tab=channels&brand=brand-1");
+  await expect(page.getByRole("heading", { name: "Connected channels", exact: true }))
+    .toBeVisible({ timeout: 20_000 });
   const zone = page.getByLabel("Publishing time zone");
   await expect(zone).toBeVisible();
+  await expect(zone).toBeEnabled();
   await zone.selectOption("Europe/Malta");
   await expect(zone).toHaveValue("Europe/Malta");
   await page.reload();
+  await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
   await expect(page.getByLabel("Publishing time zone")).toHaveValue("Europe/Malta");
   // Dead disabled surfaces stay hidden; safeguards remain as plain statements.
   await expect(page.getByText("Use best-time recommendations")).toHaveCount(0);

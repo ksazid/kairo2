@@ -192,23 +192,51 @@ test("A failed receipt stays visible in Content, Campaigns, Calendar, notices an
   await expect(controls.getByRole("link", { name: "View on Instagram" })).toHaveCount(0);
 
   await page.goto("/content?brand=brand-1");
+  await expect(page.getByRole("heading", { name: "Posts", exact: true }))
+    .toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("row").filter({ hasText: "AI workflows your team can use this week" }).getByText("Publishing failed", { exact: true })).toBeVisible();
+  // The bell is disabled until hydration (clientReady gate), so an enabled
+  // button proves the click handler is attached.
+  await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Notifications", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Notifications" }).getByText("Publishing failed", { exact: true })).toBeVisible();
+  const notices = page.getByRole("dialog", { name: "Notifications" });
+  await expect(notices).toBeVisible();
+  await expect(notices.getByText("AI workflows your team can use this week", { exact: true })).toBeVisible();
+  await expect(notices.getByText("Publishing failed", { exact: true }))
+    .toBeVisible({ timeout: 20_000 });
 
   await page.goto("/campaigns?brand=brand-1");
+  await expect(page.getByRole("heading", { name: "Campaigns", exact: true }))
+    .toBeVisible({ timeout: 20_000 });
   await page.getByRole("link", { name: "Open campaign", exact: true }).click();
+  await expect(page).toHaveURL(/\/campaigns\/campaign-ai\?brand=brand-1$/, { timeout: 20_000 });
+  await expect(page.getByRole("heading", { name: "AI Workflow Education", exact: true }))
+    .toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Publishing failed", { exact: true })).toBeVisible();
 
   await page.goto("/calendar?brand=brand-1");
+  await expect(page.getByRole("heading", { name: "Calendar", exact: true }))
+    .toBeVisible({ timeout: 20_000 });
   const activity = page.getByRole("region", { name: "Publishing activity" });
   await expect(activity.getByText("Publishing failed", { exact: true })).toBeVisible();
+  await expect(activity.getByRole("button", { name: /AI workflows/ })).toBeEnabled();
   await activity.getByRole("button", { name: /AI workflows/ }).click();
-  await expect(page.getByRole("dialog").getByRole("button", { name: "Save schedule" })).toBeDisabled();
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByRole("heading", {
+    name: "AI workflows your team can use this week", exact: true,
+  })).toBeVisible();
+  await expect(drawer.getByText("Publishing failed", { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Save schedule", exact: true })).toBeDisabled();
 
   await page.goto("/insights?brand=brand-1");
-  await page.getByText("Publishing activity", { exact: true }).click();
-  await expect(page.getByText(/: Publishing failed/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Insights", exact: true }))
+    .toBeVisible({ timeout: 20_000 });
+  const insightsActivity = page.getByText("Publishing activity", { exact: true });
+  await expect(insightsActivity).toBeVisible();
+  await insightsActivity.click();
+  await expect(page.getByText(
+    "AI workflows your team can use this week: Publishing failed", { exact: true },
+  )).toBeVisible({ timeout: 20_000 });
 });
 
 async function openPublishConfirmation(page, controls) {

@@ -14,6 +14,7 @@
  */
 import type { BrandBrainProposal } from "./brand-brain-bootstrap";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
+import { canonicalFieldForKey, validateCanonicalValue } from "./evidence-ladder";
 
 export const MEDIUM_INFERRED_FIELDS = new Set([
   "audience.primary", "audience.pains", "audience.motivations", "audience.sophistication",
@@ -2288,9 +2289,51 @@ export function cleanBrandFieldProposals(
       ...(medium && proposal.evidence !== "template" ? { evidence: "inferred" as const } : {}),
     });
   }
+  // Canonical validator (evidence ladder): junk/filter/nav, generic or
+  // service-as-audience, hotel/location leak, weak objective and
+  // sector-default tone never become Brand DNA — the field stays unknown
+  // for the owner Yes/No residual instead of being guessed.
+  const sectorHint = hasDiveEvidence(evidenceText) ? "dive"
+    : hasSalonEvidence(evidenceText) ? "salon"
+    : hasFitnessEvidence(evidenceText) ? "fitness"
+    : hasEducationEvidence(evidenceText) ? "education"
+    : hasProfessionalServicesEvidence(evidenceText) ? "professional"
+    : hasAutomotiveDealerEvidence(evidenceText) ? "automotive"
+    : hasCyclingEvidence(evidenceText) ? "cycling"
+    : hasCleaningEvidence(evidenceText) ? "cleaning"
+    : hasRealEstateEvidence(evidenceText) ? "real estate"
+    : hasHotelEvidence(evidenceText) ? "hotel" : undefined;
+  const canonicalOut = out.flatMap((proposal) => {
+    const field = canonicalFieldForKey(proposal.fieldKey);
+    if (!field || isPlaceholderBrandValue(proposal.value)) return [proposal];
+    if (proposal.fieldKey === "identity.offers") {
+      // Price/discount segments need channel + observed date provenance.
+      // Split on "; " only outside the provenance parentheses.
+      const rawSegments: string[] = [];
+      let depth = 0; let start = 0;
+      for (let i = 0; i < proposal.value.length; i += 1) {
+        const ch = proposal.value[i]!;
+        if (ch === "(") depth += 1;
+        else if (ch === ")") depth = Math.max(0, depth - 1);
+        else if (ch === ";" && depth === 0) { rawSegments.push(proposal.value.slice(start, i).trim()); start = i + 1; }
+      }
+      rawSegments.push(proposal.value.slice(start).trim());
+      const segments = rawSegments.filter(Boolean).filter((segment) =>
+        !/(?:€|£|\$|₹|\bEUR\b|\bGBP\b|\bUSD\b|\bINR\b)\s?\d|\d{1,3}\s?%\s?off/i.test(segment)
+        || (/\b(?:instagram|facebook|website|in[- ]store|menu|bolt|wolt|whatsapp|online store|shop)\b/i.test(segment)
+          && /\b\d{4}-\d{2}-\d{2}\b/.test(segment)));
+      return segments.length ? [{ ...proposal, value: segments.join("; ") }] : [];
+    }
+    const reasons = validateCanonicalValue(field, proposal.value, {
+      ...(sectorHint ? { sectorHint } : {}),
+      evidenceText,
+      ...(brandName ? { brandName } : {}),
+    });
+    return reasons.length ? [] : [proposal];
+  });
   // Cross-field topic dedupe: pillars and preferred-topics must not repeat.
   const seenTopics = new Set<string>();
-  return out.map((proposal) => {
+  return canonicalOut.map((proposal) => {
     if (!TOPIC_FIELDS.has(proposal.fieldKey)) return proposal;
     const items = proposal.value.split(/[,;]/).map((item) => item.trim()).filter(Boolean)
       .filter((item) => {

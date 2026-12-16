@@ -214,7 +214,10 @@ describe("Test 4 regressions", () => {
     const byKey = (k: string) => cleaned.find((x) => x.fieldKey === k);
     expect(byKey("content.visual-direction")).toBeUndefined();
     expect(byKey("goals.objectives")?.value).toBe("Sell products online");
-    expect(byKey("identity.offers")?.value).toContain("The Mini Satchel — GBP 250.00");
+    // Price without channel+date provenance is dropped by the canonical
+    // validator; only the provenanced price survives.
+    expect(byKey("identity.offers")?.value).toContain("GBP 295.00");
+    expect(byKey("identity.offers")?.value).not.toContain("GBP 250.00");
     expect(byKey("identity.offers")?.value).not.toContain("Bags —");
     expect(byKey("identity.offers")?.value).not.toContain("source:");
     expect(byKey("identity.offers")?.value).not.toContain("cambridgesatchel.com");

@@ -6,7 +6,7 @@ import { FacebookAdapter, InstagramAdapter, ProfessionalNetworkAdapter, YouTubeA
 
 const scope = { visibility: "global-public" as const };
 
-describe("VS-100 WebsiteAdapter", () => { it("selects only bounded, prioritized same-domain Brand pages and degrades per page", async () => { const read = vi.fn<PublicBrandReferenceReader["read"]>(async (url) => { if (url.endsWith("/pricing")) throw new Error("down"); if (url === "https://brand.example/") return { url, title: "Brand", summary: "Summary", excerpt: "Home", retrievedAt: "2026-08-26T08:00:00Z", links: ["https://other.example/about", "https://brand.example/blog", "https://brand.example/pricing", "https://brand.example/about", "https://brand.example/legal"] }; return { url, excerpt: url.endsWith("/about") ? "About us" : "Recent post", retrievedAt: "2026-08-26T08:00:00Z" }; }); const router = new SourceRouter([new WebsiteAdapter({ reader: { read }, maxPages: 4 })]); const result = await router.fetch({ url: "https://brand.example/", scope, timeoutMs: 1000 }); expect(read.mock.calls.map(([url]) => url)).toEqual(["https://brand.example/", "https://brand.example/about", "https://brand.example/pricing", "https://brand.example/blog"]); expect(result.document.body).toContain("About us"); expect(result.document.extractionWarnings).toHaveLength(1); expect(result.document.trust).toBe("untrusted-evidence"); }); });
+describe("VS-100 WebsiteAdapter", () => { it("selects only bounded, prioritized same-domain Brand pages and degrades per page", async () => { const read = vi.fn<PublicBrandReferenceReader["read"]>(async (url) => { if (url.endsWith("/pricing")) throw new Error("down"); if (url === "https://brand.example/") return { url, title: "Brand", summary: "Summary", excerpt: "Home", retrievedAt: "2026-08-26T08:00:00Z", links: ["https://other.example/about", "https://brand.example/blog", "https://brand.example/pricing", "https://brand.example/about", "https://brand.example/legal"] }; return { url, excerpt: url.endsWith("/about") ? "About us" : "Recent post", retrievedAt: "2026-08-26T08:00:00Z" }; }); const router = new SourceRouter([new WebsiteAdapter({ reader: { read }, maxPages: 4 })]); const result = await router.fetch({ url: "https://brand.example/", scope, timeoutMs: 1000 }); expect(read.mock.calls.map(([url]) => url)).toEqual(["https://brand.example/", "https://brand.example/sitemap.xml", "https://brand.example/about", "https://brand.example/pricing", "https://brand.example/blog"]); expect(result.document.body).toContain("About us"); expect(result.document.extractionWarnings).toHaveLength(1); expect(result.document.trust).toBe("untrusted-evidence"); }); });
 
 describe("VS-100 GitHubAdapter", () => { it("normalizes repository, README, languages, releases, activity and engagement", async () => { const fetchImpl = vi.fn(async (input: RequestInfo | URL) => { const url = input.toString(); if (url.endsWith("/readme")) return json({ content: Buffer.from("# Kairo\nAgent platform").toString("base64") }); if (url.endsWith("/languages")) return json({ TypeScript: 900, Rust: 100 }); if (url.includes("/releases")) return json([{ name: "v2", body: "Durable runs" }]); if (url.includes("/events")) return json([{ type: "PushEvent" }]); return json({ name: "kairo", full_name: "acme/kairo", description: "Content intelligence", topics: ["ai", "content"], owner: { login: "acme" }, stargazers_count: 42, forks_count: 5, subscribers_count: 3, html_url: "https://github.com/acme/kairo" }); }); const result = await new SourceRouter([new GitHubAdapter({ fetchImpl, now: fixedNow })]).fetch({ url: "https://github.com/acme/kairo", scope, timeoutMs: 1000 }); expect(result.document).toMatchObject({ platform: "github", sourceType: "repository", title: "acme/kairo", profile: "acme", engagement: { stars: 42, forks: 5 } }); expect(result.document.body).toContain("Agent platform"); expect(result.document.body).toContain("Durable runs"); expect(result.document.tags).toEqual(expect.arrayContaining(["ai", "TypeScript", "PushEvent"])); }); it("reports public API rate limits truthfully", async () => { const adapter = new GitHubAdapter({ fetchImpl: async () => new Response("{}", { status: 403 }) }); await expect(adapter.fetch({ url: "https://github.com/acme/kairo", scope, timeoutMs: 1000 })).rejects.toMatchObject({ kind: "rate-limited" }); }); });
 
@@ -45,5 +45,22 @@ describe("corrective source behavior", () => {
     const result = await new SourceRouter([adapter]).fetch({ url: "https://github.com/acme/valid", scope, timeoutMs: 1_000 });
     expect(result.document.title).toBe("acme/valid");
     expect(result.document.extractionWarnings).toContain("GitHub optional events enrichment unavailable");
+  });
+});
+
+describe("evidence ladder website crawl", () => {
+  it("discovers service/about/FAQ from sitemap when homepage links are thin", async () => {
+    const read = vi.fn<PublicBrandReferenceReader["read"]>(async (url) => {
+      if (url.endsWith("/sitemap.xml")) return { url, excerpt: "<urlset><url><loc>https://brand.example/blog/a</loc></url><url><loc>https://brand.example/faq</loc></url><url><loc>https://brand.example/services</loc></url><url><loc>https://brand.example/about</loc></url></urlset>", retrievedAt: "2026-08-26T08:00:00Z" };
+      return { url, excerpt: `Page ${url}`, retrievedAt: "2026-08-26T08:00:00Z", links: [] };
+    });
+    const adapter = new WebsiteAdapter({ reader: { read }, maxPages: 4 });
+    const result = await adapter.fetch({ url: "https://brand.example/", scope, timeoutMs: 1000 });
+    expect(read.mock.calls.map(([url]) => url)).toEqual([
+      "https://brand.example/", "https://brand.example/sitemap.xml",
+      "https://brand.example/services", "https://brand.example/about", "https://brand.example/faq",
+    ]);
+    const document = await adapter.normalize(result, adapter.identify(new URL(result.canonicalUrl)));
+    expect(document.body).toContain("Page https://brand.example/services");
   });
 });

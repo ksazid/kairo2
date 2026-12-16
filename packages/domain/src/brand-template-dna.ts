@@ -35,7 +35,11 @@ export interface BrandDna {
   approvedExamples: string[];
   language?: string;
   objective?: "enquiries" | "footfall" | "saves" | "sales" | "followers";
-  kit: { colours: string[]; hasPhoto: boolean; monogram?: string };
+  /** Confirmed event date for countdown templates. */
+  eventDate?: string;
+  hasFreeGuide?: boolean;
+  beforeAfterEvidence?: boolean;
+  kit: { colours: string[]; hasPhoto: boolean; hasVideo?: boolean; monogram?: string };
 }
 export interface DnaField { fieldKey: string; value: string; state: string }
 
@@ -71,6 +75,9 @@ export function dnaFromBrandFields(brandName: string, fields: DnaField[], kit: B
       if (channel && date) offers.push({ name: truncateAtWordBoundary(line.trim(), 80), price: price.replace(/\s/g, ""), channel, observedDate: date });
   }
   const colours = [...kit.colours, ...(get("content.color-direction").match(/#[0-9a-f]{6}/gi) ?? [])];
+  const confirmedText = confirmed.map((f) => f.value).join(" ");
+  const eventDate = get("identity.event-date", "content.event-date", "goals.event-date", "identity.event", "content.event")
+    .match(DATE_RE)?.[1];
   return {
     brandName,
     sector: sectorFromText(`${get("identity.sector", "identity.category")} ${get("identity.description")}`),
@@ -84,6 +91,9 @@ export function dnaFromBrandFields(brandName: string, fields: DnaField[], kit: B
     competitors: split(get("market.competitors")),
     approvedExamples: split(get("voice.approved-examples", "content.approved-examples")),
     language: get("identity.language", "voice.language") || undefined,
+    ...(eventDate ? { eventDate } : {}),
+    hasFreeGuide: /\bfree\b[^.]{0,40}\b(?:guide|checklist|download|ebook|resource)\b/i.test(confirmedText),
+    beforeAfterEvidence: /\bbefore\b[^.]{0,40}\bafter\b/i.test(confirmedText),
     kit: { ...kit, colours: [...new Set(colours.map((c) => c.toLowerCase()))] },
   };
 }
@@ -96,26 +106,73 @@ const CTA_BY_OBJECTIVE: Record<string, string> = {
   enquiries: "Message us", footfall: "Visit us", saves: "Save this", sales: "Order now", followers: "Follow for more",
 };
 
-/** Score pool templates for this brand: sector, goal, format, photo, proof/price availability. */
+export interface TemplateEligibility { eligible: boolean; reasons: string[] }
+
+const VISIT_GOALS = ["hero", "first-visit", "tour", "footfall", "weekend"];
+
+/**
+ * Hard eligibility, checked BEFORE scoring. A template that needs a
+ * provenanced price, proof, a confirmed event date, a free guide,
+ * before/after evidence+media, a matching sector, or reel media is
+ * excluded outright when the confirmed DNA cannot support it — it is
+ * never merely deprioritised into a recommendation.
+ */
+export function templateEligibilityForBrand(
+  tpl: RestaurantTemplate, dna: BrandDna,
+  opts: { goal?: TemplateGoal; format?: TemplateFormat } = {},
+): TemplateEligibility {
+  const reasons: string[] = [];
+  if (opts.format && tpl.format !== opts.format) reasons.push(`format is ${tpl.format}, not ${opts.format}`);
+  // Restricted sector lists (before/after) name their sectors; the full
+  // pool list is sector-neutral. Unknown sector only gets neutral templates.
+  const restricted = tpl.sectors.length < 10;
+  if (restricted && (!dna.sector || !tpl.sectors.includes(dna.sector))) {
+    reasons.push(dna.sector ? `sector ${dna.sector} not eligible for this template` : "sector unknown — sector-specific template blocked");
+  }
+  if ((dna.sector === "professional-services" || dna.sector === "education") && VISIT_GOALS.includes(tpl.goal)) {
+    reasons.push("visit/retail goal does not fit sector");
+  }
+  if (tpl.slotRules.includes("price-channel-date")
+    && !dna.offers.some((o) => o.channel && o.observedDate)) {
+    reasons.push("no provenanced price (channel+date)");
+  }
+  if (tpl.slotRules.includes("proof-evidence") && !dna.proof.length) {
+    reasons.push("no proof evidence");
+  }
+  if (tpl.slotRules.includes("event-date-evidence") && !dna.eventDate) {
+    reasons.push("no confirmed event date");
+  }
+  if (tpl.goal === "lead-magnet" && !dna.hasFreeGuide) {
+    reasons.push("no confirmed free guide");
+  }
+  if (tpl.layout === "before-after"
+    && !(dna.beforeAfterEvidence && (dna.kit.hasPhoto || dna.kit.hasVideo))) {
+    reasons.push("before/after needs confirmed evidence and owner media");
+  }
+  if (tpl.format === "reel" && !dna.kit.hasPhoto && !dna.kit.hasVideo) {
+    reasons.push("reel without media — add photo/video or use carousel/post fallback");
+  }
+  return { eligible: reasons.length === 0, reasons };
+}
+
+export interface ScoredTemplate { template: RestaurantTemplate; score: number; reasons: string[] }
+
+/** Score only hard-eligible pool templates for this brand. */
 export function selectTemplatesForBrand(
   dna: BrandDna, opts: { goal?: TemplateGoal; format?: TemplateFormat; count?: number } = {},
-): Array<{ template: RestaurantTemplate; score: number; reasons: string[] }> {
+): ScoredTemplate[] {
   return RESTAURANT_TEMPLATES
-    .filter((tpl) => (!opts.format || tpl.format === opts.format))
+    .filter((tpl) => templateEligibilityForBrand(tpl, dna, opts).eligible)
     .map((tpl) => {
-      let score = 0; const reasons: string[] = [];
+      let score = 0; const reasons: string[] = ["eligible"];
       if (opts.goal && tpl.goal === opts.goal) { score += 40; reasons.push(`goal ${opts.goal}`); }
       if (dna.sector && tpl.sectors.includes(dna.sector)) { score += 25; reasons.push(`sector ${dna.sector}`); }
-      // Insight/guide goals fit professional services and education;
-      // hero/first-visit/tour/footfall/weekend are retail-visit framing.
-      if (dna.sector === "professional-services" || dna.sector === "education") {
-        if (["hero", "first-visit", "tour", "footfall", "weekend"].includes(tpl.goal)) { score -= 60; reasons.push("visit/retail framing does not fit sector"); }
-        if (["tip", "checklist", "lead-magnet", "myth-fact", "question", "announcement"].includes(tpl.goal)) { score += 15; reasons.push("insight/guide goal fits sector"); }
+      if ((dna.sector === "professional-services" || dna.sector === "education")
+        && ["tip", "checklist", "lead-magnet", "myth-fact", "question", "announcement"].includes(tpl.goal)) {
+        score += 15; reasons.push("insight/guide goal fits sector");
       }
-      if (tpl.slotRules.includes("price-channel-date") && dna.offers.length) { score += 15; reasons.push("provenanced price available"); }
-      if (tpl.slotRules.includes("price-channel-date") && !dna.offers.length) { score -= 60; reasons.push("no provenanced price — deprioritised"); }
-      if (tpl.slotRules.includes("proof-evidence") && dna.proof.length) { score += 15; reasons.push("proof evidence available"); }
-      if (tpl.slotRules.includes("proof-evidence") && !dna.proof.length) { score -= 90; reasons.push("no proof evidence — deprioritised"); }
+      if (tpl.slotRules.includes("price-channel-date")) { score += 15; reasons.push("provenanced price available"); }
+      if (tpl.slotRules.includes("proof-evidence")) { score += 15; reasons.push("proof evidence available"); }
       if (dna.kit.hasPhoto && ["full-bleed", "split", "before-after"].includes(tpl.layout)) { score += 10; reasons.push("owner photo fits layout"); }
       if (!dna.kit.hasPhoto && ["editorial", "quote", "checklist", "myth-fact"].includes(tpl.layout)) { score += 10; reasons.push("works without photo"); }
       if (dna.pillars.some((p) => tpl.name.toLowerCase().includes(p.toLowerCase()))) { score += 5; reasons.push("matches a content pillar"); }
@@ -123,6 +180,40 @@ export function selectTemplatesForBrand(
     })
     .sort((a, b) => b.score - a.score || a.template.id.localeCompare(b.template.id))
     .slice(0, opts.count ?? 5);
+}
+
+/**
+ * Selection with an honest fallback: a Reel request without media falls
+ * back to eligible carousels (named as a fallback, never silently), and
+ * blocked templates carry their eligibility reasons. A goal with no
+ * eligible template stays empty — goals are never silently substituted.
+ */
+export function selectTemplatesWithFallback(
+  dna: BrandDna, opts: { goal?: TemplateGoal; format?: TemplateFormat; count?: number } = {},
+): {
+  items: ScoredTemplate[];
+  blocked: Array<{ templateId: string; reasons: string[] }>;
+  fallback?: { format: TemplateFormat; reason: string; items: ScoredTemplate[] };
+} {
+  const items = selectTemplatesForBrand(dna, opts);
+  const blocked = RESTAURANT_TEMPLATES
+    .filter((tpl) => (!opts.format || tpl.format === opts.format) && (!opts.goal || tpl.goal === opts.goal))
+    .map((tpl) => ({ templateId: tpl.id, reasons: templateEligibilityForBrand(tpl, dna, opts).reasons }))
+    .filter((entry) => entry.reasons.length > 0);
+  if (!items.length && opts.format === "reel" && !dna.kit.hasPhoto && !dna.kit.hasVideo) {
+    const fallbackItems = selectTemplatesForBrand(dna, { ...opts, format: "carousel" });
+    if (fallbackItems.length) {
+      return {
+        items, blocked,
+        fallback: {
+          format: "carousel",
+          reason: "Reel needs owner photo/video media — showing carousel fallback instead",
+          items: fallbackItems,
+        },
+      };
+    }
+  }
+  return { items, blocked };
 }
 
 export interface DnaVariant extends FilledVariant {
@@ -138,8 +229,11 @@ export function fillTemplateWithDna(templateId: string, dna: BrandDna): DnaVaria
     brandName: dna.brandName, products: dna.products, offers: dna.offers,
     location: dna.location, audience: dna.audience,
     confirmedText: [...dna.voicePhrases, ...dna.pillars, ...dna.proof, ...dna.approvedExamples].join(" "),
+    ...(dna.eventDate ? { eventDate: dna.eventDate } : {}),
+    ...(dna.hasFreeGuide ? { hasFreeGuide: true } : {}),
+    ...(dna.beforeAfterEvidence ? { beforeAfterEvidence: true } : {}),
   };
-  return fillTemplate(templateId, facts, dna.kit.hasPhoto ? { owner: "brand-photo" } : {}).map((variant) => {
+  return fillTemplate(templateId, facts, dna.kit.hasPhoto || dna.kit.hasVideo ? { owner: "brand-media" } : {}).map((variant) => {
     const voice = dna.voicePhrases[0];
     const body = variant.slots.body || dna.pillars[0] || dna.audience || "";
     const slots = {

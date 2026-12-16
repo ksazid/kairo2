@@ -16,7 +16,10 @@ test.beforeEach(async ({ context, request }) => {
 
 test("attachment switches media and version before readiness; an unsaved caption survives", async ({ page, request }) => {
   await page.goto(path);
+  await expect(page.getByRole("heading", { name: "AI workflows your team can use this week", exact: true }))
+    .toBeVisible({ timeout: 20_000 });
   const localCaption = "A useful guide worth keeping for your team's next planning session.";
+  await expect(caption(page)).toBeEnabled();
   await caption(page).fill(localCaption);
   await expect(caption(page)).toHaveValue(localCaption);
   await page.getByLabel("Upload an approved image").setInputFiles({
@@ -34,15 +37,22 @@ test("attachment switches media and version before readiness; an unsaved caption
   await entered;
   await expect(readiness(page)).toBeDisabled();
   await expect(approve(page)).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Save version" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Saving…", exact: true })).toBeDisabled();
   release();
-  await expect(page.getByText("Production media attached as a new version.")).toBeVisible();
-  await expect(page.getByRole("img", { name: "AI workflows your team can use this week" })).toHaveAttribute("src", "/malta-drive.webp");
+  await expect(page.getByText("Production media attached as a new version.", { exact: true }))
+    .toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("img", { name: "AI workflows your team can use this week", exact: true }))
+    .toHaveAttribute("src", "/malta-drive.webp");
   await expect(caption(page)).toHaveValue(localCaption);
   await expect(readiness(page)).toBeDisabled();
 
-  await page.getByRole("button", { name: "Save version" }).click();
-  await expect(page.getByText("Version 3 saved.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save version", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Save version", exact: true }).click();
+  // Exact current notice copy (stronger than the old substring check).
+  await expect(page.getByText(
+    "Version 3 saved. Readiness resets for this new version — check readiness again before approving.",
+    { exact: true },
+  )).toBeVisible({ timeout: 20_000 });
   await expect(readiness(page)).toBeEnabled();
   const reviewed = page.waitForRequest(r => r.url().endsWith("/api/content/action") && r.postDataJSON()?.action === "review");
   await readiness(page).click();
@@ -54,7 +64,9 @@ test("attachment switches media and version before readiness; an unsaved caption
   expect(state.approval.versionId).toBe("version-ai-3");
   expect(state.version.content).toContain(localCaption);
   await page.reload();
-  await expect(page.getByRole("button", { name: "Approved & Locked" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "AI workflows your team can use this week", exact: true }))
+    .toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "Approved & Locked", exact: true })).toBeVisible();
   await expect(caption(page)).toHaveValue(localCaption);
 });
 

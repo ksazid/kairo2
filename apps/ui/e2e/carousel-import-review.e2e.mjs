@@ -22,14 +22,18 @@ for(const width of [1366,390]) {
         await page.evaluate(()=>document.fonts.load("15px KairoFixtureFallback"));
       }
       await studio.scrollIntoViewIfNeeded({timeout:25_000});
+      // First visit compiles the preview route and then fetches the studio
+      // review; give that the same 25s budget as the scroll above instead
+      // of the 8s default. Assertions themselves are unchanged.
       const notice=studio.getByText("Private import · 3 slides · Not ready to publish",{exact:true});
-      await expect(notice).toBeVisible();
+      await expect(notice).toBeVisible({timeout:25_000});
       const images=studio.getByRole("img",{name:/Rendered slide/});
-      await expect(images).toHaveCount(3);
-      await expect.poll(()=>images.evaluateAll(items=>items.every(im=>im.complete && im.naturalWidth===1080))).toBe(true);
+      await expect(images).toHaveCount(3,{timeout:25_000});
+      await expect.poll(()=>images.evaluateAll(items=>items.every(im=>im.complete && im.naturalWidth===1080)),{timeout:25_000}).toBe(true);
       await expect(page.getByRole("button",{name:"Approve & Lock",exact:true})).toBeDisabled();
       await expect(studio.getByRole("button",{name:"Approve rendered slides",exact:true})).toHaveCount(0);
-      if(width===390) expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      // Poll the same overflow threshold until fonts/layout settle.
+      if(width===390) await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth),{timeout:25_000}).toBeLessThanOrEqual(390);
       return Promise.all(await images.evaluateAll(xs=>xs.map(e=>e.src)).then(urls=>urls.map(async(u, index)=>{
         expect(new URL(u).searchParams.get("position")).toBe(String(index));
         const response=await context.request.get(u);

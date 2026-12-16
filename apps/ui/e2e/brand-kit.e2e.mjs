@@ -10,8 +10,20 @@ test("Brand Kit stands beside Brain and persists voice in the shared Brand DNA",
 
   const sidebar = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(sidebar.getByRole("link", { name: "Brand", exact: true })).toBeVisible();
-  await sidebar.getByRole("link", { name: "Brand Kit", exact: true }).click();
+  // Brand Kit left the primary nav (#299); it is reached from Brand via
+  // the Brand sections tabs, and its route still exists.
+  await expect(sidebar.getByRole("link", { name: "Brand Kit", exact: true })).toHaveCount(0);
+  await sidebar.getByRole("link", { name: "Brand", exact: true }).click();
+  await expect(page).toHaveURL(/\/brand\?brand=brand-1$/);
+  await expect(page.getByRole("heading", { name: "Brand voice & facts", exact: true })).toBeVisible();
+  const sections = page.getByRole("navigation", { name: "Brand sections" });
+  await expect(sections.getByRole("link", { name: "Facts & voice", exact: true }))
+    .toHaveAttribute("href", "/brand?brand=brand-1");
+  const lookAndPhotos = sections.getByRole("link", { name: "Look & photos", exact: true });
+  await expect(lookAndPhotos).toHaveAttribute("href", "/brand-kit?brand=brand-1");
+  await lookAndPhotos.click();
   await expect(page).toHaveURL(/\/brand-kit\?brand=brand-1$/);
+  await expect(page.getByRole("heading", { name: "Brand Kit", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Open Voice", exact: true }).click();
   await page.getByRole("button", { name: "Add Tone of voice", exact: true }).click();
   await page.getByRole("textbox", { name: "Tone of voice" }).fill("Direct and practical");
@@ -29,6 +41,7 @@ test("Brand Kit stands beside Brain and persists voice in the shared Brand DNA",
   await expect(page.getByText("Short and practical", { exact: true })).toBeVisible();
 
   await sidebar.getByRole("link", { name: "Brand", exact: true }).click();
+  await expect(page).toHaveURL(/\/brand\?brand=brand-1$/);
   await page.getByRole("tab", { name: "Brand details" }).click();
   await expect(page.getByText("Short and practical", { exact: true })).toBeVisible();
 });

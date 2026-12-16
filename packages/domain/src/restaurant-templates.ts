@@ -106,6 +106,12 @@ export interface ConfirmedFacts {
   brandName: string; products: string[]; offers?: ConfirmedOffer[];
   location?: string; audience?: string; /** free confirmed text claims may rely on */
   confirmedText?: string;
+  /** Confirmed event date (ISO or "12 Dec 2026") for countdown templates. */
+  eventDate?: string;
+  /** A real free guide/checklist exists — "Free guide" is never invented. */
+  hasFreeGuide?: boolean;
+  /** Before/after evidence exists (results/photos the owner confirmed). */
+  beforeAfterEvidence?: boolean;
 }
 export interface TemplateMedia { source: "owner" | "stock" | "placeholder"; url?: string; label: string; }
 export interface FilledVariant {
@@ -136,8 +142,12 @@ export function pickMedia(owner?: string, stock?: string): TemplateMedia {
   return { source: "placeholder", label: "Add your photo" };
 }
 const fill = (s: string, f: ConfirmedFacts, product: string, price: string) =>
+  // No confirmed location: drop the slot, never invent "near you".
   s.replaceAll("{brand}", f.brandName).replaceAll("{product}", product)
-   .replaceAll("{location}", f.location ?? "near you").replaceAll("{price}", price);
+   .replace(/,\s*\{location\}/g, f.location ? `, ${f.location}` : "")
+   .replace(/\{location\}\s+/g, f.location ? `${f.location} ` : "")
+   .replaceAll("{location}", f.location ?? "").replaceAll("{price}", price)
+   .replace(/\s+/g, " ").replace(/\s+([?.!,])/g, "$1").trim();
 
 export function fillTemplate(
   templateId: string, facts: ConfirmedFacts,
@@ -155,12 +165,28 @@ export function fillTemplate(
     const caption = body && !headline.toLowerCase().includes(body.toLowerCase()) ? `${headline}. ${body}.` : `${headline}.`;
     const truth = truthGate(`${headline} ${caption} ${price}`, facts);
     if (!product) truth.reasons.push("no confirmed product"), truth.pass = false;
-    if (tpl.slotRules.includes("price-channel-date") && tpl.goal === "offer" && !price)
+    if (tpl.slotRules.includes("price-channel-date") && !price)
       truth.reasons.push("no provenanced price"), truth.pass = false;
+    // Fill gates: free / before-after / location / reel media are never
+    // invented to fill a slot.
+    if ((tpl.goal === "lead-magnet" || /\bfree\b/i.test(`${tpl.badge} ${headline}`))
+        && !facts.hasFreeGuide && !/\bfree\b/i.test(facts.confirmedText ?? ""))
+      truth.reasons.push("free guide claim needs a confirmed free guide"), truth.pass = false;
+    if (tpl.layout === "before-after"
+        && !(facts.beforeAfterEvidence || /\bbefore\b[^.]{0,40}\bafter\b/i.test(facts.confirmedText ?? ""))
+        )
+      truth.reasons.push("before/after template needs confirmed before/after evidence"), truth.pass = false;
+    if (tpl.layout === "before-after" && pickMedia(media.owner, media.stock).source === "placeholder")
+      truth.reasons.push("before/after template needs owner media"), truth.pass = false;
+    if (tpl.hook.includes("{location}") && !facts.location)
+      truth.reasons.push("location template needs a confirmed location"), truth.pass = false;
+    if (tpl.format === "reel" && pickMedia(media.owner, media.stock).source === "placeholder")
+      truth.reasons.push("reel needs owner photo/video media — use a carousel/post fallback or add media"), truth.pass = false;
     if (tpl.slotRules.includes("proof-evidence")
         && !/(review|testimonial|rated|star|quote)/i.test(facts.confirmedText ?? ""))
       truth.reasons.push("proof template needs review/testimonial evidence"), truth.pass = false;
     if (tpl.slotRules.includes("event-date-evidence")
+        && !facts.eventDate
         && !/\b(\d{4}-\d{2}-\d{2}|\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4})\b/i.test(facts.confirmedText ?? ""))
       truth.reasons.push("countdown template needs a confirmed event date"), truth.pass = false;
     return {

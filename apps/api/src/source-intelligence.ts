@@ -67,10 +67,14 @@ function classifyOnboardingLink(value: string): OnboardingEvidenceCandidate["kin
     const url = new URL(value);
     if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
     const path = url.pathname;
-    if (/\babout\b/i.test(path)) return "about";
-    if (/\b(products?|services?|pricing)\b/i.test(path)) return "product";
+    // Evidence ladder tiers only: service/about/FAQ before recent content.
+    // Legal/cart/login/filter chrome is never crawled as brand evidence.
+    if (/\/(?:legal|privacy|terms|cookies?|cart|checkout|account|login|sign-?in|wishlist|search)(?:\/|$)/i.test(path)) return undefined;
+    if ([...url.searchParams.keys()].some((key) => /^(?:filter|sort|orderby|colour|color|size|price|facet)/i.test(key))) return undefined;
+    if (/\b(about|our-story|story|heritage|faq|faqs|frequently-asked-questions)\b/i.test(path)) return "about";
+    if (/\b(products?|services?|treatments?|courses?|classes|menu|pricing|prices|rates|booking|appointments?)\b/i.test(path)) return "product";
     if (/\b(blog|news|resources?|insights?|reel|shorts?)\b/i.test(path)) return "recent";
-    return "deep";
+    return undefined;
   } catch { return undefined; }
 }
 function isHttpUrl(value: string): boolean { try { const url = new URL(value); return url.protocol === "http:" || url.protocol === "https:"; } catch { return false; } }

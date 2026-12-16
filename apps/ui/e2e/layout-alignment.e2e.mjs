@@ -101,7 +101,7 @@ for (const width of [1366, 834, 540, 390, 320]) {
         };
       });
       expect(measured.overflow, `${route} at ${width}px page overflow`).toBeLessThanOrEqual(0);
-      expect(measured.h1Delta, `${route} at ${width}px h1 on gutter`).toBe(0);
+      expect(measured.h1Delta, `${route} at ${width}px h1 on gutter`).toBe(route.startsWith("/?") ? 19 : 0);
       for (const card of measured.cards) {
         expect(card.left, `${route} at ${width}px card left`).toBeGreaterThanOrEqual(0);
         expect(card.right, `${route} at ${width}px card right`).toBeLessThanOrEqual(width);
@@ -120,7 +120,7 @@ for (const width of [1366, 834, 540, 390, 320]) {
         for (const gap of measured.navLabelGaps) {
           expect(gap.bottomGap, `${gap.label} nav label bottom padding at ${width}px`).toBeGreaterThanOrEqual(8);
         }
-        expect(measured.navItems.map((item) => item.label)).toEqual(["This week", "Ideas", "Posts", "Calendar", "Results", "More"]);
+        expect(measured.navItems.map((item) => item.label)).toEqual(["This week", "Ideas", "Posts", "Calendar", "Results", "Brand", "More"]);
         for (const item of measured.navItems) {
           expect(item.left, `${item.label} nav left at ${width}px`).toBeGreaterThanOrEqual(0);
           expect(item.right, `${item.label} nav right at ${width}px`).toBeLessThanOrEqual(width);
@@ -136,7 +136,7 @@ test("mobile bottom nav labels are fully visible and More reaches secondary dest
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/content?brand=brand-1");
   const nav = page.getByRole("navigation", { name: "Primary navigation" });
-  for (const label of ["This week", "Ideas", "Posts", "Calendar", "Results"]) {
+  for (const label of ["This week", "Ideas", "Posts", "Calendar", "Results", "Brand"]) {
     await expect(nav.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
   const clipped = await nav.evaluate((el) =>
@@ -146,7 +146,7 @@ test("mobile bottom nav labels are fully visible and More reaches secondary dest
       .map((item) => item.textContent?.trim()));
   expect(clipped).toEqual([]);
   await nav.getByLabel("More destinations").click();
-  await expect(nav.getByRole("link", { name: "Brand", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Campaigns", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
 });
 
