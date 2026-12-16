@@ -115,6 +115,11 @@ const DURATION_OR_FROM_ITEM = /^(?:\d+\s*)?(?:minutes?|mins?|hours?|hrs?|seconds
 export function isJunkOfferItem(value: string, evidenceText = ""): boolean {
   const text = value.replace(/\s+/g, " ").trim().replace(/[.:]+$/, "");
   if (JUNK_OFFER_ITEM.test(text) || DURATION_OR_FROM_ITEM.test(text)) return true;
+  // Filter-widget artifacts ("No", "Yes", "1-4 Dive Specialties",
+  // "2-5 days" facet ranges) are UI chrome, never offers/products.
+  if (/^(?:no|yes|all|any|none)$/i.test(text)) return true;
+  if (/^\d+\s*[-–—]\s*\d+\b/.test(text)) return true;
+  if (/^(?:filter|filters|sort by|show all|view all|load more)$/i.test(text)) return true;
   const prose = evidenceText.replace(/\b(?:products|categories|location|language|offer):[^.]*\.?/gi, " ");
   if (/^entertainment$/i.test(text)) {
     const editorial = /\b(?:news|journalism|editorial|publication|publisher|magazine|media outlet)\b/i.test(prose);
@@ -543,6 +548,45 @@ export const CYCLING_PILLARS = "Bikes in store, repair and servicing guidance, r
 export const CYCLING_TOPICS = "New bikes and e-bikes, choosing the right size, repair and servicing guidance, local riding tips";
 
 /**
+ * Dive / experience evidence: dive centre, PADI/SSI, scuba courses,
+ * try dives, guided/wreck dives, dive packages. A dive centre inside
+ * a resort hotel is a dive business, not the hotel (Divewise Malta
+ * read as hotel guests / hospitality guest stays because of its
+ * hotel location). Hotel location words must not win.
+ */
+const DIVE_SERVICES: ReadonlyArray<readonly [string, RegExp]> = [
+  ["scuba diving courses", /\bscuba (?:diving )?(?:courses?|training|lessons?)\b|\bdiving courses?\b/i],
+  ["PADI courses", /\bPADI\b/i],
+  ["Open Water course", /\bopen water\b/i],
+  ["Advanced Open Water course", /\badvanced (?:open water|diver)\b/i],
+  ["try dives", /\b(?:try dives?|discover scuba|intro(?:ductory)? dives?)\b/i],
+  ["guided dives", /\bguided (?:dives?|diving)\b/i],
+  ["wreck diving", /\bwreck div(?:e|es|ing)\b/i],
+  ["night diving", /\bnight div(?:e|es|ing)\b/i],
+  ["dive packages", /\bdive packages?\b|\bdiving packages?\b/i],
+  ["specialty courses", /\b(?:dive )?specialt(?:y|ies)(?: courses?)?\b/i],
+  ["equipment rental", /\b(?:diving |dive )?equipment rental\b/i],
+  ["snorkelling", /\bsnorkel(?:ling|ing)?\b/i],
+];
+export function diveServicesFromEvidence(text: string): string[] {
+  return DIVE_SERVICES.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
+}
+export function hasDiveEvidence(text: string): boolean {
+  const services = diveServicesFromEvidence(text);
+  const label = /\b(?:dive cent(?:er|re)|dive shop|diving cent(?:er|re)|scuba diving|PADI (?:dive )?(?:centre|center|resort|school)|SSI (?:dive )?(?:centre|center|school))\b/i.test(text);
+  if (label && services.length >= 1) return true;
+  return services.length >= 3 && /\b(?:divers?|diving|scuba|underwater)\b/i.test(text);
+}
+export function diveCategoryFromEvidence(text: string): string | undefined {
+  if (!hasDiveEvidence(text)) return undefined;
+  return /\bPADI\b/i.test(text) ? "PADI dive centre" : "Dive centre";
+}
+export const DIVE_SECTOR_LABEL = "Hotels / Experiences";
+export const DIVE_OBJECTIVE = "Book dive courses, try dives and guided dive packages";
+export const DIVE_PILLARS = "Dive courses and training, guided and wreck dives, underwater Malta";
+export const DIVE_TOPICS = "Course highlights, try-dive guidance, wreck and reef dive sites, booking and safety guidance";
+
+/**
  * Sector-template defaults (afternoon tea, Sunday roast, bistro…) must
  * not be injected into generated fields without evidence in the source
  * text. Returns the defaults present in `value` but absent from evidence.
@@ -937,6 +981,10 @@ export function cleanProductsServices(value: string, brandName?: string, evidenc
     const services = realEstateServicesFromEvidence(evidenceText);
     if (services.length) return services.map((x) => x[0]!.toUpperCase() + x.slice(1)).join(", ");
   }
+  if (hasDiveEvidence(evidenceText)) {
+    const services = diveServicesFromEvidence(evidenceText);
+    if (services.length) return services.map((x) => x[0]!.toUpperCase() + x.slice(1)).join(", ");
+  }
   if (hasHotelEvidence(evidenceText) && /^\s*(?:brunch|sushi)\s*$/i.test(value)) {
     const services = hotelServicesFromEvidence(evidenceText);
     return services.length ? services.map((x) => x[0]!.toUpperCase() + x.slice(1)).join(", ") : "Suites and stays";
@@ -1313,8 +1361,18 @@ function cleanAudience(value: string, signalText = "", evidenceText = ""): strin
     const place = /\bmalta\b/i.test(realEstateEvidence) ? " in Malta" : "";
     return `Buyers, sellers, landlords and tenants looking for property guidance and listings${place}`;
   }
+  const diveEvidence = `${signalText} ${evidenceText}`;
+  if (hasDiveEvidence(diveEvidence)
+    && (/\b(?:hotel guests|guests?|travellers?|couples?|shoppers?|diners?|hotel stay|boutique hotel)\b/i.test(text)
+      || !isValidAudienceValue(text) || text.length > 90
+      || !/\b(?:divers?|snorkellers?|beginners?|visitors?)\b/i.test(text))) {
+    const place = /\bmalta\b/i.test(diveEvidence) ? " in Malta" : "";
+    const beginners = /\b(?:try dives?|discover scuba|beginners?|open water)\b/i.test(diveEvidence);
+    return `${beginners ? "Beginners, certified divers and visitors" : "Certified divers and visitors"} looking for dive courses, try dives and guided dives${place}`;
+  }
+  if (hasDiveEvidence(diveEvidence) && /\bdivers?\b/i.test(text)) return text;
   const hotelEvidence = `${signalText} ${evidenceText}`;
-  if (!hasRealEstateEvidence(hotelEvidence) && hasHotelEvidence(hotelEvidence)
+  if (!hasRealEstateEvidence(hotelEvidence) && !hasDiveEvidence(hotelEvidence) && hasHotelEvidence(hotelEvidence)
     && (/\b(?:shoppers?|fashion|dresses|collections?|gift buyers|homeware|diners?|patients?|clients?|members?)\b/i.test(text)
       || !isValidAudienceValue(text) || text.length > 90
       || !/\b(?:guests?|travellers?|travelers?|couples?|visitors?)\b/i.test(text))) {
@@ -1605,6 +1663,11 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
     const since = evidencedFacts(evidenceText).since ?? evidencedFacts(signalText).since;
     return `Trusted, local and property-led, centred on buyers, sellers, landlords and tenants${since ? `, ${since}` : ""}`;
   }
+  if (hasDiveEvidence(`${signalText} ${evidenceText}`)) {
+    if (/\b(?:adventurous|experienced|passionate|knowledgeable)\b/i.test(text)
+      && !/\b(?:hospitality-led|guest stays|food-led|fashion-led)\b/i.test(text)) return text;
+    return "Adventurous, experienced and safety-led, centred on dive courses, guided dives and underwater Malta";
+  }
   if (hasHotelEvidence(`${signalText} ${evidenceText}`)) {
     if (/\b(?:warm|welcoming|hospitality-led)\b/i.test(text)
       && !/\b(?:food-led|craft-led|fashion-led|style-led|centred on (?:brunch|sushi|services|products|collections))\b/i.test(text)) return text;
@@ -1733,6 +1796,10 @@ function cleanObjective(value: string, evidenceQuote?: string, signalText = ""):
     && /\b(?:fill tables|sell (?:products )?online|takeaway|dining|book appointments|book sessions|book direct stays|guest stays)\b/i.test(text)) {
     return REAL_ESTATE_OBJECTIVE;
   }
+  if (hasDiveEvidence(signals)
+    && /\b(?:fill tables|sell (?:products )?online|takeaway|dining|book appointments|book sessions|book direct stays|guest stays)\b/i.test(text)) {
+    return DIVE_OBJECTIVE;
+  }
   if (hasHotelEvidence(signals)
     && /\b(?:fill tables|sell (?:products )?online|takeaway|dining|book appointments|book sessions)\b/i.test(text)) {
     return HOTEL_OBJECTIVE;
@@ -1833,6 +1900,15 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
     const place = /\bmalta\b/i.test(realEstateText) ? " in Malta" : "";
     return `${brandName ?? "The agency"} is a ${(realEstateCategoryFromEvidence(realEstateText) ?? "estate agency").toLowerCase()}${place} offering ${list} for buyers, sellers, landlords and tenants${since ? `, ${since}` : ""}.`;
   }
+  const diveText = `${sourceText} ${evidenceText}`;
+  if (hasDiveEvidence(diveText)
+    && (/\b(?:hotel|guest stays|fashion|dresses|collections?|craft|handmade|homeware|brunch|sushi|sell products|products and services on its website)\b/i.test(text)
+      || !/\b(?:dive|diving|scuba|PADI|underwater)\b/i.test(text.replace(new RegExp((brandName ?? "$^").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " ")))) {
+    const services = diveServicesFromEvidence(diveText).slice(0, 4);
+    const list = services.length > 1 ? `${services.slice(0, -1).join(", ")} and ${services.at(-1)}` : services[0] ?? "dive courses and guided dives";
+    const place = /\bmalta\b/i.test(diveText) ? " in Malta" : "";
+    return `${brandName ?? "The dive centre"} is a ${(diveCategoryFromEvidence(diveText) ?? "dive centre").toLowerCase()}${place} offering ${list} for beginners and certified divers.`;
+  }
   const hotelText = `${sourceText} ${evidenceText}`;
   if (hasHotelEvidence(hotelText)
     && (/\b(?:fashion|dresses|collections?|craft|handmade|homeware|brunch|sushi|sell products|products and services on its website)\b/i.test(text)
@@ -1926,6 +2002,13 @@ function cleanCategory(value: string, fieldKey: string, evidenceText: string): s
     if (fieldKey === "identity.subsector" && !/estate agency|property|lettings?/i.test(text)) return realEstateCategory;
     if (fieldKey === "identity.category" && !/\b(?:estate agency|estate agents?|real estate)\b/i.test(text)) return realEstateCategory;
     return text; // agency evidence wins; never fall through to hotel
+  }
+  const diveCategory = diveCategoryFromEvidence(evidenceText);
+  if (diveCategory) {
+    if (fieldKey === "identity.sector" && !/hotels?|experiences|diving/i.test(text)) return DIVE_SECTOR_LABEL;
+    if (fieldKey === "identity.subsector" && !/dive|diving|scuba|PADI/i.test(text)) return diveCategory;
+    if (fieldKey === "identity.category" && !/\b(?:dive cent(?:er|re)|diving|scuba|PADI)\b/i.test(text)) return diveCategory;
+    return text; // dive evidence wins over hotel location
   }
   const hotelCategory = hotelCategoryFromEvidence(evidenceText);
   if (hotelCategory) {
@@ -2106,7 +2189,11 @@ export function cleanBrandFieldProposals(
           && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|fashion|dresses|styling|brunch|sushi|guest|hotel|rooms?|suites?)\b/i.test(rawValue)
           ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? REAL_ESTATE_PILLARS : REAL_ESTATE_TOPICS)
           : undefined);
-        const hotelTopics = realEstateTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey) && hasHotelEvidence(`${signalText} ${evidenceText}`)
+        const diveTopics = realEstateTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey) && hasDiveEvidence(`${signalText} ${evidenceText}`)
+          && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|afternoon tea|fashion|dresses|styling|brunch|sushi|brand story|guest|hotel|rooms?|suites?)\b/i.test(rawValue)
+          ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? DIVE_PILLARS : DIVE_TOPICS)
+          : undefined);
+        const hotelTopics = diveTopics ?? (TOPIC_FIELDS.has(proposal.fieldKey) && hasHotelEvidence(`${signalText} ${evidenceText}`)
           && /\b(?:collections?|materials|care guidance|maker|gifting|homeware|dining|menus?|afternoon tea|fashion|dresses|styling|brunch|sushi|brand story)\b/i.test(rawValue)
           ? (proposal.fieldKey === "content.pillars" || proposal.fieldKey === "content.core-topics" ? HOTEL_PILLARS : HOTEL_TOPICS)
           : undefined);
