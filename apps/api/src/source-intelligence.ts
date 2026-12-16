@@ -72,7 +72,7 @@ function classifyOnboardingLink(value: string): OnboardingEvidenceCandidate["kin
     if (/\/(?:legal|privacy|terms|cookies?|cart|checkout|account|login|sign-?in|wishlist|search)(?:\/|$)/i.test(path)) return undefined;
     if ([...url.searchParams.keys()].some((key) => /^(?:filter|sort|orderby|colour|color|size|price|facet)/i.test(key))) return undefined;
     if (/\b(about|our-story|story|heritage|faq|faqs|frequently-asked-questions)\b/i.test(path)) return "about";
-    if (/\b(products?|services?|treatments?|courses?|classes|menu|pricing|prices|rates|booking|appointments?)\b/i.test(path)) return "product";
+    if (/\b(products?|services?|treatments?|courses?|classes|menu|pricing|prices|rates|booking|appointments?|experiences?|rooms?|suites?|spa|wellness|restaurants?|dining|facilities|amenities)\b/i.test(path)) return "product";
     if (/\b(blog|news|resources?|insights?|reel|shorts?)\b/i.test(path)) return "recent";
     return undefined;
   } catch { return undefined; }

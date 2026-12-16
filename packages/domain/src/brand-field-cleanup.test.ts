@@ -427,3 +427,19 @@ describe("scraper garbage is not clean (DIAR failures)", () => {
     expect(deep.map((x) => x.value).join(" ")).not.toMatch(/\(0\)|NIET|Sell products online/);
   });
 });
+
+describe("Phoenicia offer fragment regression", () => {
+  it("drops & Experience fragment, keeps real hotel offer items", () => {
+    const cleaned = cleanBrandFieldProposals([
+      proposal("identity.products-services",
+        "Festive Experiences, Rooms & Suites, Pool & Gardens, Restaurants & Bars, & Experience, Spa & Wellness"),
+      proposal("identity.offers",
+        "Festive Experiences, Rooms & Suites, & Experience, Spa & Wellness"),
+    ], { brandName: "The Phoenicia Malta" });
+    const values = cleaned.map((item) => item.value).join(" | ");
+    expect(values).not.toContain("& Experience,");
+    expect(values).not.toMatch(/(?:^|[,;]\s*)&\s/);
+    expect(values).toContain("Rooms & Suites");
+    expect(values).toContain("Spa & Wellness");
+  });
+});

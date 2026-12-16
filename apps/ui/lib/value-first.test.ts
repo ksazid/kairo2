@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, stableRequestId, steerVariant, withConfirmedSteps, yesRightSteps } from "./value-first";
+import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, audienceQuestionOptions, stableRequestId, steerVariant, withConfirmedStepValues, withConfirmedSteps, yesRightSteps } from "./value-first";
 const fields=[
  {fieldKey:"audience.primary",value:"Diners in Malta",state:"suggested"},
  {fieldKey:"offerings.products",value:"Chicken biryani, kebab",state:"confirmed"},
@@ -175,5 +175,22 @@ describe("sector-appropriate first-week framing (no hero/visit/tour for services
       { fieldKey: "identity.products-services", value: "Suites, Rooms, Stays", state: "confirmed" },
     ]);
     expect(hotel.map((p) => p.template)).toEqual(["hero-dish", "first-time", "menu-tour"]);
+  });
+});
+
+describe("audience residual question (Phoenicia)", () => {
+  it("hotel fields get traveller tap options, max 3, suggestions only", () => {
+    const options = audienceQuestionOptions([
+      { fieldKey: "identity.sector", value: "Hotels / Experiences", state: "suggested" },
+      { fieldKey: "identity.products-services", value: "Rooms & Suites, Spa & Wellness", state: "suggested" },
+    ]);
+    expect(options).toEqual(["Couples and leisure travellers", "Business travellers", "Families visiting the area"]);
+  });
+  it("tapped answer owner-confirms audience even when field was missing", () => {
+    const applied = withConfirmedStepValues(
+      [{ fieldKey: "identity.products-services", value: "Rooms & Suites", state: "confirmed" }],
+      new Map([["audience.primary", "Couples and leisure travellers"]]));
+    const steps = yesRightSteps(applied);
+    expect(steps[0]).toMatchObject({ label: "Audience", value: "Couples and leisure travellers", confirmed: true });
   });
 });

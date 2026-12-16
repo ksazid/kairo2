@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
-  saveAllInParallel, stableRequestId, withConfirmedSteps, yesRightSteps,
+  audienceQuestionOptions, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
   type BrainFieldLike, type FreePost, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
@@ -46,11 +46,13 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
 }){
  const brand=brandName??"Your brand";
  const [confirmedKeys,setConfirmedKeys]=useState<ReadonlySet<string>>(new Set());
+ const [confirmedValues,setConfirmedValues]=useState<ReadonlyMap<string,string>>(new Map());
+ const [audienceSkipped,setAudienceSkipped]=useState(false);
  const [confirming,setConfirming]=useState<string|null>(null);
  const [confirmError,setConfirmError]=useState("");
  // Apply locally-confirmed Yes steps on top of the parent snapshot so the
  // cards and gate reflect the Yes immediately, not after a refetch.
- const effectiveFields=withConfirmedSteps(fields,confirmedKeys);
+ const effectiveFields=withConfirmedStepValues(withConfirmedSteps(fields,confirmedKeys),confirmedValues);
  const steps=yesRightSteps(effectiveFields);
  const posts=freePosts(brand,effectiveFields);
  const dd=doDont(effectiveFields);
@@ -68,6 +70,7 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
    const ok=onConfirmStep?await onConfirmStep(step):true;
    if(!ok)throw new Error("Could not confirm. Try again.");
    const next=new Set(confirmedKeys);next.add(step.fieldKey);setConfirmedKeys(next);
+   setConfirmedValues(prev=>new Map(prev).set(step.fieldKey,step.value));
    // Legacy bulk path only when no per-step handler is wired.
    if(!onConfirmStep&&cleanCount)onConfirmAll();
   }catch(failure){
@@ -113,6 +116,16 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
    {s.value.startsWith("Not known yet")?<b>Missing</b>:s.confirmed?<b>Yes, that’s right ✓</b>
     :<button type="button" disabled={confirming!==null} aria-busy={confirming===s.fieldKey}
       onClick={()=>void confirmStep(s)}>{confirming===s.fieldKey?"Confirming…":"Yes, that’s right"}</button>}</div>)}
+  {steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet"))&&!audienceSkipped?<div className="value-first-audience-question">
+   <strong>Who is this mainly for?</strong>
+   <small>Kairo could not find this on your site, so it will not guess. Tap one only if it is right — that confirms it.</small>
+   <div className="value-first-chips">
+    {audienceQuestionOptions(effectiveFields).map(option=><button key={option} type="button" disabled={confirming!==null}
+      aria-busy={confirming==="audience.primary"}
+      onClick={()=>void confirmStep({label:"Audience",value:option,confirmed:false,fieldKey:"audience.primary",section:"audience"})}>{option}</button>)}
+    <button type="button" disabled={confirming!==null} onClick={()=>setAudienceSkipped(true)}>None of these — skip for now</button>
+   </div>
+  </div>:null}
   {confirmError?<p role="alert">{confirmError}</p>:null}
   {posts.length?<>
    <div className="value-first-posts">{posts.map(p=><article key={p.template} className="value-first-post">

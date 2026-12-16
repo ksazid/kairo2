@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildCanonicalEvidence, classifyLadderLink, ladderLinksFromSitemap,
+  buildCanonicalEvidence, classifyLadderLink, ladderLinksFromSitemap, validateCanonicalValue,
   rankEvidenceLadderLinks, validateEvidenceCandidate, type EvidenceCandidate,
 } from "./evidence-ladder";
 
@@ -129,5 +129,21 @@ describe("ladder link ranking", () => {
       "https://brand.example/services/dental",
       "https://brand.example/about",
     ]);
+  });
+});
+
+describe("Phoenicia regression", () => {
+  it("borderline FAQ audience is rejected to the owner question, never auto-confirmed", () => {
+    expect(validateCanonicalValue("audience", "discerning travellers")).toContain("borderline-audience");
+  });
+  it("offer list with & fragment item is truncated chrome", () => {
+    expect(validateCanonicalValue("offer",
+      "Festive Experiences, Rooms & Suites, Pool & Gardens, Restaurants & Bars, & Experience, Spa & Wellness"))
+      .toContain("truncated");
+    expect(validateCanonicalValue("offer", "Rooms & Suites, Spa & Wellness")).toEqual([]);
+  });
+  it("hotel service paths classify as ladder evidence", () => {
+    for (const path of ["/rooms-suites", "/spa-wellness", "/restaurants-bars", "/experiences", "/pool-gardens"])
+      expect(classifyLadderLink(`https://brand.example${path}`, brandUrl)).toBe("service-about-faq");
   });
 });

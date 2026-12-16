@@ -52,6 +52,8 @@ export function isScraperJunkItem(value: string): boolean {
   if (!text) return true;
   if (/\(\s*0\s*\)/.test(text)) return true;
   if (/^(?:niet|geen)\b/i.test(text) || /\bNIET\s*$/.test(text)) return true;
+  // Leading conjunction = nav-list fragment ("& Experience", Phoenicia).
+  if (/^(?:&|and\b|or\b)/i.test(text)) return true;
   if (/(?:…|\.\.\.)\s*$/.test(text)) return true;
   // Dangling conjunction/preposition = sentence cut mid-phrase.
   if (/\b(?:and|or|the|of|to|with|for|en|met|van|voor|een|het|de|aan|bij)\s*$/i.test(text)
@@ -116,6 +118,7 @@ const DURATION_OR_FROM_ITEM = /^(?:\d+\s*)?(?:minutes?|mins?|hours?|hrs?|seconds
 export function isJunkOfferItem(value: string, evidenceText = ""): boolean {
   const text = value.replace(/\s+/g, " ").trim().replace(/[.:]+$/, "");
   if (JUNK_OFFER_ITEM.test(text) || DURATION_OR_FROM_ITEM.test(text)) return true;
+  if (/^(?:&|and\b|or\b)/i.test(text)) return true;
   // Filter-widget artifacts ("No", "Yes", "1-4 Dive Specialties",
   // "2-5 days" facet ranges) are UI chrome, never offers/products.
   if (/^(?:no|yes|all|any|none)$/i.test(text)) return true;
@@ -1262,6 +1265,10 @@ function cleanOffers(value: string, productHint?: string, evidenceQuote?: string
     } else {
       // Discount / unpriced offer: still strip review/merchandising prefixes.
       if (isJunkOfferItem(text, evidenceText)) return "";
+      // Drop nav-list fragment items ("& Experience") from a comma list,
+      // keep the real items (Phoenicia offer regression).
+      text = text.split(/,\s*/).filter((item) => item && !isScraperJunkItem(item) && !isJunkOfferItem(item, evidenceText)).join(", ");
+      if (!text) return "";
       text = stripOfferDurationTail(stripOfferNamePrefix(text));
       if (isNavActionItem(text) || isJunkOfferItem(text, evidenceText)) return "";
     }
