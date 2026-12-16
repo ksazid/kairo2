@@ -9,6 +9,16 @@ test.beforeEach(async ({ request, context }) => {
   await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
 });
 
+async function openBrandResult(page) {
+  await expect(page).toHaveURL(/\/setup\?brand=brand-2&setup=created(-needs-enrichment)?$/);
+  await expect(page.getByRole("heading", { name: "Set up Studio North", exact: true })).toBeVisible();
+  const setup = new URL(page.url()).searchParams.get("setup");
+  await page.goto(`/brand?brand=brand-2&setup=${setup}`);
+}
+async function submit(page, button) {
+  await button.click();
+  await openBrandResult(page);
+}
 async function fill(page) {
   await page.goto("/brands/new");
   await expect(page.getByRole("heading", { name: "Add your brand", exact: true })).toBeVisible();
@@ -21,6 +31,7 @@ test("a delayed submit creates one Brand and offers a safe return for a ready Br
   await request.post(`${api}/__e2e/onboarding`, { data: { mode: "ready", delay: true } });
   await (await fill(page)).dblclick();
   await expect(page.getByRole("button", { name: "Adding your brand…" })).toBeDisabled();
+  await openBrandResult(page);
   await expect(result(page)).toContainText("Studio North was added.");
   const state = await (await request.get(`${api}/__e2e/onboarding`)).json();
   expect(state.creates).toBe(1);
@@ -37,7 +48,7 @@ test("a delayed submit creates one Brand and offers a safe return for a ready Br
 
 test("incomplete sector opens the existing editor in one keyboard action", async ({ page, request }) => {
   await request.post(`${api}/__e2e/onboarding`, { data: { mode: "sector" } });
-  await (await fill(page)).click();
+  await submit(page, await fill(page));
   const next = result(page).getByRole("link", { name: "Review one thing" });
   await next.press("Enter");
   await expect(page.getByRole("combobox", { name: "Edit Brand sector" })).toBeFocused();
@@ -48,7 +59,7 @@ for (const mode of ["partial", "partial-stored"]) {
   test(`an unavailable analysis preserves the saved Brand and source context (${mode})`, async ({ page, request }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await request.post(`${api}/__e2e/onboarding`, { data: { mode } });
-    await (await fill(page)).click();
+    await submit(page, await fill(page));
     await expect(result(page)).toContainText("Studio North was added.");
     await expect(result(page)).toContainText("could not finish analysing your link");
     await result(page).getByRole("link", { name: "Review brand sources", exact: true }).click();
@@ -84,7 +95,7 @@ for (const [mode, action, outcome] of [
   test(`recovery reflects current readiness after ${action}: ${outcome}`, async ({ page, request }) => {
     await page.setViewportSize({ width: 320, height: 844 });
     await request.post(`${api}/__e2e/onboarding`, { data: { mode } });
-    await (await fill(page)).click();
+    await submit(page, await fill(page));
     await expect(result(page)).toContainText("could not finish analysing");
     await result(page).getByRole("link", { name: "Review brand sources", exact: true }).click();
     const sources = page.getByRole("tabpanel", { name: "Brand sources", exact: true });
@@ -130,7 +141,7 @@ for (const viewport of [{ width: 1360, height: 900 }, { width: 390, height: 844 
     const topic = "AI workflows your team can use this week";
 
     await test.step("Add one Brand and retain its starting source", async () => {
-      await (await fill(page)).click();
+      await submit(page, await fill(page));
       await expect(result(page)).toContainText("Studio North was added.");
       await page.reload();
       await expect(result(page)).toContainText("Studio North was added.");
@@ -187,7 +198,7 @@ for (const viewport of [{ width: 1360, height: 900 }, { width: 390, height: 844 
       expect(data.requests).toEqual([expect.objectContaining({ expectedVersion: 1, channelAccountId: "channel-journey-instagram", contentType: "carousel" })]);
       expect(data.commands).toEqual([expect.objectContaining({ versionId: "version-ai-1", status: "published", publishedUrl: receiptUrl })]);
       await page.goto("/content?brand=brand-1");
-      await expect(page.getByRole("heading", { name: "Content", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Posts", exact: true })).toBeVisible();
       await expect(page.getByText(topic, { exact: true })).toHaveCount(0);
     });
   });
