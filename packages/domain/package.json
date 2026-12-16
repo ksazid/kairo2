@@ -76,7 +76,8 @@
     "./reel-render-job": "./src/reel-render-job.ts",
     "./competitor-analysis": "./src/competitor-analysis.ts",
     "./billing-roi": "./src/billing-roi.ts",
-    "./brand-template-dna": "./src/brand-template-dna.ts"
+    "./brand-template-dna": "./src/brand-template-dna.ts",
+    "./evidence-ladder": "./src/evidence-ladder.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

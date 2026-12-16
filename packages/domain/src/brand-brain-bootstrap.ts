@@ -284,6 +284,13 @@ export class BrandBrainBootstrapService {
       if (!section || proposal.section !== section) throw new DomainValidationError("Brand Brain proposal is outside the guided allow-list");
     }
 
+    // Provenance is checked before cleanup: an invalid-source proposal
+    // must reject loudly, never be silently cleaned away.
+    for (const proposal of proposals) {
+      if (proposal.sourceIds.some((sourceId) => !inspectedSources.has(sourceId))) {
+        throw new DomainValidationError("Brand Brain proposal provenance is invalid");
+      }
+    }
     proposals = mergeDeepProposals(proposals, successfulReferences, brand.name);
     const gatedProposals = validateAndDeduplicateBrandBrainProposals(proposals, {
       inspectedSourceIds: inspectedSources,

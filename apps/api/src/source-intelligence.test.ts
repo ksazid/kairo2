@@ -77,7 +77,8 @@ describe("VS-99 secure HTTP source adapter", () => {
     });
     expect(first.document.contentHash).toMatch(/^sha256:/);
     expect(second.cacheHit).toBe(true);
-    expect(calls).toBe(1);
+    // Homepage + one sitemap discovery fetch (evidence ladder, thin links).
+    expect(calls).toBe(2);
     const refreshed = await router.fetch({
       url: "https://example.com",
       scope: { visibility: "global-public" },
@@ -85,7 +86,7 @@ describe("VS-99 secure HTTP source adapter", () => {
       forceRefresh: true,
     });
     expect(refreshed.cacheHit).toBe(true);
-    expect(calls).toBe(2);
+    expect(calls).toBe(4);
     const compatibility = await new SourceIntelligenceBrandReferenceReader(
       router,
     ).read("https://example.com");

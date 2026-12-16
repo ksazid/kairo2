@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { dnaFromBrandFields, fillTemplateWithDna, sectorFromText, selectTemplatesForBrand, type BrandDna } from "./brand-template-dna";
+import { dnaFromBrandFields, fillTemplateWithDna, sectorFromText, selectTemplatesForBrand, selectTemplatesWithFallback, templateEligibilityForBrand, type BrandDna } from "./brand-template-dna";
+import { RESTAURANT_TEMPLATES } from "./restaurant-templates";
 
 const duke: BrandDna = {
   brandName: "TheDukeMan", sector: "bike-auto", audience: "KTM 390 Duke riders",
@@ -28,9 +29,9 @@ describe("brand DNA template mapping", () => {
     expect(n.slots.body).toContain("warm naan, bold flavour");
     expect(d.truth.pass && n.truth.pass).toBe(true);
   });
-  it("selection: proof/price templates deprioritised without evidence, boosted with it", () => {
+  it("hard eligibility: proof/price templates excluded without evidence, boosted with it", () => {
     const dukeTop = selectTemplatesForBrand(duke, { goal: "proof", format: "post", count: 16 });
-    expect(dukeTop.find((x) => x.template.id === "testimonial-proof")!.score).toBeLessThan(0);
+    expect(dukeTop.find((x) => x.template.id === "testimonial-proof")).toBeUndefined();
     const naanTop = selectTemplatesForBrand(naan, { goal: "offer", format: "post", count: 3 });
     expect(naanTop[0]!.template.id).toBe("price-anchor");
     expect(fillTemplateWithDna("price-anchor", naan)[0]!.slots.price).toBe("€10");
@@ -59,8 +60,46 @@ describe("brand DNA template mapping", () => {
     const top = selectTemplatesForBrand(firm, { format: "post", count: 16 });
     expect(["tip", "checklist", "lead-magnet", "myth-fact", "question", "announcement"]).toContain(top[0]!.template.goal);
     for (const id of ["hero-dish", "first-time", "location-pin", "weekend-plan"]) {
-      expect(top.find((x) => x.template.id === id)!.score).toBeLessThan(0);
+      expect(top.find((x) => x.template.id === id)).toBeUndefined();
     }
     expect(fillTemplateWithDna("tip-of-day", firm)[0]!.slots.cta).toBe("Talk to our team");
+  });
+});
+
+describe("template hard eligibility matrix", () => {
+  const bare: BrandDna = { brandName: "Bare", products: ["thing"], offers: [], voicePhrases: [], pillars: [], proof: [], competitors: [], approvedExamples: [], kit: { colours: [], hasPhoto: false } };
+  it("no evidence: price/proof/countdown/free/before-after/reel all blocked with reasons", () => {
+    const ids = selectTemplatesForBrand(bare, { count: 38 }).map((x) => x.template.id);
+    for (const id of ["price-anchor", "testimonial-proof", "countdown-event", "lead-magnet", "before-after", "first-bite", "proof-carousel", "price-list"]) {
+      expect(ids).not.toContain(id);
+    }
+    expect(ids.length).toBeGreaterThan(0);
+    const reel = selectTemplatesWithFallback(bare, { format: "reel", count: 5 });
+    expect(reel.items).toEqual([]);
+    expect(reel.fallback?.format).toBe("carousel");
+    expect(reel.fallback?.items.length).toBeGreaterThan(0);
+    expect(reel.blocked.every((b) => b.reasons.length > 0)).toBe(true);
+  });
+  it("evidence unlocks each gate; sector restriction enforced", () => {
+    const rich: BrandDna = { ...bare, sector: "salon-clinic", location: "Sliema, Malta",
+      offers: [{ name: "Cut", price: "€25", channel: "website", observedDate: "2026-12-01" }],
+      proof: ["Review quote: lovely"], eventDate: "2026-12-20", hasFreeGuide: true,
+      beforeAfterEvidence: true, kit: { colours: [], hasPhoto: true } };
+    const ids = selectTemplatesForBrand(rich, { count: 38 }).map((x) => x.template.id);
+    for (const id of ["price-anchor", "testimonial-proof", "countdown-event", "lead-magnet", "before-after", "first-bite"]) {
+      expect(ids).toContain(id);
+    }
+    const restaurant = { ...rich, sector: "restaurant" as const };
+    const beforeAfter = RESTAURANT_TEMPLATES.find((t) => t.id === "before-after")!;
+    expect(templateEligibilityForBrand(beforeAfter, restaurant).eligible).toBe(false);
+  });
+  it("fill gates: free, before-after, location, reel media never invented", () => {
+    expect(fillTemplateWithDna("lead-magnet", bare)[0]!.truth.pass).toBe(false);
+    expect(fillTemplateWithDna("before-after", { ...bare, sector: "salon-clinic" })[0]!.truth.pass).toBe(false);
+    const loc = fillTemplateWithDna("location-pin", bare)[0]!;
+    expect(loc.truth.pass).toBe(false);
+    expect(loc.slots.headline).not.toContain("near you");
+    expect(fillTemplateWithDna("first-bite", bare)[0]!.truth.pass).toBe(false);
+    expect(fillTemplateWithDna("first-bite", { ...bare, kit: { colours: [], hasPhoto: false, hasVideo: true } })[0]!.truth.pass).toBe(true);
   });
 });

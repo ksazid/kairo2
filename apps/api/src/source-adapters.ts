@@ -12,6 +12,7 @@ import {
   type SourceIdentity,
 } from "@kairo/agent-contracts";
 import type { PublicBrandReference, PublicBrandReferenceReader } from "@kairo/domain/brand-brain-bootstrap";
+import { ladderLinksFromSitemap, rankEvidenceLadderLinks } from "@kairo/domain/evidence-ladder";
 import { parseRssAtomFeed } from "@kairo/worker/public-discovery-adapters";
 
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -48,7 +49,27 @@ export class WebsiteAdapter implements SourceAdapter {
     const deadline = Date.now() + request.timeoutMs;
     const read = (url: string) => withinDeadline(this.options.reader.read(url), deadline, "Website extraction timed out");
     const root = await read(request.url);
-    const selected = rankBrandLinks(root.links ?? [], new URL(root.url)).slice(0, this.maxPages - 1);
+    // Evidence ladder: homepage -> service/about/FAQ (cap ~4 pages total).
+    // Sitemap discovery only when homepage links do not fill the ladder.
+    let selected = rankEvidenceLadderLinks(root.links ?? [], root.url, this.maxPages - 1);
+    if (selected.length < Math.min(3, this.maxPages - 1)) {
+      try {
+        const sitemapUrl = new URL("/sitemap.xml", root.url).toString();
+        if (sitemapUrl !== root.url) {
+          const sitemap = await read(sitemapUrl);
+          const discovered = ladderLinksFromSitemap(
+            `${sitemap.excerpt} ${(sitemap.links ?? []).join(" ")}`, root.url, this.maxPages - 1);
+          selected = [...new Set([...selected, ...discovered])].slice(0, this.maxPages - 1);
+        }
+      } catch { /* no sitemap: ladder continues with homepage evidence */ }
+    }
+    // Legacy brand pages (pricing/blog) only fill remaining slots after
+    // the ladder tiers, so service/about/FAQ evidence is never crowded out.
+    if (selected.length < this.maxPages - 1) {
+      const legacy = rankBrandLinks(root.links ?? [], new URL(root.url))
+        .filter((link) => !selected.includes(link));
+      selected = [...selected, ...legacy].slice(0, this.maxPages - 1);
+    }
     const pages = [root];
     const warnings: string[] = [];
     for (const link of selected) {
