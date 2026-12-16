@@ -210,6 +210,12 @@ export function validateCanonicalValue(
     if (/^(?:people|customers?|clients?|locals?)\s+(?:in|from)\s+[\p{L} ]+$/iu.test(value)
       && !GENERIC_AUDIENCE.test(value)) reasons.push("location-only-audience");
   }
+  if (field === "offer") {
+    // Nav-list fragments glued into an offer list ("…, & Experience, …"
+    // Phoenicia) are truncated chrome, never a sellable offer item.
+    const items = value.split(/[,;]/).map((item) => item.trim()).filter(Boolean);
+    if (items.some((item) => /^(?:&|and\b|or\b)/i.test(item))) reasons.push("truncated");
+  }
   if (field === "objective" && WEAK_OBJECTIVE.test(value.replace(/[.!]+$/, ""))) {
     reasons.push("weak-objective");
   }
@@ -355,7 +361,7 @@ export function buildCanonicalEvidence(
 
 const LADDER_EXCLUDE = /\/(?:blog|news|legal|privacy|terms|cookies?|cart|checkout|account|login|sign-?in|wishlist|search|tag|category\/[^/]+\/?$|wp-admin|wp-json)(?:\/|$)/i;
 const LADDER_TIERS: Array<{ tier: EvidenceTier; pattern: RegExp }> = [
-  { tier: "service-about-faq", pattern: /\/(?:services?|treatments?|courses?|classes|menu|products?|offerings?|what-we-do)(?:\/|$)/i },
+  { tier: "service-about-faq", pattern: /\/(?:services?|treatments?|courses?|classes|menu|products?|offerings?|what-we-do|experiences?|rooms?|suites?|spa|wellness|restaurants?|bars?|dining|facilities|amenities|pool|gardens?)(?:[-/]|$)/i },
   { tier: "service-about-faq", pattern: /\/(?:about(?:-us)?|our-story|story|heritage|team|who-we-are)(?:\/|$)/i },
   { tier: "service-about-faq", pattern: /\/(?:faq|faqs|frequently-asked-questions|help|questions)(?:\/|$)/i },
   { tier: "service-about-faq", pattern: /\/(?:pricing|prices|rates|book|booking|appointments?|contact)(?:\/|$)/i },

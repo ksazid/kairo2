@@ -178,3 +178,38 @@ export function withConfirmedSteps<T extends BrainFieldLike>(fields:Array<T>,con
 export async function saveAllInParallel<T,R>(items:readonly T[],save:(item:T)=>Promise<R>):Promise<Array<PromiseSettledResult<R>>>{
  return Promise.allSettled(items.map(item=>save(item)));
 }
+
+/** One targeted residual question when audience evidence is missing or
+ *  borderline-rejected (Phoenicia "discerning travellers"): tap options
+ *  are suggestions only — nothing is audience until the owner taps one,
+ *  which owner-confirms that exact wording. Sector-aware, max 3. */
+export function audienceQuestionOptions(fields:Array<BrainFieldLike>):string[]{
+ const core=fields.filter(f=>f.state!=="stale").map(f=>f.value).join(" ");
+ if(/\b(?:hotels?|hospitality|guest ?houses?|resorts?|suites?|rooms?)\b/i.test(core))
+  return ["Couples and leisure travellers","Business travellers","Families visiting the area"];
+ if(/\b(?:restaurants?|caf[eé]s?|bakery|bakeries|bistros?|dining|menus?)\b/i.test(core))
+  return ["Local diners","Visitors and tourists","Families and groups"];
+ if(/\b(?:clinics?|dental|healthcare|medical|physiotherapy|patients?)\b/i.test(core))
+  return ["Local patients","Families","Professionals nearby"];
+ if(/\b(?:salons?|spas?|barbershops?|fitness|gyms?|pilates|personal training)\b/i.test(core))
+  return ["Local clients","Beginners getting started","Regular members"];
+ if(/\b(?:audit|tax|advisory|accounting|legal|law firm|professional services)\b/i.test(core))
+  return ["Businesses and finance leaders","Founders and directors","Local companies"];
+ if(/\b(?:schools?|colleges?|courses?|lessons?|tuition|learners?)\b/i.test(core))
+  return ["Adult learners","Students","Parents choosing for their children"];
+ if(/\b(?:real estate|estate agency|property|lettings?)\b/i.test(core))
+  return ["Buyers and sellers","Landlords and tenants","Families moving home"];
+ if(/\b(?:dive|diving|snorkel|tours?|experiences?)\b/i.test(core))
+  return ["Beginners trying it first time","Certified enthusiasts","Visitors on holiday"];
+ return ["People nearby","Visitors to the area","Families"];
+}
+/** Apply owner-confirmed step values (incl. a tapped audience answer for
+ *  a field that was missing) over the parent snapshot. */
+export function withConfirmedStepValues<T extends BrainFieldLike>(fields:Array<T>,values:ReadonlyMap<string,string>):Array<T>{
+ if(!values.size)return fields;
+ const seen=new Set<string>();
+ const next=fields.map(f=>{const v=values.get(f.fieldKey);if(v===undefined)return f;seen.add(f.fieldKey);return {...f,value:v,state:"confirmed"};});
+ for(const [fieldKey,value] of values)if(!seen.has(fieldKey))
+  next.push({fieldKey,value,state:"confirmed",section:fieldKey.startsWith("audience")?"audience":"identity"} as T);
+ return next;
+}
