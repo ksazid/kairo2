@@ -7,6 +7,10 @@ import { useEffect, useRef, useState } from "react";
 
 export function Notifications({ brandId }: { brandId?: string }) {
   const [open, setOpen] = useState(false);
+  // Client-only toggle: disabled until hydration so an early click on the
+  // server-rendered bell is not silently lost.
+  const [clientReady, setClientReady] = useState(false);
+  useEffect(() => { setClientReady(true); }, []);
   const root = useRef<HTMLDivElement>(null);
   const [preferencesRevision,setPreferencesRevision] = useState(0);
   useEffect(() => {
@@ -46,7 +50,7 @@ export function Notifications({ brandId }: { brandId?: string }) {
   }, []);
 
   return <div className="notifications" ref={root}>
-    <button className="bell" type="button" aria-label="Notifications" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setUpdates(undefined); setOpen(value => !value); }}>
+    <button className="bell" type="button" disabled={!clientReady} aria-label="Notifications" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setUpdates(undefined); setOpen(value => !value); }}>
       <Bell aria-hidden="true"/>
     </button>
     {open ? <section className="notifications-panel" role="dialog" aria-label="Notifications">

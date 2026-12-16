@@ -65,9 +65,9 @@ test.describe("phone-width main navigation",()=>{
     await request.post(`${api}/__e2e/reset`);
     await context.addCookies([{name:"kairo_access_token",value:"e2e-token",url:"http://127.0.0.1:4173"}]);
     const screens=[
-      ["/?brand=brand-1","What should we create next?"],
+      ["/?brand=brand-1","This week"],
       ["/discover?brand=brand-1","Ideas"],
-      ["/content?brand=brand-1","Content"],
+      ["/content?brand=brand-1","Posts"],
       ["/calendar?brand=brand-1","Calendar"],
     ];
     for (const [path,heading] of screens) {

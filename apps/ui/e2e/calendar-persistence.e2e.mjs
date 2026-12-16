@@ -62,6 +62,10 @@ test("Calendar persists schedule, move, cancellation and requeue without a secon
   await page.reload();
   await page.getByRole("button",{name:new RegExp(topic)}).click();
   await slot.getByLabel("Date",{exact:true}).fill(firstDate);
+  // The drawer default is now the next future hour, not 10:00, so set the
+  // exact time this assertion checks instead of relying on the default.
+  await slot.getByLabel("Time",{exact:true}).fill("10:00");
+  await expect(slot.getByLabel("Time",{exact:true})).toHaveValue("10:00");
   await slot.getByRole("button",{name:"Save schedule"}).click();
   await expect(page.getByText("Schedule moved.",{exact:true})).toHaveCount(1);
   expect(await read()).toMatchObject([{id:"command-ai",scheduledFor:firstDate+"T10:00:00.000Z",status:"scheduled"}]);
@@ -242,6 +246,10 @@ test("List view shows all scheduled content without inactive period controls", a
   await page.getByRole("button", { name: new RegExp(topic) }).click();
   const drawer = page.getByRole("dialog");
   await drawer.getByLabel("Date", { exact: true }).fill("2099-12-10");
+  // The drawer default is now the next future hour (11:00 at the fixed
+  // 10:00 clock), not 10:00, so set the exact time asserted below.
+  await drawer.getByLabel("Time", { exact: true }).fill("10:00");
+  await expect(drawer.getByLabel("Time", { exact: true })).toHaveValue("10:00");
   await drawer.getByRole("button", { name: "Save schedule" }).click();
   await expect(page.getByText("Schedule saved.", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -304,9 +312,14 @@ test("Calendar channel filters hide nonmatching drafts and restore them without 
 test("Calendar drawer Edit opens the exact draft at its caption editor", async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/calendar?brand=brand-1");
-  await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
-  await page.getByRole("button", { name: new RegExp(topic) }).press("Enter");
+  const topicButton = page.getByRole("button", { name: new RegExp(topic) });
+  await expect(topicButton).toBeEnabled();
+  await topicButton.press("Enter");
   const drawer = page.getByRole("dialog");
+  // Wait for the drawer's focus effect to land on Close before pressing
+  // Enter on Edit, so the effect cannot steal focus and activate Close.
+  await expect(drawer.getByRole("heading", { name: topic, exact: true })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Close", exact: true })).toBeFocused();
   await drawer.getByRole("link", { name: "Edit", exact: true }).press("Enter");
   await expect(page).toHaveURL(app + "/content/campaign-ai/asset-ai?brand=brand-1#caption-editor");
   const editor = page.getByRole("textbox", { name: "Content caption" });
@@ -358,7 +371,7 @@ test("Calendar draft picker excludes unapproved drafts and View all drafts prese
   await expect(open).toBeFocused();
   await page.getByRole("link", { name: "View all drafts" }).press("Enter");
   await expect(page).toHaveURL(app + "/content?brand=brand-1");
-  await expect(page.getByRole("heading", { name: "Content", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Posts", exact: true })).toBeVisible();
   expect(await (await request.get(stub + "/calendar")).json()).toEqual([]);
 });
 
@@ -366,10 +379,14 @@ test("Calendar full preview opens the exact private draft without saving drawer 
   await approveFixture(request);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/calendar?brand=brand-1");
-  await expect(page.getByLabel("Publishing time zone")).toBeEnabled();
-  await page.getByRole("button", { name: new RegExp(topic) }).press("Enter");
+  const topicButton = page.getByRole("button", { name: new RegExp(topic) });
+  await expect(topicButton).toBeEnabled();
+  await topicButton.press("Enter");
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByRole("heading", { name: topic, exact: true })).toBeVisible();
+  // Wait for the drawer's focus effect to land on Close before editing
+  // fields, so it cannot steal focus mid-interaction.
+  await expect(drawer.getByRole("button", { name: "Close", exact: true })).toBeFocused();
   await drawer.getByLabel("Date", { exact: true }).fill(firstDate);
   await drawer.getByLabel("Time", { exact: true }).fill("12:30");
   await expect(drawer.getByRole("button", { name: "Save schedule" })).toBeEnabled();

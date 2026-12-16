@@ -38,19 +38,31 @@ test("a partial load failure is honest instead of looking empty", async ({ page,
 for (const width of [320, 390, 1366]) {
   test(`Archive draft action is reachable without overflow at ${width}px`, async ({ page, context, request }) => {
     await request.post("http://127.0.0.1:4189/__e2e/reset");
+    await request.post("http://127.0.0.1:4189/api/v1/brands/brand-1/simple-creations", {
+      data: { goal: "Create a private draft for archive controls" },
+    });
     await context.addCookies([{ name: "kairo_access_token", value: "e2e-token", url: "http://127.0.0.1:4173" }]);
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/content?brand=brand-1");
     const archive = page.getByRole("button", { name: "Archive draft" }).first();
     await expect(archive).toBeVisible();
-    const geo = await page.evaluate(() => {
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    // Poll the same geometry thresholds until layout settles (fonts and
+    // hydration can shift action widths after first paint); the limits
+    // themselves are unchanged.
+    await expect.poll(async () => page.evaluate(() => {
       const buttons = [...document.querySelectorAll(".content-actions > button, .content-actions > a")];
-      return { pageOverflow: document.documentElement.scrollWidth - innerWidth,
-        minHeight: Math.min(...buttons.map((b) => b.getBoundingClientRect().height)),
-        spill: buttons.filter((b) => b.getBoundingClientRect().right > innerWidth + 1).length };
-    });
-    expect(geo.pageOverflow).toBeLessThanOrEqual(0);
-    expect(geo.spill).toBe(0);
-    expect(geo.minHeight).toBeGreaterThanOrEqual(44);
+      return {
+        count: buttons.length,
+        pageOverflowOk: document.documentElement.scrollWidth - innerWidth <= 0,
+        minHeightOk: Math.min(...buttons.map((b) => b.getBoundingClientRect().height)) >= 44,
+        spill: buttons.filter((b) => b.getBoundingClientRect().right > innerWidth + 1).length,
+      };
+    })).toMatchObject({ pageOverflowOk: true, minHeightOk: true, spill: 0 });
+    const archiveBox = await archive.boundingBox();
+    expect(archiveBox).not.toBeNull();
+    expect(archiveBox.x).toBeGreaterThanOrEqual(0);
+    expect(archiveBox.x + archiveBox.width).toBeLessThanOrEqual(width + 1);
+    expect(archiveBox.height).toBeGreaterThanOrEqual(44);
   });
 }

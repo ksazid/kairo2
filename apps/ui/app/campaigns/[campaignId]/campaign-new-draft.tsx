@@ -2,7 +2,7 @@
 
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { contentPreviewHref } from "../../../lib/content";
 
 export function CampaignNewDraft({ brandId, campaignId, audience }: { brandId: string; campaignId: string; audience: string }) {
@@ -14,6 +14,10 @@ export function CampaignNewDraft({ brandId, campaignId, audience }: { brandId: s
   const [open, setOpen] = useState(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  // Client-only opener: disabled until hydration so an early click on the
+  // server-rendered button is not silently lost.
+  const [clientReady, setClientReady] = useState(false);
+  useEffect(() => { setClientReady(true); }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -42,7 +46,7 @@ export function CampaignNewDraft({ brandId, campaignId, audience }: { brandId: s
   }
 
   return <>
-    <button ref={opener} className="campaign-add-asset" type="button" aria-expanded={open} aria-controls="campaign-new-draft" onClick={() => {setOpen(true);requestAnimationFrame(() => title.current?.focus());}} disabled={open}><Plus aria-hidden="true"/>Add asset</button>
+    <button ref={opener} className="campaign-add-asset" type="button" aria-expanded={open} aria-controls="campaign-new-draft" onClick={() => {setOpen(true);requestAnimationFrame(() => title.current?.focus());}} disabled={!clientReady || open}><Plus aria-hidden="true"/>Add asset</button>
     {open ? <form id="campaign-new-draft" className="campaign-draft-form" onSubmit={(event) => void submit(event)} aria-label="Add private draft to this campaign">
       <fieldset disabled={working}>
         <legend>Add private Instagram draft</legend>

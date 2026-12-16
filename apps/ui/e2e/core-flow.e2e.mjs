@@ -14,10 +14,11 @@ test.beforeEach(async ({ context, request }) => {
 test("authenticated core journey stays inside Kairo and uses real page routing", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { name: "What should we create next?" })).toBeVisible();
-  await expect(page.getByText("Kairo recommends")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This week", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Kairo recommends", exact: true })).toBeVisible();
 
   await page.getByRole("link", { name: "Ideas", exact: true }).click();
+  await expect(page).toHaveURL(/\/discover(\?brand=brand-1)?$/);
   await expect(page.getByRole("heading", { name: "Ideas", exact: true })).toBeVisible();
   await expect(page.getByText(/Showing\s+2\s+of\s+2\s+ideas/i)).toBeVisible();
 
@@ -26,10 +27,12 @@ test("authenticated core journey stays inside Kairo and uses real page routing",
   await expect(page.getByRole("row").filter({ hasText: "AI workflows your team can use this week" })).toBeVisible();
 
   await page.getByRole("link", { name: "Posts", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Content", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/content(\?brand=brand-1)?$/);
+  await expect(page.getByRole("heading", { name: "Posts", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "No content yet" })).toBeVisible();
 
   await page.getByRole("link", { name: "Brand", exact: true }).click();
+  await expect(page).toHaveURL(/\/brand(\?brand=brand-1)?$/);
   await expect(page.getByRole("heading", { name: "Brand voice & facts", exact: true })).toBeVisible();
   await expect(page.locator(".topbar .ready-dot")).toHaveText("Ready to find ideas");
 });
@@ -42,7 +45,12 @@ test("website onboarding creates a Brand and lands in Brand Brain", async ({ pag
   await page.getByLabel("Public website or profile URL").fill("https://www.instagram.com/_dukeman390/");
   await page.getByRole("button", { name: "Add brand" }).click();
 
-  await expect(page).toHaveURL(/\/brand\?brand=brand-\d+&setup=created/);
+  // Submit lands on the guided setup step; the setup result region itself
+  // lives on Brand (same pattern as brand-onboarding.e2e.mjs).
+  await expect(page).toHaveURL(/\/setup\?brand=brand-2&setup=created(-needs-enrichment)?$/);
+  await expect(page.getByRole("heading", { name: "Set up Dukeman", exact: true })).toBeVisible();
+  const setup = new URL(page.url()).searchParams.get("setup");
+  await page.goto(`/brand?brand=brand-2&setup=${setup}`);
   await expect(page.getByRole("heading", { name: "Brand voice & facts", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Brand setup result" })).toContainText("Dukeman was added.");
   await expect(page.getByRole("button", { name: /Dukeman/ })).toBeVisible();
@@ -75,9 +83,17 @@ test("Insights shows no sample dashboard for a real Brand until live aggregates 
 
   const mode = page.getByRole("status", { name: "Insights data mode" });
   await expect(mode).toContainText("No live metrics yet");
-  await expect(mode).not.toContainText("Sample");
+  // The honest copy says Kairo "does not show sample posts for a real
+  // Brand", so a substring check for "Sample" matches the disclaimer
+  // itself. Assert the data type instead, plus no SAMPLE badge anywhere.
+  await expect(mode).toContainText("Data type");
+  await expect(mode).toContainText("No live data yet");
+  await expect(mode.getByText("Sample", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Performance summary" }))
+    .toContainText("No supported metric is available for this filter yet.");
   await expect(page.getByText(/car rental|rental car/i)).toHaveCount(0);
-  await expect(page.getByText("SAMPLE")).toHaveCount(0);
+  await expect(page.getByText("SAMPLE", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("SAMPLE PATTERN", { exact: true })).toHaveCount(0);
 });
 
 test("Insights switches to normalized live metrics when evidence gate passes", async ({ page, request }) => {
@@ -100,7 +116,7 @@ test("Insights switches to normalized live metrics when evidence gate passes", a
   await expect(evidence.getByText(/Metrics captured:/)).toBeVisible();
   await expect(evidence.getByRole("link")).toHaveAttribute("href", "https://www.instagram.com/p/E2EPublishReceipt/");
   await expect(page.getByText("100%", { exact: true })).toBeVisible();
-  await expect(page.getByText("SAMPLE")).toHaveCount(0);
+  await expect(page.getByText("SAMPLE", { exact: true })).toHaveCount(0);
 });
 
 test("Insights retries one earlier metrics read without putting a post on the publishing queue", async ({ page, request }) => {
@@ -123,8 +139,15 @@ test("protected routes still redirect when the access token is missing", async (
   expect(`${redirect.pathname}${redirect.search}`).toBe("/auth/login?returnTo=%2Fdiscover");
 });
 
-test("a format switch and Instagram editorial brief reach the intended draft preview", async ({ page }) => {
+test("the Carousel format and Instagram editorial brief reach the intended draft preview", async ({ page }) => {
   await page.goto("/?format=reel");
+  // Format tabs are links into the Posts editor now (#300), not in-place
+  // switches; the committed ?format= selection is what brief generation
+  // reads, so switch it before filling the brief in.
+  const carouselTab = page.getByRole("link", { name: "Create Carousel in Posts", exact: true });
+  await expect(carouselTab).toHaveAttribute("href", /\/content\?brand=brand-1&create=carousel$/);
+  await expect(page.getByRole("button", { name: "Carousel", exact: true })).toHaveCount(0);
+  await page.goto("/?format=carousel");
   const area = page.getByRole("region", { name: "Create your own idea" });
   await area.getByRole("button", { name: "Add an Instagram editorial brief" }).click();
   await area.getByLabel("Idea title").fill("Will the 390 Duke fit you?");
@@ -137,12 +160,14 @@ test("a format switch and Instagram editorial brief reach the intended draft pre
   await area.getByLabel("Exclude release and feature announcements").check();
   await area.getByLabel("Exclude words or phrases").fill("BYOK, launch price");
   const create = area.getByRole("button", { name: "Draft from idea", exact: true });
+  // A brief without its evidence link must not generate (or silently
+  // abandon the brief for the manual composer).
   await expect(create).toBeDisabled();
   await area.getByLabel("Evidence link", { exact: true }).fill("https://www.ktm.com/en-gb/models/naked-bike/2026-ktm-390-duke/technical-specifications.html");
   await area.getByLabel("Second evidence link (optional)", { exact: true }).fill("https://example.com/second-model-guide");
+  await expect(create).toBeEnabled();
 
   const started = page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/api/home/generate"));
-  await page.getByRole("button", { name: "Carousel", exact: true }).click();
   await create.click();
   const body = (await started).postDataJSON();
   expect(body).toMatchObject({

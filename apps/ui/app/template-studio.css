@@ -9,13 +9,16 @@
 .ts-controls input[type="text"],.ts-controls input[type="search"],.ts-controls textarea,.ts-controls select{border:1px solid var(--line,#ddd5c6);border-radius:8px;padding:8px 10px;font:inherit;font-size:14px;font-weight:400;background:#fff;color:inherit;width:100%;box-sizing:border-box}
 .ts-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .ts-row label{flex:1 1 140px}
-.ts-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr));grid-auto-rows:minmax(304px,auto);gap:8px;max-height:420px;overflow:auto;align-content:start;align-items:stretch;padding:2px;scroll-padding:8px}
+.ts-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr));grid-auto-rows:minmax(368px,auto);gap:8px;max-height:420px;overflow:auto;align-content:start;align-items:stretch;padding:2px;scroll-padding:8px}
 /* Button-as-grid sized rows to the 44px control minimum and let the
    sublabels overflow through the bottom border. Flex column + full
-   row height keeps title and every sublabel inside, equal per row. */
-.ts-card{border:1px solid var(--line,#ddd5c6);border-radius:10px;background:#fff;padding:12px;text-align:left;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:3px;font:inherit;min-width:0;height:auto;min-height:304px;align-self:stretch;line-height:1.35;overflow-wrap:anywhere;box-sizing:border-box}
+   row height keeps title and every sublabel inside, equal per row.
+   368px: at phone widths cards are ~143px wide, so the 150px thumbnail
+   plus label/format/hint/sector sublabels wrap to ~355px — the old
+   304px floor (set before the thumbnail) clipped them. */
+.ts-card{border:1px solid var(--line,#ddd5c6);border-radius:10px;background:#fff;padding:12px;text-align:left;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:3px;font:inherit;min-width:0;height:auto;min-height:368px;align-self:stretch;line-height:1.35;overflow-wrap:anywhere;box-sizing:border-box}
 .ts-card strong{font-size:14px;line-height:1.3}.ts-card small{font-size:12px;line-height:1.35;color:#646464}
-.workspace .ts-card{min-height:304px}
+.workspace .ts-card{min-height:368px}
 .ts-card[aria-pressed="true"]{border-color:#202020;box-shadow:inset 0 0 0 1px #202020}
 .ts-layers{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .ts-layers li{display:flex;align-items:center;gap:8px;border:1px solid var(--line,#ddd5c6);border-radius:8px;padding:6px 10px;font-size:13px}
@@ -48,5 +51,5 @@
 .ts-thumb strong{font-size:15px;line-height:1.2;overflow-wrap:anywhere}
 
 .ts-recommended-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(min(180px,82vw),220px);gap:8px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;padding:2px;min-width:0}
-.ts-recommended-card{scroll-snap-align:start;min-height:304px}
+.ts-recommended-card{scroll-snap-align:start;min-height:368px}
 .ts-recommended .ts-note{margin:0;overflow-wrap:anywhere}

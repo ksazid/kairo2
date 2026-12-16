@@ -286,6 +286,7 @@ for (const width of [320, 390, 540]) {
     await page.setViewportSize({ width, height: 1000 });
     // Onboarding helper spans the form, no double gap.
     await page.goto("/brands/new");
+    await expect(page.getByRole("heading", { name: "Add your brand", exact: true })).toBeVisible();
     const help = await page.evaluate(() => {
       const h = document.querySelector(".onboarding-help").getBoundingClientRect();
       const f = document.querySelector(".onboarding-form").getBoundingClientRect();
@@ -296,8 +297,10 @@ for (const width of [320, 390, 540]) {
     expect(help.gap).toBeLessThanOrEqual(12);
     expect(help.overflow).toBeLessThanOrEqual(0);
     // Settings alert checkboxes: 22px box centred on the label first line.
+    // Preferences load async; wait for them instead of a fixed delay.
     await page.goto("/settings?brand=brand-1");
-    await page.waitForTimeout(600);
+    await expect(page.getByLabel("Content ready for approval")).toBeVisible();
+    await expect(page.getByLabel("Connections that need attention")).toBeVisible();
     const rows = await page.evaluate(() =>
       [...document.querySelectorAll('input[type="checkbox"]')]
         .filter((b) => b.getBoundingClientRect().height > 0 && b.closest("label")?.textContent.trim())
@@ -319,7 +322,8 @@ for (const width of [320, 390, 540]) {
     }
     // Template Studio: every sublabel inside its button, equal row heights.
     await page.goto("/content?brand=brand-1");
-    await page.waitForTimeout(800);
+    await expect(page.locator(".ts-card").first()).toBeVisible();
+    await expect.poll(() => page.locator(".ts-card").count()).toBeGreaterThan(10);
     const tpl = await page.evaluate(() => {
       const cards = [...document.querySelectorAll(".ts-card")];
       return {

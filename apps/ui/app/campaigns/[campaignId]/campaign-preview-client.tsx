@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   Bookmark,
@@ -31,6 +31,11 @@ export function CampaignPreviewClient({ campaign, initialSaved, brandId, authent
   const [savingBookmark, setSavingBookmark] = useState(false);
   const [channel, setChannel] = useState<CampaignChannel | "All">("All");
   const [notice, setNotice] = useState("");
+  // These actions are client-only; keep them disabled until hydration so a
+  // click on the server-rendered page cannot be silently lost (same
+  // pattern as the content editor's editorReady gate).
+  const [clientReady, setClientReady] = useState(false);
+  useEffect(() => { setClientReady(true); }, []);
   const scheduledAssets = campaign.assets.filter((asset) => asset.scheduledAt && (channel === "All" || asset.destination === channel));
 
   async function toggleBookmark() {
@@ -83,7 +88,7 @@ export function CampaignPreviewClient({ campaign, initialSaved, brandId, authent
         <div><span className="campaign-preview-readiness">{campaign.totalAssets ? <b style={{ "--campaign-progress": `${Math.round((campaign.readyAssets / campaign.totalAssets) * 100)}%` } as React.CSSProperties}/> : null}{campaignReadiness(campaign)}</span>
         {campaign.plannedAssetCount !== undefined ? <span>{campaign.plannedAssetCount} planned</span> : null}</div>
       </div>
-      <aside><button className="campaign-continue" type="button" onClick={() => openCampaignContent("continue")}><Rocket/>Continue campaign</button><button type="button" aria-pressed={saved} disabled={savingBookmark || typeof saved !== "boolean"} onClick={() => void toggleBookmark()}>{saved ? <Save aria-hidden="true"/> : <Bookmark aria-hidden="true"/>}{savingBookmark ? "Updating…" : saved === undefined ? "Saving unavailable" : saved ? "Saved" : "Save"}</button></aside>
+      <aside><button className="campaign-continue" type="button" disabled={!clientReady} onClick={() => openCampaignContent("continue")}><Rocket/>Continue campaign</button><button type="button" aria-pressed={saved} disabled={!clientReady || savingBookmark || typeof saved !== "boolean"} onClick={() => void toggleBookmark()}>{saved ? <Save aria-hidden="true"/> : <Bookmark aria-hidden="true"/>}{savingBookmark ? "Updating…" : saved === undefined ? "Saving unavailable" : saved ? "Saved" : "Save"}</button></aside>
     </header>
 
     {notice ? <p className="campaign-notice" role="status">{notice}</p> : null}
@@ -113,7 +118,7 @@ export function CampaignPreviewClient({ campaign, initialSaved, brandId, authent
 
     <section className="campaign-schedule" aria-label="Scheduled campaign assets">
       <header><nav aria-label="Campaign channel">
-        {(["All", ...campaign.channels] as const).map((destination) => <button key={destination} type="button" aria-pressed={channel === destination} onClick={() => setChannel(destination)}>{destination}</button>)}
+        {(["All", ...campaign.channels] as const).map((destination) => <button key={destination} type="button" disabled={!clientReady} aria-pressed={channel === destination} onClick={() => setChannel(destination)}>{destination}</button>)}
       </nav><Link href={brandId ? `/calendar?brand=${encodeURIComponent(brandId)}` : "/calendar"}><CalendarDays/>View Calendar</Link></header>
       {scheduledAssets.length ? <div className="campaign-timeline">{scheduledAssets.map((asset) => <div className="campaign-timeline-item" key={asset.id}>
         <time dateTime={asset.scheduledAt}>{formatDate(asset.scheduledAt!)}</time>
@@ -122,9 +127,9 @@ export function CampaignPreviewClient({ campaign, initialSaved, brandId, authent
     </section>
 
     <section className="campaign-publish-actions" aria-label="Campaign publishing actions">
-      <button type="button" onClick={() => router.push("#campaign-content-set")}><FileCheck2/><span><strong>Review all</strong><small>Review assets and details</small></span></button>
-      <button type="button" onClick={schedule}><CalendarDays/><span><strong>Schedule assets</strong><small>Review and schedule each approved asset</small></span></button>
-      <button className="publish" type="button" onClick={publish}><Rocket/><span><strong>Publish assets</strong><small>Open each asset's publishing workflow</small></span></button>
+      <button type="button" disabled={!clientReady} onClick={() => router.push("#campaign-content-set")}><FileCheck2/><span><strong>Review all</strong><small>Review assets and details</small></span></button>
+      <button type="button" disabled={!clientReady} onClick={schedule}><CalendarDays/><span><strong>Schedule assets</strong><small>Review and schedule each approved asset</small></span></button>
+      <button className="publish" type="button" disabled={!clientReady} onClick={publish}><Rocket/><span><strong>Publish assets</strong><small>Open each asset's publishing workflow</small></span></button>
     </section>
   </>;
 }
