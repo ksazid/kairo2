@@ -52,14 +52,26 @@ export class BrandDiscoveryPlanService {
     if (current.state === "customized") {
       const confirmedAudience = snapshot.fields.find(field => field.fieldKey === "audience.primary" && field.state === "confirmed");
       const audience = confirmedAudience ? discoveryAudienceText(confirmedAudience.value) : undefined;
-      if (!audience || !current.topics.some(topic => topic.audienceOrigin === "brand" && topic.audience !== audience)) return current;
+      // Correction invalidates derived topics: after a sector/category
+      // correction, topics from the old (contaminated) sector are
+      // replaced with freshly projected ones; owner topics that still
+      // fit the corrected sector are kept (Luzzu handmade topics).
+      const sectorText = snapshotSectorText(snapshot);
+      const kept = current.topics.filter(topic => !isContaminatedTopic(topic.name, sectorText));
+      const audienceChanged = Boolean(audience) && kept.some(topic => topic.audienceOrigin === "brand" && topic.audience !== audience);
+      if (kept.length === current.topics.length && !audienceChanged) return current;
+      const fresh = projectInitialBrandDiscoveryPlan(snapshot, current.revision + 1);
+      const keptNames = new Set(kept.map(topic => topic.name.toLowerCase()));
+      const replacements = fresh.topics.filter(topic => !keptNames.has(topic.name.toLowerCase()));
+      const topics = [...kept, ...replacements].slice(0, 6)
+        .map(topic => audience && topic.audienceOrigin === "brand" ? { ...topic, audience } : topic);
       const revision = current.revision + 1;
       return this.repository.append(accountId, {
         ...current,
         revision,
         planVersion: planVersion(snapshot.snapshotVersion, revision),
         snapshotVersion: snapshot.snapshotVersion,
-        topics: current.topics.map(topic => topic.audienceOrigin === "brand" ? { ...topic, audience } : topic),
+        topics: topics.length ? topics : fresh.topics,
         updatedAt: snapshot.updatedAt,
       });
     }
@@ -135,13 +147,14 @@ export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnap
     ...splitList(field("content.terminology")).slice(0, 2),
     field("positioning.differentiation").match(/\b(?:handcrafted|handmade) in (?:the )?(?:UK|England|Malta)\b/i)?.[0] ?? "",
   ]).filter((entity) => entity && !isJunkSearchTopic(entity));
+  const sectorText = `${field("identity.sector")} ${field("identity.category")} ${field("identity.subsector")}`;
   const topics = unique([
     ...splitList(field("content.preferred-topics")),
     ...splitList(field("content.core-topics")),
     ...splitList(field("content.pillars")),
     ...splitList(field("content.authority-areas")),
     ...splitList(field("content.related-topics")),
-  ]).filter((topic) => !isJunkSearchTopic(topic)).slice(0, 6);
+  ]).filter((topic) => !isJunkSearchTopic(topic) && !isContaminatedTopic(topic, sectorText)).slice(0, 6);
 
   const fallbackTopics = unique([sector, ...splitList(field("identity.products-services")), field("positioning.value-proposition")])
     .filter((topic) => topic && !isJunkSearchTopic(topic)).slice(0, 3);
@@ -174,6 +187,39 @@ export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnap
     ]).slice(0, 20),
     updatedAt: snapshot.updatedAt,
   };
+}
+
+/**
+ * Cross-sector topic contamination guard. A topic whose terms belong to
+ * a different sector cluster than the brand's sector/category is a
+ * template leak (handmade/gifting topics on boat tours, facials on a
+ * hotel), never a search topic. Unknown sector keeps topics: the owner
+ * question, not deletion, resolves ambiguity.
+ */
+const TOPIC_CLUSTERS: ReadonlyArray<readonly [string, RegExp, RegExp]> = [
+  // [cluster, sector/category evidence, topic terms]
+  ["craft-fashion", /\b(?:fashion|retail|craft|handmade|jewellery|jewelry|clothing|boutique)\b/i,
+    /\b(?:handmade|maker process|gifting|gift buyers?|collections?|styling|product care|choosing (?:handmade|pieces)|new collections?)\b/i],
+  ["beauty", /\b(?:salon|spa|beauty|hair|barber|aesthetic)\b/i,
+    /\b(?:facials?|hair (?:styling|colour|color)|manicures?|pedicures?|waxing|beauty treatments?)\b/i],
+  ["education", /\b(?:education|school|college|university|language|tutoring|academy)\b/i,
+    /\b(?:students?|learners?|courses?|lessons?|exam preparation|study tips?)\b/i],
+  ["hotel", /\b(?:hotels?|accommodation|suites?|guest ?house|resort|hospitality)\b/i,
+    /\b(?:hotel stays?|guest rooms?|check[- ]?in|book (?:your|a) stay|suite stays?)\b/i],
+  ["boat", /\b(?:boat|cruises?|catamaran|ferries|sailing|tours?|experiences?)\b/i,
+    /\b(?:boat (?:tours?|trips?)|cruises?|swim stops?|harbour trips?)\b/i],
+];
+
+export function isContaminatedTopic(topic: string, sectorText: string): boolean {
+  const own = TOPIC_CLUSTERS.filter(([, sectorPattern]) => sectorPattern.test(sectorText));
+  if (!own.length) return false;
+  return TOPIC_CLUSTERS.some(([cluster, , topicPattern]) =>
+    topicPattern.test(topic) && !own.some(([ownCluster]) => ownCluster === cluster));
+}
+
+function snapshotSectorText(snapshot: BrandIntelligenceSnapshot): string {
+  const field = (key: string) => snapshot.fields.find((item) => item.fieldKey === key && item.state !== "stale")?.value ?? "";
+  return `${field("identity.sector")} ${field("identity.category")} ${field("identity.subsector")}`;
 }
 
 export function discoveryAudienceText(value: string): string | undefined {

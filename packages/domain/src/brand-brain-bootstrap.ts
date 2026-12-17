@@ -1734,9 +1734,11 @@ function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKin
   if (titlePrimary === "attraction") return "attraction";
   if (/\b(?:veterinary (?:clinic|practice|hospital|surgeons?)|animal clinic|pet clinic)\b/i.test(text)
     || (/\bveterinary\b/i.test(title) && /\b(?:pets?|cats?|dogs?|animals?)\b/i.test(text))) return "veterinary";
-  if ((/\b(?:catamaran|boat (?:tour|trip|cruise))\b/i.test(title)
-    || (/\b(?:catamaran|boat (?:tour|trip|cruise))\b/i.test(text)
-      && /\b(?:swim stops?|open bar|departure|ferries|day trip|tickets?)\b/i.test(text)))
+  // Title identity wins: "Luzzu Cruises" is a boat business even when
+  // body copy mentions handmade/craft words (round-2 contamination).
+  if ((/\b(?:catamaran|cruises?|boat (?:tours?|trips?|cruises?)|ferries|yacht charter|sailing (?:tours?|trips?))\b/i.test(title)
+    || (/\b(?:catamaran|boat (?:tours?|trips?|cruises?)|harbour cruises?|sea cruises?)\b/i.test(text)
+      && /\b(?:swim stops?|open bar|departures?|ferries|day trips?|tickets?|harbour|lagoon)\b/i.test(text)))
     && !/\b(?:boutique hotel|hotel|suites?|guest rooms?)\b/i.test(title)) return "boattour";
   if (/\b(?:winery|vineyard|wine estate|winemaking)\b/i.test(text)) return "winery";
   const jewelleryHard = [/engagement rings?/i,/wedding bands?/i,/diamonds?/i,/gemstones?/i,/timepieces?/i,/fine jewellery/i,/jewellers?/i,/goldsmith/i]
@@ -1797,7 +1799,11 @@ function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKin
   if (explicitFoodVenue
     && /\b(?:menus?|food|dishes|dining|tables?|reservations?|takeaway|cuisine|baked|bakes?|pastries|bread|guests?|breakfast|brunch|lunch|coffee|tea|roast|ftira|rabbit)\b/i.test(text)) return "hospitality";
   if (/\b(?:womenswear|menswear|fashion designer|designer fashion|clothing collections?|garments?|resort wear|prints? and heritage|satchels?|handbags?|leather (?:bags?|goods)|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|dresses)\b/i.test(text)) return "fashion";
-  if (/\b(?:handmade|hand-blown|blown glass|glassware|glassblowing|artisan|craft(?:ed|s)?|pottery|ceramics?)\b/i.test(text)) return "craft";
+  // Craft needs a product context: a stray "handmade" mention (reviews,
+  // food, decor) must not classify a boat/hotel/service brand as craft.
+  if (/\b(?:hand-blown|blown glass|glassware|glassblowing|pottery|ceramics?)\b/i.test(text)
+    || /\b(?:handmade|handcrafted|artisan|craft(?:ed|s)?)\b[^.]{0,60}\b(?:pieces?|glassware|pottery|ceramics?|jewellery|jewelry|leather|bags?|homeware|gifts?|products?|collections?)\b/i.test(text)
+    || /\b(?:craft (?:producer|retailer|shop|store)|artisan (?:craft|retail|goods))\b/i.test(text)) return "craft";
   if (isOutdoorApparelText(text)) return "outdoor";
   // A term such as "driver" or a customer's industry is not what the
   // Brand sells. Prefer an explicit, first-party software product purpose.

@@ -186,6 +186,7 @@ export class ReadOnlyHunterShadowLaneExecutor implements HunterShadowLaneExecuto
         ...context.hunterInput,
         accountId: context.accountId,
         refreshSeed: context.referenceTime,
+        disableModelFallback: true,
       });
       const criticalFailures = criticalControlFailures(controlFailures);
       const criticalDegraded =

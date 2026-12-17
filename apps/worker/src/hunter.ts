@@ -86,6 +86,9 @@ export interface HunterRunInput {
   snapshotVersion?: string;
   planVersion?: string;
   hunterRunId?: string;
+  /** Shadow measurement control: single model attempt, no fallback,
+   *  so retry/cost evidence stays comparable. Production never sets it. */
+  disableModelFallback?: boolean;
 }
 
 export interface HunterRunResult {
@@ -225,14 +228,25 @@ export class HunterOrchestrator {
       budget: { maxOutputTokens: 4_000, maxToolCalls: 0, maxCostUsd: 0.12, timeoutMs: 30_000 },
     });
 
-    let judgment: Awaited<ReturnType<AgentRuntimePort["invoke"]>>;
-    try {
-      judgment = await this.runtime.invoke<HunterJudgmentOutput>(invocation);
-    } catch (error) {
-      this.diagnose("judgment", "hunter-model", error);
-      // A provider/model contract failure must not turn a recommendation refresh into a
-      // server error. The evidence fetch was still useful, but no trustworthy opportunities
-      // can be persisted without a valid judgment.
+    // Model resilience: one transient retry, then a deterministic
+    // evidence-based fallback. A first Hunter run must never end at a
+    // silent 0 because the model layer was unavailable (round 2:
+    // ideas for only 1/6 brands, "model unavailable" on the rest).
+    // Fallback candidates are evidence-linked and still pass through
+    // the same deterministic quality gates below; degradedSources
+    // keeps the failure visible, never hidden.
+    let judgmentOutput: HunterJudgmentOutput | undefined;
+    const maxJudgmentAttempts = input.disableModelFallback ? 1 : 2;
+    for (let attempt = 0; attempt < maxJudgmentAttempts && !judgmentOutput; attempt++) {
+      try {
+        const judgment = await this.runtime.invoke<HunterJudgmentOutput>(invocation);
+        if (isHunterJudgmentOutput(judgment.output)) judgmentOutput = judgment.output;
+        else this.diagnose("judgment", "hunter-model", { kind: "invalid-response" });
+      } catch (error) {
+        this.diagnose("judgment", "hunter-model", error);
+      }
+    }
+    if (!judgmentOutput && input.disableModelFallback) {
       return withDegraded({
         evidenceCount: evidence.length,
         candidateCount: 0,
@@ -240,18 +254,18 @@ export class HunterOrchestrator {
         diagnostics: emptyDiagnostics("judgment-unavailable", discovered.length),
       }, new Set([...degradedSources, "hunter-model"]), sourcesScanned);
     }
-    if (!isHunterJudgmentOutput(judgment.output)) {
-      this.diagnose("judgment", "hunter-model", { kind: "invalid-response" });
-      return withDegraded({
+    if (!judgmentOutput) {
+      degradedSources.add("hunter-model");
+      judgmentOutput = { candidates: deterministicFallbackCandidates(input, evidence) };
+      console.info(JSON.stringify({
+        event: "hunter_model_fallback",
+        hunterRunId: input.hunterRunId?.trim() || "untracked",
         evidenceCount: evidence.length,
-        candidateCount: 0,
-        opportunityCount: 0,
-        diagnostics: emptyDiagnostics("judgment-unavailable", discovered.length),
-      }, new Set([...degradedSources, "hunter-model"]), sourcesScanned);
+        fallbackCandidateCount: judgmentOutput.candidates.length,
+      }));
     }
 
-    const initialCandidateCount = judgment.output.candidates.length;
-    let judgmentOutput = judgment.output;
+    const initialCandidateCount = judgmentOutput.candidates.length;
     let retryCandidateCount: number | undefined;
     if (!input.query?.trim() && initialCandidateCount === 0) {
       try {
@@ -388,6 +402,32 @@ export class HunterOrchestrator {
       },
     }, degradedSources, sourcesScanned);
   }
+}
+
+/**
+ * Deterministic fallback when the Hunter model is unavailable after a
+ * retry. Candidates are built only from supplied evidence (exact
+ * sourceUrl, evidence title/summary) and brand context already
+ * confirmed; no facts are invented. Scores are honest-moderate and the
+ * deterministic quality boundary still decides persistence.
+ */
+export function deterministicFallbackCandidates(
+  input: HunterRunInput,
+  evidence: readonly DiscoveryEvidence[],
+): HunterJudgmentCandidate[] {
+  const brand = input.brand.brandName;
+  const audience = input.brand.audience?.trim();
+  return evidence.slice(0, 6).map((item) => ({
+    sourceUrl: item.sourceUrl,
+    title: item.title.replace(/\s+/g, " ").trim().slice(0, 140),
+    rationale: `Supplied evidence relevant to ${brand}${audience ? ` and ${audience}` : ""}: ${(item.summary ?? item.title).replace(/\s+/g, " ").trim().slice(0, 280)}`,
+    whyNow: "Found in the latest Hunter evidence scan for this brand.",
+    developmentDirection: `Turn this evidence into a useful post for ${brand} using only the linked source and confirmed brand facts.`,
+    ...(audience ? { targetAudience: audience } : {}),
+    confidence: 0.6,
+    estimatedEffort: "low" as const,
+    scores: { relevance: 0.78, evidence: 0.8, novelty: 0.65, timeliness: 0.7, brandAuthority: 0.72, audienceFit: 0.72 },
+  })).filter((candidate) => candidate.title.length >= 8);
 }
 
 export function projectOpportunityIntelligenceV2(inputValue: {
