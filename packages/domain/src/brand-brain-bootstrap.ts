@@ -1710,8 +1710,11 @@ function productTeamSoftware(value: string): boolean {
 }
 
 function isDeveloperSoftwareText(value: string): boolean {
-  return productTeamSoftware(value)
-    || /\b(?:programming language|software|saas|developer tools?|developers|database|databases|open[ -]source|web framework|api documentation)\b/i.test(value);
+  if (/\b(?:mobile network|broadband|fibre|fiber internet|pay bill|top up|telecom)\b/i.test(value)
+    && !/\b(?:saas|developer tools?|programming language)\b/i.test(value)) return false;
+  const signals = [/\bprogramming language\b/i,/\bsaas\b/i,/\bdeveloper tools?\b/i,/\bapi documentation\b/i,/\bweb framework\b/i,/\bopen[ -]source\b/i,/\bdatabase system\b/i]
+    .filter((r) => r.test(value)).length;
+  return productTeamSoftware(value) || signals >= 1 && /\b(?:developers?|software|platform|documentation)\b/i.test(value);
 }
 
 type WebsiteAudienceKind = "jewellery" | "boattour" | "winery" | "veterinary" | "attraction" | "dive" | "automotive" | "cycling" | "outdoor" | "editorial" | "rental" | "mobility" | "software" | "hospitality" | "craft" | "fashion" | "clinic" | "realestate" | "salon" | "fitness" | "hotel" | "cleaning" | "education" | "professional" | "unknown";

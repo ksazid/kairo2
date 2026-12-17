@@ -136,7 +136,9 @@ const JUNK_PHRASE = /\b(?:skip to (?:main )?content|accept (?:all )?cookies|cook
 const PEOPLE_NOUN = /\b(?:diners?|guests?|customers?|shoppers?|visitors?|tourists?|travell?ers?|famil(?:y|ies)|locals?|women|men|buyers?|patients?|readers?|developers?|households?|couples?|professionals?|businesses|companies|collectors?|enthusiasts?|owners?|tenants?|landlords?|sellers?|students?|learners?|teams?|riders?|drivers?|divers?|snorkellers?|beginners?|founders?|parents?|children|kids|residents?|clients?|members?|subscribers?|creators?|homeowners?|renters?|investors?|managers?|operators?|merchants?|retailers?|finance leaders|decision[- ]makers?|hosts?|mums|moms|teens?|adults?)\b/i;
 const GENERIC_AUDIENCE = /^(?:(?:local|all|our|the|new|valued|loyal|regular|happy|satisfied)\s+)*(?:customers?|clients?|guests?|people|audience|users?|everyone|anyone)(?:\s+(?:in|from|across|around)\s+[\p{L} ]+)?$/iu;
 const BORDERLINE_ADJECTIVE = /^(?:discerning|quality[- ]conscious|premium|luxury|upmarket|select|exclusive|sophisticated)\s+(?:travell?ers?|guests?|customers?|clients?|visitors?|diners?)$/i;
-const HOTEL_LEAK = /\b(?:boutique hotel|hotel guests?|guests? of the hotel|hotel visitors?|stay guests?)\b/i;
+const HOTEL_LEAK = /\b(?:boutique hotel|hotel guests?|guests? of the hotel|hotel visitors?|stay guests?|hospitality-led|guest stays)\b/i;
+const NAV_INFO_ITEM = /^(?:what's on|become a patron|be part of us!?|accessibility(?: & facilities)?|annual reports?|departments? directory|leaflets? and brochures?|meet the team|subsidiaries|diagnostic science laboratories|digiarc|about\b.*|our (?:purpose|heritage|awards?|story|team)|group of companies|corporate|board of directors|leadership team|business|wholesale|pay bill|top up|open search dialog|best mobile network|certifications?|travel info|agent|my booking|en|commercials?|travel made simple)$/i;
+const SAAS_TEMPLATE = /\b(?:ai,? saas|saas & developer|software developers|developer tools|software, developer tools)\b/i;
 const SERVICE_AS_AUDIENCE = /\b(?:implants?|cleaning|treatments?|courses?|lessons?|repairs?|servicing|consultations?|appointments?|classes|training sessions?)\b/i;
 const WEAK_OBJECTIVE = /^(?:learn more|find out more|discover more|explore|subscribe(?: to (?:our|the) newsletter)?|join (?:our|the) newsletter|sign up|follow us|visit (?:our|the) website|get in touch|contact us|read more)$/i;
 const SECTOR_DEFAULT_TONE = /^(?:clear,? useful and audience[- ]focused|friendly and professional|warm and welcoming|professional and friendly|clear and helpful)$/i;
@@ -185,6 +187,26 @@ export function validateCanonicalValue(
   if (HOTEL_LEAK.test(value) && !sectorIsHotel && field !== "location") {
     reasons.push("hotel-location-leak");
   }
+  // Template phrases need their own evidence even when a stray hotel
+  // mention set the sector hint (Farsons beverage/Heritage museum read
+  // as boutique-hotel/hospitality guest stays in PR337 fresh proof).
+  const evidenceLower = lower(context.evidenceText ?? "");
+  if (/\b(?:boutique hotel stay|hospitality-led|guest stays)\b/i.test(value)
+    && evidenceLower
+    && !(/\b(?:boutique hotels?|hotel stays?|guest stays|book (?:your|a) stay)\b/.test(evidenceLower) || (/\bhotels?\b/.test(evidenceLower) && /\b(?:guest ?rooms?|rooms?|suites?)\b/.test(evidenceLower)))) {
+    reasons.push("hotel-location-leak");
+  }
+  // SaaS/developer template needs developer-product evidence; a telecom
+  // mentioning software/developers in passing is not SaaS (GO Malta).
+  if (SAAS_TEMPLATE.test(value) && evidenceLower
+    && !/\b(?:saas|developer tools?|programming language|api documentation|software platform|developer platform|product development system|software delivery|open[ -]source database)\b/.test(evidenceLower)) {
+    reasons.push("invented");
+  }
+  if (SAAS_TEMPLATE.test(value)
+    && /\b(?:mobile network|broadband|fibre|fiber internet|pay bill|top up|telecom)\b/.test(evidenceLower)
+    && !/\b(?:saas|developer tools?|programming language)\b/.test(evidenceLower)) {
+    reasons.push("invented");
+  }
   // A dive/clinic/salon brand located inside a hotel is not a hotel brand.
   // "Hotels / Experiences" is the shared experiences taxonomy (dive tours
   // included) — only a leak when the evidenced sector is neither hotel
@@ -221,10 +243,11 @@ export function validateCanonicalValue(
     // Majority-nav lists reject whole; the non-nav tail is not an offer.
     const navItems = items.filter((item) => {
       const cleanItem = item.replace(/^(?:…|\.\.\.)\s*/, "").replace(/\s*(?:…|\.\.\.)$/, "").replace(/[.:]+$/, "");
-      return NAV_CHROME.test(cleanItem)
+      return NAV_CHROME.test(cleanItem) || NAV_INFO_ITEM.test(cleanItem)
         || /^(?:gift (?:vouchers?|cards?|certificates?)|vouchers?)$/i.test(cleanItem);
     }).length;
-    if (items.length >= 3 && navItems >= 2 && navItems / items.length >= 0.4) reasons.push("nav-chrome");
+    if (items.length >= 3 && navItems >= 2 && navItems / items.length >= 0.3) reasons.push("nav-chrome");
+    if (items.length >= 6 && navItems >= 3) reasons.push("nav-chrome");
     else if (items.length > 0 && navItems === items.length) reasons.push("nav-chrome");
     // Contamination: cross-sector terms absent from the brand's own
     // evidence (Zerafa "apartments") never confirm as an offer.

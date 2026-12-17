@@ -69,7 +69,7 @@ export function isScraperJunkItem(value: string): boolean {
  * (Manouche: "Order Online, Reservations, Allergen Information,
  * Finger Food Brochure N/A" became the offers field).
  */
-const NAV_ACTION_ITEM = /^(?:order online|order now|reservations?|book(?: a table| a treatment| an appointment| a session| a class| now| online)?|allergen information|allergens?|find us|locations?|our locations?|opening hours|brochures?|menus?|a la carte|à la carte|our team|the team|concept|our process|our story|about(?: us)?|contact(?: us)?|culture|n\/a|not available|coming soon|view (?:menu|all)|see (?:menu|all)|download(?: menu| brochure)?|private (?:dining|events) enquir(?:y|ies)|home|all services|services|our services|all products|products|classes|timetable|schedule|brands?|pricing|prices?|rates?|cart(?:\s*\(?\d+\)?)?|basket(?:\s*\(?\d+\)?)?|bag(?:\s*\(?\d+\)?)?|checkout|wishlist|account|my account|log ?in|sign ?in|sign up|search|patient education|education|winter school(?: programme| program)?|school (?:programme|program)|new to .+|get started|learn more|read more|shop(?: all| now)?|sale|offers?|promotions?|faq|faqs|gallery)$/i;
+const NAV_ACTION_ITEM = /^(?:order online|order now|reservations?|book(?: a table| a treatment| an appointment| a session| a class| now| online)?|allergen information|allergens?|find us|locations?|our locations?|opening hours|brochures?|menus?|a la carte|à la carte|our team|the team|concept|our process|our story|about(?: us)?|contact(?: us)?|culture|n\/a|not available|coming soon|view (?:menu|all)|see (?:menu|all)|download(?: menu| brochure)?|private (?:dining|events) enquir(?:y|ies)|home|all services|services|our services|all products|products|classes|timetable|schedule|brands?|pricing|prices?|rates?|cart(?:\s*\(?\d+\)?)?|basket(?:\s*\(?\d+\)?)?|bag(?:\s*\(?\d+\)?)?|checkout|wishlist|account|my account|log ?in|sign ?in|sign up|search|patient education|education|winter school(?: programme| program)?|school (?:programme|program)|new to .+|get started|learn more|read more|shop(?: all| now)?|sale|offers?|promotions?|faq|faqs|gallery|what's on|become a patron|be part of us!?|accessibility(?: & facilities)?|annual reports?|departments? directory|leaflets? and brochures?|meet the team|subsidiaries|group of companies|corporate|board of directors|leadership team|business|wholesale|pay bill|top up|open search dialog|certifications?|travel info|my booking|en)$/i;
 
 export function isNavActionItem(value: string): boolean {
   const text = value.replace(/\s+/g, " ").trim().replace(/[.:]+$/, "");
@@ -100,7 +100,7 @@ export function isNavLabelList(value: string): boolean {
     .filter(Boolean);
   if (items.length < 3) return items.length > 0 && items.every((item) => isNavActionItem(item));
   const nav = items.filter((item) => isNavActionItem(item) || /^(?:online booking|booking|appointments?|gift (?:vouchers?|cards?|certificates?)|vouchers?)$/i.test(item)).length;
-  return nav >= 2 && nav / items.length >= 0.4;
+  return (nav >= 2 && nav / items.length >= 0.3) || (items.length >= 6 && nav >= 3);
 }
 
 /** Menu / page headings are not signature phrases ("A LA CARTE"). */
@@ -304,7 +304,7 @@ export function hasHotelEvidence(text: string): boolean {
   // "hotel" (Domus Zamittello palazzo suites read as beauty salon).
   const stayCluster = /\b(?:suites?|guest ?rooms?|rooms?)\b/i.test(clean)
     && /\b(?:check[- ]?in|check[- ]?out|book (?:your|a|now)|guests?|accommodation|overnight|stay|breakfast included)\b/i.test(clean);
-  if (label && (stayCluster || /\b(?:suites?|rooms?|guests?|stay|accommodation|valletta|malta)\b/i.test(clean))) return true;
+  if (label && (stayCluster || (/\b(?:suites?|rooms?)\b/i.test(clean) && /\b(?:guests?|stay|accommodation|check[- ]?in)\b/i.test(clean)))) return true;
   return stayCluster && /\b(?:accommodation|book (?:your|a) stay|check[- ]?in)\b/i.test(clean);
 }
 export function hotelCategoryFromEvidence(text: string): string | undefined {
@@ -2493,7 +2493,12 @@ export function cleanBrandFieldProposals(
         !/(?:€|£|\$|₹|\bEUR\b|\bGBP\b|\bUSD\b|\bINR\b)\s?\d|\d{1,3}\s?%\s?off/i.test(segment)
         || (/\b(?:instagram|facebook|website|in[- ]store|menu|bolt|wolt|whatsapp|online store|shop)\b/i.test(segment)
           && /\b\d{4}-\d{2}-\d{2}\b/.test(segment)));
-      return segments.length ? [{ ...proposal, value: segments.join("; ") }] : [];
+      if (!segments.length) return [];
+      const offerValue = segments.join("; ");
+      const offerReasons = validateCanonicalValue(field, offerValue, {
+        ...(sectorHint ? { sectorHint } : {}), evidenceText, ...(brandName ? { brandName } : {}),
+      });
+      return offerReasons.length ? [] : [{ ...proposal, value: offerValue }];
     }
     const reasons = validateCanonicalValue(field, proposal.value, {
       ...(sectorHint ? { sectorHint } : {}),

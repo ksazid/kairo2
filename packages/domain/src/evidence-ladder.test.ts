@@ -147,3 +147,37 @@ describe("Phoenicia regression", () => {
       expect(classifyLadderLink(`https://brand.example${path}`, brandUrl)).toBe("service-about-faq");
   });
 });
+
+describe("PR337 fresh-brand regressions (validator final gate)", () => {
+  it("rejects corporate/nav offer lists (Virtu, Heritage, Farsons, GO)", () => {
+    for (const offer of [
+      "Travel Made Simple, Onboard Experience, Car Hire & Transfers, Commercials, Pets, Going to Sicily, Going to Malta, Commercial Vehicles, Travel Info, Agent, My Booking, EN",
+      "What's On, Become a Patron, Be Part of Us!, Accessibility & Facilities, Annual Reports, Departments Directory, Leaflets and Brochures, Meet the Team, Subsidiaries, Diagnostic Science Laboratories, DigiArc",
+      "About Farsons, Our Purpose, Our Heritage, Our Awards, Group of Companies, Simonds Farsons Cisk, Farsons Beverage Imports, EcoPure Beverage Services, The Brewhouse, Corporate, Board of Directors, Leadership Team",
+      "Business, Wholesale, Pay Bill, Top Up, GO Energi, GO Insure, GO Trends, Open search dialog, About GO, Best Mobile Network, Certifications, GO Green",
+    ]) expect(validateCanonicalValue("offer", offer)).toContain("nav-chrome");
+  });
+  it("rejects hotel template audience/tone without hotel-stay evidence", () => {
+    expect(validateCanonicalValue("audience",
+      "Guests, travellers and couples looking for a boutique hotel stay in Valletta",
+      { sectorHint: "hotel", evidenceText: "Farsons beverage producer and brewery in Malta supplying hotels and restaurants" }))
+      .toContain("hotel-location-leak");
+    expect(validateCanonicalValue("tone",
+      "Warm, welcoming and hospitality-led, centred on guest stays and local experiences",
+      { sectorHint: "hotel", evidenceText: "Heritage Malta museums and historic sites" }))
+      .toContain("hotel-location-leak");
+  });
+  it("rejects SaaS/developer template for a telecom", () => {
+    const evidenceText = "GO Malta mobile network broadband fibre pay bill top up telecom";
+    expect(validateCanonicalValue("sector", "AI, SaaS & developer technology", { evidenceText })).toContain("invented");
+    expect(validateCanonicalValue("audience",
+      "Software developers, learners and technical teams using the language, tools or platform", { evidenceText }))
+      .toContain("invented");
+  });
+  it("keeps evidenced hotel and SaaS values", () => {
+    expect(validateCanonicalValue("audience", "Guests looking for a boutique hotel stay",
+      { sectorHint: "hotel", evidenceText: "A boutique hotel with suites and rooms, book your stay" })).toEqual([]);
+    expect(validateCanonicalValue("sector", "AI, SaaS & developer technology",
+      { evidenceText: "A SaaS developer tools platform with API documentation" })).toEqual([]);
+  });
+});

@@ -185,10 +185,17 @@ export async function saveAllInParallel<T,R>(items:readonly T[],save:(item:T)=>P
  *  which owner-confirms that exact wording. Sector-aware, max 3. */
 export function audienceQuestionOptions(fields:Array<BrainFieldLike>):string[]{
  const core=fields.filter(f=>f.state!=="stale").map(f=>f.value).join(" ");
- if(/\b(?:hotels?|hospitality|guest ?houses?|resorts?|suites?|rooms?)\b/i.test(core))
-  return ["Couples and leisure travellers","Business travellers","Families visiting the area"];
+ const identity=fields.filter(f=>/identity\.(sector|category|subsector)/.test(f.fieldKey)).map(f=>f.value).join(" ");
  if(/\b(?:restaurants?|caf[eé]s?|bakery|bakeries|bistros?|dining|menus?)\b/i.test(core))
   return ["Local diners","Visitors and tourists","Families and groups"];
+ if(/\b(?:museum|heritage|attraction|exhibits?|historic sites?)\b/i.test(core))
+  return ["Local visitors","Tourists and day visitors","Families and school groups"];
+ if(/\b(?:ferries|ferry|boat tours?|cruises?)\b/i.test(core))
+  return ["Day travellers","Families and groups","Visitors touring Malta"];
+ if(/\b(?:telecom|mobile network|broadband|fibre)\b/i.test(core))
+  return ["Households","Local businesses","Mobile and broadband customers"];
+ if(/\b(?:hotels?|guest ?houses?|resorts?)\b/i.test(identity))
+  return ["Couples and leisure travellers","Business travellers","Families visiting the area"];
  if(/\b(?:clinics?|dental|healthcare|medical|physiotherapy|patients?)\b/i.test(core))
   return ["Local patients","Families","Professionals nearby"];
  if(/\b(?:salons?|spas?|barbershops?|fitness|gyms?|pilates|personal training)\b/i.test(core))
