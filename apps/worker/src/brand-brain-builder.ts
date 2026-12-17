@@ -4,6 +4,8 @@ import type {
   BrandBrainProposalGenerator,
   BrandBrainProposalInput,
 } from "@kairo/domain/brand-brain-bootstrap";
+import { canonicalFieldForKey, type CanonicalField } from "@kairo/domain/evidence-ladder";
+import { validateWithRetry, type StructuredExtractionInput } from "@kairo/domain/structured-extraction";
 
 const ALLOWED_FIELDS = new Map<string, BrandBrainProposal["section"]>([
   ["identity.description", "identity"],
@@ -90,6 +92,7 @@ export class BrandBrainBuilder implements BrandBrainProposalGenerator {
           "Never output boundaries.owner-directive; that belongs to the owner.",
           "Keep each value practical, specific, provisional, and short enough to guide downstream content decisions.",
           "Every field value must be distinct: never repeat the page title, meta description or the same sentence across fields. If evidence only supports one field, propose only that field.",
+          "For canonical fields (identity.sector, identity.category, audience.primary, identity.offers, identity.products-services, voice.tone, identity.geography, goals.objectives) include evidenceQuote (verbatim source sentence) and confidence (0..1) on the proposal; omit the field (honest unknown) rather than inventing evidence.",
           "Populate deep fields whenever evidence supports them: identity.language, identity.geography, identity.offers (only prices/offers literally in evidence, with channel/date if present), content.terminology (exact product/menu names), voice.vocabulary (signature phrases literally used), audience.pains, audience.motivations, positioning.differentiation, content.visual-direction, boundaries.claims-to-avoid. Owner confirms; do not leave supported deep fields empty.",
         ].join(" "),
         context: {
@@ -106,9 +109,31 @@ export class BrandBrainBuilder implements BrandBrainProposalGenerator {
       budget: { maxOutputTokens: 2_200, maxToolCalls: 0, maxCostUsd: 0.1, timeoutMs: 30_000 },
     });
 
-    const result = await this.runtime.invoke<RawOutput>(request);
-    const proposals = validateBrandBrainProposalOutput(result.output, new Set(input.references.map((reference) => reference.sourceId)));
-    return input.primaryObjective ? proposals.filter((proposal) => proposal.fieldKey !== "goals.objectives") : proposals;
+    // Structured validate-retry (live): canonical proposals must pass the
+    // schema + deterministic evidence validator. Structured errors are fed
+    // back into the next invocation; after retries, rejected canonical
+    // fields are dropped (honest unknown), never persisted as fact.
+    let lastProposals: BrandBrainProposal[] = [];
+    const structured = await validateWithRetry(async ({ errors }) => {
+      const attemptRequest = errors.length
+        ? { ...request, task: { ...request.task, instruction: `${request.task.instruction} Previous extraction was rejected: ${JSON.stringify(errors)}. Fix those fields from verbatim evidence or omit them; do not invent replacements.` } }
+        : request;
+      const result = await this.runtime.invoke<RawOutput>(attemptRequest);
+      lastProposals = validateBrandBrainProposalOutput(result.output, new Set(input.references.map((reference) => reference.sourceId)));
+      if (input.primaryObjective) lastProposals = lastProposals.filter((proposal) => proposal.fieldKey !== "goals.objectives");
+      return structuredInputFromProposals(lastProposals, input);
+    }, {
+      brandName: input.brandName,
+      ...(input.references[0]?.url ? { brandUrl: input.references[0].url } : {}),
+      maxAttempts: 3,
+    });
+    const generatorError = structured.errors.find((error) => error.code === "generator-error");
+    if (generatorError) throw new Error(generatorError.message);
+    const confirmed = new Set(Object.keys(structured.fields));
+    return lastProposals.filter((proposal) => {
+      const canonical = canonicalFieldForKey(proposal.fieldKey);
+      return !canonical || confirmed.has(canonical);
+    });
   }
 }
 
@@ -138,7 +163,32 @@ export function validateBrandBrainProposalOutput(value: unknown, allowedSourceId
     if (sourceIds.some((sourceId) => !allowedSourceIds.has(sourceId))) throw new Error("Brand Brain proposal source provenance is invalid");
     if (seen.has(fieldKey)) continue;
     seen.add(fieldKey);
-    proposals.push({ section: expectedSection, fieldKey, value: valueText, sourceIds });
+    proposals.push({
+      section: expectedSection, fieldKey, value: valueText, sourceIds,
+      ...(typeof record.evidenceQuote === "string" && record.evidenceQuote.trim() ? { evidenceQuote: record.evidenceQuote.trim().slice(0, 1_000), evidence: "quote-derived" as const } : {}),
+      ...(typeof record.confidence === "number" && record.confidence >= 0 && record.confidence <= 1
+        ? { confidence: record.confidence >= 0.85 ? "high" as const : record.confidence >= 0.7 ? "medium" as const : "low" as const } : {}),
+    });
   }
   return proposals;
+}
+
+function structuredInputFromProposals(
+  proposals: BrandBrainProposal[],
+  input: BrandBrainProposalInput,
+): StructuredExtractionInput {
+  const structured: StructuredExtractionInput = {};
+  const bySourceId = new Map(input.references.map((reference) => [reference.sourceId, reference]));
+  for (const proposal of proposals) {
+    const canonical: CanonicalField | undefined = canonicalFieldForKey(proposal.fieldKey);
+    if (!canonical || structured[canonical]) continue;
+    const reference = proposal.sourceIds.map((id) => bySourceId.get(id)).find(Boolean) ?? input.references[0];
+    structured[canonical] = {
+      value: proposal.value.slice(0, 500),
+      evidenceQuote: (proposal.evidenceQuote ?? reference?.excerpt ?? proposal.value).slice(0, 1_000),
+      sourceUrl: reference?.url ?? "",
+      confidence: proposal.confidence === "high" ? 0.9 : proposal.confidence === "low" ? 0.6 : 0.8,
+    };
+  }
+  return structured;
 }

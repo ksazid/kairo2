@@ -5,7 +5,10 @@ const continueOnFailure = process.argv.includes('--continue-on-failure');
 const checks = [
   { id: 'pes-validate', command: ['npm', ['run', 'pes:validate']] },
   { id: 'root-tests', command: ['npm', ['test']] },
-  { id: 'runtime-verify', command: ['npm', ['run', 'runtime:verify']] }
+  { id: 'runtime-verify', command: ['npm', ['run', 'runtime:verify']] },
+  // Promptfoo truth gate runs in existing CI validate job (no new workflow
+  // file needed); CI-only because npx fetches ~689MB.
+  ...(process.env.CI ? [{ id: 'promptfoo-truth-gate', command: ['npx', ['-y', 'promptfoo@0.128.0', 'eval', '-c', 'evaluation/promptfoo/promptfooconfig.yaml', '--no-cache']] }] : [])
 ];
 
 const results = [];
