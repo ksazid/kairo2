@@ -3,7 +3,9 @@ title = "Kairo gitleaks config"
 [extend]
 useDefault = true
 
-[[allowlists]]
+# Singular [allowlist] for gitleaks < 8.25 (bundled by gitleaks-action@v2);
+# still accepted for backwards compatibility in >= 8.25.
+[allowlist]
 description = "Generated Model2Vec sector-routing vectors: base64 int8 embeddings, not secrets"
 paths = [
   '''packages/domain/src/sector-routing-vectors\.ts''',

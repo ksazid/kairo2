@@ -1,0 +1,6 @@
+# False positives: generated Model2Vec sector-routing vectors (base64 int8
+# embeddings in packages/domain/src/sector-routing-vectors.ts), flagged as
+# generic-api-key in the commit that introduced the file. Path allowlist in
+# .gitleaks.toml covers future commits; these fingerprints cover PR history.
+304c0cbd6fb2d911148907bf22d1cf71a662dd44:packages/domain/src/sector-routing-vectors.ts:generic-api-key:787
+304c0cbd6fb2d911148907bf22d1cf71a662dd44:packages/domain/src/sector-routing-vectors.ts:generic-api-key:4664
