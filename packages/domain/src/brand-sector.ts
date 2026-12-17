@@ -25,14 +25,14 @@ const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
   ["umrah-religious-travel", /\b(?:umrah|hajj|pilgrimage|religious travel|makkah|madinah)\b/i],
   ["motorcycles", /\b(?:motorcycles?|motorcycling|motorbikes?|ktm|duke\s*(?:125|200|250|390|690|790|890|990|1290|1390))\b/i],
   ["ias-upsc-education", /\b(?:upsc|ias|civil services)\b/i],
-  ["hospitality", /\b(?:restaurants?|hospitality|caf[eé]s?|baker(?:y|ies)|bistros?|brasseries?|patisserie|pâtisserie|eater(?:y|ies)|dining|food service|afternoon tea|sunday roast|bistro menus?|seasonal menus?|traditional maltese dishes|ftira)\b/i],
+  ["hospitality", /\b(?:winery|estate wines|vineyard|restaurants?|hospitality|caf[eé]s?|baker(?:y|ies)|bistros?|brasseries?|patisserie|pâtisserie|eater(?:y|ies)|dining|food service|afternoon tea|sunday roast|bistro menus?|seasonal menus?|traditional maltese dishes|ftira)\b/i],
   // Bare "retail", "boutique", "beauty", "coaching", "training", "property"
   // and "experiences" are too ambiguous to suggest a sector on their own.
-  ["fashion-retail", /\b(?:fashion|clothing|apparel|garments?|footwear|streetwear|womenswear|menswear|kidswear|(?:fashion|clothing) boutique|satchels?|handbags?|leather (?:bags?|goods)|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|dresses|resort wear|ready[- ]to[- ]wear|handmade (?:craft|glassware|pottery|ceramics|jewellery|jewelry)|hand-blown glass|blown glass|glassware|pottery|ceramics|artisan (?:craft|retail|goods)|craft (?:producer|retailer|shop|store)|retail\s*\/\s*craft)\b/i],
+  ["fashion-retail", /\b(?:fine jewellery|engagement rings|wedding bands|diamonds|gemstones|fashion|clothing|apparel|garments?|footwear|streetwear|womenswear|menswear|kidswear|(?:fashion|clothing) boutique|satchels?|handbags?|leather (?:bags?|goods)|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|dresses|resort wear|ready[- ]to[- ]wear|handmade (?:craft|glassware|pottery|ceramics|jewellery|jewelry)|hand-blown glass|blown glass|glassware|pottery|ceramics|artisan (?:craft|retail|goods)|craft (?:producer|retailer|shop|store)|retail\s*\/\s*craft)\b/i],
   ["clinics", /\b(?:hospitals?|private hospital|clinics?|dental|dentists?|medical cent(?:er|re)|health cent(?:er|re)|healthcare|physiotherap\w*|dermatolog\w*|orthodont\w*|chiropract\w*|podiatr\w*|opticians?|veterinary|general practice)\b/i],
   ["real-estate", /\b(?:real estate|estate agents?|estate agency|realtors?|letting agents?|property (?:sales|lettings?|rentals?|management|agency|agents?)|(?:houses?|apartments?) for (?:sale|rent))\b/i],
   ["salons-spas", /\b(?:salons?|spas?|barbershops?|barbers?|beauty (?:salon|treatments?|therapy|studio|clinic)|hair (?:salon|styling|colour|color)|blow[-\s]?dry|facials?|manicures?|pedicures?|waxing|aesthetic (?:clinic|treatments?)|nail (?:salon|bar|treatments?)|massage (?:therapy|studio|spa)|day spa)\b/i],
-  ["hotels-experiences", /\b(?:boutique hotels?|hotels?|resorts?(?!\s+wear)|guest ?houses?|accommodation|suites?|guest ?rooms?|check[- ]?in|tour operators?|guided tours?|visitor (?:attractions?|experiences?)|holiday (?:rentals?|apartments?)|bed and breakfast)\b/i],
+  ["hotels-experiences", /\b(?:boutique hotels?|hotels?|resorts?(?!\s+wear)|guest ?houses?|accommodation|suites?|guest ?rooms?|check[- ]?in|tour operators?|guided tours?|catamaran|boat (?:tour|trip|cruise)|visitor (?:attractions?|experiences?)|holiday (?:rentals?|apartments?)|bed and breakfast)\b/i],
   ["fitness-coaching", /\b(?:gyms?|fitness|personal trainers?|personal training|strength (?:training|coaching)|yoga (?:studio|classes|instructor)|pilates|crossfit|bootcamps?|(?:nutrition|health) coaching)\b/i],
   ["home-services", /\b(?:plumbers?|plumbing|electricians?|electrical services?|handyman|home (?:services?|renovations?|repairs?|cleaning)|cleaning services?|house cleaning|(?:residential|commercial|deep|move[- ]?(?:in|out)|airbnb|regular) cleaning|professional cleaning|hvac|air conditioning (?:installation|repair|services?)|pest control|locksmiths?|painters? and decorators?|gardening services?|landscaping)\b/i],
   ["education", /\b(?:education|educational|schools?|colleges?|universit(?:y|ies)|tutoring|tutors?|language school|online learning|e-?learning|training (?:institute|centre|center|academy)|vocational training|academ(?:y|ies)|kindergarten|nursery school|(?:exam|test) preparation)\b/i],
@@ -193,7 +193,7 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
       .map((f) => f.value).join(" ");
     if (hasProfessionalServicesEvidence(coreText)) {
       const coreEvidence: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
-        ["hospitality", /\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|cuisine|ftira)\b/i],
+        ["hospitality", /\b(?:winery|estate wines|vineyard|restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|cuisine|ftira)\b/i],
         ["fashion-retail", /\b(?:womenswear|menswear|resort wear|dresses|satchels?|handbags?|clothing|fashion|glassware|pottery|ceramics)\b/i],
         ["hotels-experiences", /\b(?:boutique hotels?|guest ?houses?|hotels?)\b/i],
         ["real-estate", /\b(?:estate agency|estate agents?|real estate)\b/i],

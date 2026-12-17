@@ -196,3 +196,21 @@ describe("re-proof primary-business locks", () => {
     expect(byKey("audience.primary")).toMatch(/pet owners/i);
   });
 });
+
+describe("contamination + negative neighbours", () => {
+  it("Marsovin with cellar museum + partner hotels stays winery", () => {
+    const { byKey } = pipeline("Marsovin Winery | Premium Estate Wines Malta",
+      "Marsovin Winery makes premium estate wines. Visit our cellar museum, tastings and wine club. Partner hotels nearby. Shop wines online. Marsa, Malta.");
+    expect(byKey("identity.category")).toMatch(/winery/i);
+  });
+  it("hotel with boat excursions stays hotel", () => {
+    const { byKey } = pipeline("Casa Ellul | Boutique Hotel Valletta",
+      "Casa Ellul is a boutique hotel in Valletta with nine suites and guest rooms. Boat excursions and a wine club can be arranged for guests. Book your stay.");
+    expect(byKey("identity.category")).not.toMatch(/catamaran|winery/i);
+  });
+  it("fashion boutique selling jewellery stays fashion", () => {
+    const { byKey } = pipeline("Vallettina | Women's Boutique Malta",
+      "Vallettina is a women's boutique with dresses, resort wear, clothing collections and jewellery accessories. Shop collections online.");
+    expect(byKey("identity.category")).not.toMatch(/fine jewellery boutique/i);
+  });
+});

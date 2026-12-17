@@ -1432,10 +1432,10 @@ function foodKindLabel(title: string, excerpt: string): string {
 
 function deriveWebsiteOfferings(title: string, excerpt: string): string {
   const kind = websiteAudienceKind(title, excerpt);
-  if (kind === "jewellery") return "Fine jewellery, engagement rings, wedding bands, diamonds, gemstones and timepieces";
-  if (kind === "boattour") return "Catamaran day trips, swim stops, open bar and buffet lunch";
-  if (kind === "winery") return "Premium estate wines, online wine shop and wine club";
-  if (kind === "veterinary") return "Pet consultations, check-ups, vaccinations, surgery, diagnostics and wellbeing plans";
+  if (kind === "jewellery") { const t=presentPhrases(`${title} ${excerpt}`,["fine jewellery","engagement rings","wedding bands","diamonds","gemstones","designer jewellery","timepieces","jewellery"]); return t.length?titleCase(t.slice(0,6).join(", ")):"Fine jewellery"; }
+  if (kind === "boattour") { const t=presentPhrases(`${title} ${excerpt}`,["catamaran day trip","boat trip","boat tour","swim stops","open bar","buffet lunch","blue lagoon"]); return t.length?titleCase(t.slice(0,6).join(", ")):"Boat tours"; }
+  if (kind === "winery") { const t=presentPhrases(`${title} ${excerpt}`,["premium estate wines","estate wines","online wine shop","wine club","wine tastings","wines"]); return t.length?titleCase(t.slice(0,6).join(", ")):"Estate wines"; }
+  if (kind === "veterinary") { const t=presentPhrases(`${title} ${excerpt}`,["consultations","check-ups","vaccinations","surgery","diagnostics","exotic animal care","wellbeing plans"]); return t.length?titleCase(t.slice(0,6).join(", ")):"Veterinary care for pets"; }
   if (kind === "outdoor") return "Outdoor clothing, apparel, gear and equipment for outdoor activities";
   if (kind === "editorial") return "Editorial news, culture, lifestyle and community media content";
   if (kind === "rental") return "Vehicle rental and fleet booking services, including online reservations";
@@ -1464,8 +1464,8 @@ function deriveWebsiteOfferings(title: string, excerpt: string): string {
 function deriveWebsiteCategory(title: string, excerpt: string): string {
   const kind = websiteAudienceKind(title, excerpt);
   if (kind === "jewellery") return "Fine jewellery boutique";
-  if (kind === "boattour") return "Catamaran day trip and boat tour";
-  if (kind === "winery") return "Winery and online wine shop";
+  if (kind === "boattour") return /\bcatamaran\b/i.test(`${title} ${excerpt}`)?"Catamaran day trip and boat tour":"Boat tour";
+  if (kind === "winery") return /\b(?:online wine shop|shop wines online)\b/i.test(`${title} ${excerpt}`)?"Winery and online wine shop":"Winery";
   if (kind === "veterinary") return "Veterinary clinic for pets";
   if (kind === "outdoor") return "Outdoor apparel and gear retailer";
   if (kind === "editorial") return "News, culture and lifestyle media publisher";
@@ -1728,18 +1728,22 @@ function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKin
   const titlePrimary = primaryNonEducationBusiness(title);
   if (hasExplicitEducationLabel(title) && hasEducationEvidence(text)) return "education";
   if (!titlePrimary && hasEducationEvidence(text)) return "education";
-  if (titlePrimary === "attraction" || primaryNonEducationBusiness(text) === "attraction") return "attraction";
-  // Primary-business locks from fresh re-proof: explicit identity beats
-  // neighbouring templates (jewellery≠fashion/glassware, boat tour≠hotel,
-  // winery≠museum/hotel, veterinary≠human clinic).
-  if (/\b(?:veterinary|veterinarian|animal clinic|pet clinic)\b/i.test(text)) return "veterinary";
-  if (/\b(?:catamaran|boat (?:tour|trip|cruise)|day (?:trip|cruise) (?:to|at sea)|blue lagoon)\b/i.test(text)
-    && /\b(?:catamaran|boat|swim stops?|open bar|departure|ferries)\b/i.test(text)) return "boattour";
-  if (/\b(?:winery|wine estate|estate wines?|wine club)\b/i.test(text)
-    && /\b(?:wine|wines|vineyard|winery)\b/i.test(text)) return "winery";
-  if (/\b(?:jewellery|jewelry|engagement rings?|wedding bands?|diamonds?|gemstones?)\b/i.test(text)
-    && /\b(?:jewellery|jewelry|rings?|diamonds?|timepieces?|boutique|since 1804)\b/i.test(text)
-    && !/\b(?:handmade|hand-blown|blown glass|glassblowing)\b/i.test(text)) return "jewellery";
+  // Primary-business locks before body-text attraction: a winery with a
+  // cellar museum, or a boat tour with hotel pickup, keeps its identity.
+  // Title attraction (aquarium/zoo) still wins first.
+  if (titlePrimary === "attraction") return "attraction";
+  if (/\b(?:veterinary (?:clinic|practice|hospital|surgeons?)|animal clinic|pet clinic)\b/i.test(text)
+    || (/\bveterinary\b/i.test(title) && /\b(?:pets?|cats?|dogs?|animals?)\b/i.test(text))) return "veterinary";
+  if ((/\b(?:catamaran|boat (?:tour|trip|cruise))\b/i.test(title)
+    || (/\b(?:catamaran|boat (?:tour|trip|cruise))\b/i.test(text)
+      && /\b(?:swim stops?|open bar|departure|ferries|day trip|tickets?)\b/i.test(text)))
+    && !/\b(?:boutique hotel|hotel|suites?|guest rooms?)\b/i.test(title)) return "boattour";
+  if (/\b(?:winery|vineyard|wine estate|winemaking)\b/i.test(text)) return "winery";
+  const jewelleryHard = [/engagement rings?/i,/wedding bands?/i,/diamonds?/i,/gemstones?/i,/timepieces?/i,/fine jewellery/i,/jewellers?/i,/goldsmith/i]
+    .filter((r)=>r.test(text)).length;
+  if ((/\b(?:fine jewellery|jewellers?|goldsmith)\b/i.test(title) || jewelleryHard>=2)
+    && !(/\b(?:dresses|womenswear|resort wear|clothing collections?)\b/i.test(text) && jewelleryHard<2)) return "jewellery";
+  if (primaryNonEducationBusiness(text) === "attraction") return "attraction";
   // Professional services before mobility/retail/hotel/real-estate: an
   // audit, tax and advisory firm serves businesses and finance leaders,
   // never drivers and riders (Grant Thornton Malta). The cluster rule
