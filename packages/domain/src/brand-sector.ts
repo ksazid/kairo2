@@ -2,6 +2,7 @@ import type { BrandBrainFieldDto } from "@kairo/contracts";
 import { SECTOR_INTELLIGENCE_PACKS } from "./sector-packs";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
 import { hasProfessionalServicesEvidence } from "./brand-field-cleanup";
+import { suggestSectorPackFromText } from "./sector-routing";
 
 export const BRAND_SECTOR_FIELD_KEY = "identity.sector-pack-id";
 export type CanonicalSectorPackId = keyof typeof SECTOR_INTELLIGENCE_PACKS;
@@ -233,14 +234,43 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
       return { ...base, status: "ready", sectorPackId: selected, reason: "Brand sector is backed by current Brand evidence." };
     }
   }
+  if (candidatePackIds.length === 1) {
+    return {
+      ...base,
+      status: "needs-confirmation",
+      reason: "Confirm the suggested Brand sector before running Hunter.",
+    };
+  }
+  // Deterministic classification is missing (no candidate) or conflicting
+  // (more than one): embedding routing may add a suggestion for the owner
+  // to confirm, never a decision. Status stays missing/needs-confirmation
+  // and sourceIds stays empty for a purely embedding-derived candidate so
+  // bootstrap persistence (single candidate + sources -> inferred sector
+  // -> ready) can never auto-confirm it.
+  const embedding = suggestSectorPackFromText(signals.map((field) => field.value).join(" "));
+  if (embedding.sectorPackId) {
+    const suggested = embedding.sectorPackId;
+    const candidates = candidatePackIds.includes(suggested)
+      ? candidatePackIds
+      : [...candidatePackIds, suggested];
+    return {
+      candidatePackIds: candidates,
+      evidenceFieldKeys: candidatePackIds.length
+        ? evidenceFieldKeys
+        : [...new Set(signals.map((field) => field.fieldKey))].sort(),
+      sourceIds: candidatePackIds.length ? sourceIds : [],
+      status: candidatePackIds.length ? "needs-confirmation" : "missing",
+      reason: candidatePackIds.length
+        ? `More than one sector fits the suggested Brand details. Embedding suggestion: ${suggested}. Confirm the primary sector before running Hunter.`
+        : `Embedding suggestion: ${suggested}. Confirm the suggested Brand sector before running Hunter. Use General only when no specialist sector applies.`,
+    };
+  }
   return {
     ...base,
     status: candidatePackIds.length ? "needs-confirmation" : "missing",
     reason: candidatePackIds.length > 1
       ? "More than one sector fits the suggested Brand details. Confirm the primary sector before running Hunter."
-      : candidatePackIds.length
-        ? "Confirm the suggested Brand sector before running Hunter."
-        : "Choose a Brand sector in Brand DNA before running Hunter. Use General only when no specialist sector applies.",
+      : "Choose a Brand sector in Brand DNA before running Hunter. Use General only when no specialist sector applies.",
   };
 }
 

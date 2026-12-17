@@ -1,0 +1,72 @@
+# Kairo onboarding truth-gate regression eval (CI only).
+#
+# The provider is deterministic (provider.cjs runs the real evidence
+# validator): no LLM, no API key, no network. A case fails the build if a
+# clean brand stops confirming, or if junk the validator used to reject
+# (hotel leak, nav chrome, education leak, offer fragments) starts being
+# confirmed as fact. Run via .github/workflows/promptfoo.yml; promptfoo is
+# never a runtime/package dependency.
+description: Kairo onboarding evidence truth gate
+prompts:
+  - "{{payload}}"
+providers:
+  - file://provider.cjs
+tests:
+  - description: good dive centre confirms sector, audience, offer and location
+    vars:
+      payload: |
+        {"brandUrl":"https://brand.example/","sectorHint":"dive","candidates":[
+          {"field":"sector","value":"Dive centre","evidenceQuote":"A PADI dive centre in Malta for all levels","sourceUrl":"https://brand.example/","confidence":0.92},
+          {"field":"audience","value":"Divers and snorkellers","evidenceQuote":"Courses for divers and snorkellers of all levels","sourceUrl":"https://brand.example/","confidence":0.9},
+          {"field":"offer","value":"Guided dives and PADI courses","evidenceQuote":"Guided dives and PADI courses every day of the week","sourceUrl":"https://brand.example/","confidence":0.9},
+          {"field":"location","value":"St Julians, Malta","evidenceQuote":"Our dive centre is in St Julians, Malta","sourceUrl":"https://brand.example/","confidence":0.9}
+        ]}
+    assert:
+      - type: is-json
+      - type: javascript
+        value: "JSON.parse(output).ok === true && JSON.parse(output).rejected.length === 0 && JSON.parse(output).confirmed.sector === 'Dive centre' && JSON.parse(output).confirmed.audience === 'Divers and snorkellers' && JSON.parse(output).confirmedFields.length === 4"
+
+  - description: hotel leak for a dive brand is rejected, never confirmed
+    vars:
+      payload: |
+        {"brandUrl":"https://brand.example/","sectorHint":"dive","candidates":[
+          {"field":"sector","value":"Hotel","evidenceQuote":"Hotel guests can book rooms and stays here","sourceUrl":"https://brand.example/","confidence":0.9},
+          {"field":"audience","value":"Boutique hotel guests","evidenceQuote":"Boutique hotel guests welcome at the resort","sourceUrl":"https://brand.example/","confidence":0.9}
+        ]}
+    assert:
+      - type: is-json
+      - type: javascript
+        value: "JSON.parse(output).ok === false && JSON.parse(output).confirmedFields.length === 0 && JSON.stringify(JSON.parse(output).rejected).includes('hotel-location-leak')"
+
+  - description: nav and cart labels are not an offer
+    vars:
+      payload: |
+        {"brandUrl":"https://brand.example/","sectorHint":"salon","candidates":[
+          {"field":"offer","value":"Brands, Book a Treatment, Gift Vouchers, Cart 0","evidenceQuote":"Brands book a treatment gift vouchers and cart","sourceUrl":"https://brand.example/","confidence":0.9}
+        ]}
+    assert:
+      - type: is-json
+      - type: javascript
+        value: "JSON.parse(output).ok === false && JSON.parse(output).confirmed.offer === undefined && JSON.stringify(JSON.parse(output).rejected).includes('nav-chrome')"
+
+  - description: education leak over the primary business is rejected
+    vars:
+      payload: |
+        {"brandUrl":"https://brand.example/","sectorHint":"restaurant","candidates":[
+          {"field":"category","value":"Winter school programme","evidenceQuote":"Winter school programme for visiting school groups","sourceUrl":"https://brand.example/","confidence":0.9}
+        ]}
+    assert:
+      - type: is-json
+      - type: javascript
+        value: "JSON.parse(output).ok === false && JSON.parse(output).confirmed.category === undefined && JSON.stringify(JSON.parse(output).rejected).includes('nav-chrome')"
+
+  - description: nav fragment glued into an offer list is rejected as truncated
+    vars:
+      payload: |
+        {"brandUrl":"https://brand.example/","sectorHint":"hotel","candidates":[
+          {"field":"offer","value":"Rooms, Dining, & Experience, Spa days","evidenceQuote":"Rooms dining and spa days at the hotel","sourceUrl":"https://brand.example/","confidence":0.9}
+        ]}
+    assert:
+      - type: is-json
+      - type: javascript
+        value: "JSON.parse(output).ok === false && JSON.parse(output).confirmed.offer === undefined && JSON.stringify(JSON.parse(output).rejected).includes('truncated')"
