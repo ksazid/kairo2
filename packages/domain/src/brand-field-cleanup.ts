@@ -2161,6 +2161,22 @@ function cleanCategory(value: string, fieldKey: string, evidenceText: string): s
     if (fieldKey === "identity.category" && !/\b(?:dive cent(?:er|re)|diving|scuba|PADI)\b/i.test(text)) return diveCategory;
     return text; // dive evidence wins over hotel location
   }
+  // Primary locks ahead of hotel/fashion/clinic leakage.
+  const locks: Array<[RegExp,string,string]> = [
+    [/\b(?:winery|vineyard|wine estate|winemaking)\b/i, "Winery", "Food & Drink / Winery"],
+    [/\b(?:catamaran|boat (?:tour|trip|cruise))\b/i, "Catamaran day trip and boat tour", "Tourism / Experiences"],
+    [/\b(?:veterinary (?:clinic|practice|hospital)|animal clinic|pet clinic)\b/i, "Veterinary clinic for pets", "Veterinary / Pet Care"],
+    [/\b(?:fine jewellery|engagement rings|wedding bands)\b/i, "Fine jewellery boutique", "Retail / Jewellery"],
+  ];
+  for (const [pattern,label,sector] of locks) {
+    if (pattern.test(evidenceText) && !pattern.test(text)) {
+      // Only rewrite leaked neighbouring labels, not correct other labels
+      // when evidence is a secondary mention on a hotel/fashion title.
+      if (/\b(?:hotel|museum|fashion|glassware|clinic and healthcare|school)\b/i.test(text)
+        || fieldKey === "identity.sector") return fieldKey === "identity.sector" ? sector : label;
+    }
+    if (pattern.test(evidenceText) && pattern.test(text)) return text;
+  }
   const hotelCategory = hotelCategoryFromEvidence(evidenceText);
   if (hotelCategory) {
     if (fieldKey === "identity.sector" && !/hotels?|experiences/i.test(text)) return HOTEL_SECTOR_LABEL;

@@ -87,7 +87,7 @@ function isUsableInferredField(field: BrandBrainFieldDto, allFields: readonly Br
   }
 }
 
-function invalidCoreGroups(fields: readonly BrandBrainFieldDto[]): Set<BrandDnaReadinessGap> {
+export function invalidCoreGroups(fields: readonly BrandBrainFieldDto[]): Set<BrandDnaReadinessGap> {
   const invalid = new Set<BrandDnaReadinessGap>();
   // Only the latest version per fieldKey counts: a superseded junk
   // version must not cap a brand the owner/extraction already fixed.

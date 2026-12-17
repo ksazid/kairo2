@@ -1,5 +1,5 @@
 import type { BrandBrainFieldDto, BrandDnaReadinessGap, BrandDnaReadinessResponse, KnowledgeSourceDto } from "@kairo/contracts";
-import { evaluateBrandDnaReadiness, type BrandDnaReadinessOptions } from "./brand-dna-readiness";
+import { evaluateBrandDnaReadiness, invalidCoreGroups, type BrandDnaReadinessOptions } from "./brand-dna-readiness";
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification, type BrandSectorClassification } from "./brand-sector";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
 
@@ -80,11 +80,21 @@ export function createBrandBrainActivationSnapshot(
     const members = fieldActivation.filter((field) => GROUP_KEYS[gap].includes(field.fieldKey));
     return members.length > 0 && !members.some((field) => !field.weak);
   });
-  const hunterReady = readiness.status === "ready" && reviewGroups.length === 0;
-  const status: BrandBrainActivationStatus = readiness.gaps.length
-    ? "needs-enrichment"
-    : hunterReady
-      ? "ready-for-hunter"
+  // Stable first Hunter run: >=4/7 groups usable, sector+business+
+  // offerings present, wrong-as-fact (invalid core) = 0. Optional
+  // audience/tone/location/objective gaps become ask-later questions,
+  // never a block. Full readiness still reported separately.
+  const knownForHunter = requiredGroups.filter((gap) => !readiness.gaps.includes(gap));
+  const firstRunReady = knownForHunter.length >= 4
+    && ["sector", "business", "offerings"].every((gap) => knownForHunter.includes(gap as BrandDnaReadinessGap))
+    && invalidCoreGroups(fields).size === 0
+    && reviewGroups.length === 0
+    && knownForHunter.includes("boundaries");
+  const hunterReady = firstRunReady || (readiness.status === "ready" && reviewGroups.length === 0);
+  const status: BrandBrainActivationStatus = hunterReady
+    ? "ready-for-hunter"
+    : readiness.gaps.length
+      ? "needs-enrichment"
       : "needs-review";
   const totalGroups = options.geographyRequired ? 8 : 7;
   const knownGroups = Math.max(0, totalGroups - readiness.gaps.length);

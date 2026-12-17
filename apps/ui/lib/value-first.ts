@@ -213,3 +213,17 @@ export function withConfirmedStepValues<T extends BrainFieldLike>(fields:Array<T
   next.push({fieldKey,value,state:"confirmed",section:fieldKey.startsWith("audience")?"audience":"identity"} as T);
  return next;
 }
+
+/** Optional ask-later questions: inference suggestions, owner tap confirms.
+ *  Never blocks first Hunter run; shown onboarding + later (Ask/Today/Brand). */
+export interface AskLaterQuestion{fieldKey:string;section:string;label:string;question:string;options:string[];version?:number}
+export function askLaterQuestions(fields:Array<BrainFieldLike>):AskLaterQuestion[]{
+ const has=(k:string)=>fields.some(f=>f.fieldKey===k&&f.state!=="stale"&&f.value.trim()&&!/not known yet|to be confirmed/i.test(f.value));
+ const out:AskLaterQuestion[]=[];
+ if(!has("audience.primary"))out.push({fieldKey:"audience.primary",section:"audience",label:"Audience",question:"Who is this mainly for?",options:audienceQuestionOptions(fields)});
+ if(!has("voice.tone"))out.push({fieldKey:"voice.tone",section:"voice",label:"Tone",question:"How should posts sound?",options:["Warm and welcoming","Expert and clear","Playful and lively"]});
+ const geo=fields.find(f=>f.fieldKey==="identity.geography"&&f.state==="inferred"&&f.value.trim());
+ if(geo)out.push({fieldKey:"identity.geography",section:"identity",label:"Location",question:"Is this your location?",options:[geo.value],...(geo.version?{version:geo.version}:{})});
+ if(!has("goals.objectives"))out.push({fieldKey:"goals.objectives",section:"goals",label:"Objective",question:"What should posts mainly drive?",options:["Bookings and enquiries","Visits and footfall","Online orders"]});
+ return out;
+}

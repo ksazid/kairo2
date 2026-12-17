@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, audienceQuestionOptions, stableRequestId, steerVariant, withConfirmedStepValues, withConfirmedSteps, yesRightSteps } from "./value-first";
+import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, askLaterQuestions, audienceQuestionOptions, stableRequestId, steerVariant, withConfirmedStepValues, withConfirmedSteps, yesRightSteps } from "./value-first";
 const fields=[
  {fieldKey:"audience.primary",value:"Diners in Malta",state:"suggested"},
  {fieldKey:"offerings.products",value:"Chicken biryani, kebab",state:"confirmed"},
@@ -192,5 +192,16 @@ describe("audience residual question (Phoenicia)", () => {
       new Map([["audience.primary", "Couples and leisure travellers"]]));
     const steps = yesRightSteps(applied);
     expect(steps[0]).toMatchObject({ label: "Audience", value: "Couples and leisure travellers", confirmed: true });
+  });
+});
+
+describe("optional ask-later questions", () => {
+  it("missing optional fields become one-tap questions, present fields do not", () => {
+    const qs = askLaterQuestions([
+      { fieldKey: "audience.primary", value: "Local diners", state: "confirmed" },
+      { fieldKey: "identity.geography", value: "Valletta, Malta", state: "confirmed" },
+    ]);
+    expect(qs.map((q) => q.fieldKey)).toEqual(["voice.tone", "goals.objectives"]);
+    expect(qs[0]?.options).toHaveLength(3);
   });
 });

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
-  audienceQuestionOptions, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
+  askLaterQuestions, audienceQuestionOptions, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
   type BrainFieldLike, type FreePost, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
@@ -47,7 +47,7 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
  const brand=brandName??"Your brand";
  const [confirmedKeys,setConfirmedKeys]=useState<ReadonlySet<string>>(new Set());
  const [confirmedValues,setConfirmedValues]=useState<ReadonlyMap<string,string>>(new Map());
- const [audienceSkipped,setAudienceSkipped]=useState(false);
+ const [audienceSkipped,setAudienceSkipped]=useState(false);const [skippedAsk,setSkippedAsk]=useState<ReadonlySet<string>>(new Set());
  const [confirming,setConfirming]=useState<string|null>(null);
  const [confirmError,setConfirmError]=useState("");
  // Apply locally-confirmed Yes steps on top of the parent snapshot so the
@@ -126,6 +126,15 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
     <button type="button" disabled={confirming!==null} onClick={()=>setAudienceSkipped(true)}>None of these — skip for now</button>
    </div>
   </div>:null}
+  {askLaterQuestions(effectiveFields).filter(q=>q.fieldKey!=="audience.primary"&&!skippedAsk.has(q.fieldKey)).slice(0,2).map(q=><div key={q.fieldKey} className="value-first-audience-question">
+   <strong>{q.question}</strong>
+   <small>Optional — Hunter can start without this. Tap one only if it is right; it improves later suggestions.</small>
+   <div className="value-first-chips">
+    {q.options.map(option=><button key={option} type="button" disabled={confirming!==null}
+      onClick={()=>void confirmStep({label:q.label,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>{option}</button>)}
+    <button type="button" disabled={confirming!==null} onClick={()=>setSkippedAsk(prev=>new Set(prev).add(q.fieldKey))}>Skip for now</button>
+   </div>
+  </div>)}
   {confirmError?<p role="alert">{confirmError}</p>:null}
   {posts.length?<>
    <div className="value-first-posts">{posts.map(p=><article key={p.template} className="value-first-post">
@@ -190,4 +199,28 @@ export function TemplatePicker({brandId,brandName,initial,dnaFields}:{brandId?:s
 export function BestTimeChips({onPick}:{onPick:(time:string)=>void}){
  return <div className="value-first" aria-label="Best times"><header><strong>Best times</strong><small>Approve each post by default — nothing publishes without you.</small></header>
  <div className="value-first-chips">{bestTimes().filter(t=>!t.past).map(t=><button key={t.label} type="button" onClick={()=>onPick(t.time)}>{t.label}</button>)}</div></div>;
+}
+
+/** One optional ask-later question for Today/Ask: improves Hunter later,
+ *  never blocks. Tap owner-confirms via existing edit-field API. */
+export function AskLaterCard({brandId,fields}:{brandId?:string;fields:Array<BrainFieldLike>}){
+ const [done,setDone]=useState(false);const [skipped,setSkipped]=useState(false);const [busy,setBusy]=useState(false);
+ const q=askLaterQuestions(fields)[0];
+ if(!brandId||!q||done||skipped)return null;
+ async function tap(option:string){
+  setBusy(true);
+  try{
+   const res=await fetch("/api/brain",{method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({action:"edit-field",brandId,fieldKey:q!.fieldKey,section:q!.section,value:option,...(q!.version?{expectedVersion:q!.version}:{})})});
+   if(res.ok)setDone(true);
+  }finally{setBusy(false);}
+ }
+ return <section className="value-first-audience-question" aria-label="Optional question to improve suggestions">
+  <strong>{q.question}</strong>
+  <small>Optional — one tap improves Hunter suggestions later.</small>
+  <div className="value-first-chips">
+   {q.options.map(option=><button key={option} type="button" disabled={busy} onClick={()=>void tap(option)}>{option}</button>)}
+   <button type="button" disabled={busy} onClick={()=>setSkipped(true)}>Skip for now</button>
+  </div>
+ </section>;
 }
