@@ -122,7 +122,8 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
    <div className="value-first-chips">
     {audienceQuestionOptions(effectiveFields).map(option=><button key={option} type="button" disabled={confirming!==null}
       aria-busy={confirming==="audience.primary"}
-      onClick={()=>void confirmStep({label:"Audience",value:option,confirmed:false,fieldKey:"audience.primary",section:"audience"})}>{option}</button>)}
+      title={option}
+      onClick={()=>void confirmStep({label:"Audience",value:option,confirmed:false,fieldKey:"audience.primary",section:"audience"})}>{cardDisplayText(option,240)}</button>)}
     <button type="button" disabled={confirming!==null} onClick={()=>setAudienceSkipped(true)}>None of these — skip for now</button>
    </div>
   </div>:null}
@@ -130,8 +131,8 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
    <strong>{q.question}</strong>
    <small>Kairo’s suggestion is first — tap only if it is right, or pick another. Nothing counts as fact until you tap.</small>
    <div className="value-first-chips">
-    {q.options.map(option=><button key={option} type="button" disabled={confirming!==null}
-      onClick={()=>void confirmStep({label:q.label,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>{option}</button>)}
+    {q.options.map(option=><button key={option} type="button" disabled={confirming!==null} title={option}
+      onClick={()=>void confirmStep({label:q.label,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>{cardDisplayText(option,240)}</button>)}
     <button type="button" disabled={confirming!==null} onClick={()=>setSkippedAsk(prev=>new Set(prev).add(q.fieldKey))}>Skip for now</button>
    </div>
   </div>)}
@@ -219,7 +220,7 @@ export function AskLaterCard({brandId,fields}:{brandId?:string;fields:Array<Brai
   <strong>{q.question}</strong>
   <small>Optional — one tap improves Hunter suggestions later.</small>
   <div className="value-first-chips">
-   {q.options.map(option=><button key={option} type="button" disabled={busy} onClick={()=>void tap(option)}>{option}</button>)}
+   {q.options.map(option=><button key={option} type="button" disabled={busy} title={option} onClick={()=>void tap(option)}>{cardDisplayText(option,240)}</button>)}
    <button type="button" disabled={busy} onClick={()=>setSkipped(true)}>Skip for now</button>
   </div>
  </section>;
