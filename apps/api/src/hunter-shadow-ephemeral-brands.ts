@@ -344,6 +344,15 @@ async function buildEphemeralPublicBrandContext(
       state: "inferred", sourceIds: classification.sourceIds, version: 1, updatedAt: now,
     });
   }
+  // Shadow fixtures are curated public brands with no owner to tap.
+  // Simulate the owner taps (sector + audience + offer) on these
+  // ephemeral, never-persisted fields so the unchanged Hunter gate
+  // can be evaluated; this never confirms a real brand's fields.
+  for (const field of brain) {
+    if ([BRAND_SECTOR_FIELD_KEY, "audience.primary", "identity.products-services", "identity.offers", "identity.category"].includes(field.fieldKey)) {
+      field.state = "confirmed";
+    }
+  }
   const activation = createBrandBrainActivationSnapshot(brain, sources);
   if (!activation.hunterReady) {
     throw new Error(

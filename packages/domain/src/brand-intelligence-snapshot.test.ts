@@ -64,8 +64,8 @@ function acceptedLearning(): CandidateLearning {
 const completeFields = () => [
   field("identity.sector-pack-id", "identity", "generic", "confirmed", []),
   field("identity.description", "identity", "A practical Malta travel Brand"),
-  field("identity.products-services", "identity", "Malta travel guides"),
-  field("audience.primary", "audience", "Independent Malta travellers"),
+  field("identity.products-services", "identity", "Malta travel guides", "confirmed", []),
+  field("audience.primary", "audience", "Independent Malta travellers", "confirmed", []),
   field("positioning.value-proposition", "positioning", "Useful local guidance"),
   field("content.core-topics", "content-strategy", "Malta itineraries and travel tips"),
   field("boundaries.excluded-topics", "boundaries", "Unsafe travel advice"),

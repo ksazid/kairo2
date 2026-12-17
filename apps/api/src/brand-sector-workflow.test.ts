@@ -86,11 +86,23 @@ async function setup() {
 }
 
 describe("onboarding → canonical sector → Hunter → preview regression", () => {
+  // Standard-extract contract: Hunter unlocks only after owner taps
+  // sector + audience + offer. Simulate those taps via PUT confirm.
+  async function ownerTaps(context: Awaited<ReturnType<typeof setup>>) {
+    const brain = context.bootstrap.json().brain as Array<{fieldKey:string;section:string;value:string;version:number}>;
+    for (const fieldKey of ["identity.sector-pack-id", "audience.primary", "identity.products-services"]) {
+      const field = brain.find((f) => f.fieldKey === fieldKey)!;
+      const res = await context.app.inject({ method: "PUT", url: `/api/v1/brands/${context.brandId}/brain/${fieldKey}`, headers: auth, payload: { section: field.section, value: field.value, expectedVersion: field.version } });
+      expect(res.statusCode).toBe(200);
+    }
+  }
+
   it("persists the sourced motorcycle sector and keeps cycling-only evidence out of the persisted preview", async () => {
     const context = await setup();
     const { app, brandId, bootstrap } = context;
     try {
       expect(bootstrap.json().brain).toEqual(expect.arrayContaining([expect.objectContaining({ fieldKey: "identity.sector-pack-id", value: "motorcycles", state: "inferred", sourceIds: [expect.any(String)] })]));
+      await ownerTaps(context);
       const activation = await app.inject({ method: "GET", url: `/api/v1/brands/${brandId}/brain/activation`, headers: auth });
       expect(activation.json()).toMatchObject({ hunterReady: true, sectorClassification: { status: "ready", sectorPackId: "motorcycles" } });
       const run = await app.inject({ method: "POST", url: `/api/v1/brands/${brandId}/recommendations`, headers: auth });
@@ -112,6 +124,7 @@ describe("onboarding → canonical sector → Hunter → preview regression", ()
     const context = await setup();
     try {
       context.onlyCycling();
+      await ownerTaps(context);
       const run = await context.app.inject({ method: "POST", url: `/api/v1/brands/${context.brandId}/recommendations`, headers: auth });
       expect(run.statusCode).toBe(200);
       expect(run.json()).toMatchObject({ evidenceCount: 2, opportunityCount: 0 });

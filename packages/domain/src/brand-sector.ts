@@ -229,9 +229,11 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
       // Find ideas stayed disabled with no action that could clear it.
       return { ...base, status: "ready", sectorPackId: selected, reason: "Owner-confirmed Brand sector." };
     }
-    // An inferred ID must still be supported by the current classification evidence.
+    // Classification may be evidence-backed for planning, but Hunter
+    // still requires the owner tap (see standard-extract gate in
+    // brand-brain-activation): inferred sector never unlocks Hunter.
     if (candidatePackIds.length === 1 && candidatePackIds[0] === selected && stored.sourceIds.some((id) => sourceIds.includes(id))) {
-      return { ...base, status: "ready", sectorPackId: selected, reason: "Brand sector is backed by current Brand evidence." };
+      return { ...base, status: "ready", sectorPackId: selected, reason: "Brand sector is backed by current Brand evidence. Confirm it before running Hunter." };
     }
   }
   if (candidatePackIds.length === 1) {

@@ -20,8 +20,8 @@ function field(fieldKey: string, value: string, state: BrandBrainFieldDto["state
 const complete = () => [
   field("identity.sector-pack-id", "generic", "confirmed", []),
   field("identity.description", "A practical travel Brand"),
-  field("identity.products-services", "Malta travel guides"),
-  field("audience.primary", "Independent Malta travellers"),
+  field("identity.products-services", "Malta travel guides", "confirmed", []),
+  field("audience.primary", "Independent Malta travellers", "confirmed", []),
   field("positioning.value-proposition", "Useful local guidance"),
   field("content.core-topics", "Malta itineraries and travel tips"),
   field("boundaries.excluded-topics", "Unsafe travel advice"),
@@ -57,10 +57,10 @@ describe("Brand Brain activation", () => {
     expect(createBrandBrainActivationSnapshot(fields)).toMatchObject({ status: "needs-review", hunterReady: false });
   });
 
-  it("marks source-backed inferred Brand DNA as high confidence and Hunter-ready", () => {
+  it("Hunter-ready only after owner taps sector, audience and offer", () => {
     const result = createBrandBrainActivationSnapshot(complete());
     expect(result).toMatchObject({ status: "ready-for-hunter", hunterReady: true, completeness: { score: 100, knownGroups: 7, totalGroups: 7 } });
-    expect(result.fields.filter((item) => item.fieldKey !== "identity.sector-pack-id").every((item) => item.origin === "source-backed" && item.confidence.level === "high")).toBe(true);
+    expect(result.fields.filter((item) => ["identity.description","positioning.value-proposition","content.core-topics","boundaries.excluded-topics"].includes(item.fieldKey)).every((item) => item.origin === "source-backed" && item.confidence.level === "high")).toBe(true);
   });
 
   it("gives user-confirmed values precedence and maximum confidence", () => {
