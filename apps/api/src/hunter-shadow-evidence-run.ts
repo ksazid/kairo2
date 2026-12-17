@@ -965,6 +965,17 @@ async function ensureDisposableVercelCanonicalFields(
     existingByKey.set(field.fieldKey, written);
   }
 
+  // Disposable shadow brand has no owner; simulate owner taps
+  // (sector + audience + offer) so the Hunter gate can be evaluated.
+  for (const fieldKey of ["identity.sector-pack-id", "audience.primary", "identity.products-services"]) {
+    const field = existingByKey.get(fieldKey);
+    if (field && field.state !== "confirmed") {
+      existingByKey.set(fieldKey, await store.putConfirmedBrandBrainField(accountId, brandId, fieldKey, {
+        section: field.section, value: field.value, expectedVersion: field.version,
+      }));
+    }
+  }
+
   const activation = createBrandBrainActivationSnapshot(
     await store.listBrandBrainFields(accountId, brandId),
     await store.listKnowledgeSources(accountId, brandId),
