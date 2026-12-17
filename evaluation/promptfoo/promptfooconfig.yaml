@@ -70,3 +70,14 @@ tests:
       - type: is-json
       - type: javascript
         value: "JSON.parse(output).ok === false && JSON.parse(output).confirmed.offer === undefined && JSON.stringify(JSON.parse(output).rejected).includes('truncated')"
+
+  - description: PR337 corporate nav list is not an offer (Farsons)
+    vars:
+      payload: |
+        {"brandUrl":"https://brand.example/","candidates":[
+          {"field":"offer","value":"About Farsons, Our Purpose, Our Heritage, Our Awards, Group of Companies, Corporate, Board of Directors, Leadership Team","evidenceQuote":"About Farsons our purpose heritage awards group of companies corporate board leadership","sourceUrl":"https://brand.example/","confidence":0.9}
+        ]}
+    assert:
+      - type: is-json
+      - type: javascript
+        value: "JSON.parse(output).confirmed.offer === undefined && JSON.stringify(JSON.parse(output).rejected).includes('nav-chrome')"
