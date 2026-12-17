@@ -300,8 +300,10 @@ export function hotelServicesFromEvidence(text: string): string[] {
 export function hasHotelEvidence(text: string): boolean {
   const clean = text.replace(/\bresort wear\b/gi, " ");
   const label = /\b(?:boutique hotels?|luxury hotels?|hotels?|guest ?houses?|bed and breakfast|b&b|aparthotels?)\b/i.test(clean);
-  const stayCluster = /\b(?:suites?|guest ?rooms?)\b/i.test(clean)
-    && /\b(?:check[- ]?in|check[- ]?out|book (?:your|a) stay|guests?|accommodation|overnight)\b/i.test(clean);
+  // Suites/rooms + stay verbs is accommodation even without the word
+  // "hotel" (Domus Zamittello palazzo suites read as beauty salon).
+  const stayCluster = /\b(?:suites?|guest ?rooms?|rooms?)\b/i.test(clean)
+    && /\b(?:check[- ]?in|check[- ]?out|book (?:your|a|now)|guests?|accommodation|overnight|stay|breakfast included)\b/i.test(clean);
   if (label && (stayCluster || /\b(?:suites?|rooms?|guests?|stay|accommodation|valletta|malta)\b/i.test(clean))) return true;
   return stayCluster && /\b(?:accommodation|book (?:your|a) stay|check[- ]?in)\b/i.test(clean);
 }
@@ -1499,7 +1501,7 @@ function cleanAudience(value: string, signalText = "", evidenceText = ""): strin
   if (hasDiveEvidence(diveEvidence) && /\bdivers?\b/i.test(text)) return text;
   const hotelEvidence = `${signalText} ${evidenceText}`;
   if (!hasRealEstateEvidence(hotelEvidence) && !hasDiveEvidence(hotelEvidence) && hasHotelEvidence(hotelEvidence)
-    && (/\b(?:shoppers?|fashion|dresses|collections?|gift buyers|homeware|diners?|patients?|clients?|members?)\b/i.test(text)
+    && (/\b(?:shoppers?|fashion|dresses|collections?|gift buyers|homeware|diners?|patients?|clients?|members?|facials?|massage|beauty treatments?)\b/i.test(text)
       || !isValidAudienceValue(text) || text.length > 90
       || !/\b(?:guests?|travellers?|travelers?|couples?|visitors?)\b/i.test(text))) {
     const place = /\bvalletta\b/i.test(hotelEvidence) ? " in Valletta" : /\bmalta\b/i.test(hotelEvidence) ? " in Malta" : "";
@@ -1514,7 +1516,7 @@ function cleanAudience(value: string, signalText = "", evidenceText = ""): strin
     return `Clients and members looking for ${services.length ? joinList(services) : "personal training and coaching"}`;
   }
   const salonEvidence = `${signalText} ${evidenceText}`;
-  if (hasSalonEvidence(salonEvidence)
+  if (hasSalonEvidence(salonEvidence) && !hasHotelEvidence(salonEvidence)
     && (/\b(?:shoppers?|fashion|dresses|collections?|gift buyers|homeware|diners?)\b/i.test(text)
       || !isValidAudienceValue(text)
       // Scraped about-sentence or a bare "Guests" salvaged from it:
@@ -2189,8 +2191,10 @@ function cleanCategory(value: string, fieldKey: string, evidenceText: string): s
     if (fieldKey === "identity.subsector" && !/personal training|pilates|yoga|gym|fitness|boxing/i.test(text)) return fitnessCategory;
     if (fieldKey === "identity.category" && !/\b(?:personal training|pilates|yoga|fitness|gym|boxing)\b/i.test(text)) return fitnessCategory;
   }
-  // Salon service evidence beats a fashion/retail/craft/food label.
-  const salonCategory = salonCategoryFromEvidence(evidenceText);
+  // Salon service evidence beats a fashion/retail/craft/food label,
+  // but never a hotel: spa/facial amenities on suites are secondary
+  // (Domus Zamittello category was overwritten Hotel -> Beauty salon).
+  const salonCategory = hasHotelEvidence(evidenceText) ? undefined : salonCategoryFromEvidence(evidenceText);
   if (salonCategory) {
     if (fieldKey === "identity.sector" && !/salons?\s*\/\s*spas?|beauty/i.test(text)) return SALON_SECTOR_LABEL;
     if (fieldKey === "identity.subsector" && !/hair|beauty|aesthetic|salon|spa|barber/i.test(text)) {
@@ -2460,6 +2464,7 @@ export function cleanBrandFieldProposals(
   // sector-default tone never become Brand DNA — the field stays unknown
   // for the owner Yes/No residual instead of being guessed.
   const sectorHint = hasDiveEvidence(evidenceText) ? "dive"
+    : hasHotelEvidence(evidenceText) ? "hotel"
     : hasSalonEvidence(evidenceText) ? "salon"
     : hasFitnessEvidence(evidenceText) ? "fitness"
     : hasEducationEvidence(evidenceText) ? "education"
