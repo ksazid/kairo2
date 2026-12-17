@@ -166,3 +166,33 @@ describe("fresh-6 location + contamination guard", () => {
       { evidenceText: ZERAFA })).toContain("invented");
   });
 });
+
+describe("re-proof primary-business locks", () => {
+  it("Frank Zampa: jewellery boutique, not fashion/glassware", () => {
+    const { byKey } = pipeline("Frank Zampa | Fine Jewellery Malta since 1804",
+      "Frank Zampa is a fine jewellery boutique in Valletta since 1804. Engagement rings, wedding bands, diamonds, gemstones, designer jewellery and TAG Heuer timepieces. Book a consultation. 273 Republic Street, Valletta, Malta.");
+    expect(byKey("identity.category")).toMatch(/jewellery/i);
+    expect(byKey("identity.category")).not.toMatch(/fashion|glassware/i);
+    expect(byKey("audience.primary")).toMatch(/engagement|jewellery/i);
+  });
+  it("Spirit of Malta: catamaran tour, not hotel", () => {
+    const { byKey } = pipeline("Spirit of Malta | Catamaran Day Trip to Comino",
+      "Spirit of Malta runs a full-day catamaran boat trip from Sliema Ferries to Comino and the Blue Lagoon. Swim stops, open bar, buffet lunch and music. Adults 17+. Book tickets. Triq ix-Xatt, Sliema, Malta.");
+    expect(byKey("identity.category")).toMatch(/catamaran|boat/i);
+    expect(byKey("identity.category")).not.toMatch(/hotel/i);
+    expect(byKey("audience.primary")).not.toMatch(/hotel stay/i);
+  });
+  it("Marsovin: winery, not museum/hotel", () => {
+    const { byKey } = pipeline("Marsovin Winery | Premium Estate Wines Malta",
+      "Marsovin Winery makes premium estate wines in Malta. Shop wines online, join Club Marsovin wine club, tastings at the winery. The Winery, Wills Street, Marsa, Malta.");
+    expect(byKey("identity.category")).toMatch(/winery|wine/i);
+    expect(byKey("identity.category")).not.toMatch(/museum|hotel/i);
+    expect(byKey("audience.primary")).toMatch(/wine/i);
+  });
+  it("Animal Kingdom Vets: veterinary, pet owners not patients", () => {
+    const { byKey } = pipeline("Animal Kingdom Vets | Veterinary Clinic Paola",
+      "Animal Kingdom Vets is an independent veterinary clinic in Paola for cats, dogs and exotic animals. Consultations, vaccinations, surgery and diagnostics. Book by phone. 136 Triq Il-Foss, Paola, Malta.");
+    expect(byKey("identity.category")).toMatch(/veterinary/i);
+    expect(byKey("audience.primary")).toMatch(/pet owners/i);
+  });
+});

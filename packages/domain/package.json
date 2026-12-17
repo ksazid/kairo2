@@ -77,7 +77,8 @@
     "./competitor-analysis": "./src/competitor-analysis.ts",
     "./billing-roi": "./src/billing-roi.ts",
     "./brand-template-dna": "./src/brand-template-dna.ts",
-    "./evidence-ladder": "./src/evidence-ladder.ts"
+    "./evidence-ladder": "./src/evidence-ladder.ts",
+    "./hunter-first-run": "./src/hunter-first-run.ts"
   },
   "types": "./src/index.ts",
   "scripts": {
