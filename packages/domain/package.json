@@ -80,7 +80,8 @@
     "./evidence-ladder": "./src/evidence-ladder.ts",
     "./structured-extraction": "./src/structured-extraction.ts",
     "./hunter-first-run": "./src/hunter-first-run.ts",
-    "./sector-routing": "./src/sector-routing.ts"
+    "./sector-routing": "./src/sector-routing.ts",
+    "./standard-extract": "./src/standard-extract.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

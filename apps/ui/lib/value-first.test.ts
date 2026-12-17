@@ -196,12 +196,12 @@ describe("audience residual question (Phoenicia)", () => {
 });
 
 describe("optional ask-later questions", () => {
-  it("missing optional fields become one-tap questions, present fields do not", () => {
+  it("unconfirmed interpretive fields become one-tap questions, confirmed fields do not", () => {
     const qs = askLaterQuestions([
       { fieldKey: "audience.primary", value: "Local diners", state: "confirmed" },
       { fieldKey: "identity.geography", value: "Valletta, Malta", state: "confirmed" },
     ]);
-    expect(qs.map((q) => q.fieldKey)).toEqual(["voice.tone", "goals.objectives"]);
+    expect(qs.map((q) => q.fieldKey)).toEqual(["identity.category", "identity.products-services", "voice.tone", "goals.objectives"]);
     expect(qs[0]?.options).toHaveLength(3);
   });
 });

@@ -126,9 +126,9 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
     <button type="button" disabled={confirming!==null} onClick={()=>setAudienceSkipped(true)}>None of these — skip for now</button>
    </div>
   </div>:null}
-  {askLaterQuestions(effectiveFields).filter(q=>q.fieldKey!=="audience.primary"&&!skippedAsk.has(q.fieldKey)).slice(0,2).map(q=><div key={q.fieldKey} className="value-first-audience-question">
+  {askLaterQuestions(effectiveFields).filter(q=>!(q.fieldKey==="audience.primary"&&steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet")))&&!skippedAsk.has(q.fieldKey)).slice(0,4).map(q=><div key={q.fieldKey} className="value-first-audience-question">
    <strong>{q.question}</strong>
-   <small>Optional — Hunter can start without this. Tap one only if it is right; it improves later suggestions.</small>
+   <small>Kairo’s suggestion is first — tap only if it is right, or pick another. Nothing counts as fact until you tap.</small>
    <div className="value-first-chips">
     {q.options.map(option=><button key={option} type="button" disabled={confirming!==null}
       onClick={()=>void confirmStep({label:q.label,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>{option}</button>)}

@@ -2,6 +2,7 @@ import type { BrandBrainFieldDto, BrandDnaReadinessGap, BrandDnaReadinessRespons
 import { evaluateBrandDnaReadiness, invalidCoreGroups, type BrandDnaReadinessOptions } from "./brand-dna-readiness";
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification, type BrandSectorClassification } from "./brand-sector";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
+import { ownerTapsRequiredBeforeHunter } from "./standard-extract";
 
 export type BrandBrainValueOrigin = "user-confirmed" | "source-backed" | "ai-inferred";
 export type BrandBrainConfidenceLevel = "high" | "medium" | "low";
@@ -85,12 +86,19 @@ export function createBrandBrainActivationSnapshot(
   // audience/tone/location/objective gaps become ask-later questions,
   // never a block. Full readiness still reported separately.
   const knownForHunter = requiredGroups.filter((gap) => !readiness.gaps.includes(gap));
-  const firstRunReady = knownForHunter.length >= 4
+  // Standard-extract contract: inferred interpretive fields never
+  // unlock Hunter. Owner must tap sector + audience + offer first
+  // (suggestions shown during onboarding and later on Ask/Today).
+  const ownerTapsMissing = ownerTapsRequiredBeforeHunter(fields);
+  const ownerTapsDone = ownerTapsMissing.length === 0;
+  const firstRunReady = ownerTapsDone
+    && knownForHunter.length >= 4
     && ["sector", "business", "offerings"].every((gap) => knownForHunter.includes(gap as BrandDnaReadinessGap))
     && invalidCoreGroups(fields).size === 0
     && reviewGroups.length === 0
     && knownForHunter.includes("boundaries");
-  const hunterReady = firstRunReady || (readiness.status === "ready" && reviewGroups.length === 0);
+  const hunterReady = firstRunReady
+    || (ownerTapsDone && readiness.status === "ready" && reviewGroups.length === 0);
   const status: BrandBrainActivationStatus = hunterReady
     ? "ready-for-hunter"
     : readiness.gaps.length
@@ -98,7 +106,11 @@ export function createBrandBrainActivationSnapshot(
       : "needs-review";
   const totalGroups = options.geographyRequired ? 8 : 7;
   const knownGroups = Math.max(0, totalGroups - readiness.gaps.length);
+  const tapField: Record<string, string> = {
+    sector: "identity.sector", audience: "audience.primary", offer: "identity.products-services",
+  };
   const weakFields = [...new Set([
+    ...ownerTapsMissing.map((tap) => tapField[tap]).filter((value): value is string => Boolean(value)),
     ...readiness.gaps.map((gap) => CANONICAL_CONFIRM_FIELD[gap] ?? GROUP_KEYS[gap][0]).filter((value): value is string => Boolean(value)),
     ...reviewGroups.map((gap) => CANONICAL_CONFIRM_FIELD[gap] ?? GROUP_KEYS[gap][0]).filter((value): value is string => Boolean(value)),
   ])];

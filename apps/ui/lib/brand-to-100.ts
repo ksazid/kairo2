@@ -15,6 +15,7 @@ import {
   isValidCoreAudienceValue, isValidCoreCategoryValue, isValidCoreOfferValue,
   looksTruncatedBrandValue,
 } from "@kairo/domain/brand-grounding";
+import { isStandardExtractField } from "@kairo/domain/standard-extract";
 
 export interface BrainFieldLike {
   fieldKey: string;
@@ -41,8 +42,11 @@ const VISUAL_FIELDS = new Set([
 export function isCleanSuggestion(field: BrainFieldLike, contextFields: readonly BrainFieldLike[] = []): boolean {
   const value = field.value?.trim() ?? "";
   if (field.state === "confirmed" || field.state === "stale") return false;
-  // Sector is an explicit owner choice, never bulk-confirmed.
-  if (field.fieldKey === "identity.sector-pack-id") return false;
+  // Standard-extract only: interpretive fields (sector, category,
+  // audience, objective, tone, positioning, pillars…) are owner-tap
+  // suggestions, never bulk-confirmed — template contamination must
+  // not become fact via "Confirm all clean".
+  if (!isStandardExtractField(field.fieldKey)) return false;
   if (value.length < 3 || PLACEHOLDER.test(value) || JUNK.test(value)
     || /\bto be confirmed\b/i.test(value)) return false;
   // Truncated value (ellipsis, dangling word, mid-word cap cut) is not clean.

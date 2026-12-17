@@ -221,16 +221,29 @@ export function withConfirmedStepValues<T extends BrainFieldLike>(fields:Array<T
  return next;
 }
 
-/** Optional ask-later questions: inference suggestions, owner tap confirms.
- *  Never blocks first Hunter run; shown onboarding + later (Ask/Today/Brand). */
+/** Ask-later questions: inference suggestions, owner tap confirms.
+ *  Standard-extract contract: interpretive fields (category, audience,
+ *  offer, tone, objective) are suggestions until tapped — present but
+ *  unconfirmed still asks, with the suggestion as first option plus
+ *  alternatives, so a wrong inference is one tap to correct, never
+ *  auto-fact. Shown onboarding + later (Ask/Today/Brand). */
 export interface AskLaterQuestion{fieldKey:string;section:string;label:string;question:string;options:string[];version?:number}
 export function askLaterQuestions(fields:Array<BrainFieldLike>):AskLaterQuestion[]{
- const has=(k:string)=>fields.some(f=>f.fieldKey===k&&f.state!=="stale"&&f.value.trim()&&!/not known yet|to be confirmed/i.test(f.value));
+ const confirmed=(k:string)=>fields.some(f=>f.fieldKey===k&&f.state==="confirmed"&&f.value.trim()&&!/not known yet|to be confirmed/i.test(f.value));
+ const suggested=(k:string)=>fields.find(f=>f.fieldKey===k&&f.state!=="stale"&&f.state!=="confirmed"&&f.value.trim()&&!/not known yet|to be confirmed/i.test(f.value));
+ const withSuggestion=(k:string,fallback:string[])=>{
+  const s=suggested(k);
+  const options=[...(s?[s.value]:[]),...fallback.filter(o=>o.toLowerCase()!==s?.value.toLowerCase())].slice(0,3);
+  return {options,...(s?.version?{version:s.version}:{})};
+ };
  const out:AskLaterQuestion[]=[];
- if(!has("audience.primary"))out.push({fieldKey:"audience.primary",section:"audience",label:"Audience",question:"Who is this mainly for?",options:audienceQuestionOptions(fields)});
- if(!has("voice.tone"))out.push({fieldKey:"voice.tone",section:"voice",label:"Tone",question:"How should posts sound?",options:["Warm and welcoming","Expert and clear","Playful and lively"]});
+ if(!confirmed("identity.category"))out.push({fieldKey:"identity.category",section:"identity",label:"Category",question:"What best describes your business?",...withSuggestion("identity.category",["Local service business","Shop or retailer","Restaurant, café or venue"])});
+ if(!confirmed("audience.primary"))out.push({fieldKey:"audience.primary",section:"audience",label:"Audience",question:"Who is this mainly for?",...withSuggestion("audience.primary",audienceQuestionOptions(fields))});
+ if(!confirmed("identity.products-services")&&!confirmed("identity.offers"))
+  out.push({fieldKey:"identity.products-services",section:"identity",label:"Offer",question:"What do you mainly offer?",...withSuggestion("identity.products-services",["Services people book","Products people buy","Experiences people join"])});
+ if(!confirmed("voice.tone"))out.push({fieldKey:"voice.tone",section:"voice",label:"Tone",question:"How should posts sound?",...withSuggestion("voice.tone",["Warm and welcoming","Expert and clear","Playful and lively"])});
  const geo=fields.find(f=>f.fieldKey==="identity.geography"&&f.state==="inferred"&&f.value.trim());
  if(geo)out.push({fieldKey:"identity.geography",section:"identity",label:"Location",question:"Is this your location?",options:[geo.value],...(geo.version?{version:geo.version}:{})});
- if(!has("goals.objectives"))out.push({fieldKey:"goals.objectives",section:"goals",label:"Objective",question:"What should posts mainly drive?",options:["Bookings and enquiries","Visits and footfall","Online orders"]});
+ if(!confirmed("goals.objectives"))out.push({fieldKey:"goals.objectives",section:"goals",label:"Objective",question:"What should posts mainly drive?",...withSuggestion("goals.objectives",["Bookings and enquiries","Visits and footfall","Online orders"])});
  return out;
 }

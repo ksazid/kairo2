@@ -11,7 +11,7 @@ describe("brand to 100", () => {
       { fieldKey: "identity.category", section: "identity", value: "Clinic", state: "confirmed" },
     ];
     expect(isCleanSuggestion(fields[2]!)).toBe(false);
-    expect(cleanConfirmableFields(fields).map((f) => f.value)).toEqual(["Gift buyers and visitors"]);
+    expect(cleanConfirmableFields(fields)).toEqual([]); // audience = owner tap, never bulk-confirm
   });
 
   it("confirm-all excludes scraper junk, sector choice and unprovenanced offers", () => {
@@ -55,7 +55,9 @@ describe("brand to 100", () => {
       { fieldKey: "identity.geography", section: "identity", value: "St Julian's, Malta", state: "inferred" },
       { fieldKey: "voice.vocabulary", section: "voice", value: "Made with Affection", state: "inferred" },
     ];
-    expect(cleanConfirmableFields(good)).toHaveLength(good.length);
+    // Standard-extract only: offers + geography bulk-confirm;
+    // category/audience/voice are owner taps.
+    expect(cleanConfirmableFields(good).map((f) => f.fieldKey)).toEqual(["identity.offers", "identity.geography"]);
     // Junk deep fields count as missing, not present.
     const missing = missingDeepFields(fields).map((f) => f.fieldKey);
     expect(missing).toContain("audience.primary");
@@ -96,7 +98,7 @@ describe("Ta' Nenu confirm-clean exclusion", () => {
       { fieldKey: "identity.offers", section: "identity", value: "Ftira — EUR 8.00 (website · 2026-12-15)", state: "inferred" },
       { fieldKey: "identity.products-services", section: "identity", value: "Ftira, rabbit, traditional Maltese dishes", state: "inferred" },
     ];
-    expect(cleanConfirmableFields(good)).toHaveLength(good.length);
+    expect(cleanConfirmableFields(good).map((f) => f.fieldKey)).toEqual(["identity.offers", "identity.products-services"]);
   });
 });
 
