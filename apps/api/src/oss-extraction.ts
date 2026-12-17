@@ -103,6 +103,10 @@ export interface OssPageExtraction {
   headings: Array<{ level: number; text: string }>;
   /** Body text with nav/header/footer/script boilerplate stripped. */
   text: string;
+  /** Footer text captured before boilerplate stripping (address rung). */
+  footerText: string;
+  /** Street address from footer/contact/address block or JSON-LD. */
+  addressText?: string;
   wordCount: number;
   /** Same-site links only (www-insensitive, subdomains included), deduped. */
   links: OssLink[];
@@ -630,8 +634,30 @@ const GENERIC_NAV_LABELS = new Set([
   "order online", "order now", "reservations", "reservation", "book a table",
   "allergen information", "allergens", "find us", "locations", "location",
   "opening hours", "our team", "concept", "our process", "our story", "culture",
-  "a la carte", "à la carte", "n/a",
+  "a la carte", "à la carte", "n/a", "brands", "brand", "pricing", "prices",
+  "online booking", "booking", "book a treatment", "book an appointment",
+  "patient education", "winter school programme", "school programme",
 ]);
+
+/**
+ * Street address from footer/contact text ("24 South Street, Valletta",
+ * "214 Merchant Street, Valletta", "Triq it-Trunciera, Qawra SPB 1234").
+ * Location rung: footer/contact/JSON-LD is read before declaring
+ * location not captured (fresh-6: missing 5/6 despite footer addresses).
+ */
+export function extractAddressFromText(text: string): string | undefined {
+  const clean = cleanText(text);
+  if (!clean) return undefined;
+  const street = clean.match(
+    /\b\d{1,4}[A-Za-z]?\s+(?:[A-Z][\p{L}'-]+\s+){0,3}?(?:Street|Road|Avenue|Lane|Drive|Square|Place|Triq|Sqaq|Vjal)\b(?:\s+[A-Z][\p{L}'-]+){0,2}(?:,\s*[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+){0,2})?(?:,?\s*[A-Z]{3}\s?\d{4})?/u,
+  )?.[0];
+  if (street) return street.replace(/\s+/g, " ").trim();
+  const triq = clean.match(
+    /\b(?:Triq|Sqaq|Vjal)\s+(?:[\p{L}'-]+\s+){0,3}[\p{L}'-]+(?:,\s*[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+){0,2})?(?:,?\s*[A-Z]{3}\s?\d{4})?/u,
+  )?.[0];
+  if (triq) return triq.replace(/\s+/g, " ").trim();
+  return undefined;
+}
 
 /** Parse one fetched HTML page into onboarding-ready structured fields. */
 export function extractHtmlPage(
@@ -759,6 +785,20 @@ export function extractHtmlPage(
     images.push({ url, ...(alt ? { alt: truncate(alt, 200) } : {}) });
   });
 
+  // Location rung first: footer/contact/address blocks are stripped as
+  // boilerplate below, but they carry the street address. Capture them
+  // (and any JSON-LD address, incl. Dentist/Aquarium/Restaurant types)
+  // before stripping.
+  const footerText = truncate(cleanText($("footer").text()), 2_000);
+  const contactText = truncate(cleanText(
+    $("address, [itemprop='address'], [id*='contact' i], [class*='contact' i], [id*='address' i], [class*='address' i], [id*='location' i], [class*='location' i]").text(),
+  ), 2_000);
+  const structuredAddress = entities.find((entity) => entity.address)?.address;
+  const addressText = structuredAddress
+    ?? extractAddressFromText(contactText)
+    ?? extractAddressFromText(footerText)
+    ?? extractAddressFromText(cleanText($("body").text()));
+
   // Body text last: strip boilerplate, then force block boundaries to spaces
   // (Cheerio's .text() otherwise glues sibling blocks together).
   $(
@@ -829,6 +869,8 @@ export function extractHtmlPage(
     alternates,
     headings,
     text,
+    footerText,
+    ...(addressText ? { addressText } : {}),
     wordCount: text ? text.split(" ").length : 0,
     links,
     navLinks,

@@ -69,7 +69,7 @@ export function isScraperJunkItem(value: string): boolean {
  * (Manouche: "Order Online, Reservations, Allergen Information,
  * Finger Food Brochure N/A" became the offers field).
  */
-const NAV_ACTION_ITEM = /^(?:order online|order now|reservations?|book(?: a table| now| online)?|allergen information|allergens?|find us|locations?|our locations?|opening hours|brochures?|menus?|a la carte|à la carte|our team|the team|concept|our process|our story|about(?: us)?|contact(?: us)?|culture|n\/a|not available|coming soon|view (?:menu|all)|see (?:menu|all)|download(?: menu| brochure)?|private (?:dining|events) enquir(?:y|ies)|home|all services|services|our services|all products|products|classes|timetable|schedule)$/i;
+const NAV_ACTION_ITEM = /^(?:order online|order now|reservations?|book(?: a table| a treatment| an appointment| a session| a class| now| online)?|allergen information|allergens?|find us|locations?|our locations?|opening hours|brochures?|menus?|a la carte|à la carte|our team|the team|concept|our process|our story|about(?: us)?|contact(?: us)?|culture|n\/a|not available|coming soon|view (?:menu|all)|see (?:menu|all)|download(?: menu| brochure)?|private (?:dining|events) enquir(?:y|ies)|home|all services|services|our services|all products|products|classes|timetable|schedule|brands?|pricing|prices?|rates?|cart(?:\s*\(?\d+\)?)?|basket(?:\s*\(?\d+\)?)?|bag(?:\s*\(?\d+\)?)?|checkout|wishlist|account|my account|log ?in|sign ?in|sign up|search|patient education|education|winter school(?: programme| program)?|school (?:programme|program)|new to .+|get started|learn more|read more|shop(?: all| now)?|sale|offers?|promotions?|faq|faqs|gallery)$/i;
 
 export function isNavActionItem(value: string): boolean {
   const text = value.replace(/\s+/g, " ").trim().replace(/[.:]+$/, "");
@@ -84,6 +84,23 @@ export function isNavActionItem(value: string): boolean {
   // offer (Perry Estate Agents offer was its whole menu).
   if (/^(?:e-?mail us|favourites?\s*\d*|favorites?\s*\d*|search properties.*|buying process|buyer expenses|overseas buyers? guide.*|.*\b(?:residence|retirement) (?:programme|program)\b.*|retirement in \w+.*|.*\|\s*(?:head office|branch|office))$/i.test(text)) return true;
   return false;
+}
+
+/**
+ * A comma list that is mostly site navigation (Onsen: "Brands, Book a
+ * Treatment, Gift Vouchers, … Cart 0"; FreeMyMe: "Pricing, New to
+ * Freemyme, online booking, gear, packs…") is not an offer list with a
+ * few junk items to trim — the whole list is chrome. Offer stays
+ * unknown + owner question; the non-nav tail ("gear, packs") must not
+ * survive as a sellable offer either.
+ */
+export function isNavLabelList(value: string): boolean {
+  const items = value.replace(/\([^)]*\)\s*$/, "").split(/[,;]/)
+    .map((item) => item.trim().replace(/^(?:…|\.\.\.)\s*/, "").replace(/\s*(?:…|\.\.\.)$/, ""))
+    .filter(Boolean);
+  if (items.length < 3) return items.length > 0 && items.every((item) => isNavActionItem(item));
+  const nav = items.filter((item) => isNavActionItem(item) || /^(?:online booking|booking|appointments?|gift (?:vouchers?|cards?|certificates?)|vouchers?)$/i.test(item)).length;
+  return nav >= 2 && nav / items.length >= 0.4;
 }
 
 /** Menu / page headings are not signature phrases ("A LA CARTE"). */
@@ -399,16 +416,78 @@ const EDUCATION_SERVICES: ReadonlyArray<readonly [string, RegExp]> = [
 export function educationServicesFromEvidence(text: string): string[] {
   return EDUCATION_SERVICES.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
 }
+/**
+ * Secondary programmes/sections are not the primary business: an
+ * aquarium's Winter School Programme, a dental studio's Patient
+ * Education section and a restaurant's cooking classes must never set
+ * category/audience (fresh-6: Galea's Kitchen, Malta National
+ * Aquarium, Zerafa Dental all read as school/students). Strip those
+ * phrases before any education test.
+ */
+export function stripSecondaryEducationProgrammes(text: string): string {
+  return text
+    .replace(/\b(?:winter|summer|spring|autumn|holiday|school)\s+school\s+(?:programme|program|camp|club)\b/gi, " ")
+    .replace(/\bschool\s+(?:programme|program|visits?|trips?|groups?|holidays?)\b/gi, " ")
+    .replace(/\b(?:patient|client|visitor|public)\s+education\b/gi, " ")
+    .replace(/\beducation(?:al)?\s+(?:programme|program|section|resources?|hub)\b/gi, " ")
+    .replace(/\b(?:cooking|cookery)\s+(?:classes|courses|workshops?)\b/gi, " ")
+    .replace(/\bworkshops?\b/gi, " ");
+}
+
+/** Explicit education identity (title/hero/schema-grade), not a section. */
+export function hasExplicitEducationLabel(text: string): boolean {
+  const clean = stripSecondaryEducationProgrammes(text);
+  return /\b(?:language school|school of (?:english|languages?)|english school|education(?:al)? (?:centre|center|institute|organisation|organization)|training (?:institute|centre|center)|colleges?|universit(?:y|ies)|primary school|secondary school|high school|nursery school|driving school|dance school|music school|art school)\b/i.test(clean)
+    || /\b(?:EducationalOrganization|CollegeOrUniversity|ElementarySchool|MiddleSchool|HighSchool|Preschool)\b/.test(clean);
+}
+
+/**
+ * Primary-business lock: title/hero/schema-grade evidence of another
+ * business (restaurant, aquarium/attraction, dental/clinic, salon,
+ * fitness, dive, hotel, agency…) outranks secondary education
+ * keywords. Student accommodation/hotel options on a language school
+ * do not lock it out — hasExplicitEducationLabel wins first.
+ */
+export function primaryNonEducationBusiness(text: string): string | undefined {
+  const clean = stripSecondaryEducationProgrammes(text);
+  if (/\b(?:aquariums?|zoos?|museums?|botanical gardens?|visitor attractions?)\b/i.test(clean)) return "attraction";
+  if (/\b(?:dental|dentists?|orthodont\w*|implants?)\b/i.test(clean)
+    && /\b(?:treatments?|patients?|appointments?|clinic|studio|services?|care)\b/i.test(clean)) return "clinic";
+  if (/\b(?:hospitals?|medical cent(?:er|re)|healthcare|physiotherap\w*)\b/i.test(clean)
+    && /\b(?:patients?|treatments?|appointments?|care|clinic)\b/i.test(clean)) return "clinic";
+  if (hasRestaurantEvidence(clean)
+    || /\b(?:restaurants?|caf[eé]s?|bistros?|brasseries?|eater(?:y|ies))\b/i.test(clean)
+      && /\b(?:menus?|dining|cuisine|dishes|book a table|reservations?)\b/i.test(clean)) return "restaurant";
+  if (/\b(?:Restaurant|Dentist|MedicalClinic|Physician|Aquarium|Zoo|Museum|HealthAndBeautyBusiness|ExerciseGym|HairSalon|BeautySalon|DaySpa|RealEstateAgent|AutomotiveBusiness|FoodEstablishment)\b/.test(clean)) return "structured";
+  if (hasSalonEvidence(clean)) return "salon";
+  if (hasFitnessEvidence(clean)) return "fitness";
+  if (hasDiveEvidence(clean)) return "dive";
+  if (hasRealEstateEvidence(clean)) return "realestate";
+  if (hasCleaningEvidence(clean)) return "cleaning";
+  if (hasProfessionalServicesEvidence(clean)) return "professional";
+  if (hasAutomotiveDealerEvidence(clean)) return "automotive";
+  if (hasCyclingEvidence(clean)) return "cycling";
+  return undefined;
+}
+
 export function hasEducationEvidence(text: string): boolean {
-  const services = educationServicesFromEvidence(text);
-  const label = /\b(?:language school|school of (?:english|languages?)|english school|education(?:al)? (?:centre|center|institute)|training (?:institute|centre|center)|colleges?|universit(?:y|ies)|schools?)\b/i.test(text);
-  const learnerCluster = /\b(?:students?|learners?|teachers?|lessons?|courses?|enrol\w*|learn (?:english|a language)|study(?:ing)? (?:english|abroad))\b/i.test(text);
-  if (label && learnerCluster && (services.length >= 1 || /\b(?:courses?|lessons?|students?|learners?)\b/i.test(text))) return true;
-  // Course cluster without the word school (course-provider sites).
-  return services.length >= 2 && /\b(?:students?|learners?|enrol\w*)\b/i.test(text);
+  const clean = stripSecondaryEducationProgrammes(text);
+  // Primary-business lock: education only wins when an explicit
+  // school/courses identity is present; a secondary programme on a
+  // restaurant/aquarium/clinic never makes it a school.
+  if (!hasExplicitEducationLabel(clean) && primaryNonEducationBusiness(clean)) return false;
+  const services = educationServicesFromEvidence(clean);
+  const label = /\b(?:language school|school of (?:english|languages?)|english school|education(?:al)? (?:centre|center|institute)|training (?:institute|centre|center)|colleges?|universit(?:y|ies)|schools?)\b/i.test(clean)
+    || /\b(?:EducationalOrganization|CollegeOrUniversity|ElementarySchool|MiddleSchool|HighSchool|Preschool|School)\b/.test(clean);
+  const learnerCluster = /\b(?:students?|learners?|teachers?|lessons?|courses?|enrol\w*|learn (?:english|a language)|study(?:ing)? (?:english|abroad))\b/i.test(clean);
+  if (label && learnerCluster && (services.length >= 1 || /\b(?:courses?|lessons?|students?|learners?)\b/i.test(clean))) return true;
+  // Course cluster without the word school (course-provider sites) —
+  // still subject to the primary-business lock above.
+  return services.length >= 2 && /\b(?:students?|learners?|enrol\w*)\b/i.test(clean);
 }
 export function educationCategoryFromEvidence(text: string): string | undefined {
   if (!hasEducationEvidence(text)) return undefined;
+  text = stripSecondaryEducationProgrammes(text);
   if (/\b(?:school of english|english school|learn english|general english|english courses?)\b/i.test(text)) return "English language school";
   if (/\blanguage school|language courses?\b/i.test(text)) return "Language school";
   if (/\buniversit/i.test(text)) return "University";
@@ -843,7 +922,7 @@ export function dedupeTopics(value: string): string {
 }
 
 
-const NAV_ITEM = /^(?:new in|new arrivals|shop(?: all| by.*| now)?|sale|bestsellers?|best sellers?|men'?s|women'?s|unisex|collections?|gift cards?|about(?: us)?|contact(?: us)?|home|search|account|cart(?:\s+(?:drawer|item count|items?|count))?|bag|basket|checkout|wishlist|\d+|stores?|journal|blog|autumn\s*\|\s*winter.*|spring\s*\|\s*summer.*|ss\d{2}|aw\d{2}|order online|order now|reservations?|book(?: a table| now| online)?|allergen information|find us|locations?|opening hours|a la carte|à la carte|our team|concept|our process|n\/a|all services|services|our services|all products|classes|timetable|schedule)$/i;
+const NAV_ITEM = /^(?:new in|new arrivals|shop(?: all| by.*| now)?|sale|bestsellers?|best sellers?|men'?s|women'?s|unisex|collections?|gift cards?|about(?: us)?|contact(?: us)?|home|search|account|cart(?:\s+(?:drawer|item count|items?|count))?|bag|basket|checkout|wishlist|\d+|stores?|journal|blog|autumn\s*\|\s*winter.*|spring\s*\|\s*summer.*|ss\d{2}|aw\d{2}|order online|order now|reservations?|book(?: a table| now| online)?|allergen information|find us|locations?|opening hours|a la carte|à la carte|our team|concept|our process|n\/a|all services|services|our services|all products|classes|timetable|schedule|brands?|pricing|prices?|cart(?:\s*\d+)?|patient education|new to .+)$/i;
 
 /**
  * Review-widget / merchandising prefixes are not part of a product name:
@@ -884,7 +963,28 @@ function productKey(item: string): string {
 const UMBRELLA_CATEGORY = /^(?:bags?|leather bags?|products?|items?|collections?|range|goods)$/i;
 const CATEGORY_ITEM = /^(?:satchels?|handbags?|leather bags?|tote bags?|crossbody(?: bags?)?|clutch(?:es| bags?)?|backpacks?|wallets?|purses?|belts?|scarves|shoes|footwear|womenswear|menswear|dresses|resort wear|ready-to-wear|garments|clothing|glassware|glassware sets|vases|candleholders|tumblers|lanterns|lighting|jewellery|pottery|ceramics|biryani|nihari|karahi|naan|curries|grills|jackets|fleece|packs|gear|blowdry|blow-dry|facials?|manicure|pedicure|waxing|hair styling|hair colour|hair color|aesthetic treatments?|beauty treatments?|nail treatments?)$/i;
 
+/**
+ * Contamination guard: cross-sector terms with no verbatim evidence on
+ * the brand's own pages are dropped, never presented as fact (Zerafa
+ * Dental offer absorbed "apartments" + bedroom/kitchen review text;
+ * "apartments" appears nowhere on its homepage). Only applied when
+ * evidence text is available to check against.
+ */
+const CONTAMINATION_TERMS: ReadonlyArray<readonly [RegExp, RegExp]> = [
+  [/\bapartments?\b/i, /\bapartments?\b/i],
+  [/\bbedrooms?\b/i, /\bbedrooms?\b/i],
+  [/\ben[- ]suite\b/i, /\ben[- ]suite\b/i],
+  [/\bholiday (?:lets?|rentals?|apartments?)\b/i, /\bholiday (?:lets?|rentals?|apartments?)\b/i],
+  [/\bkitchen reviews?\b/i, /\bkitchen\b/i],
+  [/\bbedroom reviews?\b/i, /\bbedroom\b/i],
+];
+export function unevidencedContamination(value: string, evidenceText: string): boolean {
+  if (!evidenceText.trim()) return false;
+  return CONTAMINATION_TERMS.some(([term, evidence]) => term.test(value) && !evidence.test(evidenceText));
+}
+
 function cleanProductItems(value: string, brandName?: string, evidenceText = ""): string[] {
+  if (isNavLabelList(value)) return [];
   const brand = brandName?.toLowerCase();
   const items = value.split(/[,;]/)
     .map((i) => stripOfferNamePrefix(i.trim().replace(/^(?:collections?|categories|products?|services?)\s*:\s*/i, "")).replace(/\s+/g, " "))
@@ -893,7 +993,8 @@ function cleanProductItems(value: string, brandName?: string, evidenceText = "")
     .filter((i) => !/\b(?:join (?:our|the) team|join us|careers?|vacanc|hiring|cookie|consent|see all|log ?in|sign ?in|my account|newsletter|subscribe|cart drawer|cart item count|item count|add to (?:cart|bag|basket)|checkout)\b/i.test(i) && !/^\d+$/.test(i))
     .filter((i) => !/^(?:e-?mail|phone|telephone|contact(?: us)?|address|location|opening hours|directions|reviews?|ratings?)$/i.test(i)
       && !/@|https?:|www\.|^#{1,6}\s|\breviews?\b|\bratings?\b/i.test(i))
-    .filter((i) => i.toLowerCase() !== brand && !/^(?:the\s+)?(?:shop|buy|discover|explore)\b/i.test(i));
+    .filter((i) => i.toLowerCase() !== brand && !/^(?:the\s+)?(?:shop|buy|discover|explore)\b/i.test(i))
+    .filter((i) => !unevidencedContamination(i, evidenceText));
   const seen = new Map<string, string>();
   for (const item of items) {
     const key = productKey(item);
@@ -1199,6 +1300,11 @@ function cleanGeography(value: string, vocabulary: readonly string[]): string | 
   }
   // Scraped suffix junk ("Valletta, Malta — online stone"): keep only a
   // real online-store/shop suffix, drop other em-dash tails.
+  // Full street address from footer/contact/JSON-LD ("24 South Street,
+  // Valletta", "214 Merchant Street, Valletta") reduces to its locality.
+  if (/\b(?:triq|street|road|avenue|lane|drive|square|place)\b/i.test(text) && addressLocalities.length >= 1) {
+    return formatAddressLocalities(addressLocalities.slice(0, 2));
+  }
   const withoutSuffixJunk = text.replace(/\s*—\s*online\s+(?!store\b|shop\b).*$/i, "").trim();
   if (withoutSuffixJunk !== text) return withoutSuffixJunk;
   const vocabularyText = vocabulary.join(" ");
@@ -1233,7 +1339,7 @@ function cleanOffers(value: string, productHint?: string, evidenceQuote?: string
       && !/\bNIET\b[^)]*$/.test(entry.replace(/\([^)]*\)\s*$/, ""))
       && !/(?:…|\.\.\.)\s*(?:\([^)]*\))?\s*$/.test(entry)
       && !isNavActionItem(entry));
-  const cleaned = entries.map((entry) => {
+  const cleaned = entries.filter((entry) => !isNavLabelList(entry.split(/\s*[—–-]\s*(?=(?:GBP|EUR|USD|INR|£|€|\$|₹))/i)[0] ?? entry)).map((entry) => {
     // Source URL/host is provenance for the evidence quote, never publishable
     // field copy. Keep only concise channel + observed date.
     let text = entry
@@ -1256,7 +1362,7 @@ function cleanOffers(value: string, productHint?: string, evidenceQuote?: string
       const label = stripOfferDurationTail(stripOfferNamePrefix(labelled[1]!.trim()));
       // A nav/action/info label is not an offer, priced or not
       // ("Order Online — EUR 1.00", "Finger Food Brochure N/A").
-      if (isScraperJunkItem(label) || isNavActionItem(label) || isJunkOfferItem(label, evidenceText)) return "";
+      if (isScraperJunkItem(label) || isNavActionItem(label) || isJunkOfferItem(label, evidenceText) || unevidencedContamination(label, evidenceText)) return "";
       const usable = label && !GENERIC_OFFER_LABEL.test(label) && !isReviewOrCollabText(label)
         && !/^(?:i|my|we)\b/i.test(label) ? label : undefined;
       text = `${usable ?? fallbackName() ?? "Price observed"} — ${labelled[2]}`;
@@ -1267,7 +1373,7 @@ function cleanOffers(value: string, productHint?: string, evidenceQuote?: string
       if (isJunkOfferItem(text, evidenceText)) return "";
       // Drop nav-list fragment items ("& Experience") from a comma list,
       // keep the real items (Phoenicia offer regression).
-      text = text.split(/,\s*/).filter((item) => item && !isScraperJunkItem(item) && !isJunkOfferItem(item, evidenceText)).join(", ");
+      text = text.split(/,\s*/).filter((item) => item && !isScraperJunkItem(item) && !isNavActionItem(item) && !isJunkOfferItem(item, evidenceText) && !unevidencedContamination(item, evidenceText)).join(", ");
       if (!text) return "";
       text = stripOfferDurationTail(stripOfferNamePrefix(text));
       if (isNavActionItem(text) || isJunkOfferItem(text, evidenceText)) return "";
@@ -1349,6 +1455,18 @@ function cleanAudience(value: string, signalText = "", evidenceText = ""): strin
   // A valid student/learner audience on a school is final: later sector
   // rewrites (hotel guests) must not displace it.
   if (hasEducationEvidence(educationEvidence) && /\b(?:students?|learners?)\b/i.test(text)) return text;
+  // Primary-business lock: a student/course audience leaked from a
+  // secondary programme (restaurant/aquarium/dental) is rewritten to
+  // the primary business's people, or unknown — never students as fact.
+  const primaryBusiness = primaryNonEducationBusiness(educationEvidence);
+  if (primaryBusiness && !hasExplicitEducationLabel(educationEvidence)
+    && /\b(?:students?|learners?|pupils?|enrol\w*)\b/i.test(text)) {
+    const place = /\bmalta\b/i.test(educationEvidence) ? " in Malta" : "";
+    if (primaryBusiness === "restaurant") return `Diners, guests and visitors looking for food, menus and dining experiences${place}`;
+    if (primaryBusiness === "attraction") return `Visitors and families looking for a day out and things to see${place}`;
+    if (primaryBusiness === "clinic") return `Patients and families looking for trusted healthcare, treatments and clear guidance${place}`;
+    return undefined;
+  }
   const cleaningEvidence = `${signalText} ${evidenceText}`;
   if (hasCleaningEvidence(cleaningEvidence)
     && (/\b(?:buyers?|sellers?|guests?|travellers?|shoppers?|fashion|diners?|patients?|hotel stay|listings?)\b/i.test(text)
@@ -1730,9 +1848,14 @@ export function isReviewOrCollabText(value: string): boolean {
     || /^[“"']/.test(value.trim());
 }
 
-function cleanVisualDirection(value: string, brandName?: string, domainToken?: string): string | undefined {
+function cleanVisualDirection(value: string, brandName?: string, domainToken?: string, evidenceText = ""): string | undefined {
   const text = stripNoise(value);
   if (!text) return undefined;
+  // Unevidenced cross-sector imagery (bedroom/kitchen reviews on a
+  // dental studio) is contamination, not visual direction.
+  if (unevidencedContamination(text, evidenceText)) return undefined;
+  if (/\b(?:bedrooms?|kitchens?)\b[^.]*\breviews?\b|\breviews?\b[^.]*\b(?:bedrooms?|kitchens?)\b/i.test(text)
+    && !/\b(?:bedrooms?|kitchens?)\b/i.test(evidenceText)) return undefined;
   // Another brand's name in visual identity is leakage, not direction.
   if (crossBrandName(text, brandName, domainToken)) return undefined;
   // A shop tagline, customer review or collaboration post is not visual direction.
@@ -1990,6 +2113,26 @@ function cleanCategory(value: string, fieldKey: string, evidenceText: string): s
     if (fieldKey === "identity.category" && !/\b(?:audit|tax|advisory|accounting|legal|law firm|professional services)\b/i.test(text)) return professionalCategory;
     return text; // firm evidence wins; never fall through to mobility/retail
   }
+  // Primary-business lock: a School/Education label leaked from a
+  // secondary programme is replaced by the primary business category.
+  const primaryBusiness = primaryNonEducationBusiness(evidenceText);
+  if (primaryBusiness && !hasExplicitEducationLabel(evidenceText)
+    && /\b(?:school|education|students?|courses?)\b/i.test(text)) {
+    if (primaryBusiness === "restaurant") {
+      const restaurant = restaurantCategoryFromEvidence(evidenceText) ?? "Restaurant";
+      return fieldKey === "identity.sector" ? "Restaurants / Hospitality" : restaurant;
+    }
+    if (primaryBusiness === "attraction") {
+      const label = /\baquariums?\b/i.test(evidenceText) ? "Aquarium"
+        : /\bzoos?\b/i.test(evidenceText) ? "Zoo" : /\bmuseums?\b/i.test(evidenceText) ? "Museum" : "Visitor attraction";
+      return fieldKey === "identity.sector" ? "Hotels / Experiences" : label;
+    }
+    if (primaryBusiness === "clinic") {
+      const label = /\bdental|dentists?\b/i.test(evidenceText) ? "Dental clinic" : "Clinic and healthcare";
+      return fieldKey === "identity.sector" ? "Clinics / Healthcare" : label;
+    }
+    return undefined; // unknown beats a leaked school label
+  }
   const educationCategory = educationCategoryFromEvidence(evidenceText);
   if (educationCategory) {
     if (fieldKey === "identity.sector" && !/education/i.test(text)) return EDUCATION_SECTOR_LABEL;
@@ -2147,7 +2290,7 @@ export function cleanBrandFieldProposals(
       case "boundaries.claims-to-avoid": value = cleanBoundaries(rawValue, context.pageTitle, evidenceText); break;
       case "content.competitors-watchlist": value = cleanCompetitors(rawValue, brandName); break;
       case "content.visual-direction":
-      case "content.imagery-direction": value = cleanVisualDirection(rawValue, brandName, domainTokenFromUrls(context.sourceUrls)); break;
+      case "content.imagery-direction": value = cleanVisualDirection(rawValue, brandName, domainTokenFromUrls(context.sourceUrls), evidenceText || signalText); break;
       case "content.color-direction":
       case "content.typography-direction":
       case "content.logo-guidance":
