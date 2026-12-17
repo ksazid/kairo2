@@ -5,7 +5,7 @@ import { isIP } from "node:net";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import type { PublicBrandReference, PublicBrandReferenceReader } from "@kairo/domain/brand-brain-bootstrap";
 import { isNavActionItem } from "@kairo/domain/brand-field-cleanup";
-import { extractHtmlPage } from "./oss-extraction";
+import { extractAddressFromText, extractHtmlPage } from "./oss-extraction";
 import { defuddleShadow, detectLanguageVote, findLocalitiesSync, stripJunkSegments, validateOffers } from "./oss-clean-fields";
 
 export type PublicBrandReferenceFailureKind =
@@ -363,7 +363,7 @@ async function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: strin
       const shadow = await defuddleShadow(html, pageUrl.toString(), page.text, page.prices.length);
       if (shadow.usableAsFallback && shadow.text) ensembleText = shadow.text;
     }
-    const structured = page.structured.entities.map((e) => [e.type, e.name, e.description].filter(Boolean).join(": ")).join(". ");
+    const structured = page.structured.entities.map((e) => [e.type, e.name, e.description, e.address].filter(Boolean).join(": ")).join(". ");
     // Structured evidence lines ride in the excerpt as well as the typed
     // extraction field: downstream normalized documents keep only text, and
     // the domain deep extractor parses these quote-derived lines back out.
@@ -395,6 +395,11 @@ async function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: strin
     metaValue(html, "name", "twitter:description"),
   ])?.slice(0, 1_000);
   const structured = extractStructuredDataContext(html);
+  // Location rung: footer/contact address before boilerplate stripping.
+  const footerHtml = [...html.matchAll(/<footer\b[^>]*>([\s\S]*?)<\/footer>/gi)].map((m) => m[1] ?? "").join(" ");
+  const addressTagHtml = [...html.matchAll(/<address\b[^>]*>([\s\S]*?)<\/address>/gi)].map((m) => m[1] ?? "").join(" ");
+  const fallbackAddress = extractAddressFromText(decodeEntities(`${addressTagHtml} ${footerHtml}`.replace(/<[^>]+>/g, " ")))
+    ?? (structured ? extractAddressFromText(structured) : undefined);
   const withoutNoise = html
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
@@ -410,7 +415,7 @@ async function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: strin
     || firstMatch(withoutNoise, /<body\b[^>]*>([\s\S]*?)<\/body>/i)
     || withoutNoise;
   const visible = normalizeWhitespace(removeKnownFallbackBoilerplate(cleanVisibleHtmlText(decodeEntities(body.replace(/<[^>]+>/g, " ")))));
-  const excerpt = joinUnique([title, summary, structured, visible]).slice(0, MAX_EXCERPT);
+  const excerpt = joinUnique([title, summary, fallbackAddress ? `Location: ${fallbackAddress}.` : undefined, structured, visible]).slice(0, MAX_EXCERPT);
   const links = extractSameDomainLinks(html, pageUrl);
   return { ...(title ? { title } : {}), ...(summary ? { summary } : {}), excerpt, ...(links.length ? { links } : {}) };
 }
@@ -443,8 +448,10 @@ function buildExtraction(page: OssPage, pageUrl: URL, retrievedAt: string): Publ
       observedAt: retrievedAt,
     }];
   }).slice(0, 30);
-  const structuredAddress = [...page.structured.localBusinesses, ...page.structured.organizations]
-    .find((entity) => entity.address)?.address;
+  // JSON-LD address from any entity type (Restaurant, Dentist,
+  // Aquarium…), then footer/contact address captured before stripping.
+  const structuredAddress = page.structured.entities.find((entity) => entity.address)?.address
+    ?? page.addressText;
   // Wink gazetteer localities write location only when structured data has
   // no address (a structured address in another country always wins) and
   // Malta itself is evidenced (.mt host or Malta/Gozo in text) — a passing
@@ -562,7 +569,7 @@ function extractStructuredDataContext(html: string): string | undefined {
   return normalized || undefined;
 }
 
-const STRUCTURED_KEYS = new Set(["name", "headline", "description", "slogan", "keywords", "articleBody", "text", "about"]);
+const STRUCTURED_KEYS = new Set(["name", "headline", "description", "slogan", "keywords", "articleBody", "text", "about", "@type", "streetAddress", "addressLocality", "addressRegion", "postalCode", "addressCountry", "servesCuisine"]);
 function collectStructuredStrings(value: unknown, result: string[], depth: number): void {
   if (depth > 6 || result.join(" ").length >= 4_000 || value === null) return;
   if (Array.isArray(value)) {

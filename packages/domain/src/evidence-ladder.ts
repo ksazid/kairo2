@@ -130,7 +130,7 @@ const DATE_RE = /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul
 
 const FILTER_JUNK = /^(?:no|yes|all|any|none|filter|filters|sort by|show all|view all|load more|home|menu|search|cart|checkout|wishlist|account|log ?in|sign ?in)$/i;
 const FILTER_RANGE = /^\d+\s*[-–—]\s*\d+\b/;
-const NAV_CHROME = /^(?:order online|order now|reservations?|book(?: a table| now| online)?|allergen information|find us|locations?|opening hours|brochures?|menus?|a la carte|à la carte|our team|our story|about(?: us)?|contact(?: us)?|n\/a|not available|coming soon|view (?:menu|all)|see (?:menu|all)|download(?: menu| brochure)?|home|all services|services|our services|all products|products|classes|timetable|schedule|privacy policy|terms(?: and| &) conditions|cookie(?:s| policy| consent)?|skip to (?:main )?content|see all (?:properties|products|listings))$/i;
+const NAV_CHROME = /^(?:order online|order now|reservations?|book(?: a table| a treatment| an appointment| a session| a class| now| online)?|online booking|booking|appointments?|allergen information|find us|locations?|opening hours|brochures?|menus?|a la carte|à la carte|our team|our story|about(?: us)?|contact(?: us)?|n\/a|not available|coming soon|view (?:menu|all)|see (?:menu|all)|download(?: menu| brochure)?|home|all services|services|our services|all products|products|classes|timetable|schedule|privacy policy|terms(?: and| &) conditions|cookie(?:s| policy| consent)?|skip to (?:main )?content|see all (?:properties|products|listings)|brands?|pricing|prices?|rates?|cart(?:\s*\(?\d+\)?)?|basket(?:\s*\(?\d+\)?)?|checkout|wishlist|account|my account|patient education|winter school(?: programme| program)?|school (?:programme|program)|new to .+|faq|faqs|gallery|offers?|promotions?)$/i;
 const JUNK_PHRASE = /\b(?:skip to (?:main )?content|accept (?:all )?cookies|cookie consent|privacy policy|terms (?:and|&) conditions|add to (?:cart|bag|basket)|checkout|log ?in|sign ?in|patient portal|reviews?,\s*ratings?)\b|\(\s*0\s*\)/i;
 
 const PEOPLE_NOUN = /\b(?:diners?|guests?|customers?|shoppers?|visitors?|tourists?|travell?ers?|famil(?:y|ies)|locals?|women|men|buyers?|patients?|readers?|developers?|households?|couples?|professionals?|businesses|companies|collectors?|enthusiasts?|owners?|tenants?|landlords?|sellers?|students?|learners?|teams?|riders?|drivers?|divers?|snorkellers?|beginners?|founders?|parents?|children|kids|residents?|clients?|members?|subscribers?|creators?|homeowners?|renters?|investors?|managers?|operators?|merchants?|retailers?|finance leaders|decision[- ]makers?|hosts?|mums|moms|teens?|adults?)\b/i;
@@ -215,6 +215,22 @@ export function validateCanonicalValue(
     // Phoenicia) are truncated chrome, never a sellable offer item.
     const items = value.split(/[,;]/).map((item) => item.trim()).filter(Boolean);
     if (items.some((item) => /^(?:&|and\b|or\b)/i.test(item))) reasons.push("truncated");
+    // Nav/cart/pricing label lists are chrome, not offers (Onsen:
+    // "Brands, Book a Treatment, Gift Vouchers, … Cart 0"; FreeMyMe:
+    // "Pricing, New to Freemyme, online booking, gear, packs…").
+    // Majority-nav lists reject whole; the non-nav tail is not an offer.
+    const navItems = items.filter((item) => {
+      const cleanItem = item.replace(/^(?:…|\.\.\.)\s*/, "").replace(/\s*(?:…|\.\.\.)$/, "").replace(/[.:]+$/, "");
+      return NAV_CHROME.test(cleanItem)
+        || /^(?:gift (?:vouchers?|cards?|certificates?)|vouchers?)$/i.test(cleanItem);
+    }).length;
+    if (items.length >= 3 && navItems >= 2 && navItems / items.length >= 0.4) reasons.push("nav-chrome");
+    else if (items.length > 0 && navItems === items.length) reasons.push("nav-chrome");
+    // Contamination: cross-sector terms absent from the brand's own
+    // evidence (Zerafa "apartments") never confirm as an offer.
+    const evidence = lower(context.evidenceText ?? "");
+    if (evidence && /\bapartments?\b/i.test(value) && !/\bapartments?\b/.test(evidence)) reasons.push("invented");
+    if (evidence && /\bbedrooms?\b/i.test(value) && !/\bbedrooms?\b/.test(evidence)) reasons.push("invented");
   }
   if (field === "objective" && WEAK_OBJECTIVE.test(value.replace(/[.!]+$/, ""))) {
     reasons.push("weak-objective");
