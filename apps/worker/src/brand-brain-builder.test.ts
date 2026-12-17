@@ -4,11 +4,16 @@ import { BrandBrainBuilder } from "./brand-brain-builder";
 
 class FakeRuntime implements AgentRuntimePort {
   request: AgentInvocationRequest | null = null;
+  requests: AgentInvocationRequest[] = [];
   constructor(private readonly output: unknown) {}
   async invoke<TOutput>(request: AgentInvocationRequest): Promise<AgentRuntimeResult<TOutput>> {
     this.request = request;
+    this.requests.push(request);
+    const output = Array.isArray(this.output) && this.output.length && typeof this.output[0] === "object" && this.output[0] !== null && "proposals" in (this.output[0] as object)
+      ? this.output[Math.min(this.requests.length - 1, this.output.length - 1)]
+      : this.output;
     return {
-      output: this.output as TOutput,
+      output: output as TOutput,
       metadata: { runtime: "fake", latencyMs: 1 },
     };
   }
@@ -176,5 +181,18 @@ describe("BrandBrainBuilder", () => {
       const builder = new BrandBrainBuilder(new FakeRuntime(output));
       await expect(builder.propose(input)).rejects.toThrow();
     }
+  });
+});
+
+describe("structured validate-retry wiring", () => {
+  it("retries with structured errors and drops nav-junk offer", async () => {
+    const runtime = new FakeRuntime([
+      { proposals: [{ section: "identity", fieldKey: "identity.offers", value: "Pricing, Book a Treatment, Cart 0, Gift Vouchers", sourceIds: ["source-1"], evidenceQuote: "Pricing Book a Treatment Cart 0 Gift Vouchers", confidence: 0.9 }] },
+      { proposals: [{ section: "identity", fieldKey: "identity.offers", value: "Rider coaching and Duke 390 ownership guides", sourceIds: ["source-1"], evidenceQuote: "Rides, ownership, modifications and rider questions.", confidence: 0.9 }] },
+    ]);
+    const result = await new BrandBrainBuilder(runtime).propose(input);
+    expect(runtime.requests.length).toBeGreaterThan(1);
+    expect(JSON.stringify(runtime.requests[1]?.task.instruction)).toContain("validator-rejected");
+    expect(result.map((p) => p.value)).toEqual(["Rider coaching and Duke 390 ownership guides"]);
   });
 });

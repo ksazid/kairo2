@@ -273,9 +273,20 @@ describe("SMB sector packs", () => {
 
   it.each([
     "Retail shop", "Boutique stays", "Coaching and training", "Beauty products",
-    "Property", "Glassblowing studio and retail shop for handmade glass",
+    "Property",
   ])("does not guess a sector from ambiguous %s", (text) => {
     expect(resolveBrandSectorClassification([field("identity.category", text)]).candidatePackIds).toEqual([]);
+  });
+
+  it("embedding fallback suggests (never decides) for a richer glassblowing description", () => {
+    const result = resolveBrandSectorClassification([
+      field("identity.category", "Glassblowing studio and retail shop for handmade glass"),
+    ]);
+    expect(result.status).toBe("missing");
+    expect(result.sectorPackId).toBeUndefined();
+    expect(result.candidatePackIds).toEqual(["fashion-retail"]);
+    expect(result.reason).toContain("Embedding suggestion: fashion-retail");
+    expect(result.sourceIds).toEqual([]);
   });
 
   it("lets specialist packs absorb their parent instead of conflicting", () => {
