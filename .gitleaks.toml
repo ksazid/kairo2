@@ -1,0 +1,10 @@
+title = "Kairo gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Generated Model2Vec sector-routing vectors: base64 int8 embeddings, not secrets"
+paths = [
+  '''packages/domain/src/sector-routing-vectors\.ts''',
+]
