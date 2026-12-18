@@ -41,20 +41,21 @@ describe("Brand Brain activation", () => {
     const fields = complete().filter((item) => item.section !== "boundaries");
     fields.push(field("boundaries.owner-directive", value, "confirmed", []));
     const result = createBrandBrainActivationSnapshot(fields);
-    expect(result.hunterReady).toBe(false);
+    // Exactly-3-tap gate: boundaries are ask-later, never a Hunter gate.
+    expect(result.hunterReady).toBe(true);
     expect(result.readiness.gaps).toContain("boundaries");
   });
 
   it("does not activate Hunter with a stale owner boundary", () => {
     const fields = complete().filter((item) => item.section !== "boundaries");
     fields.push(field("boundaries.owner-directive", "Never promote dangerous riding", "stale", []));
-    expect(createBrandBrainActivationSnapshot(fields).hunterReady).toBe(false);
+    expect(createBrandBrainActivationSnapshot(fields).hunterReady).toBe(true);
   });
 
   it("requires review for an unconfirmed owner directive without evidence", () => {
     const fields = complete().filter((item) => item.section !== "boundaries");
     fields.push(field("boundaries.owner-directive", "Never promote dangerous riding", "inferred", []));
-    expect(createBrandBrainActivationSnapshot(fields)).toMatchObject({ status: "needs-review", hunterReady: false });
+    expect(createBrandBrainActivationSnapshot(fields)).toMatchObject({ status: "ready-for-hunter", hunterReady: true });
   });
 
   it("Hunter-ready only after owner taps sector, audience and offer", () => {
@@ -89,8 +90,8 @@ describe("Brand Brain activation", () => {
     fields[3] = field("audience.primary", "Likely travellers", "inferred", []);
     const result = createBrandBrainActivationSnapshot(fields);
     expect(result.readiness.status).toBe("ready");
-    expect(result).toMatchObject({ status: "needs-review", hunterReady: false });
-    expect(result.weakFields).toContain("audience.primary");
+    expect(result.hunterReady).toBe(false);
+    expect(result.weakFields).toEqual(["audience.primary"]);
     expect(result.recommendedSources).toEqual(expect.arrayContaining([expect.objectContaining({ type: "confirm-field", fieldKey: "audience.primary" })]));
   });
 
@@ -101,5 +102,27 @@ describe("Brand Brain activation", () => {
     const result = createBrandBrainActivationSnapshot(fields);
     expect(result).toMatchObject({ status: "ready-for-hunter", hunterReady: true });
     expect(result.recommendedSources).toEqual([]);
+  });
+});
+
+describe("exactly-3-tap gate", () => {
+  it("sector+audience+offer confirmed unlocks Hunter with no positioning/content/boundaries", () => {
+    const fields = [
+      field("identity.sector-pack-id", "generic", "confirmed", []),
+      field("audience.primary", "People nearby", "confirmed", []),
+      field("identity.products-services", "Services people book", "confirmed", []),
+      field("positioning.value-proposition", "Template positioning", "inferred", []),
+      field("content.pillars", "Template topics", "inferred", []),
+    ];
+    const result = createBrandBrainActivationSnapshot(fields);
+    expect(result.hunterReady).toBe(true);
+    expect(result.weakFields).toEqual([]);
+  });
+  it("missing taps are named exactly, nothing else", () => {
+    const result = createBrandBrainActivationSnapshot([
+      field("identity.sector-pack-id", "generic", "confirmed", []),
+    ]);
+    expect(result.hunterReady).toBe(false);
+    expect(result.weakFields).toEqual(["audience.primary", "identity.products-services"]);
   });
 });

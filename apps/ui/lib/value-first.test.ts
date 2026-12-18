@@ -201,7 +201,20 @@ describe("optional ask-later questions", () => {
       { fieldKey: "audience.primary", value: "Local diners", state: "confirmed" },
       { fieldKey: "identity.geography", value: "Valletta, Malta", state: "confirmed" },
     ]);
-    expect(qs.map((q) => q.fieldKey)).toEqual(["identity.category", "identity.products-services", "voice.tone", "goals.objectives"]);
+    expect(qs.map((q) => q.fieldKey)).toEqual(["identity.products-services", "voice.tone", "goals.objectives"]);
     expect(qs[0]?.options).toHaveLength(3);
+  });
+});
+
+describe("drafts standard+confirmed only", () => {
+  it("inferred healthcare sector does not frame drafts as patients after owner taps general", () => {
+    const posts = freePosts("Atlas Insurance", [
+      { fieldKey: "identity.sector-pack-id", value: "generic", state: "confirmed" },
+      { fieldKey: "identity.sector", value: "Private hospital / healthcare", state: "inferred" },
+      { fieldKey: "audience.primary", value: "Local visitors", state: "confirmed" },
+      { fieldKey: "identity.products-services", value: "Services people book", state: "confirmed" },
+    ]);
+    expect(posts).toHaveLength(3);
+    expect(JSON.stringify(posts).toLowerCase()).not.toContain("patients");
   });
 });

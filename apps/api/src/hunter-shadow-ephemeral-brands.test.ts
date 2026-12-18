@@ -65,7 +65,7 @@ const runtime: AgentRuntimePort = {
           {
             section: "audience",
             fieldKey: "audience.primary",
-            value: "Developers and software teams",
+            value: "Not known yet",
             sourceIds: [source],
           },
           {
@@ -173,7 +173,7 @@ describe("ephemeral public Hunter shadow Brand contexts", () => {
     expect(contexts[0]!.context.hunterInput.brand.brandName).toBe("Working Brand");
   });
 
-  it("fails instead of overriding readiness when public evidence leaves a required group weak", async () => {
+  it("fails instead of overriding readiness when a required owner tap is missing", async () => {
     const weakProposalGenerator: BrandBrainProposalGenerator = {
       async propose(input) {
         const source = input.references[0]!.sourceId;
@@ -193,7 +193,7 @@ describe("ephemeral public Hunter shadow Brand contexts", () => {
           {
             section: "audience",
             fieldKey: "audience.primary",
-            value: "Developers and software teams",
+            value: "Not known yet",
             sourceIds: [source],
           },
           {

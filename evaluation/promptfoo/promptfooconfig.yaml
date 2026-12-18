@@ -4,7 +4,7 @@
 # validator): no LLM, no API key, no network. A case fails the build if a
 # clean brand stops confirming, or if junk the validator used to reject
 # (hotel leak, nav chrome, education leak, offer fragments) starts being
-# confirmed as fact. Run via .github/workflows/promptfoo.yml; promptfoo is
+# confirmed as fact. Run via scripts/agent-verify.mjs in CI; promptfoo is
 # never a runtime/package dependency.
 description: Kairo onboarding evidence truth gate
 prompts:

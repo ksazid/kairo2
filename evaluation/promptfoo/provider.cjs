@@ -4,7 +4,7 @@
 // candidates, and the output is the verdict of the real deterministic
 // validator (packages/domain/src/evidence-ladder.ts, loaded via Node 24
 // type stripping). Promptfoo is CI-only tooling (see
-// .github/workflows/promptfoo.yml); it is never a runtime dependency.
+// scripts/agent-verify.mjs in CI); it is never a runtime dependency.
 //
 // Payload:  { brandUrl, sectorHint?, candidates: [{field, value,
 //             evidenceQuote, sourceUrl, confidence, tier?}] }
