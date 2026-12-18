@@ -239,3 +239,23 @@ describe("sector tap1 + audience packs", () => {
     expect(options.join(" ")).not.toMatch(/readers/);
   });
 });
+
+describe("offer Yes junk", () => {
+  it("Yes is never a tappable offer option or Yes-step value", () => {
+    const fields = [
+      { fieldKey: "identity.sector-pack-id", value: "banking-finance", state: "confirmed" },
+      { fieldKey: "audience.primary", value: "Families", state: "confirmed" },
+      { fieldKey: "identity.products-services", value: "Yes", state: "inferred" },
+    ];
+    const offer = askLaterQuestions(fields).find((q) => q.fieldKey === "identity.products-services");
+    expect(offer?.options).not.toContain("Yes");
+    expect(yesRightSteps(fields).map((s) => s.value)).not.toContain("Yes");
+  });
+  it("comma list keeps the real offer segment", () => {
+    const steps = yesRightSteps([
+      { fieldKey: "audience.primary", value: "Families", state: "confirmed" },
+      { fieldKey: "identity.products-services", value: "Yes, Insurance policies", state: "inferred" },
+    ]);
+    expect(steps.find((s) => s.label === "Offer")?.value).toBe("Insurance policies");
+  });
+});

@@ -103,7 +103,7 @@ describe("VS-13 RSS/Atom discovery adapter", () => {
       platform: "rss",
       publisher: "AI Feed",
       provider: "rss",
-      providerVersion: "rss-atom-v1",
+      providerVersion: "rss-atom-v2",
       retrievedAt: "2026-08-14T20:00:00.000Z",
     });
   });

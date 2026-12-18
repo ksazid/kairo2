@@ -150,14 +150,23 @@ export function changeDesignHref(brandId:string,post:FreePost,options?:{replaceI
  if(options?.replaceImage)params.set("replace","1");
  return `/content?${params.toString()}#template-studio`;
 }
+/** Junk suggestion values (filter answers, nav/CTA labels) must never
+ *  become a tappable offer/audience option: "Yes" is not an offer. */
+export function cleanSuggestionValue(value:string|undefined):string|undefined{
+ if(!value)return undefined;
+ const junk=/^(?:yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed)$/i;
+ const kept=value.split(/[,;]/).map(part=>part.trim()).filter(part=>part&&!junk.test(part));
+ const cleaned=kept.join(", ").trim();
+ return cleaned&&!junk.test(cleaned)?cleaned:undefined;
+}
 export interface YesRightStep{label:string;value:string;confirmed:boolean;fieldKey:string;section:string;version?:number}
 export function yesRightSteps(fields:Array<BrainFieldLike>):YesRightStep[]{
  // Exact fields only: audience.motivations (why-choose copy) must never
  // be relabelled Audience when audience.primary is missing (Vallettina).
  const placeholder=/\b(?:to be confirmed|not yet confirmed|not known yet|primary audience to be confirmed)\b/i;
  const pick=(keys:string[],label:string,section:string)=>{
-  const f=keys.map(k=>fields.find(x=>x.fieldKey===k&&x.value&&x.state!=="stale"&&!placeholder.test(x.value))).find(Boolean);
-  return f?{label,value:f.value,confirmed:f.state==="confirmed",fieldKey:f.fieldKey,section:f.section??section,...(f.version?{version:f.version}:{})}:null;
+  const f=keys.map(k=>fields.find(x=>x.fieldKey===k&&cleanSuggestionValue(x.value)&&x.state!=="stale"&&!placeholder.test(x.value))).find(Boolean);
+  return f?{label,value:cleanSuggestionValue(f.value)!,confirmed:f.state==="confirmed",fieldKey:f.fieldKey,section:f.section??section,...(f.version?{version:f.version}:{})}:null;
  };
  const audience=pick(["audience.primary"],"Audience","audience")
   ?? {label:"Audience",value:"Not known yet — add who you serve before confirming.",confirmed:false,fieldKey:"audience.primary",section:"audience"};
@@ -329,10 +338,11 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>):string{
 export interface AskLaterQuestion{fieldKey:string;section:string;label:string;question:string;options:string[];optionLabels?:string[];version?:number}
 export function askLaterQuestions(fields:Array<BrainFieldLike>):AskLaterQuestion[]{
  const confirmed=(k:string)=>fields.some(f=>f.fieldKey===k&&f.state==="confirmed"&&f.value.trim()&&!/not known yet|to be confirmed/i.test(f.value));
- const suggested=(k:string)=>fields.find(f=>f.fieldKey===k&&f.state!=="stale"&&f.state!=="confirmed"&&f.value.trim()&&!/not known yet|to be confirmed/i.test(f.value));
+ const suggested=(k:string)=>fields.find(f=>f.fieldKey===k&&f.state!=="stale"&&f.state!=="confirmed"&&cleanSuggestionValue(f.value)&&!/not known yet|to be confirmed/i.test(f.value));
  const withSuggestion=(k:string,fallback:string[])=>{
   const s=suggested(k);
-  const options=[...(s?[s.value]:[]),...fallback.filter(o=>o.toLowerCase()!==s?.value.toLowerCase())].slice(0,k==="audience.primary"?4:3);
+  const suggestion=s?cleanSuggestionValue(s.value):undefined;
+  const options=[...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())].slice(0,k==="audience.primary"?4:3);
   return {options,...(s?.version?{version:s.version}:{})};
  };
  const out:AskLaterQuestion[]=[];

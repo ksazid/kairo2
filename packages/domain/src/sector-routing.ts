@@ -208,3 +208,40 @@ export function suggestSectorPackFromText(
     distinctTokenCount,
   };
 }
+
+/**
+ * Model2Vec mean-pooled cosine similarity between two texts, using the
+ * same bounded potion-base-8M bundle as sector routing. Ranking signal
+ * only: never evidence, never truth, never a confirmation. Returns 0
+ * when either side has no known tokens.
+ */
+export function model2vecSimilarity(a: string, b: string): number {
+  const left = embedModel2VecText(a);
+  const right = embedModel2VecText(b);
+  if (!left || !right) return 0;
+  let dot = 0;
+  for (let col = 0; col < SECTOR_ROUTING_DIM; col += 1) dot += (left[col] ?? 0) * (right[col] ?? 0);
+  return Math.max(-1, Math.min(1, dot));
+}
+
+function embedModel2VecText(text: string): Float32Array | null {
+  const { tokenIndex, tokenVectors } = loadBundle();
+  const tokens = tokenizeSectorRoutingText(text);
+  if (!tokens.length) return null;
+  const pooled = new Float32Array(SECTOR_ROUTING_DIM);
+  for (const token of tokens) {
+    const row = tokenIndex.get(token);
+    if (row === undefined) continue;
+    const scale = SECTOR_ROUTING_TOKEN_SCALES[row] ?? 1;
+    const offset = row * SECTOR_ROUTING_DIM;
+    for (let col = 0; col < SECTOR_ROUTING_DIM; col += 1) {
+      pooled[col] = (pooled[col] ?? 0) + (tokenVectors[offset + col] ?? 0) * scale;
+    }
+  }
+  let norm = 0;
+  for (let col = 0; col < SECTOR_ROUTING_DIM; col += 1) norm += (pooled[col] ?? 0) ** 2;
+  if (norm === 0) return null;
+  const inverse = 1 / Math.sqrt(norm);
+  for (let col = 0; col < SECTOR_ROUTING_DIM; col += 1) pooled[col] = (pooled[col] ?? 0) * inverse;
+  return pooled;
+}
