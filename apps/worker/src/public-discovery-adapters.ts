@@ -141,7 +141,7 @@ export class RssAtomDiscoveryProvider implements DiscoverySourceProvider {
           const response = await this.fetchImpl(feed.url, {
             method: "GET",
             signal: controller.signal,
-            headers: { accept: "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9" },
+            headers: { accept: "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9", "user-agent": "KairoHunter/1.0 (+https://kairo-two-plum.vercel.app)" },
           });
           if (!response.ok) continue;
           const xml = await readBoundedText(response, this.maxResponseBytes);
@@ -152,7 +152,7 @@ export class RssAtomDiscoveryProvider implements DiscoverySourceProvider {
             if (!textMatches(`${entry.title} ${entry.summary ?? ""}`, queryTokens)) continue;
             const prepared = tryPrepareEvidence({
               title: entry.title,
-              ...(entry.summary ? { summary: entry.summary } : {}),
+              ...(entry.summary ? { summary: truncate(entry.summary, 280) } : {}),
               sourceUrl: entry.url,
               platform: "rss",
               ...(feed.publisher ? { publisher: feed.publisher } : entry.publisher ? { publisher: entry.publisher } : {}),
@@ -160,7 +160,7 @@ export class RssAtomDiscoveryProvider implements DiscoverySourceProvider {
               ...(entry.publishedAt ? { publishedAt: entry.publishedAt } : {}),
               retrievedAt,
               provider: "rss",
-              providerVersion: "rss-atom-v1",
+              providerVersion: "rss-atom-v2",
             });
             if (prepared) evidence.push(prepared);
             if (evidence.length >= normalized.maxResults) return evidence;

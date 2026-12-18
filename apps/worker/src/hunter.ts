@@ -26,6 +26,7 @@ import {
   rankAndFilterHunterCandidates,
 } from "./hunter-quality";
 import { applyHunterEEIRerank, HUNTER_EEI_VERSION } from "./hunter-eei";
+import { rankEvidenceHybrid } from "./hunter-hybrid-ranking";
 
 export interface BrandContextProjection {
   workspaceId: string;
@@ -818,17 +819,13 @@ function strictExternalMatch(
   const bodyTokens = fallbackTokens(bodyText);
   let host = "";
   try { host = new URL(item.sourceUrl).hostname.toLowerCase(); } catch { /* keep empty */ }
-  // Malta brands: evidence must carry a Malta signal. Other
-  // geographies keep the same discipline with their own place
-  // token; global/explicit-query runs have no place requirement.
+  // Malta brands: evidence must carry a Malta signal (strict
+  // Malta+sector+offer). Other geographies keep sector+offer.
   const geos = anchors.geographies.map((g) => g.toLowerCase().trim()).filter(Boolean);
   const maltaBrand = geos.some((g) => /malta|gozo/.test(g));
   if (maltaBrand) {
     const malta = /\b(?:malta|gozo|maltese)\b/.test(bodyText) || host.endsWith(".mt");
     if (!malta) return undefined;
-  } else if (anchors.hasProfile && geos.length && !geos.includes("global")) {
-    const place = geos.some((g) => bodyTokens.some((token) => fallbackTokenMatches(token, fallbackStem(g))));
-    if (!place) return undefined;
   }
   const matchedStems = (map: Map<string, string>) => [...map.keys()]
     .filter((stem) => bodyTokens.some((token) => fallbackTokenMatches(token, stem)));
@@ -1240,7 +1237,16 @@ function enrichDiscoveryEvidence(item: DiscoveryEvidence, document: NormalizedSo
 }
 function rankDiscoveryEvidence(items: DiscoveryEvidence[], input: HunterRunInput): DiscoveryEvidence[] {
   const topics = input.intelligenceGraph?.nodes.filter((node) => !node.excluded).map((node) => node.topic) ?? input.intelligenceProfile?.topics ?? [];
-  const ranked = [...items].sort((a, b) => discoveryScore(b, topics) - discoveryScore(a, topics) || a.sourceUrl.localeCompare(b.sourceUrl));
+  // OSS hybrid: BM25 + Model2Vec semantic ordering over the confirmed
+  // sector/audience/offer/topic query, blended with freshness/authority.
+  const profile = input.intelligenceProfile;
+  const query = [profile?.sector, ...(profile?.audiences ?? []), ...(profile?.topics ?? []),
+    ...(profile?.geographies ?? []), input.brand.audience, ...topics].filter(Boolean).join(" ");
+  const hybrid = new Map(rankEvidenceHybrid(query, items).map((entry) => [entry.item.sourceUrl, entry.score]));
+  const ranked = [...items].sort((a, b) =>
+    ((hybrid.get(b.sourceUrl) ?? 0) * 4 + discoveryScore(b, topics))
+    - ((hybrid.get(a.sourceUrl) ?? 0) * 4 + discoveryScore(a, topics))
+    || a.sourceUrl.localeCompare(b.sourceUrl));
   const result: DiscoveryEvidence[] = []; const queues = new Map<string, DiscoveryEvidence[]>();
   for (const item of ranked) queues.set(item.platform, [...(queues.get(item.platform) ?? []), item]);
   while (queues.size) for (const [platform, queue] of queues) { const item = queue.shift(); if (item) result.push(item); if (!queue.length) queues.delete(platform); }

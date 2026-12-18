@@ -107,29 +107,33 @@ describe("onboarding → canonical sector → Hunter → preview regression", ()
       expect(activation.json()).toMatchObject({ hunterReady: true, sectorClassification: { status: "ready", sectorPackId: "motorcycles" } });
       const run = await app.inject({ method: "POST", url: `/api/v1/brands/${brandId}/recommendations`, headers: auth });
       expect(run.statusCode).toBe(200);
-      expect(run.json()).toMatchObject({ evidenceCount: 3, candidateCount: 3, opportunityCount: 1 });
+      // Evergreen anchored base (3) + strict external supplement (1 motorcycle).
+      expect(run.json()).toMatchObject({ evidenceCount: 3, candidateCount: 6, opportunityCount: 4 });
       expect(context.captured[0]?.intelligenceProfile).toMatchObject({ sector: "Business or organization website", sectorPackId: "motorcycles" });
       expect(context.searches.some((request) => request.input.source === "hacker-news" || request.input.source === "github")).toBe(false);
       const result = await app.inject({ method: "GET", url: `/api/v1/brands/${brandId}/opportunities`, headers: auth });
-      expect(result.json()).toHaveLength(1);
-      const [preview] = result.json();
-      expect(preview.title).toBe("Duke 390 motorcycle maintenance checklist");
+      expect(result.json()).toHaveLength(4);
+      expect(JSON.stringify(result.json())).not.toMatch(/Shimano|Met mountain|e-bike/);
+      const preview = result.json().find((item: { title: string }) => item.title === "Duke 390 motorcycle maintenance checklist");
+      expect(preview).toBeTruthy();
       expect(preview.details.supportingSourceIds).toEqual(preview.signalIds);
       expect(preview.conceptMockup).toMatchObject({ format: "text", hook: "Duke 390 motorcycle maintenance checklist" });
       expect(JSON.stringify(preview)).not.toMatch(/Shimano|Met mountain|e-bike/);
     } finally { await app.close(); }
   });
 
-  it("returns a truthful empty result when every supplied source is cycling-only", async () => {
+  it("returns only the evergreen base when every supplied source is cycling-only", async () => {
     const context = await setup();
     try {
       context.onlyCycling();
       await ownerTaps(context);
       const run = await context.app.inject({ method: "POST", url: `/api/v1/brands/${context.brandId}/recommendations`, headers: auth });
       expect(run.statusCode).toBe(200);
-      expect(run.json()).toMatchObject({ evidenceCount: 2, opportunityCount: 0 });
+      // No strict external supplement; guaranteed evergreen 3 still persist.
+      expect(run.json()).toMatchObject({ evidenceCount: 2, opportunityCount: 3 });
       const result = await context.app.inject({ method: "GET", url: `/api/v1/brands/${context.brandId}/opportunities`, headers: auth });
-      expect(result.json()).toEqual([]);
+      expect(result.json()).toHaveLength(3);
+      expect(JSON.stringify(result.json())).not.toMatch(/Shimano|Met mountain|e-bike/);
     } finally { await context.app.close(); }
   });
 
