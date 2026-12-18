@@ -251,3 +251,17 @@ describe("Hunter model-unavailable quota behaviour", () => {
     expect(result.degradedSources).toContain("hunter-model");
   });
 });
+
+describe("sector-pack fallback anchors", () => {
+  const bankInput: HunterRunInput = {
+    accountId: "a", brand: { workspaceId: "w", brandId: "b", contextVersion: "v", brandName: "APS Bank", audience: "People nearby" },
+    intelligenceProfile: { sectorPackId: "banking-finance", geographies: ["Malta"], languages: ["English"], audiences: ["People nearby"], topics: [], excludedTopics: [], goals: [], confirmedFacts: ["Banking & finance", "People nearby", "Services people book"] },
+  };
+  it("keeps mortgage evidence and drops generic storytelling", () => {
+    const kept = deterministicFallbackCandidates(bankInput, [
+      evidenceItem("Mortgage guidance for first-time buyers", "New mortgage rules explained.", "mortgage"),
+      evidenceItem("Brand storytelling: write a story people remember", "APS Bank storytelling advice.", "story"),
+    ]);
+    expect(kept.map((c) => c.title)).toEqual(["Mortgage guidance for first-time buyers"]);
+  });
+});

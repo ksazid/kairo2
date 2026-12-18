@@ -56,7 +56,7 @@ import{ObservedAgentRuntime}from"./operations-runtime";
 import{PgOperationsTelemetrySink}from"./operations-telemetry-postgres";
 import{PgBrandCreator}from"./brand-creator";
 import{registerBrandRoutes}from"./brand-routes";
-import {AgentRuntimeRouter,DirectModelRuntime,hermesBridgeRuntimeFromEnv}from"@kairo/worker/agent-runtime";import{openAICompatibleGatewayFromEnv}from"@kairo/worker/model-gateway";import{BrandBrainBuilder}from"@kairo/worker/brand-brain-builder";import{isHunterDeepAnalysisOutput}from"@kairo/worker/hunter-shadow-lane-adapters";import{DrafterGenerationAdapter}from"./drafter-adapter";
+import {AgentRuntimeRouter,DirectModelRuntime,RoleRoutingRuntime,hermesBridgeRuntimeFromEnv}from"@kairo/worker/agent-runtime";import{hunterGatewayFromEnv,openAICompatibleGatewayFromEnv}from"@kairo/worker/model-gateway";import{BrandBrainBuilder}from"@kairo/worker/brand-brain-builder";import{isHunterDeepAnalysisOutput}from"@kairo/worker/hunter-shadow-lane-adapters";import{DrafterGenerationAdapter}from"./drafter-adapter";
 import{HunterOrchestrator,isHunterJudgmentOutput}from"@kairo/worker/hunter";
 import{ResearcherOrchestrator,buildFocusedResearchQuery,buildPublicEvidenceQuery,extractResearchUrls,isResearcherOutput}from"@kairo/worker/researcher";
 import{StrategistOrchestrator,isStrategistOutput}from"@kairo/worker/strategist";
@@ -152,10 +152,17 @@ const gateway=openAICompatibleGatewayFromEnv();
 const directRuntime=gateway?new DirectModelRuntime({gateway,policy:request=>({qualityTier:"balanced",privacyClass:"brand-private",maxCostUsd:request.budget.maxCostUsd,maxOutputTokens:request.budget.maxOutputTokens,allowedProviders:[]}),validators:agentOutputValidators}):null;
 const directModelDiagnosticRuntime=gateway&&directModelDiagnosticRequested?new DirectModelRuntime({gateway,policy:request=>({qualityTier:"balanced",privacyClass:"global-public",maxCostUsd:request.budget.maxCostUsd,maxOutputTokens:request.budget.maxOutputTokens,allowedProviders:[]}),validators:{"direct-model-diagnostic@1":(value:unknown)=>!!value&&typeof value==="object"&&!Array.isArray(value)&&(value as{ok?:unknown}).ok===true&&Object.keys(value as Record<string,unknown>).length===1}}):null;
 const hermesRuntime=hermesBridgeRuntimeFromEnv(agentOutputValidators);
-const baseRuntime=hermesRuntime&&directRuntime?new AgentRuntimeRouter(hermesRuntime,directRuntime):(hermesRuntime??directRuntime??undefined);
+const sharedRuntime=hermesRuntime&&directRuntime?new AgentRuntimeRouter(hermesRuntime,directRuntime):(hermesRuntime??directRuntime??undefined);
+// Dedicated Hunter supply: only when KAIRO_HUNTER_LLM_* is fully configured
+// (explicit operator/spend decision). Hunter then bypasses the shared
+// Hermes/shared-key quota; every other role is unchanged.
+const hunterGateway=hunterGatewayFromEnv();
+const hunterRuntime=hunterGateway?new DirectModelRuntime({gateway:hunterGateway,policy:request=>({qualityTier:"balanced",privacyClass:"brand-private",maxCostUsd:request.budget.maxCostUsd,maxOutputTokens:request.budget.maxOutputTokens,allowedProviders:[]}),validators:agentOutputValidators}):null;
+const baseRuntime=sharedRuntime&&hunterRuntime?new RoleRoutingRuntime(sharedRuntime,{hunter:hunterRuntime}):sharedRuntime;
 const runtime=baseRuntime?new ObservedAgentRuntime(baseRuntime,telemetrySink):undefined;
 const contentGenerator=runtime?new DrafterGenerationAdapter(runtime):undefined;const criticEvaluator=runtime||process.env.KAIRO_VERIFIED_CAROUSEL_CRITIC?verifiedCarouselCritic({registration:process.env.KAIRO_VERIFIED_CAROUSEL_CRITIC,pin:process.env.KAIRO_VERIFIED_CAROUSEL_CRITIC_SHA256,fallback:runtime?new CriticEvaluationAdapter(runtime):undefined}):undefined;const brandBrainGenerator=runtime?new BrandBrainBuilder(runtime):undefined;
-const hunter=runtime?new HunterOrchestrator(createHunterToolGateway(),runtime,discoveryService,configuredHunterSourceRegistry(),(diagnostic):void=>{app.log.warn({event:"hunter_dependency_failure",...diagnostic},"Hunter dependency degraded");},hunterOpportunityIntelligenceWriter):undefined;
+const hunterAgentRuntime=runtime??(hunterRuntime?new ObservedAgentRuntime(hunterRuntime,telemetrySink):undefined);
+const hunter=hunterAgentRuntime?new HunterOrchestrator(createHunterToolGateway(),hunterAgentRuntime,discoveryService,configuredHunterSourceRegistry(),(diagnostic):void=>{app.log.warn({event:"hunter_dependency_failure",...diagnostic},"Hunter dependency degraded");},hunterOpportunityIntelligenceWriter):undefined;
 const publicReferenceReader=new PublicBrandReferenceHttpReader({timeoutMs:10_000,maxBytes:2_000_000,maxRedirects:2});
 const sharedSourceRouter=createSourceIntelligenceRouter({reader:publicReferenceReader});
 const researchTools=createResearchToolGateway();

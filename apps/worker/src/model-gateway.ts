@@ -203,6 +203,7 @@ export function openAICompatibleGatewayFromEnv(env: NodeJS.ProcessEnv = process.
       ? { critic: env.KAIRO_LLM_REVIEW_MODEL.trim(), judge: env.KAIRO_LLM_REVIEW_MODEL.trim() } : {}),
     ...(env.KAIRO_LLM_STRATEGY_MODEL?.trim()
       ? { strategist: env.KAIRO_LLM_STRATEGY_MODEL.trim(), researcher: env.KAIRO_LLM_STRATEGY_MODEL.trim() } : {}),
+    ...(env.KAIRO_LLM_HUNTER_MODEL?.trim() ? { hunter: env.KAIRO_LLM_HUNTER_MODEL.trim() } : {}),
   };
   return new OpenAICompatibleModelGateway({
     provider: provider!,
@@ -214,6 +215,36 @@ export function openAICompatibleGatewayFromEnv(env: NodeJS.ProcessEnv = process.
       inputUsdPerMillionTokens: pricingRate(inputRate!, "KAIRO_LLM_INPUT_USD_PER_1M_TOKENS"),
       outputUsdPerMillionTokens: pricingRate(outputRate!, "KAIRO_LLM_OUTPUT_USD_PER_1M_TOKENS"),
       version: pricingVersion!,
+    },
+  });
+}
+
+/**
+ * Dedicated Hunter gateway (separate provider/key/model) so shared-key
+ * quota exhaustion stops taking Hunter down. Dormant until every
+ * KAIRO_HUNTER_LLM_* value is configured together; configuring it is an
+ * explicit operator decision (possible spend), never a code default.
+ */
+export function hunterGatewayFromEnv(env: NodeJS.ProcessEnv = process.env): OpenAICompatibleModelGateway | null {
+  const values = {
+    provider: env.KAIRO_HUNTER_LLM_PROVIDER?.trim(),
+    baseUrl: env.KAIRO_HUNTER_LLM_BASE_URL?.trim(),
+    model: env.KAIRO_HUNTER_LLM_MODEL?.trim(),
+    apiKey: env.KAIRO_HUNTER_LLM_API_KEY?.trim(),
+    inputRate: env.KAIRO_HUNTER_LLM_INPUT_USD_PER_1M_TOKENS?.trim(),
+    outputRate: env.KAIRO_HUNTER_LLM_OUTPUT_USD_PER_1M_TOKENS?.trim(),
+    pricingVersion: env.KAIRO_HUNTER_LLM_PRICING_VERSION?.trim(),
+  };
+  if (Object.values(values).every((value) => !value)) return null;
+  if (Object.values(values).some((value) => !value)) {
+    throw new ModelGatewayError("KAIRO_HUNTER_LLM_PROVIDER, KAIRO_HUNTER_LLM_BASE_URL, KAIRO_HUNTER_LLM_MODEL, KAIRO_HUNTER_LLM_API_KEY and KAIRO_HUNTER_LLM_* pricing must be configured together");
+  }
+  return new OpenAICompatibleModelGateway({
+    provider: values.provider!, baseUrl: values.baseUrl!, model: values.model!, apiKey: values.apiKey!,
+    pricing: {
+      inputUsdPerMillionTokens: pricingRate(values.inputRate!, "KAIRO_HUNTER_LLM_INPUT_USD_PER_1M_TOKENS"),
+      outputUsdPerMillionTokens: pricingRate(values.outputRate!, "KAIRO_HUNTER_LLM_OUTPUT_USD_PER_1M_TOKENS"),
+      version: values.pricingVersion!,
     },
   });
 }

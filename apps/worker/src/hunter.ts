@@ -512,6 +512,11 @@ function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
     }
   };
 
+  const pack = profile?.sectorPackId ? SECTOR_INTELLIGENCE_PACKS[profile.sectorPackId] : undefined;
+  for (const text of [pack?.sector, ...(pack?.subsectors ?? []), ...(pack?.topics ?? [])]) {
+    addAnchor(strong, text);
+    addAnchor(core, text);
+  }
   const graphTopics = (input.intelligenceGraph?.nodes ?? [])
     .filter((node) => !node.excluded)
     .flatMap((node) => [node.topic, ...node.aliases]);
@@ -585,7 +590,7 @@ function fallbackRelevanceMatch(
   // Pass rules, strongest first. A single confirmed term mentioned
   // only in passing in the summary, an audience word, or generic
   // vocabulary is not relevance.
-  const passes = brandNamed
+  const passes = (brandNamed && (strongInTitle.length >= 1 || coreInTitle.length >= 1))
     || strongInTitle.length >= 1
     || coreInBody.length >= 2
     || (coreInTitle.length >= 1 && audienceInBody.length >= 1);
@@ -658,7 +663,7 @@ const NON_ANCHOR_TOKENS = new Set([
   "market", "marketing", "media", "need", "occasion", "offer", "palace", "people",
   "perfect", "premium", "product", "professional", "quality", "question", "range",
   "real", "royal", "rule", "seasonal", "selection", "service", "social", "solution",
-  "specialist", "stunning", "style", "support", "team", "tourist", "trend", "trusted",
+  "remember", "specialist", "stories", "story", "storytelling", "stunning", "style", "support", "team", "tourist", "trend", "trusted", "write",
   "update", "value", "variety", "visitor", "welcome", "world",
 ].map((token) => fallbackStem(token)));
 
