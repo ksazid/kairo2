@@ -104,7 +104,15 @@ const SOURCE_CLASS_PREFERENCES: Readonly<Record<string, readonly DiscoverySource
 export function projectBrandIntelligenceProfile(fields: readonly BrandBrainFieldDto[]): BrandIntelligenceProfile {
   const classification = resolveBrandSectorClassification(fields);
   const active = fields.filter((field) => field.state !== "stale");
-  const confirmedFacts = active.filter((field) => field.state === "confirmed").map((field) => field.value.trim()).filter(Boolean);
+  // Confirmed facts are customer-facing offer/fact text only. Internal
+  // field values (sector-pack id, tone, boundaries, geography, audience)
+  // must never leak into Hunter evergreen titles/offers (PR347 proof).
+  const INTERNAL_FACT_KEYS = /(?:sector-pack-id|geography|language|tone|excluded|boundaries|positioning|objectives?|goals?)$/i;
+  const confirmedFacts = active
+    .filter((field) => field.state === "confirmed" && field.section !== "boundaries" && field.section !== "voice"
+      && field.section !== "audience" && field.section !== "goals" && field.section !== "positioning"
+      && !INTERNAL_FACT_KEYS.test(field.fieldKey))
+    .map((field) => field.value.trim()).filter(Boolean);
   const identity = active.filter((field) => field.section === "identity");
   const sector = firstValue(identity, (field) => SECTOR_KEYS.has(fieldKeyLeaf(field.fieldKey)));
   const subsector = firstValue(identity, (field) => SUBSECTOR_KEYS.has(fieldKeyLeaf(field.fieldKey)));

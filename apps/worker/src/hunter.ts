@@ -90,6 +90,9 @@ export interface HunterRunInput {
   /** Shadow measurement control: single model attempt, no fallback,
    *  so retry/cost evidence stays comparable. Production never sets it. */
   disableModelFallback?: boolean;
+  /** Low-readiness after owner 3 taps: guaranteed evergreen only,
+   *  no external discovery/model spend, never a blocked 0. */
+  evergreenOnly?: boolean;
 }
 
 export interface HunterRunResult {
@@ -166,9 +169,19 @@ export class HunterOrchestrator {
 
   async runForAuthorizedBrand(input: HunterRunInput): Promise<HunterRunResult> {
     const maxEvidence = normalizeMaxEvidence(input.maxEvidence);
+    if (input.evergreenOnly) {
+      const evergreen = evergreenAnchoredCandidates(input);
+      if (!evergreen.candidates.length) return { evidenceCount: 0, candidateCount: 0, opportunityCount: 0, sourcesScanned: [],
+        diagnostics: emptyDiagnostics("no-candidates", 0) };
+      return this.persistCandidates(input, evergreen.candidates, [...evergreen.evidence], new Map(), 0, 0, new Set(["low-readiness-evergreen"]), new Set());
+    }
     const plans = executablePlans(input, this.sourceRegistry);
-    if (!plans.length) return { evidenceCount: 0, candidateCount: 0, opportunityCount: 0, sourcesScanned: [],
-      diagnostics: emptyDiagnostics("no-source-plan", 0) };
+    if (!plans.length) {
+      const evergreen = evergreenAnchoredCandidates(input);
+      if (evergreen.candidates.length) return this.persistCandidates(input, evergreen.candidates, [...evergreen.evidence], new Map(), 0, 0, new Set(["no-source-plan"]), new Set());
+      return { evidenceCount: 0, candidateCount: 0, opportunityCount: 0, sourcesScanned: [],
+        diagnostics: emptyDiagnostics("no-source-plan", 0) };
+    }
     const sourcesScanned = new Set<string>();
 
     // Source Registry/query planning owns the provider request ceilings. maxEvidence bounds the
@@ -499,7 +512,7 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
   // Guaranteed three: pad thin pillar lists (generic pack has two
   // topics) with sector/offer pillars instead of returning <3.
   const sectorLabel = cleanAnchoredValue(pack?.sector) ?? cleanAnchoredValue(profile?.sector) ?? "sector";
-  const pillars = [...(pack?.topics ?? []), ...(profile?.topics ?? []),
+  const pillars = [...(pack?.topics ?? []), ...(profile?.topics ?? []).map((t) => cleanAnchoredValue(t)).filter((t): t is string => Boolean(t)),
     `${sectorLabel} guidance`, `${offer} questions`, `Choosing ${offer}`]
     .map((topic) => topic.trim())
     .filter((topic, index, all) => topic && all.findIndex((t) => t.toLowerCase() === topic.toLowerCase()) === index)
@@ -551,7 +564,7 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
  */
 export function cleanAnchoredValue(value: string | undefined): string | undefined {
   if (!value) return undefined;
-  const junk = /^(?:yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed)$/i;
+  const junk = /^(?:yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed|logo|site logo|brand logo|header|footer|navigation|nav|main menu|skip to content|back to top|follow us|subscribe|newsletter|share|print|download|brochure|view all|see all|show all|load more|our (?:story|team|services|products)|who we are|what we do|get in touch|find us|opening hours|warm and welcoming|expert and clear|playful and lively|identity\.[a-z-]+|audience\.[a-z-]+|voice\.[a-z-]+|boundaries\.[a-z-]+|positioning\.[a-z-]+|[a-z]+(?:-[a-z]+)+)$/i;
   const kept = value.split(/[,;]/).map((part) => part.trim()).filter((part) => part && !junk.test(part));
   const cleaned = kept.join(", ").trim();
   return cleaned && !junk.test(cleaned) ? cleaned : undefined;
@@ -711,7 +724,7 @@ function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
   const excludedFacts = new Set([input.brand.brandName, ...(profile?.audiences ?? []),
     input.brand.audience ?? "", pack?.sector ?? "", profile?.sector ?? "",
     ...(profile?.geographies ?? []), ...(profile?.languages ?? [])].map(normalizeFact));
-  for (const fact of profile?.confirmedFacts ?? []) {
+  for (const fact of [...(profile?.confirmedFacts ?? []), ...(profile?.topics ?? [])]) {
     const cleaned = cleanAnchoredValue(fact);
     if (!cleaned || excludedFacts.has(normalizeFact(cleaned)) || /^https?:\/\//i.test(cleaned)) continue;
     addAnchor(offer, cleaned);
@@ -839,6 +852,18 @@ function strictExternalMatch(
   // single loose topic word cannot pass.
   if (!anchors.offerIsProxy && distinct.size < 2 && base.strength < 3) return undefined;
   if (anchors.offerIsProxy && base.strength < 3) return undefined;
+  // RSS pool headlines are broad local news: a supplement must carry
+  // sector AND offer terms in its title, not only in a summary aside,
+  // and at least two distinct anchor terms (PR347 RSS relevance).
+  if (item.provider === "rss" || item.platform === "rss") {
+    const titleTokens = fallbackTokens(item.title);
+    const inTitle = (map: Map<string, string>) => [...map.keys()]
+      .some((stem) => titleTokens.some((token) => fallbackTokenMatches(token, stem)));
+    const titleSector = [...anchors.sector.keys()]
+      .filter((stem) => titleTokens.some((token) => fallbackTokenMatches(token, stem)));
+    const brandInTitle = Boolean(anchors.brandPhrase) && item.title.toLowerCase().includes(anchors.brandPhrase.split(" ")[0]!);
+    if (!titleSector.length || !(inTitle(anchors.offer) || brandInTitle || titleSector.length >= 2) || distinct.size < 2) return undefined;
+  }
   return base;
 }
 

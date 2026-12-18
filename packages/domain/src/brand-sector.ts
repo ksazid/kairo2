@@ -22,6 +22,14 @@ const SIGNAL_KEYS = new Set([
   "content.preferred-topics", "content.authority-areas", "content.terminology",
 ]);
 const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
+  // Specialist public/finance bodies before generic banking/logistics:
+  // a stock exchange is not a retail bank, a regulator is not a bank,
+  // a transport authority is not freight, police is not generic NGO.
+  ["capital-markets", /\b(?:stock exchange|capital markets?|listed (?:companies|securities|bonds|equities)|securities exchange|bonds? and equities)\b/i],
+  ["development-bank", /\b(?:development bank|promotional bank|sme (?:finance|financing) schemes?|guarantee schemes?|blended finance)\b/i],
+  ["financial-regulation", /\b(?:financial (?:regulator|regulation|services authority)|regulator of financial|consumer protection.*financ|licensing and supervision)\b/i],
+  ["public-safety", /\b(?:police (?:force|service)|community policing|crime prevention|public safety)\b/i],
+  ["public-transport", /\b(?:transport authority|public transport|bus (?:services|routes|network)|road safety|maritime transport|aviation regulation)\b/i],
   ["ai-technology", /\b(?:artificial intelligence|ai|saas|developer (?:technology|tools?)|software (?:engineering|architecture))\b/i],
   ["umrah-religious-travel", /\b(?:umrah|hajj|pilgrimage|religious travel|makkah|madinah)\b/i],
   ["motorcycles", /\b(?:motorcycles?|motorcycling|motorbikes?|ktm|duke\s*(?:125|200|250|390|690|790|890|990|1290|1390))\b/i],
@@ -59,6 +67,11 @@ const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
 const ABSORBED_BY: ReadonlyArray<readonly [CanonicalSectorPackId, CanonicalSectorPackId]> = [
   ["ias-upsc-education", "education"],
   ["hotels-experiences", "hospitality"],
+  ["capital-markets", "banking-finance"],
+  ["development-bank", "banking-finance"],
+  ["financial-regulation", "banking-finance"],
+  ["public-transport", "logistics-freight"],
+  ["public-safety", "ngo-charity"],
 ];
 
 export function isCanonicalSectorPackId(value: string): value is CanonicalSectorPackId {

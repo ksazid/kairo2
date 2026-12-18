@@ -154,7 +154,7 @@ export function changeDesignHref(brandId:string,post:FreePost,options?:{replaceI
  *  become a tappable offer/audience option: "Yes" is not an offer. */
 export function cleanSuggestionValue(value:string|undefined):string|undefined{
  if(!value)return undefined;
- const junk=/^(?:yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed)$/i;
+ const junk=/^(?:yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed|logo|site logo|brand logo|header|footer|navigation|nav|main menu|skip to content|back to top|follow us|subscribe|newsletter|share|print|download|brochure|view all|see all|show all|load more|our (?:story|team|services|products)|who we are|what we do|get in touch|find us|opening hours|identity\.[a-z-]+|audience\.[a-z-]+|voice\.[a-z-]+|[a-z]+(?:-[a-z]+)+)$/i;
  const kept=value.split(/[,;]/).map(part=>part.trim()).filter(part=>part&&!junk.test(part));
  const cleaned=kept.join(", ").trim();
  return cleaned&&!junk.test(cleaned)?cleaned:undefined;
@@ -217,6 +217,11 @@ export const AUDIENCE_PACKS:Record<string,string[]> = {
  "telecom":["Households","Local businesses","Mobile and broadband customers"],
  "ngo-charity":["Supporters and donors","Volunteers","People we support"],
  "arts-culture":["Culture lovers","Families and school groups","Visitors to the area"],
+ "capital-markets":["Investors and listed companies","Businesses raising capital","Finance professionals"],
+ "development-bank":["SMEs and startups","Businesses investing to grow","Local companies"],
+ "public-transport":["Daily commuters","Residents and visitors","Drivers and road users"],
+ "public-safety":["Residents and families","Local community members","Businesses and visitors"],
+ "financial-regulation":["Consumers using financial services","Licensed firms and professionals","Local businesses"],
 };
 export function audienceQuestionOptions(fields:Array<BrainFieldLike>):string[]{
  const pack=suggestedSectorPack(fields);
@@ -307,12 +312,22 @@ export const SECTOR_TAP_OPTIONS=[
  {value:"telecom",label:"Telecom & connectivity"},
  {value:"ngo-charity",label:"NGO, charity & community"},
  {value:"arts-culture",label:"Arts, culture & heritage"},
+ {value:"capital-markets",label:"Stock exchange & capital markets"},
+ {value:"development-bank",label:"Development bank & SME finance"},
+ {value:"public-transport",label:"Public transport & transport authority"},
+ {value:"public-safety",label:"Police & public safety"},
+ {value:"financial-regulation",label:"Financial regulator"},
 ] as const;
 export function suggestedSectorPack(fields:Array<BrainFieldLike>):string{
  const stored=fields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale")?.value.trim();
  if(stored&&SECTOR_TAP_OPTIONS.some(o=>o.value===stored))return stored;
  const core=fields.filter(f=>/identity\.(category|sector|subsector|description|products-services|offers)/.test(f.fieldKey)&&f.state!=="stale").map(f=>f.value).join(" ");
  const rules:Array<[string,RegExp]>=[
+  ["capital-markets",/\b(?:stock exchange|capital markets?|listed (?:companies|securities|bonds|equities))\b/i],
+  ["development-bank",/\b(?:development bank|promotional bank|sme (?:finance|financing)|guarantee schemes?)\b/i],
+  ["financial-regulation",/\b(?:financial (?:regulator|regulation|services authority)|licensing and supervision)\b/i],
+  ["public-safety",/\b(?:police (?:force|service)|community policing|crime prevention|public safety)\b/i],
+  ["public-transport",/\b(?:transport authority|public transport|bus (?:services|routes)|road safety)\b/i],
   ["energy-utilities",/\b(?:electricity|energy|power (?:station|grid|supply)|utilities|water supply|gas supply|solar|renewable)\b/i],
   ["media-publishing",/\b(?:newspaper|news (?:site|portal|media)|publishing|publisher|magazine|broadcast(?:ing)?|radio station|tv station|journalism)\b/i],
   ["sports",/\b(?:football|soccer|sports? (?:club|association|federation)|athletics|olympic|stadium)\b/i],

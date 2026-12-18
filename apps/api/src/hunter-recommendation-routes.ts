@@ -74,7 +74,18 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
     ]);
     const activation = createBrandBrainActivationSnapshot(brain, sources);
     const snapshot = projectBrandIntelligenceSnapshot({ brand, fields: brain, sources, activation });
-    if (!snapshot.hunterReady) {
+    // PR347 proof: after the owner 3 taps (sector+audience+offer
+    // confirmed in any stored form) low readiness must never block
+    // Hunter at 409/0 — run guaranteed evergreen-only instead.
+    // External discovery/model still require full hunterReady.
+    const confirmedValue = (keys: string[]) => brain.some((f) => keys.includes(f.fieldKey)
+      && f.state === "confirmed" && f.value.trim()
+      && !/^(?:yes|no|logo|home|menu|contact(?: us)?|not known yet|to be confirmed)$/i.test(f.value.trim()));
+    const threeTapsDone = confirmedValue(["identity.sector-pack-id", "identity.sector", "identity.category"])
+      && confirmedValue(["audience.primary"])
+      && confirmedValue(["identity.products-services", "identity.offers", "identity.offerings"]);
+    const evergreenOnly = !snapshot.hunterReady && threeTapsDone;
+    if (!snapshot.hunterReady && !evergreenOnly) {
       return { blocked: {
         type: "about:blank",
         title: "Brand Brain is not ready for Hunter",
@@ -111,6 +122,7 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
       intelligenceProfile,
       ...(graphRecord ? { intelligenceGraph: graphRecord.graph, intelligenceVersion: graphRecord.version } : {}),
       maxEvidence: 20,
+      ...(evergreenOnly ? { evergreenOnly: true } : {}),
       refreshSeed: startedAt,
       ...(existingOpportunities.length ? { existingOpportunityTitles: existingOpportunities.map((item) => item.title).slice(0, 100) } : {}),
   };

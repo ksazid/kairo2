@@ -308,10 +308,46 @@ export const SECTOR_INTELLIGENCE_PACKS = {
   },
   "arts-culture": {
     id: "arts-culture", version: "1", sector: "Arts / Culture / Heritage",
-    subsectors: ["Museum", "Art Gallery", "Theatre", "Heritage Site", "Cultural Organisation", "Performing Arts", "Exhibition"],
-    topics: ["exhibitions and performances", "heritage and museum visits", "arts education programmes", "cultural events calendar"],
+    subsectors: ["Museum", "Art Gallery", "Theatre", "Heritage Site", "Cultural Organisation", "Performing Arts", "Exhibition", "Arts Council", "Creative Funding"],
+    topics: ["exhibitions and performances", "heritage and museum visits", "arts funding and grants guidance", "creative community programmes"],
     sourceWeights: { "agent-reach": 0.9, rss: 0.95, youtube: 0.85, "hacker-news": 0, bluesky: 0.6, github: 0, openalex: 0.2, crossref: 0.15 },
     queryTemplates: ["arts culture {topic} {geography}", "museum heritage {topic}", "{topic} {audience}"],
+  },
+
+  "capital-markets": {
+    id: "capital-markets", version: "1", sector: "Capital Markets / Stock Exchange",
+    subsectors: ["Stock Exchange", "Capital Markets", "Listed Securities", "Bonds and Equities", "Market Listings"],
+    topics: ["listed company announcements", "bond and equity listings", "investor market guidance", "trading and market statistics"],
+    sourceWeights: { "agent-reach": 0.85, rss: 0.95, youtube: 0.7, "hacker-news": 0.1, bluesky: 0.45, github: 0, openalex: 0.15, crossref: 0.1 },
+    queryTemplates: ["official {topic} {geography}", "stock exchange {topic}", "{topic} {audience}"],
+  },
+  "development-bank": {
+    id: "development-bank", version: "1", sector: "Development Bank / Promotional Finance",
+    subsectors: ["Development Bank", "Promotional Bank", "SME Finance Schemes", "Guarantee Schemes", "Blended Finance"],
+    topics: ["SME financing schemes", "guarantee and co-financing support", "business investment readiness", "sustainable project finance"],
+    sourceWeights: { "agent-reach": 0.85, rss: 0.95, youtube: 0.7, "hacker-news": 0.05, bluesky: 0.4, github: 0, openalex: 0.15, crossref: 0.1 },
+    queryTemplates: ["official {topic} {geography}", "development bank {topic}", "{topic} {audience}"],
+  },
+  "public-transport": {
+    id: "public-transport", version: "1", sector: "Public Transport / Transport Authority",
+    subsectors: ["Transport Authority", "Public Transport", "Bus Services", "Road Safety", "Maritime Transport", "Aviation Regulation"],
+    topics: ["bus routes and service updates", "road safety guidance", "transport licensing and permits", "sustainable mobility choices"],
+    sourceWeights: { "agent-reach": 0.9, rss: 0.95, youtube: 0.8, "hacker-news": 0, bluesky: 0.55, github: 0, openalex: 0.1, crossref: 0.05 },
+    queryTemplates: ["official {topic} {geography}", "public transport {topic}", "{topic} {audience}"],
+  },
+  "public-safety": {
+    id: "public-safety", version: "1", sector: "Police / Public Safety",
+    subsectors: ["Police Force", "Public Safety", "Community Policing", "Crime Prevention", "Emergency Services"],
+    topics: ["crime prevention guidance", "community policing updates", "road and personal safety", "reporting and victim support"],
+    sourceWeights: { "agent-reach": 0.9, rss: 0.95, youtube: 0.85, "hacker-news": 0, bluesky: 0.55, github: 0, openalex: 0.1, crossref: 0.05 },
+    queryTemplates: ["official {topic} {geography}", "police {topic}", "{topic} {audience}"],
+  },
+  "financial-regulation": {
+    id: "financial-regulation", version: "1", sector: "Financial Regulation / Regulator",
+    subsectors: ["Financial Regulator", "Financial Services Authority", "Consumer Protection Finance", "Licensing and Supervision", "Anti-Money-Laundering Supervision"],
+    topics: ["consumer protection alerts", "licensing and supervision updates", "financial scams prevention", "regulatory guidance for firms"],
+    sourceWeights: { "agent-reach": 0.85, rss: 0.95, youtube: 0.7, "hacker-news": 0.1, bluesky: 0.45, github: 0, openalex: 0.15, crossref: 0.1 },
+    queryTemplates: ["official {topic} {geography}", "financial regulator {topic}", "{topic} {audience}"],
   },
 } as const satisfies Record<string, SectorIntelligencePack>;
 
