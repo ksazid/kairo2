@@ -12,6 +12,7 @@ import {
   HERMES_POLICY_FINGERPRINT,
   HermesBridgeRuntime,
   hermesBridgeRuntimeFromEnv,
+  RoleRoutingRuntime,
 } from "./agent-runtime";
 
 const validOutput = { qualifies: true, relevance: 0.9 };
@@ -199,5 +200,23 @@ describe("VS-27 Hermes environment composition", () => {
       OPENROUTER_API_KEY: "must-not-be-needed-by-kairo",
     });
     expect(runtime).toBeInstanceOf(HermesBridgeRuntime);
+  });
+});
+
+describe("Hunter supply routing", () => {
+  it("does not burn fallback quota after a primary 429", async () => {
+    let fallbackCalls = 0;
+    const primary = { invoke: async () => { throw new AgentRuntimeError("Hermes bridge returned 429", "rate-limited", 429); } };
+    const fallback = { invoke: async () => { fallbackCalls += 1; return { output: validOutput, metadata: { runtime: "direct-model", latencyMs: 1 } }; } };
+    await expect(new AgentRuntimeRouter(primary as never, fallback as never).invoke(request())).rejects.toThrow(/429/);
+    expect(fallbackCalls).toBe(0);
+  });
+  it("routes only hunter to the dedicated runtime", async () => {
+    const seen: string[] = [];
+    const make = (name: string) => ({ invoke: async () => { seen.push(name); return { output: validOutput, metadata: { runtime: "direct-model", latencyMs: 1 } }; } });
+    const router = new RoleRoutingRuntime(make("base") as never, { hunter: make("hunter") as never });
+    await router.invoke(request());
+    await router.invoke({ ...request(), role: "drafter" } as never);
+    expect(seen).toEqual(["hunter", "base"]);
   });
 });

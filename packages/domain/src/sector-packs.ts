@@ -249,6 +249,27 @@ export const SECTOR_INTELLIGENCE_PACKS = {
       "latest {topic}",
     ],
   },
+  "banking-finance": {
+    id: "banking-finance", version: "1", sector: "Banking / Finance",
+    subsectors: ["Banking", "Bank", "Financial Services", "Insurance", "Mortgages", "Loans", "Payments", "Fintech", "Wealth Management"],
+    topics: ["personal banking guidance", "mortgage and loan guidance", "savings and payments", "financial regulation updates"],
+    sourceWeights: { "agent-reach": 0.85, rss: 0.95, youtube: 0.75, "hacker-news": 0.15, bluesky: 0.45, github: 0, openalex: 0.15, crossref: 0.1 },
+    queryTemplates: ["official {topic} {geography}", "banking {topic}", "{topic} {audience}"],
+  },
+  "construction-property": {
+    id: "construction-property", version: "1", sector: "Construction / Property Development",
+    subsectors: ["Construction", "Property Development", "Building Contractor", "Civil Engineering", "Property Group", "Developments"],
+    topics: ["construction project updates", "property development guidance", "building safety and standards", "housing and infrastructure developments"],
+    sourceWeights: { "agent-reach": 0.9, rss: 0.95, youtube: 0.8, "hacker-news": 0, bluesky: 0.5, github: 0, openalex: 0.1, crossref: 0.05 },
+    queryTemplates: ["construction {topic} {geography}", "property development {topic}", "{topic} {audience}"],
+  },
+  "logistics-freight": {
+    id: "logistics-freight", version: "1", sector: "Logistics / Freight / Transport",
+    subsectors: ["Logistics", "Freight", "Transport", "Shipping", "Warehousing", "Courier", "Haulage", "Supply Chain", "Trailers"],
+    topics: ["freight and shipping updates", "supply chain guidance", "transport regulation", "warehousing and delivery operations"],
+    sourceWeights: { "agent-reach": 0.85, rss: 0.95, youtube: 0.8, "hacker-news": 0.05, bluesky: 0.5, github: 0, openalex: 0.1, crossref: 0.05 },
+    queryTemplates: ["logistics {topic} {geography}", "freight {topic}", "{topic} {audience}"],
+  },
 } as const satisfies Record<string, SectorIntelligencePack>;
 
 export function selectSectorIntelligencePack(

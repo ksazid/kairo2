@@ -37,6 +37,9 @@ const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
   ["fitness-coaching", /\b(?:gyms?|fitness|personal trainers?|personal training|strength (?:training|coaching)|yoga (?:studio|classes|instructor)|pilates|crossfit|bootcamps?|(?:nutrition|health) coaching)\b/i],
   ["home-services", /\b(?:plumbers?|plumbing|electricians?|electrical services?|handyman|home (?:services?|renovations?|repairs?|cleaning)|cleaning services?|house cleaning|(?:residential|commercial|deep|move[- ]?(?:in|out)|airbnb|regular) cleaning|professional cleaning|hvac|air conditioning (?:installation|repair|services?)|pest control|locksmiths?|painters? and decorators?|gardening services?|landscaping)\b/i],
   ["education", /\b(?:education|educational|schools?|colleges?|universit(?:y|ies)|tutoring|tutors?|language school|online learning|e-?learning|training (?:institute|centre|center|academy)|vocational training|academ(?:y|ies)|kindergarten|nursery school|(?:exam|test) preparation)\b/i],
+  ["banking-finance", /\b(?:banks?|banking|financial services|insurance|mortgages?|loans?|fintech|wealth management|savings accounts?|current accounts?|payments?)\b/i],
+  ["construction-property", /\b(?:construction|property development|property developers?|building contractors?|civil engineering|property group|(?:property|housing|construction) developments?|building contractors?)\b/i],
+  ["logistics-freight", /\b(?:logistics|freight|shipping|warehousing|courier|haulage|supply chain|trailers?|transport(?:ation)? (?:services|company|group)?)\b/i],
   // Strong firm labels / service phrases only: generic "consulting" or a
   // passing "tax" mention never suggests professional services alone.
   ["professional-services", /\b(?:professional services|audit,? tax|tax and advisory|audit and advisory|accounting firm|audit firm|law firm|legal services|chartered accountants?|audit services|tax services|advisory services|accounting services)\b/i],

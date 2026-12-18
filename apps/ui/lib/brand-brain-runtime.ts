@@ -166,6 +166,9 @@ export const BRAND_SECTOR_OPTIONS = [
   { value: "home-services", label: "Home services & contractors" },
   { value: "education", label: "Education & courses" },
   { value: "professional-services", label: "Professional services (audit, tax, legal, advisory)" },
+  { value: "banking-finance", label: "Banking & finance" },
+  { value: "construction-property", label: "Construction & property development" },
+  { value: "logistics-freight", label: "Logistics, freight & transport" },
 ] as const;
 
 export function brandSectorLabel(value: string): string {

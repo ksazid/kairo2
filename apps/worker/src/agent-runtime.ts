@@ -13,6 +13,7 @@ const HERMES_POLICY_FINGERPRINT = "kairo-hermes-reasoning-only-vs03:d2c6af3aa258
 
 export class AgentRuntimeError extends Error {
   readonly code = "agent_runtime_error";
+  constructor(message: string, readonly kind?: string, readonly statusCode?: number) { super(message); }
 }
 
 type OutputValidator = (value: unknown) => boolean;
@@ -83,7 +84,11 @@ export class HermesBridgeRuntime implements AgentRuntimePort {
         }),
         signal: controller.signal,
       });
-      if (!response.ok) throw new AgentRuntimeError(`Hermes bridge returned ${response.status}`);
+      if (!response.ok) throw new AgentRuntimeError(
+        `Hermes bridge returned ${response.status}`,
+        response.status === 429 ? "rate-limited" : response.status >= 500 ? "upstream" : "invalid-response",
+        response.status,
+      );
 
       const payload = await response.json() as HermesBridgeResponse;
       const policy = payload.policy;
@@ -188,8 +193,23 @@ export class AgentRuntimeRouter implements AgentRuntimePort {
       return await this.primary.invoke<TOutput>(request);
     } catch (error) {
       if (!(error instanceof AgentRuntimeError)) throw error;
+      // A 429 from the primary means the shared quota window is closed;
+      // immediately calling the fallback on the same quota only burns it.
+      if (error.statusCode === 429 || error.kind === "rate-limited") throw error;
       return this.fallback.invoke<TOutput>(request);
     }
+  }
+}
+
+/** Routes one role (Hunter) to a dedicated runtime when configured. */
+export class RoleRoutingRuntime implements AgentRuntimePort {
+  constructor(
+    private readonly base: AgentRuntimePort,
+    private readonly dedicated: Partial<Record<string, AgentRuntimePort>>,
+  ) {}
+  async invoke<TOutput>(request: AgentInvocationRequest): Promise<AgentRuntimeResult<TOutput>> {
+    const runtime = this.dedicated[request.role] ?? this.base;
+    return runtime.invoke<TOutput>(request);
   }
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { OpenAICompatibleModelGateway, openAICompatibleGatewayFromEnv } from "./model-gateway";
+import { hunterGatewayFromEnv, OpenAICompatibleModelGateway, openAICompatibleGatewayFromEnv } from "./model-gateway";
 
 const request = {
   role: "hunter" as const,
@@ -339,4 +339,19 @@ it("uses per-role model overrides and falls back to the base model", async () =>
   await gateway.generate({ ...request, role: "drafter" });
   await gateway.generate({ ...request, role: "hunter" });
   expect(models).toEqual(["review-model", "draft-model", "base-model"]);
+});
+
+describe("dedicated Hunter gateway", () => {
+  it("is dormant without configuration and fails closed when partial", () => {
+    expect(hunterGatewayFromEnv({})).toBeNull();
+    expect(() => hunterGatewayFromEnv({ KAIRO_HUNTER_LLM_MODEL: "m" })).toThrow(/configured together/);
+  });
+  it("accepts a complete dedicated configuration", () => {
+    expect(hunterGatewayFromEnv({
+      KAIRO_HUNTER_LLM_PROVIDER: "groq", KAIRO_HUNTER_LLM_BASE_URL: "https://api.groq.com/openai/v1",
+      KAIRO_HUNTER_LLM_MODEL: "m", KAIRO_HUNTER_LLM_API_KEY: "k",
+      KAIRO_HUNTER_LLM_INPUT_USD_PER_1M_TOKENS: "0", KAIRO_HUNTER_LLM_OUTPUT_USD_PER_1M_TOKENS: "0",
+      KAIRO_HUNTER_LLM_PRICING_VERSION: "free",
+    })).not.toBeNull();
+  });
 });

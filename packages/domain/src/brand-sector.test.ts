@@ -140,3 +140,14 @@ describe("canonical Brand sector", () => {
     else expect(result.candidatePackIds).toEqual([]);
   });
 });
+
+describe("banking construction logistics sectors", () => {
+  it.each([
+    ["Banking and financial services", "banking-finance"],
+    ["Construction and property development group", "construction-property"],
+    ["Logistics freight and trailer transport", "logistics-freight"],
+  ])("suggests %s", (text, id) => {
+    expect(resolveBrandSectorClassification([field("identity.category", text)]).candidatePackIds).toContain(id);
+    expect(selectSectorIntelligencePack({ sectorPackId: id as never, geographies: [], languages: [], audiences: [], topics: [], excludedTopics: [], goals: [] }).id).toBe(id);
+  });
+});
