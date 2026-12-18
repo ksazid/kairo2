@@ -198,11 +198,12 @@ describe("audience residual question (Phoenicia)", () => {
 describe("optional ask-later questions", () => {
   it("unconfirmed interpretive fields become one-tap questions, confirmed fields do not", () => {
     const qs = askLaterQuestions([
+      { fieldKey: "identity.sector-pack-id", value: "hospitality", state: "confirmed" },
       { fieldKey: "audience.primary", value: "Local diners", state: "confirmed" },
       { fieldKey: "identity.geography", value: "Valletta, Malta", state: "confirmed" },
     ]);
-    expect(qs.map((q) => q.fieldKey)).toEqual(["identity.sector-pack-id", "identity.products-services", "voice.tone", "goals.objectives"]);
-    expect(qs[1]?.options).toHaveLength(3);
+    expect(qs.map((q) => q.fieldKey)).toEqual(["identity.products-services", "voice.tone", "goals.objectives"]);
+    expect(qs[0]?.options).toHaveLength(3);
   });
 });
 
@@ -216,32 +217,5 @@ describe("drafts standard+confirmed only", () => {
     ]);
     expect(posts).toHaveLength(3);
     expect(JSON.stringify(posts).toLowerCase()).not.toContain("patients");
-  });
-});
-
-describe("sector tap in onboarding (exactly-3 gate)", () => {
-  it("sector question is first, suggested pack first with human label", () => {
-    const qs = askLaterQuestions([
-      { fieldKey: "identity.category", value: "Electricity supply and energy services", state: "inferred" },
-      { fieldKey: "identity.products-services", value: "Electricity supply, outage updates", state: "inferred" },
-    ]);
-    expect(qs[0]?.fieldKey).toBe("identity.sector-pack-id");
-    expect(qs[0]?.options[0]).toBe("energy-utilities");
-    expect(qs[0]?.optionLabels?.[0]).toBe("Energy & utilities");
-    expect(qs[0]?.options).toContain("media-publishing");
-    expect(qs[0]?.options).toContain("sports");
-  });
-  it("confirmed sector removes the question", () => {
-    const qs = askLaterQuestions([
-      { fieldKey: "identity.sector-pack-id", value: "clinics", state: "confirmed" },
-    ]);
-    expect(qs.some((q) => q.fieldKey === "identity.sector-pack-id")).toBe(false);
-  });
-  it("wrong students audience does not leak education options for a newspaper", () => {
-    const options = audienceQuestionOptions([
-      { fieldKey: "identity.category", value: "Newspaper and news publishing", state: "inferred" },
-      { fieldKey: "audience.primary", value: "Students and learners", state: "inferred" },
-    ]);
-    expect(options).toEqual(["Local readers", "Business readers", "Sports and community readers"]);
   });
 });

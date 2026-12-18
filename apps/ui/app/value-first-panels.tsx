@@ -124,16 +124,16 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
       aria-busy={confirming==="audience.primary"}
       title={option}
       onClick={()=>void confirmStep({label:"Audience",value:option,confirmed:false,fieldKey:"audience.primary",section:"audience"})}>{cardDisplayText(option,240)}</button>)}
-    <button type="button" disabled={confirming!==null} onClick={()=>setAudienceSkipped(true)}>None of these — skip for now</button>
+    <button type="button" disabled={confirming!==null} onClick={()=>void confirmStep({label:"Audience",value:"Everyone in our community",confirmed:false,fieldKey:"audience.primary",section:"audience"})}>Everyone — general audience</button>
    </div>
   </div>:null}
-  {askLaterQuestions(effectiveFields).filter(q=>["identity.sector-pack-id","audience.primary","identity.products-services"].includes(q.fieldKey)&&!(q.fieldKey==="audience.primary"&&steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet")))&&!skippedAsk.has(q.fieldKey)).map(q=><div key={q.fieldKey} className="value-first-audience-question">
+  {askLaterQuestions(effectiveFields).filter(q=>["audience.primary","identity.products-services"].includes(q.fieldKey)&&!(q.fieldKey==="audience.primary"&&steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet")))&&!skippedAsk.has(q.fieldKey)).map(q=><div key={q.fieldKey} className="value-first-audience-question">
    <strong>{q.question}</strong>
    <small>Kairo’s suggestion is first — tap only if it is right, or pick another. Nothing counts as fact until you tap.</small>
    <div className="value-first-chips">
     {q.options.map(option=><button key={option} type="button" disabled={confirming!==null} title={option}
-      onClick={()=>void confirmStep({label:q.label,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>{cardDisplayText(q.optionLabels?.[q.options.indexOf(option)]??option,240)}</button>)}
-    <button type="button" disabled={confirming!==null} onClick={()=>setSkippedAsk(prev=>new Set(prev).add(q.fieldKey))}>Skip for now</button>
+      onClick={()=>void confirmStep({label:q.label,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>{cardDisplayText(option,240)}</button>)}
+    {q.fieldKey==="audience.primary"?<button type="button" disabled={confirming!==null} onClick={()=>void confirmStep({label:q.label,value:"Everyone in our community",confirmed:false,fieldKey:q.fieldKey,section:q.section})}>Everyone — general audience</button>:<button type="button" disabled={confirming!==null} onClick={()=>setSkippedAsk(prev=>new Set(prev).add(q.fieldKey))}>Skip for now</button>}
    </div>
   </div>)}
   {confirmError?<p role="alert">{confirmError}</p>:null}
@@ -220,7 +220,7 @@ export function AskLaterCard({brandId,fields}:{brandId?:string;fields:Array<Brai
   <strong>{q.question}</strong>
   <small>Optional — one tap improves Hunter suggestions later.</small>
   <div className="value-first-chips">
-   {q.options.map(option=><button key={option} type="button" disabled={busy} title={q.optionLabels?.[q.options.indexOf(option)]??option} onClick={()=>void tap(option)}>{cardDisplayText(q.optionLabels?.[q.options.indexOf(option)]??option,240)}</button>)}
+   {q.options.map(option=><button key={option} type="button" disabled={busy} title={option} onClick={()=>void tap(option)}>{cardDisplayText(option,240)}</button>)}
    <button type="button" disabled={busy} onClick={()=>setSkipped(true)}>Skip for now</button>
   </div>
  </section>;

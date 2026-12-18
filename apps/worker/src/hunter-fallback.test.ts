@@ -275,3 +275,15 @@ describe("anchored deterministic candidates", () => {
     expect(kept[0]?.proposedAngle).toMatch(/mortgage/i);
   });
 });
+
+describe("strict anchor matching", () => {
+  it("drops loose community/events evidence for an NGO brand", () => {
+    const input: HunterRunInput = { accountId:"a", brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:"Malta Charity",audience:"Supporters and donors"},
+      intelligenceProfile:{sectorPackId:"ngo-charity",geographies:["Malta"],languages:["English"],audiences:["Supporters and donors"],topics:[],excludedTopics:[],goals:[],confirmedFacts:["NGO charity","Supporters and donors","Fundraising"]} };
+    const kept = deterministicFallbackCandidates(input,[
+      evidenceItem("Community events calendar for December","Local community activities and events.","loose"),
+      evidenceItem("Charity fundraising volunteers needed","Donations and volunteering for community support programmes.","ngo"),
+    ]);
+    expect(kept.map((c)=>c.title)).toEqual(["Charity fundraising volunteers needed"]);
+  });
+});

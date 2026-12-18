@@ -219,7 +219,11 @@ export function audienceQuestionOptions(fields:Array<BrainFieldLike>):string[]{
   return ["Homebuyers","Property investors","Local businesses"];
  if(/fashion-retail|\b(?:fashion|clothing|apparel|retail|boutique|leather goods)\b/i.test(core))
   return ["Local shoppers","Gift buyers","Visitors shopping locally"];
- return ["People nearby","Visitors to the area","Families"];
+ if(/\b(?:ngo|charity|non-?profit|foundation|volunteering|fundraising|community organisation)\b/i.test(core))
+  return ["Supporters and donors","Volunteers","People we support"];
+ if(/\b(?:museum|art gallery|theatre|heritage|cultural|performing arts|exhibition)\b/i.test(core))
+  return ["Culture lovers","Families and school groups","Visitors to the area"];
+ return ["People nearby","Visitors to the area","Families","Everyone in our community"];
 }
 /** Apply owner-confirmed step values (incl. a tapped audience answer for
  *  a field that was missing) over the parent snapshot. */
@@ -260,6 +264,9 @@ export const SECTOR_TAP_OPTIONS=[
  {value:"energy-utilities",label:"Energy & utilities"},
  {value:"media-publishing",label:"Media & publishing"},
  {value:"sports",label:"Sport & clubs"},
+ {value:"telecom",label:"Telecom & connectivity"},
+ {value:"ngo-charity",label:"NGO, charity & community"},
+ {value:"arts-culture",label:"Arts, culture & heritage"},
 ] as const;
 export function suggestedSectorPack(fields:Array<BrainFieldLike>):string{
  const stored=fields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale")?.value.trim();
@@ -269,6 +276,9 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>):string{
   ["energy-utilities",/\b(?:electricity|energy|power (?:station|grid|supply)|utilities|water supply|gas supply|solar|renewable)\b/i],
   ["media-publishing",/\b(?:newspaper|news (?:site|portal|media)|publishing|publisher|magazine|broadcast(?:ing)?|radio station|tv station|journalism)\b/i],
   ["sports",/\b(?:football|soccer|sports? (?:club|association|federation)|athletics|olympic|stadium)\b/i],
+  ["telecom",/\b(?:telecom|mobile (?:network|operator)|broadband|fibre|internet provider|5g)\b/i],
+  ["ngo-charity",/\b(?:ngo|charity|non-?profit|foundation|volunteering|fundraising)\b/i],
+  ["arts-culture",/\b(?:museum|art gallery|theatre|heritage|cultural|performing arts|exhibition)\b/i],
   ["banking-finance",/\b(?:bank|banking|insurance|mortgage|fintech|payments?)\b/i],
   ["construction-property",/\b(?:construction|contractor|property development|civil engineering)\b/i],
   ["logistics-freight",/\b(?:logistics|freight|shipping|warehousing|courier|haulage|maritime|port operations)\b/i],
@@ -291,7 +301,7 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>):AskLaterQuestion
  const suggested=(k:string)=>fields.find(f=>f.fieldKey===k&&f.state!=="stale"&&f.state!=="confirmed"&&f.value.trim()&&!/not known yet|to be confirmed/i.test(f.value));
  const withSuggestion=(k:string,fallback:string[])=>{
   const s=suggested(k);
-  const options=[...(s?[s.value]:[]),...fallback.filter(o=>o.toLowerCase()!==s?.value.toLowerCase())].slice(0,3);
+  const options=[...(s?[s.value]:[]),...fallback.filter(o=>o.toLowerCase()!==s?.value.toLowerCase())].slice(0,k==="audience.primary"?4:3);
   return {options,...(s?.version?{version:s.version}:{})};
  };
  const out:AskLaterQuestion[]=[];
