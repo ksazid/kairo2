@@ -62,12 +62,11 @@ export interface FreePost{
  * keep working without new renderer support.
  */
 type ServiceFraming={kind:"professional"|"education"|"services";noun:string;labels:[string,string,string]};
-function serviceFraming(confirmed:Array<BrainFieldLike>,products:string[]):ServiceFraming|undefined{
- // Drafts use standard + owner-confirmed fields only. Inferred sector
- // must never frame drafts (Atlas Insurance inferred healthcare ->
- // "patients" drafts after owner tapped General). Confirmed sector
- // pack id / category / products decide framing.
- const core=confirmed.filter(f=>/identity\.(sector|category|subsector|sector-pack-id)/.test(f.fieldKey)).map(f=>f.value).join(" ");
+function serviceFraming(confirmed:Array<BrainFieldLike>,products:string[],allFields:Array<BrainFieldLike>=confirmed):ServiceFraming|undefined{
+ // Sector/category may still be inferred (not yet Yes-confirmed) when
+ // audience+offer were confirmed — framing must still follow it, or a
+ // clinic gets hero-dish / Plan your visit (DaVinci).
+ const core=allFields.filter(f=>f.state!=="stale").filter(f=>/identity\.(sector|category|subsector|sector-pack-id)/.test(f.fieldKey)).map(f=>f.value).join(" ");
  const offer=products.join(", ");
  const professionalTerms=[/\baudit/i,/\btax/i,/\badvisory/i,/\baccount(?:ing|ancy)/i,/\blegal\b/i,/\bbookkeeping/i,/\bpayroll/i]
   .filter(p=>p.test(offer)).length;
@@ -87,7 +86,7 @@ function serviceFraming(confirmed:Array<BrainFieldLike>,products:string[]):Servi
  if(/\b(?:salons?|spas?|barbershops?|fitness|gyms?|personal training|cleaning|home services|clinics?|healthcare|dental|dermatolog\w*|aesthetic medicine|medical|physiotherapy|real estate|estate agency|salons-spas|home-services)\b/i.test(core)
   || salonTerms>=2
   || /\b(?:personal training|pilates|boxing|nutrition coaching|residential cleaning|commercial cleaning|deep cleaning|residential sales|lettings|dental care|physiotherapy|health screening|dermatolog\w*|skin treatments?|laser treatments?|medical consultations?|health checks?)\b/i.test(offer))
-  return {kind:"services",noun:/\b(?:clinics?|healthcare|dental|dermatolog|medical|patients?)\b/i.test(`${core} ${confirmed.find(f=>f.fieldKey==="audience.primary")?.value??""}`)?"patients":"clients",labels:["Expert insight","Start here","Guide"]};
+  return {kind:"services",noun:/\b(?:clinics?|healthcare|dental|dermatolog|medical|patients?)\b/i.test(`${core} ${offer}`)?"patients":"clients",labels:["Expert insight","Start here","Guide"]};
  return undefined;
 }
 export function freePosts(brand:string,fields:Array<BrainFieldLike>):FreePost[]{
@@ -97,7 +96,7 @@ export function freePosts(brand:string,fields:Array<BrainFieldLike>):FreePost[]{
  const audience=confirmed.find(f=>/audience/.test(f.fieldKey))?.value;
  if(!product)return[];
  const preset=(id:StylePresetId)=>STYLE_PRESETS.find(s=>s.id===id)!;
- const service=serviceFraming(confirmed,products);
+ const service=serviceFraming(confirmed,products,fields);
  if(service){
   const lower=/^[A-Z][a-z]/.test(product)?product[0]!.toLowerCase()+product.slice(1):product;
   return [
@@ -185,7 +184,7 @@ export async function saveAllInParallel<T,R>(items:readonly T[],save:(item:T)=>P
  *  are suggestions only — nothing is audience until the owner taps one,
  *  which owner-confirms that exact wording. Sector-aware, max 3. */
 export function audienceQuestionOptions(fields:Array<BrainFieldLike>):string[]{
- const core=fields.filter(f=>f.state!=="stale").map(f=>f.value).join(" ");
+ const core=fields.filter(f=>f.state!=="stale"&&!/^audience\./.test(f.fieldKey)).map(f=>f.value).join(" ");
  const identity=fields.filter(f=>/identity\.(sector|category|subsector)/.test(f.fieldKey)).map(f=>f.value).join(" ");
  if(/\b(?:restaurants?|caf[eé]s?|bakery|bakeries|bistros?|dining|menus?)\b/i.test(core))
   return ["Local diners","Visitors and tourists","Families and groups"];
@@ -207,22 +206,22 @@ export function audienceQuestionOptions(fields:Array<BrainFieldLike>):string[]{
   return ["Adult learners","Students","Parents choosing for their children"];
  if(/\b(?:real estate|estate agency|property|lettings?)\b/i.test(core))
   return ["Buyers and sellers","Landlords and tenants","Families moving home"];
- if(/banking-finance|\b(?:banks?|banking|mortgages?|loans?|insurance|fintech|payments?)\b/i.test(core))
-  return ["Households and savers","Local businesses","First-time buyers"];
- if(/logistics-freight|\b(?:logistics|freight|shipping|warehousing|courier|haulage|supply chain|trailers?)\b/i.test(core))
-  return ["Local businesses","Importers and exporters","Retailers and distributors"];
- if(/construction-property|\b(?:construction|contractors?|developments?|civil engineering)\b/i.test(core))
-  return ["Homeowners planning work","Property buyers","Businesses and developers"];
- if(/\b(?:energy|electricity|utilities|power generation)\b/i.test(core))
-  return ["Households","Local businesses","Property owners"];
- if(/\b(?:media|news|publishing|newspaper|broadcast)\b/i.test(core))
-  return ["Local readers","Community members","Local advertisers"];
- if(/\b(?:sport|football|athletics|stadium)\b/i.test(core))
-  return ["Fans and supporters","Players and clubs","Families and young athletes"];
- if(/fashion-retail|\b(?:fashion|clothing|apparel|retail|boutique|leather goods)\b/i.test(core))
-  return ["Local shoppers","Gift buyers","Visitors shopping locally"];
  if(/\b(?:dive|diving|snorkel|tours?|experiences?)\b/i.test(core))
   return ["Beginners trying it first time","Certified enthusiasts","Visitors on holiday"];
+ if(/\b(?:electricity|energy|utilities|power supply|water supply)\b/i.test(core))
+  return ["Households","Local businesses","Homeowners saving energy"];
+ if(/\b(?:newspaper|news|publishing|magazine|broadcast)\b/i.test(core))
+  return ["Local readers","Business readers","Sports and community readers"];
+ if(/\b(?:football|soccer|sports? club|athletics|stadium)\b/i.test(core))
+  return ["Fans and supporters","Players and clubs","Families and young players"];
+ if(/\b(?:bank|banking|insurance|mortgage)\b/i.test(core))
+  return ["Personal banking customers","Families","Local businesses"];
+ if(/\b(?:logistics|freight|shipping|warehousing|maritime)\b/i.test(core))
+  return ["Businesses that ship goods","Importers and exporters","Local companies"];
+ if(/\b(?:construction|contractor|property development)\b/i.test(core))
+  return ["Homebuyers","Property investors","Local businesses"];
+ if(/fashion-retail|\b(?:fashion|clothing|apparel|retail|boutique|leather goods)\b/i.test(core))
+  return ["Local shoppers","Gift buyers","Visitors shopping locally"];
  return ["People nearby","Visitors to the area","Families"];
 }
 /** Apply owner-confirmed step values (incl. a tapped audience answer for
@@ -242,7 +241,54 @@ export function withConfirmedStepValues<T extends BrainFieldLike>(fields:Array<T
  *  unconfirmed still asks, with the suggestion as first option plus
  *  alternatives, so a wrong inference is one tap to correct, never
  *  auto-fact. Shown onboarding + later (Ask/Today/Brand). */
-export interface AskLaterQuestion{fieldKey:string;section:string;label:string;question:string;options:string[];version?:number}
+export const SECTOR_TAP_OPTIONS=[
+ {value:"generic",label:"General / another sector"},
+ {value:"ai-technology",label:"AI, SaaS & developer technology"},
+ {value:"umrah-religious-travel",label:"Umrah & religious travel"},
+ {value:"motorcycles",label:"Motorcycles"},
+ {value:"ias-upsc-education",label:"IAS & UPSC education"},
+ {value:"hospitality",label:"Restaurants & hospitality"},
+ {value:"fashion-retail",label:"Fashion & retail"},
+ {value:"clinics",label:"Clinics & healthcare"},
+ {value:"real-estate",label:"Real estate"},
+ {value:"salons-spas",label:"Salons, barbers & spas"},
+ {value:"hotels-experiences",label:"Hotels & experiences"},
+ {value:"fitness-coaching",label:"Fitness & coaching"},
+ {value:"home-services",label:"Home services & contractors"},
+ {value:"education",label:"Education & courses"},
+ {value:"professional-services",label:"Professional services (audit, tax, legal, advisory)"},
+ {value:"banking-finance",label:"Banking & finance"},
+ {value:"construction-property",label:"Construction & property development"},
+ {value:"logistics-freight",label:"Logistics, freight & transport"},
+ {value:"energy-utilities",label:"Energy & utilities"},
+ {value:"media-publishing",label:"Media & publishing"},
+ {value:"sports",label:"Sport & clubs"},
+] as const;
+export function suggestedSectorPack(fields:Array<BrainFieldLike>):string{
+ const stored=fields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale")?.value.trim();
+ if(stored&&SECTOR_TAP_OPTIONS.some(o=>o.value===stored))return stored;
+ const core=fields.filter(f=>/identity\.(category|sector|subsector|description|products-services|offers)/.test(f.fieldKey)&&f.state!=="stale").map(f=>f.value).join(" ");
+ const rules:Array<[string,RegExp]>=[
+  ["energy-utilities",/\b(?:electricity|energy|power (?:station|grid|supply)|utilities|water supply|gas supply|solar|renewable)\b/i],
+  ["media-publishing",/\b(?:newspaper|news (?:site|portal|media)|publishing|publisher|magazine|broadcast(?:ing)?|radio station|tv station|journalism)\b/i],
+  ["sports",/\b(?:football|soccer|sports? (?:club|association|federation)|athletics|olympic|stadium)\b/i],
+  ["banking-finance",/\b(?:bank|banking|insurance|mortgage|fintech|payments?)\b/i],
+  ["construction-property",/\b(?:construction|contractor|property development|civil engineering)\b/i],
+  ["logistics-freight",/\b(?:logistics|freight|shipping|warehousing|courier|haulage|maritime|port operations)\b/i],
+  ["clinics",/\b(?:hospital|clinic|dental|medical|healthcare|physiotherapy)\b/i],
+  ["education",/\b(?:school|college|university|courses?|lessons?|tuition|academy)\b/i],
+  ["real-estate",/\b(?:real estate|estate agency|lettings?|property (?:sales|rentals?))\b/i],
+  ["hotels-experiences",/\b(?:hotel|resort|guest ?house|accommodation|tours?|experiences?)\b/i],
+  ["hospitality",/\b(?:restaurant|caf[eé]|bakery|bistro|dining|winery)\b/i],
+  ["fashion-retail",/\b(?:fashion|clothing|retail|jewellery|boutique|supermarket|groceries)\b/i],
+  ["professional-services",/\b(?:audit|tax|advisory|accounting|legal|law firm)\b/i],
+  ["ai-technology",/\b(?:software|saas|artificial intelligence|developer)\b/i],
+  ["fitness-coaching",/\b(?:gym|fitness|pilates|personal training)\b/i],
+  ["salons-spas",/\b(?:salon|spa|barber|beauty|hair)\b/i],
+ ];
+ return rules.find(([,re])=>re.test(core))?.[0]??"generic";
+}
+export interface AskLaterQuestion{fieldKey:string;section:string;label:string;question:string;options:string[];optionLabels?:string[];version?:number}
 export function askLaterQuestions(fields:Array<BrainFieldLike>):AskLaterQuestion[]{
  const confirmed=(k:string)=>fields.some(f=>f.fieldKey===k&&f.state==="confirmed"&&f.value.trim()&&!/not known yet|to be confirmed/i.test(f.value));
  const suggested=(k:string)=>fields.find(f=>f.fieldKey===k&&f.state!=="stale"&&f.state!=="confirmed"&&f.value.trim()&&!/not known yet|to be confirmed/i.test(f.value));
@@ -252,6 +298,7 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>):AskLaterQuestion
   return {options,...(s?.version?{version:s.version}:{})};
  };
  const out:AskLaterQuestion[]=[];
+ if(!confirmed("identity.category"))out.push({fieldKey:"identity.category",section:"identity",label:"Category",question:"What best describes your business?",...withSuggestion("identity.category",["Local service business","Shop or retailer","Restaurant, café or venue"])});
  if(!confirmed("audience.primary"))out.push({fieldKey:"audience.primary",section:"audience",label:"Audience",question:"Who is this mainly for?",...withSuggestion("audience.primary",audienceQuestionOptions(fields))});
  if(!confirmed("identity.products-services")&&!confirmed("identity.offers"))
   out.push({fieldKey:"identity.products-services",section:"identity",label:"Offer",question:"What do you mainly offer?",...withSuggestion("identity.products-services",["Services people book","Products people buy","Experiences people join"])});
