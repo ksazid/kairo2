@@ -201,12 +201,16 @@ export class HunterOrchestrator {
     }
 
     const rankedEvidence = rankDiscoveryEvidence(uniqueEvidence(discovered), input).slice(0, maxEvidence);
-    // Relevance before enrichment/model: generic evidence never burns
-    // fetch or model budget. At most six sector/service-relevant items
-    // reach judgment; evidenceCount below still reports the shortlist.
+    // Evergreen anchored ideas are the guaranteed base: computed
+    // first, persisted first, and never replaced by external
+    // evidence. External ideas only supplement them (below).
+    const evergreen = evergreenAnchoredCandidates(input);
+    // External relevance is strict: Malta + sector + offer must all
+    // match in the evidence itself. Anything looser never burns
+    // fetch or model budget and never reaches persistence.
     const anchors = fallbackAnchors(input);
     const shortlisted = rankedEvidence
-      .filter((item) => fallbackRelevanceMatch(item, anchors))
+      .filter((item) => strictExternalMatch(item, anchors))
       .slice(0, HUNTER_MODEL_EVIDENCE_LIMIT);
     const enrichedDocuments = new Map<string, NormalizedSourceDocument>();
     const evidence: DiscoveryEvidence[] = [];
@@ -219,11 +223,9 @@ export class HunterOrchestrator {
         evidence.push(enrichDiscoveryEvidence(item, fetched.output.document));
       } catch (error) { this.diagnose("enrichment", "public-content-fetch", error); evidence.push(item); }
     }
-    // No strict-relevant external evidence: evergreen anchored ideas
-    // (sector pillar + confirmed offer/audience) instead of a 0 run.
-    // No model call is burned on irrelevant evidence.
+    // No strict Malta+sector+offer external evidence: the evergreen
+    // base alone is the run. No model call is burned on it.
     if (!evidence.length) {
-      const evergreen = evergreenAnchoredCandidates(input);
       if (!evergreen.candidates.length) return withDegraded({ evidenceCount: rankedEvidence.length, candidateCount: 0, opportunityCount: 0,
         diagnostics: emptyDiagnostics(rankedEvidence.length ? "no-candidates" : "search-empty", discovered.length) }, degradedSources, sourcesScanned);
       evidence.push(...evergreen.evidence);
@@ -285,7 +287,7 @@ export class HunterOrchestrator {
     if (judgmentOutput) {
       const relevantModel = judgmentOutput.candidates.filter((candidate) => {
         const source = evidence.find((item) => item.sourceUrl === candidate.sourceUrl);
-        return source ? Boolean(fallbackRelevanceMatch(source, anchors)) : false;
+        return source ? Boolean(strictExternalMatch(source, anchors)) : false;
       });
       const seen = new Set(relevantModel.map((c) => c.sourceUrl));
       judgmentOutput = { candidates: [...relevantModel, ...anchored.filter((c) => !seen.has(c.sourceUrl))].slice(0, 6) };
@@ -303,13 +305,16 @@ export class HunterOrchestrator {
       }));
     }
 
-    // External strict-relevant ideas first; evergreen fills to three.
-    if (judgmentOutput.candidates.length < 3) {
-      const evergreen = evergreenAnchoredCandidates(input);
-      const seenUrls = new Set(judgmentOutput.candidates.map((c) => c.sourceUrl));
+    // Evergreen first, guaranteed: external strict-relevant ideas
+    // supplement the base, they never replace or outrank it.
+    {
+      const evergreenUrls = new Set(evergreen.candidates.map((c) => c.sourceUrl));
+      const evergreenTitles = new Set(evergreen.candidates.map((c) => c.title.toLowerCase()));
       for (const item of evergreen.evidence) if (!evidence.some((e) => e.sourceUrl === item.sourceUrl)) evidence.push(item);
-      judgmentOutput = { candidates: [...judgmentOutput.candidates,
-        ...evergreen.candidates.filter((c) => !seenUrls.has(c.sourceUrl))].slice(0, 6) };
+      const supplement = judgmentOutput.candidates
+        .filter((c) => !evergreenUrls.has(c.sourceUrl) && !evergreenTitles.has(c.title.toLowerCase()))
+        .slice(0, 3);
+      judgmentOutput = { candidates: [...evergreen.candidates, ...supplement].slice(0, 6) };
     }
     return this.persistCandidates(input, judgmentOutput.candidates, evidence, enrichedDocuments, rankedEvidence.length, discovered.length, degradedSources, sourcesScanned);
   }
@@ -346,8 +351,27 @@ export class HunterOrchestrator {
     }));
 
     const qualityDiagnostics = { scoredCount: 0, exclusions: {} as Partial<Record<HunterQualityExclusion, number>> };
-    const qualityQualified = rankAndFilterHunterCandidates(candidates, { ...qualityContext, qualityDiagnostics });
-    const qualified = applyHunterEEIRerank(qualityQualified, { maxCandidates: 12 });
+    // Evergreen anchored candidates are pinned first: the quality
+    // boundary ranks external supplements, it must not drop or
+    // reorder the guaranteed relevant base. Domain recordCandidate
+    // still applies its own truth/record gates to every candidate.
+    const evergreenCandidates = candidates.filter((c) => byUrl.get(c.sourceUrl)?.provider === "kairo-evergreen");
+    const externalCandidates = candidates.filter((c) => byUrl.get(c.sourceUrl)?.provider !== "kairo-evergreen");
+    const qualityQualifiedExternal = rankAndFilterHunterCandidates(externalCandidates, { ...qualityContext, qualityDiagnostics });
+    const qualityQualified = [
+      ...evergreenCandidates.map((candidate) => ({
+        candidate,
+        source: byUrl.get(candidate.sourceUrl)!,
+        scores: candidate.scores,
+        overall: 1,
+        topic: candidate.topic ?? "evergreen",
+      })),
+      ...qualityQualifiedExternal,
+    ];
+    const qualified = [
+      ...qualityQualified.slice(0, evergreenCandidates.length),
+      ...applyHunterEEIRerank(qualityQualifiedExternal, { maxCandidates: 12 }),
+    ];
 
     console.info(JSON.stringify({
       event: "hunter_candidate_pipeline",
@@ -445,8 +469,8 @@ export class HunterOrchestrator {
  * first Hunter run still returns relevant ideas instead of 0 or junk.
  * Anchored to the Brand's own website as the signal source — never a
  * fabricated external source, never invented facts/prices/claims.
- * External evidence still wins when it passes the strict relevance
- * filter; evergreen only fills the gap to three ideas.
+ * Evergreen is the guaranteed first three; external evidence that
+ * passes the strict Malta+sector+offer filter only supplements it.
  */
 export function evergreenAnchoredCandidates(input: HunterRunInput): {
   candidates: HunterJudgmentCandidate[];
@@ -454,22 +478,31 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
 } {
   const profile = input.intelligenceProfile;
   const pack = profile?.sectorPackId ? SECTOR_INTELLIGENCE_PACKS[profile.sectorPackId] : undefined;
-  const pillars = [...(pack?.topics ?? []), ...(profile?.topics ?? [])]
-    .filter((topic, index, all) => topic.trim() && all.indexOf(topic) === index)
-    .slice(0, 3);
-  const audience = (input.brand.audience ?? profile?.audiences[0] ?? "").trim();
   const facts = (profile?.confirmedFacts ?? []).map((fact) => fact.trim()).filter(Boolean);
   const websiteUrl = profile?.websiteUrl?.trim()
     || facts.find((fact) => /^https?:\/\//i.test(fact));
-  if (!pillars.length || !audience || !websiteUrl) return { candidates: [], evidence: [] };
+  if (!websiteUrl) return { candidates: [], evidence: [] };
   let base: URL;
   try { base = new URL(websiteUrl); } catch { return { candidates: [], evidence: [] }; }
   if (!/^https?:$/.test(base.protocol)) return { candidates: [], evidence: [] };
+  const audience = [input.brand.audience, ...(profile?.audiences ?? [])]
+    .map((value) => cleanAnchoredValue(value)).find(Boolean) ?? "customers";
+  const normalizeFact = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const excluded = new Set([input.brand.brandName, audience, pack?.sector ?? "", profile?.sector ?? "",
-    ...(profile?.geographies ?? []), ...(profile?.languages ?? [])].map((v) => v.toLowerCase()));
-  const offer = facts.find((fact) => !excluded.has(fact.toLowerCase()) && !/^https?:\/\//i.test(fact)
-    && fact.length >= 3 && fact.length <= 120)
-    ?? pack?.sector ?? "our services";
+    ...(profile?.geographies ?? []), ...(profile?.languages ?? [])].map(normalizeFact));
+  const offer = facts.map(cleanAnchoredValue)
+    .filter((fact): fact is string => Boolean(fact))
+    .find((fact) => !excluded.has(normalizeFact(fact)) && !/^https?:\/\//i.test(fact)
+      && fact.length >= 3 && fact.length <= 120)
+    ?? cleanAnchoredValue(pack?.sector) ?? "our services";
+  // Guaranteed three: pad thin pillar lists (generic pack has two
+  // topics) with sector/offer pillars instead of returning <3.
+  const sectorLabel = cleanAnchoredValue(pack?.sector) ?? cleanAnchoredValue(profile?.sector) ?? "sector";
+  const pillars = [...(pack?.topics ?? []), ...(profile?.topics ?? []),
+    `${sectorLabel} guidance`, `${offer} questions`, `Choosing ${offer}`]
+    .map((topic) => topic.trim())
+    .filter((topic, index, all) => topic && all.findIndex((t) => t.toLowerCase() === topic.toLowerCase()) === index)
+    .slice(0, 3);
   const brand = input.brand.brandName;
   const formulas = [
     (pillar: string) => `${pillar}: what ${audience} need to know`,
@@ -510,6 +543,20 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
 }
 
 /**
+ * Junk values that must never become an anchored offer/audience:
+ * filter-widget answers ("Yes"/"No"), nav labels and CTA text.
+ * A comma list keeps its real segments ("Yes, Insurance policies"
+ * -> "Insurance policies").
+ */
+export function cleanAnchoredValue(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const junk = /^(?:yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed)$/i;
+  const kept = value.split(/[,;]/).map((part) => part.trim()).filter((part) => part && !junk.test(part));
+  const cleaned = kept.join(", ").trim();
+  return cleaned && !junk.test(cleaned) ? cleaned : undefined;
+}
+
+/**
  * Deterministic fallback when the Hunter model is unavailable.
  * Candidates are built only from supplied evidence (exact sourceUrl,
  * evidence title/summary) and Brand context already confirmed; no
@@ -540,7 +587,7 @@ export function deterministicFallbackCandidates(
   evidence.forEach((item, index) => {
     const title = item.title.replace(/\s+/g, " ").trim().slice(0, 140);
     if (title.length < 8) return;
-    const match = fallbackRelevanceMatch(item, anchors);
+    const match = strictExternalMatch(item, anchors);
     if (!match) return;
     kept.push({
       index,
@@ -587,6 +634,13 @@ interface FallbackAnchors {
   brandPhrase: string;
   pillars: string[];
   excludedPhrases: string[][];
+  /** Sector/pillar stems for the strict external filter. */
+  sector: Map<string, string>;
+  /** Confirmed-offer stems (sector-topic proxy when offer is generic). */
+  offer: Map<string, string>;
+  offerIsProxy: boolean;
+  geographies: string[];
+  hasProfile: boolean;
 }
 
 function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
@@ -646,8 +700,36 @@ function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
     if (core.has(stem)) audience.delete(stem);
   }
 
+  const sector = new Map<string, string>();
+  for (const text of [pack?.sector, ...(pack?.subsectors ?? []), ...(pack?.topics ?? []),
+    profile?.sector, profile?.subsector, ...(profile?.topics ?? []), ...graphTopics]) {
+    addAnchor(sector, text);
+  }
+  const offer = new Map<string, string>();
+  const normalizeFact = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const excludedFacts = new Set([input.brand.brandName, ...(profile?.audiences ?? []),
+    input.brand.audience ?? "", pack?.sector ?? "", profile?.sector ?? "",
+    ...(profile?.geographies ?? []), ...(profile?.languages ?? [])].map(normalizeFact));
+  for (const fact of profile?.confirmedFacts ?? []) {
+    const cleaned = cleanAnchoredValue(fact);
+    if (!cleaned || excludedFacts.has(normalizeFact(cleaned)) || /^https?:\/\//i.test(cleaned)) continue;
+    addAnchor(offer, cleaned);
+  }
+  // Generic confirmed offers ("Services people book") carry no
+  // anchor tokens; sector topics are the honest offer proxy then.
+  const offerIsProxy = offer.size === 0;
+  if (offerIsProxy) {
+    for (const text of [...(pack?.topics ?? []), ...(pack?.subsectors ?? []), ...(profile?.topics ?? [])]) {
+      addAnchor(offer, text);
+    }
+  }
   const brandPhrase = input.brand.brandName.toLowerCase().replace(/\s+/g, " ").trim();
   return {
+    sector,
+    offer,
+    offerIsProxy,
+    geographies: profile?.geographies ?? [],
+    hasProfile: Boolean(profile),
     strong,
     core,
     audience,
@@ -718,6 +800,49 @@ function fallbackRelevanceMatch(
     audienceMatched: audienceInBody.length > 0,
     pillar,
   };
+}
+
+/**
+ * Strict external supplement filter: Malta + sector + offer must
+ * all match in the evidence itself (title/summary/source domain).
+ * Malta alone, sector alone, or a generic local story never passes;
+ * external ideas supplement the evergreen base, never replace it.
+ */
+function strictExternalMatch(
+  item: DiscoveryEvidence,
+  anchors: FallbackAnchors,
+): { terms: string[]; strength: number; audienceMatched: boolean; pillar: string } | undefined {
+  const base = fallbackRelevanceMatch(item, anchors);
+  if (!base) return undefined;
+  const bodyText = `${item.title} ${(item.summary ?? "").slice(0, 300)}`.toLowerCase();
+  const bodyTokens = fallbackTokens(bodyText);
+  let host = "";
+  try { host = new URL(item.sourceUrl).hostname.toLowerCase(); } catch { /* keep empty */ }
+  // Malta brands: evidence must carry a Malta signal. Other
+  // geographies keep the same discipline with their own place
+  // token; global/explicit-query runs have no place requirement.
+  const geos = anchors.geographies.map((g) => g.toLowerCase().trim()).filter(Boolean);
+  const maltaBrand = geos.some((g) => /malta|gozo/.test(g));
+  if (maltaBrand) {
+    const malta = /\b(?:malta|gozo|maltese)\b/.test(bodyText) || host.endsWith(".mt");
+    if (!malta) return undefined;
+  } else if (anchors.hasProfile && geos.length && !geos.includes("global")) {
+    const place = geos.some((g) => bodyTokens.some((token) => fallbackTokenMatches(token, fallbackStem(g))));
+    if (!place) return undefined;
+  }
+  const matchedStems = (map: Map<string, string>) => [...map.keys()]
+    .filter((stem) => bodyTokens.some((token) => fallbackTokenMatches(token, stem)));
+  const sectorStems = matchedStems(anchors.sector);
+  const offerStems = matchedStems(anchors.offer);
+  if (anchors.hasProfile && (!sectorStems.length || !offerStems.length)) return undefined;
+  if (!anchors.hasProfile) return base;
+  const distinct = new Set([...sectorStems, ...offerStems]);
+  // Real offer: sector and offer must contribute distinct terms.
+  // Proxy offer (generic tap): require two strong anchor hits so a
+  // single loose topic word cannot pass.
+  if (!anchors.offerIsProxy && distinct.size < 2 && base.strength < 3) return undefined;
+  if (anchors.offerIsProxy && base.strength < 3) return undefined;
+  return base;
 }
 
 function fallbackTokenPairs(text: string): Array<{ stem: string; display: string }> {

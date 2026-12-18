@@ -304,3 +304,31 @@ describe("evergreen anchored ideas", () => {
     expect(evergreenAnchoredCandidates(input).candidates).toEqual([]);
   });
 });
+
+describe("evergreen first, external supplement only", () => {
+  const input: HunterRunInput = { accountId:"a", brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:"MAPFRE Middlesea",audience:"Families"},
+    intelligenceProfile:{sectorPackId:"banking-finance",geographies:["Malta"],languages:["English"],audiences:["Families"],topics:[],excludedTopics:[],goals:[],websiteUrl:"https://www.mapfre.com.mt/",confirmedFacts:["Banking & finance","Families","Yes","Insurance policies"]} };
+  it("evergreen offer never becomes Yes junk and guarantees three", () => {
+    const { candidates } = evergreenAnchoredCandidates(input);
+    expect(candidates).toHaveLength(3);
+    expect(JSON.stringify(candidates)).not.toMatch(/offer \(Yes\)|Yes explained/);
+    expect(JSON.stringify(candidates)).toContain("Insurance policies");
+  });
+  it("generic pack still guarantees three evergreen ideas", () => {
+    const generic: HunterRunInput = { ...input, intelligenceProfile:{...input.intelligenceProfile!,sectorPackId:"generic" as never} };
+    expect(evergreenAnchoredCandidates(generic).candidates).toHaveLength(3);
+  });
+  it("persists evergreen first; strict Malta external supplements, non-Malta dropped", async () => {
+    const runtime = new FailingRuntime(() => Object.assign(new Error("429"),{kind:"rate-limited",statusCode:429}));
+    const sink = new FakeSink();
+    const hunter = new HunterOrchestrator(new FakeTools([
+      evidenceItem("Malta insurance policies guidance for families","Insurance policies and banking guidance in Malta.","mt-insurance"),
+      { ...evidenceItem("Insurance policies guidance for families","Insurance policies and banking guidance abroad.","foreign"), sourceUrl:"https://example.com/foreign" },
+    ]), runtime, sink as never);
+    const result = await hunter.runForAuthorizedBrand(input);
+    const titles = (sink.records as Array<{title:string}>).map((r)=>r.title);
+    expect(result.opportunityCount).toBeGreaterThanOrEqual(3);
+    expect(titles.slice(0,3)).toEqual(evergreenAnchoredCandidates(input).candidates.map((c)=>c.title));
+    expect(titles).not.toContain("Insurance policies guidance for families");
+  });
+});
