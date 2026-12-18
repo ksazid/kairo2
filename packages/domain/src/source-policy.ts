@@ -220,7 +220,7 @@ export function planSourceQueries(
   const excluded = new Set(profile.excludedTopics.map(normalizeComparable).filter(Boolean));
   const brandTopics = uniqueText(profile.topics).filter((topic) => !excluded.has(normalizeComparable(topic)));
   const fallbackTopics = uniqueText(pack.topics).filter((topic) => !excluded.has(normalizeComparable(topic)));
-  const topics = brandTopics.length ? brandTopics : fallbackTopics;
+  const topics = uniqueText([...fallbackTopics, ...brandTopics]);
   if (!topics.length) return [];
 
   const entries = [...policy.entries]

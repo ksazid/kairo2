@@ -40,11 +40,14 @@ const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
   ["banking-finance", /\b(?:banks?|banking|financial services|insurance|mortgages?|loans?|fintech|wealth management|savings accounts?|current accounts?|payments?)\b/i],
   ["construction-property", /\b(?:construction|property development|property developers?|building contractors?|civil engineering|property group|(?:property|housing|construction) developments?|building contractors?)\b/i],
   ["logistics-freight", /\b(?:logistics|freight|shipping|warehousing|courier|haulage|supply chain|trailers?|transport(?:ation)? (?:services|company|group)?)\b/i],
-  ["energy-utilities", /\b(?:electricity (?:supply|provider|company)|energy (?:provider|company|supplier)|utilities|power (?:station|grid|supply)|water (?:supply|authority)|renewable energy|solar (?:panels|energy))\b/i],
-  ["media-publishing", /\b(?:newspaper|news (?:portal|site|media|publisher)|publishing house|magazine publisher|broadcast(?:ing)? (?:station|company)|journalism)\b/i],
-  ["sports", /\b(?:football (?:association|club|federation)|sports? (?:association|federation|club)|athletics (?:club|association)|olympic committee)\b/i],
   // Strong firm labels / service phrases only: generic "consulting" or a
   // passing "tax" mention never suggests professional services alone.
+  ["energy-utilities", /\b(?:electricity|energy (?:supply|provider|company)|utilities|water (?:supply|services corporation)|gas supply|power (?:station|grid|supply)|solar (?:energy|panels?)|renewable energy)\b/i],
+  ["media-publishing", /\b(?:newspaper|news (?:site|portal|media|publisher)|publishing|publisher|magazine|broadcast(?:ing)?|radio station|tv station|journalism)\b/i],
+  ["sports", /\b(?:football (?:club|association)|soccer|sports? (?:club|association|federation)|athletics|olympic|stadium)\b/i],
+  ["telecom", /\b(?:telecom(?:munications)?|mobile (?:network|operator)|broadband|fibre broadband|internet (?:provider|service provider)|5g network)\b/i],
+  ["ngo-charity", /\b(?:ngo|charit(?:y|ies)|non-?profit|foundation|volunteering|fundraising|community organisation)\b/i],
+  ["arts-culture", /\b(?:museum|art gallery|theatre|heritage site|cultural (?:organisation|organization|centre|center)|performing arts|exhibition)\b/i],
   ["professional-services", /\b(?:professional services|audit,? tax|tax and advisory|audit and advisory|accounting firm|audit firm|law firm|legal services|chartered accountants?|audit services|tax services|advisory services|accounting services)\b/i],
 ];
 /**

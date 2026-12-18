@@ -587,9 +587,15 @@ function fallbackRelevanceMatch(
   // Pass rules, strongest first. A single confirmed term mentioned
   // only in passing in the summary, an audience word, or generic
   // vocabulary is not relevance.
-  const passes = (brandNamed && (strongInTitle.length >= 1 || coreInTitle.length >= 1))
+  // Strict anchor: one loose sector word in a headline is not
+  // relevance (anchored proof saved irrelevant evidence on single
+  // generic matches). Require two distinct anchor terms across
+  // title+summary, brand name plus one anchor, or a title anchor
+  // backed by an audience match.
+  const distinctAnchors = new Set([...strongInTitle, ...coreInBody].map((t) => t.toLowerCase()));
+  const passes = (brandNamed && strongInTitle.length >= 1)
     || strongInTitle.length >= 1
-    || coreInBody.length >= 2
+    || distinctAnchors.size >= 2
     || (coreInTitle.length >= 1 && audienceInBody.length >= 1);
   if (!passes) return undefined;
 
@@ -637,13 +643,9 @@ function fallbackStem(token: string): string {
 }
 
 function fallbackTokenMatches(token: string, anchorStem: string): boolean {
-  if (token === anchorStem) return true;
-  // post/postal, cruise/cruising-style variants without a stemmer:
-  // one stem is a prefix of the other, both substantial, close length.
-  const shorter = Math.min(token.length, anchorStem.length);
-  return shorter >= 4
-    && Math.abs(token.length - anchorStem.length) <= 3
-    && (token.startsWith(anchorStem) || anchorStem.startsWith(token));
+  // Exact stem only: prefix variants (post/postal, sport/sporting
+  // venue hire) let loose evidence pass as sector-relevant.
+  return token === anchorStem;
 }
 
 const FALLBACK_STOP_WORDS = new Set([
@@ -668,6 +670,7 @@ const NON_ANCHOR_TOKENS = new Set([
   "perfect", "premium", "product", "professional", "quality", "question", "range",
   "real", "royal", "rule", "seasonal", "selection", "service", "social", "solution",
   "remember", "specialist", "stories", "story", "storytelling", "stunning", "style", "support", "team", "tourist", "trend", "trusted", "write",
+  "community", "event", "news", "latest", "guide", "tips", "ideas", "future", "growth", "calendar", "programme", "program", "activities", "engagement", "habits", "occasions", "updates",
   "update", "value", "variety", "visitor", "welcome", "world",
 ].map((token) => fallbackStem(token)));
 
