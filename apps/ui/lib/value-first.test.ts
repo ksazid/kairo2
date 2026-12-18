@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, askLaterQuestions, audienceQuestionOptions, stableRequestId, steerVariant, withConfirmedStepValues, withConfirmedSteps, yesRightSteps } from "./value-first";
+import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, askLaterQuestions, audienceQuestionOptions, AUDIENCE_PACKS, SECTOR_TAP_OPTIONS, stableRequestId, steerVariant, withConfirmedStepValues, withConfirmedSteps, yesRightSteps } from "./value-first";
 const fields=[
  {fieldKey:"audience.primary",value:"Diners in Malta",state:"suggested"},
  {fieldKey:"offerings.products",value:"Chicken biryani, kebab",state:"confirmed"},
@@ -217,5 +217,25 @@ describe("drafts standard+confirmed only", () => {
     ]);
     expect(posts).toHaveLength(3);
     expect(JSON.stringify(posts).toLowerCase()).not.toContain("patients");
+  });
+});
+
+describe("sector tap1 + audience packs", () => {
+  it("sector question is first and never auto-confirmed", () => {
+    const qs = askLaterQuestions([
+      { fieldKey: "identity.sector-pack-id", value: "banking-finance", state: "inferred" },
+      { fieldKey: "audience.primary", value: "Local readers", state: "inferred" },
+    ]);
+    expect(qs[0]?.fieldKey).toBe("identity.sector-pack-id");
+    expect(qs[0]?.options[0]).toBe("banking-finance");
+  });
+  it("every sector has an audience pack; insurer never gets media readers", () => {
+    for (const option of SECTOR_TAP_OPTIONS) expect(AUDIENCE_PACKS[option.value]?.length).toBeGreaterThan(0);
+    const options = audienceQuestionOptions([
+      { fieldKey: "identity.sector-pack-id", value: "banking-finance", state: "confirmed" },
+      { fieldKey: "identity.category", value: "Insurance and news", state: "inferred" },
+    ]);
+    expect(options).toContain("Personal banking customers");
+    expect(options.join(" ")).not.toMatch(/readers/);
   });
 });

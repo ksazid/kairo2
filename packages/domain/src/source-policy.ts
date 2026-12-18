@@ -17,6 +17,8 @@ export interface BrandIntelligenceProfile {
   goals: string[];
   /** Owner-confirmed Brand facts only; Hunter ideas must ground in these. */
   confirmedFacts?: string[];
+  /** Brand's own website: evergreen Hunter ideas anchor here, never a fake source. */
+  websiteUrl?: string;
   /** Persisted Discovery Plan source classes/preferences. Sector packs remain the safe default. */
   sourceClasses?: string[];
 }

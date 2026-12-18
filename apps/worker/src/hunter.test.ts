@@ -157,7 +157,7 @@ describe("Hunter orchestration", () => {
       scores,
     }] });
     const sink = new FakeSink();
-    const hunter = new HunterOrchestrator(new FakeTools(evidence, undefined, "x".repeat(3_000)), runtime, sink as never);
+    const hunter = new HunterOrchestrator(new FakeTools(evidence, undefined, "AI agents software architecture ".repeat(4) + "x".repeat(3_000)), runtime, sink as never);
 
     await hunter.runForAuthorizedBrand({ accountId: "account-1", brand, query: "AI agents" });
 

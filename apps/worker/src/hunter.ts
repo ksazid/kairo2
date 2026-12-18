@@ -219,8 +219,16 @@ export class HunterOrchestrator {
         evidence.push(enrichDiscoveryEvidence(item, fetched.output.document));
       } catch (error) { this.diagnose("enrichment", "public-content-fetch", error); evidence.push(item); }
     }
-    if (!evidence.length) return withDegraded({ evidenceCount: rankedEvidence.length, candidateCount: 0, opportunityCount: 0,
-      diagnostics: emptyDiagnostics(rankedEvidence.length ? "no-candidates" : "search-empty", discovered.length) }, degradedSources, sourcesScanned);
+    // No strict-relevant external evidence: evergreen anchored ideas
+    // (sector pillar + confirmed offer/audience) instead of a 0 run.
+    // No model call is burned on irrelevant evidence.
+    if (!evidence.length) {
+      const evergreen = evergreenAnchoredCandidates(input);
+      if (!evergreen.candidates.length) return withDegraded({ evidenceCount: rankedEvidence.length, candidateCount: 0, opportunityCount: 0,
+        diagnostics: emptyDiagnostics(rankedEvidence.length ? "no-candidates" : "search-empty", discovered.length) }, degradedSources, sourcesScanned);
+      evidence.push(...evergreen.evidence);
+      return this.persistCandidates(input, evergreen.candidates, evidence, enrichedDocuments, rankedEvidence.length, discovered.length, degradedSources, sourcesScanned);
+    }
 
     const invocation = prepareAgentInvocation({
       role: "hunter",
@@ -295,7 +303,28 @@ export class HunterOrchestrator {
       }));
     }
 
-    const initialCandidateCount = judgmentOutput.candidates.length;
+    // External strict-relevant ideas first; evergreen fills to three.
+    if (judgmentOutput.candidates.length < 3) {
+      const evergreen = evergreenAnchoredCandidates(input);
+      const seenUrls = new Set(judgmentOutput.candidates.map((c) => c.sourceUrl));
+      for (const item of evergreen.evidence) if (!evidence.some((e) => e.sourceUrl === item.sourceUrl)) evidence.push(item);
+      judgmentOutput = { candidates: [...judgmentOutput.candidates,
+        ...evergreen.candidates.filter((c) => !seenUrls.has(c.sourceUrl))].slice(0, 6) };
+    }
+    return this.persistCandidates(input, judgmentOutput.candidates, evidence, enrichedDocuments, rankedEvidence.length, discovered.length, degradedSources, sourcesScanned);
+  }
+
+  private async persistCandidates(
+    input: HunterRunInput,
+    candidates: HunterJudgmentCandidate[],
+    evidence: DiscoveryEvidence[],
+    enrichedDocuments: Map<string, NormalizedSourceDocument>,
+    evidenceCount: number,
+    fetchedCount: number,
+    degradedSources: Set<string>,
+    sourcesScanned: Set<string>,
+  ): Promise<HunterRunResult> {
+    const initialCandidateCount = candidates.length;
     const retryCandidateCount: number | undefined = undefined;
     const byUrl = new Map(evidence.map((item) => [item.sourceUrl, item]));
     const qualityContext = {
@@ -308,7 +337,7 @@ export class HunterOrchestrator {
       maxCandidates: 12,
     };
     const calibration = evaluateHunterScoreCalibration(
-      buildHunterScoreCalibrationSamples(judgmentOutput.candidates, qualityContext),
+      buildHunterScoreCalibrationSamples(candidates, qualityContext),
     );
     console.info(JSON.stringify({
       event: "hunter_score_calibration",
@@ -317,17 +346,17 @@ export class HunterOrchestrator {
     }));
 
     const qualityDiagnostics = { scoredCount: 0, exclusions: {} as Partial<Record<HunterQualityExclusion, number>> };
-    const qualityQualified = rankAndFilterHunterCandidates(judgmentOutput.candidates, { ...qualityContext, qualityDiagnostics });
+    const qualityQualified = rankAndFilterHunterCandidates(candidates, { ...qualityContext, qualityDiagnostics });
     const qualified = applyHunterEEIRerank(qualityQualified, { maxCandidates: 12 });
 
     console.info(JSON.stringify({
       event: "hunter_candidate_pipeline",
-      evidenceCount: rankedEvidence.length,
+      evidenceCount: evidenceCount,
       initialCandidateCount,
       ...(retryCandidateCount !== undefined ? { retryCandidateCount } : {}),
-      modelCandidateCount: judgmentOutput.candidates.length,
+      modelCandidateCount: candidates.length,
       qualityAcceptedCount: qualityQualified.length,
-      qualityRejectedCount: Math.max(0, judgmentOutput.candidates.length - qualityQualified.length),
+      qualityRejectedCount: Math.max(0, candidates.length - qualityQualified.length),
       eeiAcceptedCount: qualified.length,
       eeiRejectedCount: Math.max(0, qualityQualified.length - qualified.length),
       eeiVersion: HUNTER_EEI_VERSION,
@@ -383,7 +412,7 @@ export class HunterOrchestrator {
 
     console.info(JSON.stringify({
       event: "hunter_candidate_persistence",
-      modelCandidateCount: judgmentOutput.candidates.length,
+      modelCandidateCount: candidates.length,
       qualityAcceptedCount: qualityQualified.length,
       eeiAcceptedCount: qualified.length,
       eeiVersion: HUNTER_EEI_VERSION,
@@ -392,21 +421,92 @@ export class HunterOrchestrator {
     }));
 
     return withDegraded({
-      evidenceCount: rankedEvidence.length,
-      candidateCount: judgmentOutput.candidates.length,
+      evidenceCount: evidenceCount,
+      candidateCount: candidates.length,
       opportunityCount,
       diagnostics: {
-        stage: opportunityCount > 0 ? "found" : !judgmentOutput.candidates.length ? "no-candidates"
+        stage: opportunityCount > 0 ? "found" : !candidates.length ? "no-candidates"
           : !qualityQualified.length ? "quality-filter" : !qualified.length ? "ranking-filter" : "record-filter",
-        fetchedCount: discovered.length,
+        fetchedCount: fetchedCount,
         scoredCount: qualityDiagnostics.scoredCount,
-        qualityFilteredCount: judgmentOutput.candidates.length - qualityQualified.length,
+        qualityFilteredCount: candidates.length - qualityQualified.length,
         rankingFilteredCount: qualityQualified.length - qualified.length,
         recordFilteredCount: qualified.length - opportunityCount,
         qualityExclusions: qualityDiagnostics.exclusions,
       },
     }, degradedSources, sourcesScanned);
   }
+
+}
+
+/**
+ * Evergreen anchored ideas: sector pillar + confirmed offer/audience.
+ * Used when external evidence is irrelevant/empty (or too thin), so a
+ * first Hunter run still returns relevant ideas instead of 0 or junk.
+ * Anchored to the Brand's own website as the signal source — never a
+ * fabricated external source, never invented facts/prices/claims.
+ * External evidence still wins when it passes the strict relevance
+ * filter; evergreen only fills the gap to three ideas.
+ */
+export function evergreenAnchoredCandidates(input: HunterRunInput): {
+  candidates: HunterJudgmentCandidate[];
+  evidence: DiscoveryEvidence[];
+} {
+  const profile = input.intelligenceProfile;
+  const pack = profile?.sectorPackId ? SECTOR_INTELLIGENCE_PACKS[profile.sectorPackId] : undefined;
+  const pillars = [...(pack?.topics ?? []), ...(profile?.topics ?? [])]
+    .filter((topic, index, all) => topic.trim() && all.indexOf(topic) === index)
+    .slice(0, 3);
+  const audience = (input.brand.audience ?? profile?.audiences[0] ?? "").trim();
+  const facts = (profile?.confirmedFacts ?? []).map((fact) => fact.trim()).filter(Boolean);
+  const websiteUrl = profile?.websiteUrl?.trim()
+    || facts.find((fact) => /^https?:\/\//i.test(fact));
+  if (!pillars.length || !audience || !websiteUrl) return { candidates: [], evidence: [] };
+  let base: URL;
+  try { base = new URL(websiteUrl); } catch { return { candidates: [], evidence: [] }; }
+  if (!/^https?:$/.test(base.protocol)) return { candidates: [], evidence: [] };
+  const excluded = new Set([input.brand.brandName, audience, pack?.sector ?? "", profile?.sector ?? "",
+    ...(profile?.geographies ?? []), ...(profile?.languages ?? [])].map((v) => v.toLowerCase()));
+  const offer = facts.find((fact) => !excluded.has(fact.toLowerCase()) && !/^https?:\/\//i.test(fact)
+    && fact.length >= 3 && fact.length <= 120)
+    ?? pack?.sector ?? "our services";
+  const brand = input.brand.brandName;
+  const formulas = [
+    (pillar: string) => `${pillar}: what ${audience} need to know`,
+    (pillar: string) => `${offer} explained for ${audience}`,
+    (pillar: string) => `Questions ${audience} ask about ${pillar.toLowerCase()}`,
+  ];
+  const candidates: HunterJudgmentCandidate[] = [];
+  const evidence: DiscoveryEvidence[] = [];
+  pillars.forEach((pillar, index) => {
+    const slug = pillar.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const sourceUrl = `${base.origin}${base.pathname}#kairo-evergreen-${slug}`;
+    const title = formulas[index % formulas.length]!(pillar).slice(0, 140);
+    evidence.push({
+      title: `${brand} — ${pillar}`,
+      summary: `${brand} offers ${offer} for ${audience}. Evergreen sector pillar: ${pillar}.`,
+      sourceUrl,
+      platform: "brand-website",
+      publisher: brand,
+      retrievedAt: new Date().toISOString(),
+      provider: "kairo-evergreen",
+    });
+    candidates.push({
+      sourceUrl,
+      title,
+      rationale: `Evergreen idea anchored in confirmed sector pillar (${pillar}), confirmed offer (${offer}) and confirmed audience (${audience}) for ${brand}.`,
+      whyNow: "Evergreen guidance stays useful while external evidence is thin or irrelevant.",
+      developmentDirection: `Turn this into a useful post for ${brand} using confirmed brand facts only. Do not add prices, claims or proof that are not confirmed.`,
+      targetAudience: audience,
+      topic: pillar,
+      proposedAngle: `${pillar} for ${audience}, grounded in confirmed ${offer}`,
+      hook: title,
+      confidence: 0.72,
+      estimatedEffort: "low" as const,
+      scores: { relevance: 0.86, evidence: 0.72, novelty: 0.66, timeliness: 0.62, brandAuthority: 0.82, audienceFit: 0.86 },
+    });
+  });
+  return { candidates, evidence };
 }
 
 /**
@@ -593,8 +693,10 @@ function fallbackRelevanceMatch(
   // title+summary, brand name plus one anchor, or a title anchor
   // backed by an audience match.
   const distinctAnchors = new Set([...strongInTitle, ...coreInBody].map((t) => t.toLowerCase()));
+  const strongBodyHits = [...anchors.strong.keys()]
+    .reduce((count, stem) => count + bodyTokens.filter((token) => fallbackTokenMatches(token, stem)).length, 0);
   const passes = (brandNamed && strongInTitle.length >= 1)
-    || strongInTitle.length >= 1
+    || (strongInTitle.length >= 1 && strongBodyHits >= 2)
     || distinctAnchors.size >= 2
     || (coreInTitle.length >= 1 && audienceInBody.length >= 1);
   if (!passes) return undefined;
