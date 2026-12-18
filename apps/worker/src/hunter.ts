@@ -268,10 +268,24 @@ export class HunterOrchestrator {
         diagnostics: emptyDiagnostics("judgment-unavailable", discovered.length),
       }, new Set([...degradedSources, "hunter-model"]), sourcesScanned);
     }
+    // Anchored deterministic candidates (sector pillar + confirmed
+    // offer/audience, locally ranked) always supplement the model:
+    // a model that returns zero/filtered candidates must not end a
+    // first run at 0 when relevant evidence exists, and irrelevant
+    // model candidates are dropped by the same relevance filter.
+    const anchored = deterministicFallbackCandidates(input, evidence);
+    if (judgmentOutput) {
+      const relevantModel = judgmentOutput.candidates.filter((candidate) => {
+        const source = evidence.find((item) => item.sourceUrl === candidate.sourceUrl);
+        return source ? Boolean(fallbackRelevanceMatch(source, anchors)) : false;
+      });
+      const seen = new Set(relevantModel.map((c) => c.sourceUrl));
+      judgmentOutput = { candidates: [...relevantModel, ...anchored.filter((c) => !seen.has(c.sourceUrl))].slice(0, 6) };
+    }
     if (!judgmentOutput) {
       modelUnavailable = true;
       degradedSources.add("hunter-model");
-      judgmentOutput = { candidates: deterministicFallbackCandidates(input, evidence) };
+      judgmentOutput = { candidates: anchored };
       console.info(JSON.stringify({
         event: "hunter_model_fallback",
         hunterRunId: input.hunterRunId?.trim() || "untracked",
@@ -441,15 +455,18 @@ export function deterministicFallbackCandidates(
         // every fallback candidate whenever confirmed facts exist.
         developmentDirection: `Turn this evidence into a useful post for ${brand} using the linked source and confirmed brand facts.`,
         ...(audience ? { targetAudience: audience } : {}),
-        confidence: 0.6,
+        topic: match.pillar,
+        proposedAngle: `${match.pillar} for ${audience ?? brand} customers, grounded in confirmed ${match.terms.join(", ")}`,
+        hook: title,
+        confidence: 0.68,
         estimatedEffort: "low" as const,
         scores: {
-          relevance: match.strength >= 2 ? 0.78 : 0.72,
-          evidence: 0.8,
-          novelty: 0.65,
-          timeliness: 0.7,
-          brandAuthority: 0.72,
-          audienceFit: match.audienceMatched ? 0.75 : 0.68,
+          relevance: match.strength >= 2 ? 0.84 : 0.78,
+          evidence: 0.85,
+          novelty: 0.68,
+          timeliness: 0.72,
+          brandAuthority: 0.78,
+          audienceFit: match.audienceMatched ? 0.8 : 0.72,
         },
       },
     });
@@ -468,6 +485,7 @@ interface FallbackAnchors {
   /** Confirmed audience terms; only ever a supporting signal. */
   audience: Map<string, string>;
   brandPhrase: string;
+  pillars: string[];
   excludedPhrases: string[][];
 }
 
@@ -534,6 +552,7 @@ function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
     core,
     audience,
     brandPhrase: brandPhrase.length >= 4 ? brandPhrase : "",
+    pillars: [...(pack?.topics ?? []), ...(profile?.topics ?? [])].filter(Boolean),
     excludedPhrases: (profile?.excludedTopics ?? [])
       .map((topic) => fallbackTokens(topic))
       .filter((tokens) => tokens.length > 0),
@@ -543,7 +562,7 @@ function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
 function fallbackRelevanceMatch(
   item: DiscoveryEvidence,
   anchors: FallbackAnchors,
-): { terms: string[]; strength: number; audienceMatched: boolean } | undefined {
+): { terms: string[]; strength: number; audienceMatched: boolean; pillar: string } | undefined {
   const titleText = item.title.toLowerCase().replace(/\s+/g, " ");
   const bodyText = `${item.title} ${(item.summary ?? "").slice(0, 300)}`.toLowerCase().replace(/\s+/g, " ");
   const titleTokens = fallbackTokens(item.title);
@@ -579,10 +598,17 @@ function fallbackRelevanceMatch(
     ...strongInTitle,
     ...coreInBody,
   ])].slice(0, 4);
+  const pillar = [...anchors.pillars]
+    .map((candidate) => ({ candidate, score: fallbackTokens(candidate)
+      .filter((stem) => bodyTokens.some((token) => fallbackTokenMatches(token, stem))).length }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score)[0]?.candidate
+    ?? terms[0] ?? "sector guidance";
   return {
     terms,
     strength: (brandNamed ? 2 : 0) + strongInTitle.length * 2 + coreInBody.length,
     audienceMatched: audienceInBody.length > 0,
+    pillar,
   };
 }
 

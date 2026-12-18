@@ -1,5 +1,6 @@
 import { ConcurrencyConflictError, DomainValidationError, ResourceNotFoundError } from "./index";
 import type { BrandIntelligenceSnapshot } from "./brand-intelligence-snapshot";
+import { SECTOR_INTELLIGENCE_PACKS } from "./sector-packs";
 
 export const BRAND_DISCOVERY_PLAN_SCHEMA_VERSION = "1" as const;
 
@@ -111,7 +112,7 @@ export class BrandDiscoveryPlanService {
   }
 }
 
-const GENERIC_TOPIC = /^(?:what the brand offers|customer questions|useful advice|relevant updates|brand story|products or services|practical guidance|customer value|brand-relevant topics.*|topics and themes.*)$/i;
+const GENERIC_TOPIC = /^(?:what the brand offers|customer questions|useful advice|relevant updates|brand story|products or services|practical guidance|customer value|brand-relevant topics.*|topics and themes.*|services people book|products people buy|experiences people (?:join|book)|people nearby|visitors to the area|families|general|industry developments|audience needs)$/i;
 
 /** Scraper chrome must never become a search topic/entity. */
 export function isJunkSearchTopic(value: string): boolean {
@@ -156,8 +157,17 @@ export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnap
     ...splitList(field("content.related-topics")),
   ]).filter((topic) => !isJunkSearchTopic(topic) && !isContaminatedTopic(topic, sectorText)).slice(0, 6);
 
-  const fallbackTopics = unique([sector, ...splitList(field("identity.products-services")), field("positioning.value-proposition")])
-    .filter((topic) => topic && !isJunkSearchTopic(topic)).slice(0, 3);
+  // Anchored topics: confirmed sector-pack pillars first, then a
+  // specific (non-generic) offer. Generic tap wording ("Services
+  // people book", "People nearby") must never become a search topic:
+  // it produced generic evidence and Hunter 0 in fresh proof.
+  const packId = field("identity.sector-pack-id");
+  const pack = (SECTOR_INTELLIGENCE_PACKS as Record<string, { topics: readonly string[] }>)[packId];
+  const fallbackTopics = unique([
+    ...(pack?.topics ?? []),
+    ...splitList(field("identity.products-services")),
+    sector,
+  ]).filter((topic) => topic && !isJunkSearchTopic(topic) && !isContaminatedTopic(topic, sectorText)).slice(0, 4);
   const chosen = topics.length ? topics : fallbackTopics;
   const channelClasses = sourceClasses(splitList(field("content.channels")));
 

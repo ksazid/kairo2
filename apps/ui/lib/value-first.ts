@@ -63,10 +63,6 @@ export interface FreePost{
  */
 type ServiceFraming={kind:"professional"|"education"|"services";noun:string;labels:[string,string,string]};
 function serviceFraming(confirmed:Array<BrainFieldLike>,products:string[]):ServiceFraming|undefined{
- // Drafts use standard + owner-confirmed fields only. Inferred sector
- // must never frame drafts (Atlas Insurance inferred healthcare ->
- // "patients" drafts after owner tapped General). Confirmed sector
- // pack id / category / products decide framing.
  const core=confirmed.filter(f=>/identity\.(sector|category|subsector|sector-pack-id)/.test(f.fieldKey)).map(f=>f.value).join(" ");
  const offer=products.join(", ");
  const professionalTerms=[/\baudit/i,/\btax/i,/\badvisory/i,/\baccount(?:ing|ancy)/i,/\blegal\b/i,/\bbookkeeping/i,/\bpayroll/i]
@@ -221,6 +217,8 @@ export function audienceQuestionOptions(fields:Array<BrainFieldLike>):string[]{
   return ["Businesses that ship goods","Importers and exporters","Local companies"];
  if(/\b(?:construction|contractor|property development)\b/i.test(core))
   return ["Homebuyers","Property investors","Local businesses"];
+ if(/fashion-retail|\b(?:fashion|clothing|apparel|retail|boutique|leather goods)\b/i.test(core))
+  return ["Local shoppers","Gift buyers","Visitors shopping locally"];
  return ["People nearby","Visitors to the area","Families"];
 }
 /** Apply owner-confirmed step values (incl. a tapped audience answer for
@@ -263,8 +261,6 @@ export const SECTOR_TAP_OPTIONS=[
  {value:"media-publishing",label:"Media & publishing"},
  {value:"sports",label:"Sport & clubs"},
 ] as const;
-/** Suggested sector pack from identity/offer text only — a suggestion
- *  for the owner tap, never a confirmed fact. */
 export function suggestedSectorPack(fields:Array<BrainFieldLike>):string{
  const stored=fields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale")?.value.trim();
  if(stored&&SECTOR_TAP_OPTIONS.some(o=>o.value===stored))return stored;
@@ -299,9 +295,6 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>):AskLaterQuestion
   return {options,...(s?.version?{version:s.version}:{})};
  };
  const out:AskLaterQuestion[]=[];
- // Sector is tap 1 of exactly-3: it must be asked in onboarding itself,
- // not buried in Brand details (fresh proof: Hunter blocked 0/6 after
- // audience+offer taps because sector was never presented).
  if(!confirmed("identity.sector-pack-id")){
   const suggestedPack=suggestedSectorPack(fields);
   const ordered=[...SECTOR_TAP_OPTIONS].sort((a,b)=>(a.value===suggestedPack?-1:b.value===suggestedPack?1:0));
