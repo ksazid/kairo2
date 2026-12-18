@@ -46,8 +46,8 @@ const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
   ["media-publishing", /\b(?:newspaper|news (?:site|portal|media|publisher)|publishing|publisher|magazine|broadcast(?:ing)?|radio station|tv station|journalism)\b/i],
   ["sports", /\b(?:football (?:club|association)|soccer|sports? (?:club|association|federation)|athletics|olympic|stadium)\b/i],
   ["telecom", /\b(?:telecom(?:munications)?|mobile (?:network|operator)|broadband|fibre broadband|internet (?:provider|service provider)|5g network)\b/i],
-  ["ngo-charity", /\b(?:ngo|charit(?:y|ies)|non-?profit|foundation|volunteering|fundraising|community organisation)\b/i],
-  ["arts-culture", /\b(?:museum|art gallery|theatre|heritage site|cultural (?:organisation|organization|centre|center)|performing arts|exhibition)\b/i],
+  ["ngo-charity", /\b(?:ngo|charit(?:y|ies)|non-?profit|charitable foundation|volunteering|fundraising|community organisation)\b/i],
+  ["arts-culture", /\b(?:museum|art gallery|theat(?:re|er) (?:company|productions?|performances?)|heritage site|cultural (?:organisation|organization|centre|center)|performing arts|exhibition)\b/i],
   ["professional-services", /\b(?:professional services|audit,? tax|tax and advisory|audit and advisory|accounting firm|audit firm|law firm|legal services|chartered accountants?|audit services|tax services|advisory services|accounting services)\b/i],
 ];
 /**
