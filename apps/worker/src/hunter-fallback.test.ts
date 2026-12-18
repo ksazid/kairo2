@@ -332,3 +332,42 @@ describe("evergreen first, external supplement only", () => {
     expect(titles).not.toContain("Insurance policies guidance for families");
   });
 });
+
+describe("PR347 proof defects", () => {
+  const mk = (pack: string, name: string, offer: string): HunterRunInput => ({ accountId:"a", brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:name,audience:"Local community"},
+    intelligenceProfile:{sectorPackId:pack as never,geographies:["Malta"],languages:["English"],audiences:["Local community"],topics:["identity.sector-pack-id","logo"],excludedTopics:[],goals:[],websiteUrl:"https://example.mt/",confirmedFacts:[pack,"warm and welcoming","logo","Home",offer]} });
+  it("distinct pillars: stock exchange/development bank/transport/arts/police/regulator", () => {
+    const cases: Array<[string,string,string,RegExp]> = [
+      ["capital-markets","Malta Stock Exchange","Listed securities",/listed|bond|equity|trading/i],
+      ["development-bank","Malta Development Bank","SME financing schemes",/SME|guarantee|co-financing/i],
+      ["public-transport","Transport Malta","Bus services",/bus|road safety|licensing|mobility/i],
+      ["arts-culture","Arts Council Malta","Arts funding",/exhibition|heritage|arts funding|creative/i],
+      ["public-safety","Malta Police","Community policing",/crime prevention|community policing|safety|victim/i],
+      ["financial-regulation","MFSA","Financial supervision",/consumer protection|licensing|scams|regulatory/i],
+    ];
+    const pillarSets = cases.map(([pack,name,offer,re]) => {
+      const { candidates } = evergreenAnchoredCandidates(mk(pack,name,offer));
+      expect(candidates).toHaveLength(3);
+      expect(candidates.map((c)=>c.topic).join(" ")).toMatch(re);
+      expect(JSON.stringify(candidates)).not.toMatch(/identity\.|sector-pack|warm and welcoming|logo explained|Home explained/);
+      return candidates.map((c)=>c.topic).join("|");
+    });
+    expect(new Set(pillarSets).size).toBe(cases.length);
+  });
+  it("RSS supplement needs sector+offer in title", () => {
+    const input = mk("capital-markets","Malta Stock Exchange","Listed securities");
+    const rss = (title:string,summary:string,id:string) => ({ ...evidenceItem(title,summary,id), provider:"rss", platform:"rss", sourceUrl:`https://timesofmalta.com/${id}` });
+    const kept = deterministicFallbackCandidates(input,[
+      rss("Malta festival programme announced","Listed securities and capital markets trading discussed in Malta.","rss-loose"),
+      rss("Malta listed securities trading update","Capital markets listed securities guidance in Malta.","rss-strong"),
+    ]);
+    expect(kept.map((c)=>c.title)).toEqual(["Malta listed securities trading update"]);
+  });
+  it("evergreenOnly persists 3 with no discovery", async () => {
+    const sink = new FakeSink();
+    const hunter = new HunterOrchestrator(new FakeTools([]), new FailingRuntime(() => new Error("must not run")), sink as never);
+    const result = await hunter.runForAuthorizedBrand({ ...mk("public-safety","Malta Police","Community policing"), evergreenOnly:true });
+    expect(result.opportunityCount).toBe(3);
+    expect(result.degradedSources).toContain("low-readiness-evergreen");
+  });
+});

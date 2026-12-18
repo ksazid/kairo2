@@ -108,7 +108,7 @@ describe("onboarding → canonical sector → Hunter → preview regression", ()
       const run = await app.inject({ method: "POST", url: `/api/v1/brands/${brandId}/recommendations`, headers: auth });
       expect(run.statusCode).toBe(200);
       // Evergreen anchored base (3) + strict external supplement (1 motorcycle).
-      expect(run.json()).toMatchObject({ evidenceCount: 3, candidateCount: 6, opportunityCount: 4 });
+      expect(run.json()).toMatchObject({ evidenceCount: 3, candidateCount: 4, opportunityCount: 4 });
       expect(context.captured[0]?.intelligenceProfile).toMatchObject({ sector: "Business or organization website", sectorPackId: "motorcycles" });
       expect(context.searches.some((request) => request.input.source === "hacker-news" || request.input.source === "github")).toBe(false);
       const result = await app.inject({ method: "GET", url: `/api/v1/brands/${brandId}/opportunities`, headers: auth });

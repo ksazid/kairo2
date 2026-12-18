@@ -553,7 +553,11 @@ export function hasUnsupportedClaim(
 ): boolean {
   const profile = context.intelligenceProfile;
   if (!profile || profile.confirmedFacts === undefined) return false;
-  const facts = profile.confirmedFacts.join(" ");
+  // Grounding vocabulary: confirmed facts plus owner-tapped sector/
+  // audience/topics. Internal field values are no longer in
+  // confirmedFacts (PR347 leak fix), so they must not be required here.
+  const facts = [...profile.confirmedFacts, profile.sector ?? "", profile.subsector ?? "",
+    ...(profile.topics ?? []), ...(profile.audiences ?? [])].join(" ");
   const factTokens = new Set(meaningfulTokens(facts));
   const candidateText = `${candidate.title} ${candidate.rationale} ${candidate.whyNow} ${candidate.developmentDirection} ${candidate.proposedAngle ?? ""}`;
   const sourceText = `${source.title} ${source.summary ?? ""}`;

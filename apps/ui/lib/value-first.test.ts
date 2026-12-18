@@ -259,3 +259,18 @@ describe("offer Yes junk", () => {
     expect(steps.find((s) => s.label === "Offer")?.value).toBe("Insurance policies");
   });
 });
+
+describe("PR347 nav/logo offer rejection", () => {
+  it("logo/nav/internal values never become offer options", async () => {
+    const { cleanSuggestionValue, suggestedSectorPack } = await import("./value-first");
+    for (const junk of ["Logo","Site logo","Main menu","Skip to content","identity.sector-pack-id","banking-finance","Our services","Follow us"])
+      expect(cleanSuggestionValue(junk)).toBeUndefined();
+    expect(cleanSuggestionValue("Logo, Listed securities")).toBe("Listed securities");
+    const f = (value:string) => [{fieldKey:"identity.category",section:"identity",value,state:"inferred"}] as never;
+    expect(suggestedSectorPack(f("Stock exchange and listed securities"))).toBe("capital-markets");
+    expect(suggestedSectorPack(f("Development bank SME finance"))).toBe("development-bank");
+    expect(suggestedSectorPack(f("Financial regulator licensing and supervision"))).toBe("financial-regulation");
+    expect(suggestedSectorPack(f("Police force community policing"))).toBe("public-safety");
+    expect(suggestedSectorPack(f("Transport authority public transport"))).toBe("public-transport");
+  });
+});
