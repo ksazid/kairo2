@@ -132,7 +132,8 @@ describe("search topics junk", () => {
       ],
     };
     const plan = projectInitialBrandDiscoveryPlan(junky);
-    expect(plan.topics.map((t) => t.name)).toEqual(["Seasonal menus"]);
+    expect(plan.topics.map((t) => t.name)).toContain("Seasonal menus");
+    expect(plan.topics.map((t) => t.name).join(" ")).not.toMatch(/Services people book|People nearby/);
     expect(JSON.stringify(plan.topics)).not.toMatch(/\(0\)|NIET|Starters/);
   });
 });

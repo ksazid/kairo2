@@ -264,3 +264,14 @@ describe("sector-pack fallback anchors", () => {
     expect(kept.map((c) => c.title)).toEqual(["Mortgage guidance for first-time buyers"]);
   });
 });
+
+describe("anchored deterministic candidates", () => {
+  it("anchors candidate to sector pillar and audience", () => {
+    const input: HunterRunInput = { accountId:"a", brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:"APS Bank",audience:"Households and savers"},
+      intelligenceProfile:{sectorPackId:"banking-finance",geographies:["Malta"],languages:["English"],audiences:["Households and savers"],topics:[],excludedTopics:[],goals:[],confirmedFacts:["Banking & finance","Households and savers","Mortgages and savings accounts"]} };
+    const kept = deterministicFallbackCandidates(input,[evidenceItem("Mortgage guidance for first-time buyers","New mortgage rules explained.","m")]);
+    expect(kept[0]?.topic).toMatch(/mortgage/i);
+    expect(kept[0]?.targetAudience).toBe("Households and savers");
+    expect(kept[0]?.proposedAngle).toMatch(/mortgage/i);
+  });
+});

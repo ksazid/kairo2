@@ -283,13 +283,13 @@ describe("Hunter orchestration", () => {
     expect(sink.records).toHaveLength(0);
   });
 
-  it("returns no Opportunity when judgment returns no strong candidates", async () => {
+  it("anchored deterministic candidate saves when judgment returns no strong candidates", async () => {
     const sink = new FakeSink();
     const hunter = new HunterOrchestrator(new FakeTools(), new FakeRuntime({ candidates: [] }), sink as never);
     const result = await hunter.runForAuthorizedBrand({ accountId: "account-1", brand, query: "AI agents" });
-    expect(result).toMatchObject({ evidenceCount: 1, candidateCount: 0, opportunityCount: 0,
-      sourcesScanned: ["agent-reach"], diagnostics: { stage: "no-candidates", fetchedCount: 1, scoredCount: 0 } });
-    expect(sink.records).toHaveLength(0);
+    expect(result).toMatchObject({ evidenceCount: 1, candidateCount: 1, opportunityCount: 1,
+      sourcesScanned: ["agent-reach"] });
+    expect(sink.records).toHaveLength(1);
   });
 
   it("makes exactly one Hunter judgment call when the first judgment is empty", async () => {
@@ -318,9 +318,9 @@ describe("Hunter orchestration", () => {
 
     expect(runtime.calls).toBe(1);
     expect(runtime.lastRequest?.budget.maxOutputTokens).toBe(1_200);
-    expect(result.candidateCount).toBe(0);
-    expect(result.opportunityCount).toBe(0);
-    expect(sink.records).toHaveLength(0);
+    expect(result.candidateCount).toBe(1);
+    expect(result.opportunityCount).toBe(1);
+    expect(sink.records).toHaveLength(1);
   });
 
   it("drops candidates that do not reference supplied evidence", async () => {
@@ -334,8 +334,9 @@ describe("Hunter orchestration", () => {
       scores,
     }] }), sink as never);
     const result = await hunter.runForAuthorizedBrand({ accountId: "account-1", brand, query: "AI agents" });
-    expect(result.opportunityCount).toBe(0);
-    expect(sink.records).toHaveLength(0);
+    // Fabricated candidate dropped; anchored candidate from real evidence saves.
+    expect(result.opportunityCount).toBe(1);
+    expect(JSON.stringify(sink.records)).not.toContain("Fabricated");
   });
 
   it("fails closed when a candidate has strong numeric scores but no Brand DNA match", async () => {
