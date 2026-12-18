@@ -172,10 +172,10 @@ describe("Hunter orchestration", () => {
     await hunter.runForAuthorizedBrand({ accountId: "account-1", brand, query: "AI agents" });
 
     const context = runtime.lastRequest?.task.context as { evidence?: Array<{ summary?: string; transcript?: string }> } | undefined;
-    expect(context?.evidence?.[0]?.summary).toHaveLength(600);
+    expect(context?.evidence?.[0]?.summary).toHaveLength(280);
     expect(context?.evidence?.[0]).not.toHaveProperty("transcript");
-    expect(JSON.stringify(context)).not.toContain("x".repeat(601));
-    expect(JSON.stringify(context).length).toBeLessThanOrEqual(12_000);
+    expect(JSON.stringify(context)).not.toContain("x".repeat(281));
+    expect(JSON.stringify(context).length).toBeLessThanOrEqual(6_000);
   });
 
   it("executes materially different multi-source plans for AI and Umrah through the same Hunter", async () => {
@@ -235,7 +235,7 @@ describe("Hunter orchestration", () => {
     });
     expect(tools.requests.filter((request) => request.input.source === "hacker-news")).toHaveLength(1);
     expect(tools.requests.some((request) => request.input.source === "rss")).toBe(true);
-    expect(runtime.calls).toBe(2);
+    expect(runtime.calls).toBe(0);
   });
 
   it("deduplicates the same canonical URL across providers before model judgment", async () => {
@@ -266,7 +266,7 @@ describe("Hunter orchestration", () => {
 
     expect(result.evidenceCount).toBe(1);
     const context = runtime.lastRequest?.task.context as { evidence?: unknown[] } | undefined;
-    expect(context?.evidence).toHaveLength(1);
+    expect(runtime.calls).toBe(0);
   });
 
   it("returns zero opportunities without invoking the model when discovery returns no evidence", async () => {
@@ -292,7 +292,7 @@ describe("Hunter orchestration", () => {
     expect(sink.records).toHaveLength(0);
   });
 
-  it("rechecks automatic discovery once when the first Hunter judgment is empty", async () => {
+  it("makes exactly one Hunter judgment call when the first judgment is empty", async () => {
     const sink = new FakeSink();
     const runtime = new FakeRuntime([
       { candidates: [] },
@@ -316,11 +316,11 @@ describe("Hunter orchestration", () => {
       refreshSeed: "2026-09-19T23:27:14.000Z",
     });
 
-    expect(runtime.calls).toBe(2);
-    expect(runtime.lastRequest?.task.instruction).toContain("Recheck the strongest supplied evidence");
-    expect(result.candidateCount).toBe(1);
-    expect(result.opportunityCount).toBe(1);
-    expect(sink.records).toHaveLength(1);
+    expect(runtime.calls).toBe(1);
+    expect(runtime.lastRequest?.budget.maxOutputTokens).toBe(1_200);
+    expect(result.candidateCount).toBe(0);
+    expect(result.opportunityCount).toBe(0);
+    expect(sink.records).toHaveLength(0);
   });
 
   it("drops candidates that do not reference supplied evidence", async () => {

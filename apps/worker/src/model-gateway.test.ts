@@ -135,6 +135,20 @@ describe("OpenAICompatibleModelGateway", () => {
     expect(sleep).toHaveBeenCalledTimes(2);
   });
 
+  it("serializes spaced calls for free-tier token budgets", async () => {
+    const fetchImpl = vi.fn(async () => successResponse());
+    const sleep = vi.fn(async (_ms: number) => undefined);
+    const gateway = new OpenAICompatibleModelGateway({
+      provider: "groq", baseUrl: "https://api.groq.com/openai/v1", apiKey: "secret", model: "openai/gpt-oss-120b", pricing,
+      fetchImpl, sleep, maxAttempts: 1, minIntervalMs: 20_000,
+    });
+    const groqRequest = { ...request, policy: { ...request.policy, allowedProviders: ["groq"] } };
+    await Promise.all([gateway.generate(groqRequest), gateway.generate(groqRequest)]);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep.mock.calls[0]![0]).toBeGreaterThan(19_000);
+  });
+
   it("does not retry non-transient provider 4xx responses", async () => {
     const fetchImpl = vi.fn(async () => new Response("bad request", { status: 400 }));
     const sleep = vi.fn(async (_ms: number) => undefined);
