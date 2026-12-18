@@ -1,5 +1,5 @@
 import type { BrandBrainFieldDto, BrandDnaReadinessGap, BrandDnaReadinessResponse, KnowledgeSourceDto } from "@kairo/contracts";
-import { evaluateBrandDnaReadiness, invalidCoreGroups, type BrandDnaReadinessOptions } from "./brand-dna-readiness";
+import { evaluateBrandDnaReadiness, type BrandDnaReadinessOptions } from "./brand-dna-readiness";
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification, type BrandSectorClassification } from "./brand-sector";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
 import { ownerTapsRequiredBeforeHunter } from "./standard-extract";
@@ -85,20 +85,13 @@ export function createBrandBrainActivationSnapshot(
   // offerings present, wrong-as-fact (invalid core) = 0. Optional
   // audience/tone/location/objective gaps become ask-later questions,
   // never a block. Full readiness still reported separately.
-  const knownForHunter = requiredGroups.filter((gap) => !readiness.gaps.includes(gap));
-  // Standard-extract contract: inferred interpretive fields never
-  // unlock Hunter. Owner must tap sector + audience + offer first
-  // (suggestions shown during onboarding and later on Ask/Today).
+  // Exactly-3-tap gate (2026-12-18): sector + audience + offer
+  // owner-confirmed is the ONLY Hunter gate. Positioning, content
+  // topics, boundaries, tone, objective and location are ask-later
+  // improvements — hidden gates after the 3 taps broke the tap budget
+  // in fresh proof (most brands needed 6 confirmations).
   const ownerTapsMissing = ownerTapsRequiredBeforeHunter(fields);
-  const ownerTapsDone = ownerTapsMissing.length === 0;
-  const firstRunReady = ownerTapsDone
-    && knownForHunter.length >= 4
-    && ["sector", "business", "offerings"].every((gap) => knownForHunter.includes(gap as BrandDnaReadinessGap))
-    && invalidCoreGroups(fields).size === 0
-    && reviewGroups.length === 0
-    && knownForHunter.includes("boundaries");
-  const hunterReady = firstRunReady
-    || (ownerTapsDone && readiness.status === "ready" && reviewGroups.length === 0);
+  const hunterReady = ownerTapsMissing.length === 0;
   const status: BrandBrainActivationStatus = hunterReady
     ? "ready-for-hunter"
     : readiness.gaps.length
@@ -109,11 +102,11 @@ export function createBrandBrainActivationSnapshot(
   const tapField: Record<string, string> = {
     sector: "identity.sector", audience: "audience.primary", offer: "identity.products-services",
   };
-  const weakFields = [...new Set([
-    ...ownerTapsMissing.map((tap) => tapField[tap]).filter((value): value is string => Boolean(value)),
-    ...readiness.gaps.map((gap) => CANONICAL_CONFIRM_FIELD[gap] ?? GROUP_KEYS[gap][0]).filter((value): value is string => Boolean(value)),
-    ...reviewGroups.map((gap) => CANONICAL_CONFIRM_FIELD[gap] ?? GROUP_KEYS[gap][0]).filter((value): value is string => Boolean(value)),
-  ])];
+  // weakFields names only the missing owner taps, so gate messaging
+  // can never blame positioning/content/boundaries after the 3 taps.
+  const weakFields = [...new Set(
+    ownerTapsMissing.map((tap) => tapField[tap]).filter((value): value is string => Boolean(value)),
+  )];
   const recommendedSources = recommendations(readiness.gaps, reviewGroups);
   const evidenceSourceCount = new Set([
     ...(sources ?? []).filter((source) => source.status === "active").map((source) => source.id),

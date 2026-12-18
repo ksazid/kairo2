@@ -232,10 +232,16 @@ export class HunterOrchestrator {
     // evidence-based fallback. A first Hunter run must never end at a
     // silent 0 because the model layer was unavailable (round 2:
     // ideas for only 1/6 brands, "model unavailable" on the rest).
-    // Fallback candidates are evidence-linked and still pass through
-    // the same deterministic quality gates below; degradedSources
-    // keeps the failure visible, never hidden.
+    // Fallback candidates are evidence-linked, relevance-filtered
+    // against confirmed Brand terms, and still pass through the same
+    // deterministic quality gates below; degradedSources keeps the
+    // failure visible, never hidden. Quota/rate-limit failures are
+    // not retried inside the run: the gateway already retries a 429
+    // internally, and an immediate second judgment call only burns
+    // more of the same exhausted quota window (model unavailable
+    // 6/6 in the standard-extract proof).
     let judgmentOutput: HunterJudgmentOutput | undefined;
+    let modelUnavailable = false;
     const maxJudgmentAttempts = input.disableModelFallback ? 1 : 2;
     for (let attempt = 0; attempt < maxJudgmentAttempts && !judgmentOutput; attempt++) {
       try {
@@ -244,6 +250,7 @@ export class HunterOrchestrator {
         else this.diagnose("judgment", "hunter-model", { kind: "invalid-response" });
       } catch (error) {
         this.diagnose("judgment", "hunter-model", error);
+        if (isNonRetryableJudgmentFailure(error)) break;
       }
     }
     if (!judgmentOutput && input.disableModelFallback) {
@@ -255,6 +262,7 @@ export class HunterOrchestrator {
       }, new Set([...degradedSources, "hunter-model"]), sourcesScanned);
     }
     if (!judgmentOutput) {
+      modelUnavailable = true;
       degradedSources.add("hunter-model");
       judgmentOutput = { candidates: deterministicFallbackCandidates(input, evidence) };
       console.info(JSON.stringify({
@@ -262,12 +270,17 @@ export class HunterOrchestrator {
         hunterRunId: input.hunterRunId?.trim() || "untracked",
         evidenceCount: evidence.length,
         fallbackCandidateCount: judgmentOutput.candidates.length,
+        fallbackDroppedCount: evidence.length - judgmentOutput.candidates.length,
       }));
     }
 
     const initialCandidateCount = judgmentOutput.candidates.length;
     let retryCandidateCount: number | undefined;
-    if (!input.query?.trim() && initialCandidateCount === 0) {
+    // The zero-candidate recheck is only for a model that actually
+    // responded with zero. After a model-unavailable fallback it
+    // would just spend another call against the same quota window;
+    // an honest filtered 0 stays 0 and the next run retries.
+    if (!modelUnavailable && !input.query?.trim() && initialCandidateCount === 0) {
       try {
         const retry = await this.runtime.invoke<HunterJudgmentOutput>(prepareAgentInvocation({
           role: "hunter",
@@ -405,11 +418,22 @@ export class HunterOrchestrator {
 }
 
 /**
- * Deterministic fallback when the Hunter model is unavailable after a
- * retry. Candidates are built only from supplied evidence (exact
- * sourceUrl, evidence title/summary) and brand context already
- * confirmed; no facts are invented. Scores are honest-moderate and the
+ * Deterministic fallback when the Hunter model is unavailable.
+ * Candidates are built only from supplied evidence (exact sourceUrl,
+ * evidence title/summary) and Brand context already confirmed; no
+ * facts are invented. Scores are honest-moderate and the
  * deterministic quality boundary still decides persistence.
+ *
+ * Relevance is a hard filter, not a score: the evidence itself (its
+ * title/summary, never candidate text that injects Brand terms) must
+ * match confirmed sector/service/topic terms, the confirmed offer or
+ * other confirmed facts, or the Brand name. Geography, audience
+ * words and generic business/marketing vocabulary never count on
+ * their own, so a local-but-tangential story (AML/accounting rules
+ * for a postal brand, generic brand-rules for a hotel) is dropped
+ * instead of saved. With no confirmed anchors, or no evidence that
+ * matches them, the honest result is 0 candidates and the next run
+ * retries; irrelevant ideas are never used to fill the list.
  */
 export function deterministicFallbackCandidates(
   input: HunterRunInput,
@@ -417,17 +441,243 @@ export function deterministicFallbackCandidates(
 ): HunterJudgmentCandidate[] {
   const brand = input.brand.brandName;
   const audience = input.brand.audience?.trim();
-  return evidence.slice(0, 6).map((item) => ({
-    sourceUrl: item.sourceUrl,
-    title: item.title.replace(/\s+/g, " ").trim().slice(0, 140),
-    rationale: `Supplied evidence relevant to ${brand}${audience ? ` and ${audience}` : ""}: ${(item.summary ?? item.title).replace(/\s+/g, " ").trim().slice(0, 280)}`,
-    whyNow: "Found in the latest Hunter evidence scan for this brand.",
-    developmentDirection: `Turn this evidence into a useful post for ${brand} using only the linked source and confirmed brand facts.`,
-    ...(audience ? { targetAudience: audience } : {}),
-    confidence: 0.6,
-    estimatedEffort: "low" as const,
-    scores: { relevance: 0.78, evidence: 0.8, novelty: 0.65, timeliness: 0.7, brandAuthority: 0.72, audienceFit: 0.72 },
-  })).filter((candidate) => candidate.title.length >= 8);
+  const anchors = fallbackAnchors(input);
+  if (!anchors.core.size && !anchors.brandPhrase) return [];
+
+  const kept: Array<{ candidate: HunterJudgmentCandidate; strength: number; index: number }> = [];
+  evidence.forEach((item, index) => {
+    const title = item.title.replace(/\s+/g, " ").trim().slice(0, 140);
+    if (title.length < 8) return;
+    const match = fallbackRelevanceMatch(item, anchors);
+    if (!match) return;
+    kept.push({
+      index,
+      strength: match.strength,
+      candidate: {
+        sourceUrl: item.sourceUrl,
+        title,
+        rationale: `Matches confirmed ${match.terms.join(", ")} for ${brand}: ${(item.summary ?? item.title).replace(/\s+/g, " ").trim().slice(0, 280)}`,
+        whyNow: "Found in the latest Hunter evidence scan for this brand.",
+        // No superlative/claim vocabulary here: the unsupported-claim
+        // gate reads this text, and a stray "only" would exclude
+        // every fallback candidate whenever confirmed facts exist.
+        developmentDirection: `Turn this evidence into a useful post for ${brand} using the linked source and confirmed brand facts.`,
+        ...(audience ? { targetAudience: audience } : {}),
+        confidence: 0.6,
+        estimatedEffort: "low" as const,
+        scores: {
+          relevance: match.strength >= 2 ? 0.78 : 0.72,
+          evidence: 0.8,
+          novelty: 0.65,
+          timeliness: 0.7,
+          brandAuthority: 0.72,
+          audienceFit: match.audienceMatched ? 0.75 : 0.68,
+        },
+      },
+    });
+  });
+  return kept
+    .sort((left, right) => right.strength - left.strength || left.index - right.index)
+    .slice(0, 6)
+    .map((item) => item.candidate);
+}
+
+interface FallbackAnchors {
+  /** Stem -> display term. Sector/subsector/topic/service/query/Brand terms. */
+  strong: Map<string, string>;
+  /** Strong terms plus confirmed facts, positioning and goals. */
+  core: Map<string, string>;
+  /** Confirmed audience terms; only ever a supporting signal. */
+  audience: Map<string, string>;
+  brandPhrase: string;
+  excludedPhrases: string[][];
+}
+
+function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
+  const profile = input.intelligenceProfile;
+  // Geography and language are context, not relevance: a story that
+  // only shares the Brand's country/city must not pass.
+  const contextTokens = new Set([
+    ...(profile?.geographies ?? []).flatMap((value) => fallbackTokens(value)),
+    ...(profile?.languages ?? []).flatMap((value) => fallbackTokens(value)),
+  ]);
+  const strong = new Map<string, string>();
+  const core = new Map<string, string>();
+  const audience = new Map<string, string>();
+  const addAnchor = (map: Map<string, string>, text: string | undefined, allowWeak = false) => {
+    for (const token of fallbackTokenPairs(text ?? "")) {
+      if (contextTokens.has(token.stem)) continue;
+      if (!allowWeak && NON_ANCHOR_TOKENS.has(token.stem)) continue;
+      if (!map.has(token.stem)) map.set(token.stem, token.display);
+    }
+  };
+
+  const graphTopics = (input.intelligenceGraph?.nodes ?? [])
+    .filter((node) => !node.excluded)
+    .flatMap((node) => [node.topic, ...node.aliases]);
+  for (const text of [
+    profile?.sector,
+    profile?.subsector,
+    ...(profile?.topics ?? []),
+    ...graphTopics,
+    input.query,
+  ]) {
+    addAnchor(strong, text);
+    addAnchor(core, text);
+  }
+  // Distinctive Brand-name tokens (MaltaPost, Luzzu, Corinthia) are
+  // strong anchors; generic name words (Palace, Grand) are not.
+  for (const token of fallbackTokenPairs(input.brand.brandName)) {
+    if (token.stem.length < 4 || contextTokens.has(token.stem) || NON_ANCHOR_TOKENS.has(token.stem)) continue;
+    if (!strong.has(token.stem)) strong.set(token.stem, token.display);
+    if (!core.has(token.stem)) core.set(token.stem, token.display);
+  }
+  for (const text of [
+    ...(profile?.confirmedFacts ?? []),
+    input.brand.positioning,
+    input.brand.goals,
+    ...(profile?.goals ?? []),
+  ]) addAnchor(core, text);
+  for (const text of [...(profile?.audiences ?? []), input.brand.audience]) {
+    addAnchor(audience, text, true);
+  }
+  for (const stem of [...audience.keys()]) {
+    if (core.has(stem)) audience.delete(stem);
+  }
+
+  const brandPhrase = input.brand.brandName.toLowerCase().replace(/\s+/g, " ").trim();
+  return {
+    strong,
+    core,
+    audience,
+    brandPhrase: brandPhrase.length >= 4 ? brandPhrase : "",
+    excludedPhrases: (profile?.excludedTopics ?? [])
+      .map((topic) => fallbackTokens(topic))
+      .filter((tokens) => tokens.length > 0),
+  };
+}
+
+function fallbackRelevanceMatch(
+  item: DiscoveryEvidence,
+  anchors: FallbackAnchors,
+): { terms: string[]; strength: number; audienceMatched: boolean } | undefined {
+  const titleText = item.title.toLowerCase().replace(/\s+/g, " ");
+  const bodyText = `${item.title} ${(item.summary ?? "").slice(0, 1_000)}`.toLowerCase().replace(/\s+/g, " ");
+  const titleTokens = fallbackTokens(item.title);
+  const bodyTokens = fallbackTokens(bodyText);
+
+  if (anchors.excludedPhrases.some((phrase) =>
+    phrase.every((stem) => bodyTokens.some((token) => fallbackTokenMatches(token, stem))))) {
+    return undefined;
+  }
+
+  const matchedIn = (map: Map<string, string>, tokens: readonly string[]) =>
+    [...map.entries()]
+      .filter(([stem]) => tokens.some((token) => fallbackTokenMatches(token, stem)))
+      .map(([, display]) => display);
+  const strongInTitle = matchedIn(anchors.strong, titleTokens);
+  const coreInTitle = matchedIn(anchors.core, titleTokens);
+  const coreInBody = matchedIn(anchors.core, bodyTokens);
+  const audienceInBody = matchedIn(anchors.audience, bodyTokens);
+  const brandNamed = Boolean(anchors.brandPhrase)
+    && (titleText.includes(anchors.brandPhrase) || bodyText.includes(anchors.brandPhrase));
+
+  // Pass rules, strongest first. A single confirmed term mentioned
+  // only in passing in the summary, an audience word, or generic
+  // vocabulary is not relevance.
+  const passes = brandNamed
+    || strongInTitle.length >= 1
+    || coreInBody.length >= 2
+    || (coreInTitle.length >= 1 && audienceInBody.length >= 1);
+  if (!passes) return undefined;
+
+  const terms = [...new Set([
+    ...(brandNamed ? ["brand name"] : []),
+    ...strongInTitle,
+    ...coreInBody,
+  ])].slice(0, 4);
+  return {
+    terms,
+    strength: (brandNamed ? 2 : 0) + strongInTitle.length * 2 + coreInBody.length,
+    audienceMatched: audienceInBody.length > 0,
+  };
+}
+
+function fallbackTokenPairs(text: string): Array<{ stem: string; display: string }> {
+  const pairs: Array<{ stem: string; display: string }> = [];
+  for (const raw of text.match(/[A-Za-z][A-Za-z'-]*/g) ?? []) {
+    const display = raw.replace(/^[-']+|[-']+$/g, "");
+    if (display.length < 3 || FALLBACK_STOP_WORDS.has(display.toLowerCase())) continue;
+    pairs.push({ stem: fallbackStem(display.toLowerCase()), display });
+  }
+  return pairs;
+}
+
+function fallbackTokens(text: string): string[] {
+  return fallbackTokenPairs(text).map((pair) => pair.stem);
+}
+
+function fallbackStem(token: string): string {
+  let stem = token.replace(/'s$/, "");
+  if (stem.length > 4 && stem.endsWith("ies")) stem = `${stem.slice(0, -3)}y`;
+  else if (stem.length > 5 && /(?:ses|xes|zes|ches|shes)$/.test(stem)) stem = stem.slice(0, -2);
+  else if (stem.length > 3 && stem.endsWith("s") && !/(?:ss|us|is)$/.test(stem)) stem = stem.slice(0, -1);
+  if (stem.length > 6 && stem.endsWith("ing")) stem = stem.slice(0, -3);
+  else if (stem.length > 5 && stem.endsWith("ed")) stem = stem.slice(0, -2);
+  return stem;
+}
+
+function fallbackTokenMatches(token: string, anchorStem: string): boolean {
+  if (token === anchorStem) return true;
+  // post/postal, cruise/cruising-style variants without a stemmer:
+  // one stem is a prefix of the other, both substantial, close length.
+  const shorter = Math.min(token.length, anchorStem.length);
+  return shorter >= 4
+    && Math.abs(token.length - anchorStem.length) <= 3
+    && (token.startsWith(anchorStem) || anchorStem.startsWith(token));
+}
+
+const FALLBACK_STOP_WORDS = new Set([
+  "about", "after", "again", "against", "also", "and", "are", "because", "been", "before",
+  "being", "between", "from", "have", "into", "more", "most", "over", "that", "the",
+  "their", "them", "then", "there", "these", "this", "those", "through", "using", "what",
+  "when", "where", "which", "with", "would", "your", "our", "you", "for", "all", "any",
+]);
+
+/**
+ * Generic business/marketing/audience vocabulary. These words appear
+ * in almost any story and in almost any confirmed profile, so they
+ * can never anchor fallback relevance (brand-rules and AML stories
+ * passed on exactly this vocabulary plus geography).
+ */
+const NON_ANCHOR_TOKENS = new Set([
+  "advice", "amazing", "audience", "beautiful", "best", "brand", "business", "care",
+  "choice", "client", "company", "content", "customer", "development", "discover",
+  "enjoy", "experience", "expert", "explore", "family", "friendly", "grand", "great",
+  "guest", "guidance", "home", "ideal", "leading", "life", "living", "local", "luxury",
+  "market", "marketing", "media", "need", "occasion", "offer", "palace", "people",
+  "perfect", "premium", "product", "professional", "quality", "question", "range",
+  "real", "royal", "rule", "seasonal", "selection", "service", "social", "solution",
+  "specialist", "stunning", "style", "support", "team", "tourist", "trend", "trusted",
+  "update", "value", "variety", "visitor", "welcome", "world",
+].map((token) => fallbackStem(token)));
+
+/**
+ * Failures an immediate in-run retry cannot fix and only spends more
+ * quota on: rate limit / exhausted quota, a decommissioned or unknown
+ * model, and a provider-rejected schema. Transient upstream, timeout
+ * and invalid-response failures still get the one retry.
+ */
+function isNonRetryableJudgmentFailure(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { kind, statusCode, providerCode } = error as {
+    kind?: unknown; statusCode?: unknown; providerCode?: unknown;
+  };
+  return kind === "rate-limited"
+    || statusCode === 429
+    || providerCode === "quota-exhausted"
+    || providerCode === "model-unavailable"
+    || providerCode === "schema-rejected";
 }
 
 export function projectOpportunityIntelligenceV2(inputValue: {

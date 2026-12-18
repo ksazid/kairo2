@@ -110,6 +110,18 @@ describe("OpenAICompatibleModelGateway", () => {
     expect(sleep).toHaveBeenCalledWith(1_000);
   });
 
+  it("does not retry a 429 whose Retry-After exceeds the bounded delay", async () => {
+    const fetchImpl = vi.fn(async () => new Response("rate limited", { status: 429, headers: { "retry-after": "120" } }));
+    const sleep = vi.fn(async (_ms: number) => undefined);
+    const gateway = new OpenAICompatibleModelGateway({
+      provider: "openai", baseUrl: "https://models.example.test/v1", apiKey: "secret", model: "test-model", pricing,
+      fetchImpl, sleep, maxAttempts: 3, maxRetryDelayMs: 5_000,
+    });
+    await expect(gateway.generate(request)).rejects.toMatchObject({ kind: "rate-limited", statusCode: 429 });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
   it("stops retrying after the configured bound", async () => {
     const fetchImpl = vi.fn(async () => new Response("rate limited", { status: 429 }));
     const sleep = vi.fn(async (_ms: number) => undefined);

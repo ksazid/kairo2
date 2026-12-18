@@ -62,11 +62,12 @@ export interface FreePost{
  * keep working without new renderer support.
  */
 type ServiceFraming={kind:"professional"|"education"|"services";noun:string;labels:[string,string,string]};
-function serviceFraming(confirmed:Array<BrainFieldLike>,products:string[],allFields:Array<BrainFieldLike>=confirmed):ServiceFraming|undefined{
- // Sector/category may still be inferred (not yet Yes-confirmed) when
- // audience+offer were confirmed — framing must still follow it, or a
- // clinic gets hero-dish / Plan your visit (DaVinci).
- const core=allFields.filter(f=>f.state!=="stale").filter(f=>/identity\.(sector|category|subsector|sector-pack-id)/.test(f.fieldKey)).map(f=>f.value).join(" ");
+function serviceFraming(confirmed:Array<BrainFieldLike>,products:string[]):ServiceFraming|undefined{
+ // Drafts use standard + owner-confirmed fields only. Inferred sector
+ // must never frame drafts (Atlas Insurance inferred healthcare ->
+ // "patients" drafts after owner tapped General). Confirmed sector
+ // pack id / category / products decide framing.
+ const core=confirmed.filter(f=>/identity\.(sector|category|subsector|sector-pack-id)/.test(f.fieldKey)).map(f=>f.value).join(" ");
  const offer=products.join(", ");
  const professionalTerms=[/\baudit/i,/\btax/i,/\badvisory/i,/\baccount(?:ing|ancy)/i,/\blegal\b/i,/\bbookkeeping/i,/\bpayroll/i]
   .filter(p=>p.test(offer)).length;
@@ -86,7 +87,7 @@ function serviceFraming(confirmed:Array<BrainFieldLike>,products:string[],allFie
  if(/\b(?:salons?|spas?|barbershops?|fitness|gyms?|personal training|cleaning|home services|clinics?|healthcare|dental|dermatolog\w*|aesthetic medicine|medical|physiotherapy|real estate|estate agency|salons-spas|home-services)\b/i.test(core)
   || salonTerms>=2
   || /\b(?:personal training|pilates|boxing|nutrition coaching|residential cleaning|commercial cleaning|deep cleaning|residential sales|lettings|dental care|physiotherapy|health screening|dermatolog\w*|skin treatments?|laser treatments?|medical consultations?|health checks?)\b/i.test(offer))
-  return {kind:"services",noun:/\b(?:clinics?|healthcare|dental|dermatolog|medical|patients?)\b/i.test(`${core} ${offer}`)?"patients":"clients",labels:["Expert insight","Start here","Guide"]};
+  return {kind:"services",noun:/\b(?:clinics?|healthcare|dental|dermatolog|medical|patients?)\b/i.test(`${core} ${confirmed.find(f=>f.fieldKey==="audience.primary")?.value??""}`)?"patients":"clients",labels:["Expert insight","Start here","Guide"]};
  return undefined;
 }
 export function freePosts(brand:string,fields:Array<BrainFieldLike>):FreePost[]{
@@ -96,7 +97,7 @@ export function freePosts(brand:string,fields:Array<BrainFieldLike>):FreePost[]{
  const audience=confirmed.find(f=>/audience/.test(f.fieldKey))?.value;
  if(!product)return[];
  const preset=(id:StylePresetId)=>STYLE_PRESETS.find(s=>s.id===id)!;
- const service=serviceFraming(confirmed,products,fields);
+ const service=serviceFraming(confirmed,products);
  if(service){
   const lower=/^[A-Z][a-z]/.test(product)?product[0]!.toLowerCase()+product.slice(1):product;
   return [
@@ -237,7 +238,6 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>):AskLaterQuestion
   return {options,...(s?.version?{version:s.version}:{})};
  };
  const out:AskLaterQuestion[]=[];
- if(!confirmed("identity.category"))out.push({fieldKey:"identity.category",section:"identity",label:"Category",question:"What best describes your business?",...withSuggestion("identity.category",["Local service business","Shop or retailer","Restaurant, café or venue"])});
  if(!confirmed("audience.primary"))out.push({fieldKey:"audience.primary",section:"audience",label:"Audience",question:"Who is this mainly for?",...withSuggestion("audience.primary",audienceQuestionOptions(fields))});
  if(!confirmed("identity.products-services")&&!confirmed("identity.offers"))
   out.push({fieldKey:"identity.products-services",section:"identity",label:"Offer",question:"What do you mainly offer?",...withSuggestion("identity.products-services",["Services people book","Products people buy","Experiences people join"])});

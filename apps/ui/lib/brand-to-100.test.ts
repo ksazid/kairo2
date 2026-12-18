@@ -55,9 +55,9 @@ describe("brand to 100", () => {
       { fieldKey: "identity.geography", section: "identity", value: "St Julian's, Malta", state: "inferred" },
       { fieldKey: "voice.vocabulary", section: "voice", value: "Made with Affection", state: "inferred" },
     ];
-    // Standard-extract only: offers + geography bulk-confirm;
+    // Standard-extract only: offers bulk-confirm, geography owner-tap;
     // category/audience/voice are owner taps.
-    expect(cleanConfirmableFields(good).map((f) => f.fieldKey)).toEqual(["identity.offers", "identity.geography"]);
+    expect(cleanConfirmableFields(good).map((f) => f.fieldKey)).toEqual(["identity.offers"]); // geography never bulk-confirms
     // Junk deep fields count as missing, not present.
     const missing = missingDeepFields(fields).map((f) => f.fieldKey);
     expect(missing).toContain("audience.primary");

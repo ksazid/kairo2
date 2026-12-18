@@ -39,7 +39,9 @@ export function describeDiscoveryReadiness(input: {
   };
   const needsReview = activation.status === "needs-review";
   const sector = activation.sectorClassification;
-  const gaps = activation.readiness.gaps.flatMap((gap) => {
+  // Exactly-3-tap gate: only sector/audience/offer may be named as
+  // blockers. Positioning/topics/boundaries are ask-later, never gates.
+  const gaps = activation.readiness.gaps.filter((gap) => ["sector", "audience", "offerings"].includes(gap)).flatMap((gap) => {
     const name = Object.hasOwn(gapNames, gap) ? gapNames[gap] : undefined;
     return name ? [name] : [];
   });
@@ -50,15 +52,14 @@ export function describeDiscoveryReadiness(input: {
   const fieldGroups: Record<string, string> = {
     "identity.description": "what your brand does", "identity.category": "what your brand does",
     "identity.products-services": "products or services", "identity.offers": "products or services",
-    "audience.primary": "audience", "positioning.value-proposition": "positioning",
-    "content.pillars": "content topics", "boundaries.excluded-topics": "content boundaries",
-    "identity.geography": "location", "identity.sector": "brand sector",
+    "audience.primary": "audience", "identity.sector": "brand sector",
+    "identity.sector-pack-id": "brand sector",
   };
   const reviewNames = [...new Set((activation.weakFields ?? []).flatMap((f) => fieldGroups[f] ? [fieldGroups[f]!] : []))];
   const detail = needsSector && sector ? sector.reason
     : gaps.length ? `Add or confirm ${new Intl.ListFormat("en").format(gaps)} before finding ideas.`
-    : reviewNames.length ? `Audience and offer are saved. Confirm ${new Intl.ListFormat("en").format(reviewNames)} before finding ideas.`
-    : "Confirm the outstanding brand detail fields before finding ideas.";
+    : reviewNames.length ? `Confirm ${new Intl.ListFormat("en").format(reviewNames)} before finding ideas.`
+    : "Confirm sector, audience and offer before finding ideas.";
   return {
     state: needsReview ? "needs-review" : "needs-enrichment",
     label: needsReview ? "Brand context needs review" : "Brand setup incomplete",

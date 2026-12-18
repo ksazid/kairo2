@@ -28,7 +28,8 @@ test("Discovery readiness names blockers and links to the correct Brand DNA", as
     await page.goto(`${route}?brand=brand-2`);
     await expect(page.locator(".topbar .ready-dot")).toHaveText("Brand setup incomplete");
     const notice = page.getByRole("region", { name: "Readiness", exact: true });
-    await expect(notice).toContainText("audience and positioning");
+    await expect(notice).toContainText("Add or confirm audience before finding ideas.");
+    await expect(notice).not.toContainText("positioning");
     await expect(notice.getByRole("link", { name: "Review brand details" })).toHaveAttribute("href", "/brand?brand=brand-2&section=dna#brand-brain");
   }
   await expect(page.getByRole("button", { name: "Find new ideas" })).toBeDisabled();

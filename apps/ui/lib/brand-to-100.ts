@@ -47,6 +47,10 @@ export function isCleanSuggestion(field: BrainFieldLike, contextFields: readonly
   // suggestions, never bulk-confirmed — template contamination must
   // not become fact via "Confirm all clean".
   if (!isStandardExtractField(field.fieldKey)) return false;
+  // Location never bulk-confirms: a wrong locality (Intercomp "Gozo")
+  // was confirmed by Confirm-all in fresh proof. Location is a single
+  // owner tap via ask-later, however clean it looks.
+  if (field.fieldKey === "identity.geography") return false;
   if (value.length < 3 || PLACEHOLDER.test(value) || JUNK.test(value)
     || /\bto be confirmed\b/i.test(value)) return false;
   // Truncated value (ellipsis, dangling word, mid-word cap cut) is not clean.

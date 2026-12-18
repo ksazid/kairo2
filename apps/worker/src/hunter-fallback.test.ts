@@ -1,27 +1,253 @@
 import { describe, expect, it } from "vitest";
-import { deterministicFallbackCandidates, type HunterRunInput } from "./hunter";
+import type {
+  AgentRuntimePort,
+  AgentRuntimeResult,
+  DiscoveryEvidence,
+  ToolGatewayPort,
+  ToolRequest,
+  ToolResult,
+} from "@kairo/agent-contracts";
+import { deterministicFallbackCandidates, HunterOrchestrator, type HunterRunInput } from "./hunter";
 
-const input: HunterRunInput = {
+function evidenceItem(title: string, summary: string, slug: string): DiscoveryEvidence {
+  return {
+    title,
+    summary,
+    sourceUrl: `https://example.mt/${slug}`,
+    platform: "web",
+    retrievedAt: "2026-12-17T00:00:00.000Z",
+    provider: "test",
+  };
+}
+
+const luzzuInput: HunterRunInput = {
   accountId: "account-1",
   brand: {
     workspaceId: "workspace-1", brandId: "brand-1", contextVersion: "v1",
     brandName: "Luzzu Cruises", audience: "Visitors and families",
   },
+  intelligenceProfile: {
+    sector: "Boat tours",
+    geographies: ["Malta"],
+    languages: ["English"],
+    audiences: ["Visitors and families"],
+    topics: ["Boat tours", "Blue Lagoon trips"],
+    excludedTopics: [],
+    goals: ["More direct bookings"],
+    confirmedFacts: ["Luzzu Cruises", "Boat tours", "Blue Lagoon trips from Sliema", "Visitors and families"],
+  },
+};
+
+const maltaPostInput: HunterRunInput = {
+  accountId: "account-1",
+  brand: {
+    workspaceId: "workspace-1", brandId: "brand-2", contextVersion: "v1",
+    brandName: "MaltaPost", audience: "Households and businesses in Malta",
+  },
+  intelligenceProfile: {
+    sector: "Postal and logistics",
+    geographies: ["Malta"],
+    languages: ["English", "Maltese"],
+    audiences: ["Households and businesses in Malta"],
+    topics: ["Postal services", "Parcel delivery", "Mail collection"],
+    excludedTopics: [],
+    goals: ["More parcel bookings"],
+    confirmedFacts: [
+      "MaltaPost",
+      "Postal and logistics",
+      "Parcel delivery across Malta",
+      "Households and businesses in Malta",
+    ],
+  },
+};
+
+const hotelInput: HunterRunInput = {
+  accountId: "account-1",
+  brand: {
+    workspaceId: "workspace-1", brandId: "brand-3", contextVersion: "v1",
+    brandName: "Corinthia Palace", audience: "Leisure guests",
+  },
+  intelligenceProfile: {
+    sector: "Hotels and experiences",
+    geographies: ["Malta"],
+    languages: ["English"],
+    audiences: ["Leisure guests"],
+    topics: ["Hotels", "Rooms and suites", "Spa"],
+    excludedTopics: ["gambling"],
+    goals: ["More direct room bookings"],
+    confirmedFacts: [
+      "Corinthia Palace",
+      "Hotels and experiences",
+      "Rooms, suites and spa stays in Malta",
+      "Leisure guests",
+    ],
+  },
 };
 
 describe("Hunter deterministic fallback (model unavailable)", () => {
-  it("builds evidence-linked candidates only from supplied evidence", () => {
-    const candidates = deterministicFallbackCandidates(input, [
-      { title: "Blue Lagoon swim stops guide", summary: "Best times to visit Comino.", sourceUrl: "https://example.mt/a", platform: "web", retrievedAt: "2026-12-17T00:00:00.000Z", provider: "test" },
-      { title: "x", sourceUrl: "https://example.mt/b", platform: "web", retrievedAt: "2026-12-17T00:00:00.000Z", provider: "test" },
+  it("builds evidence-linked candidates only from supplied evidence that matches confirmed terms", () => {
+    const candidates = deterministicFallbackCandidates(luzzuInput, [
+      evidenceItem("Blue Lagoon swim stops guide", "Best times to visit Comino by boat.", "a"),
+      evidenceItem("x", "Too short a title.", "b"),
     ]);
     expect(candidates).toHaveLength(1);
     expect(candidates[0]?.sourceUrl).toBe("https://example.mt/a");
     expect(candidates[0]?.rationale).toContain("Luzzu Cruises");
+    expect(candidates[0]?.rationale).toContain("Blue");
     expect(candidates[0]?.scores.evidence).toBeGreaterThan(0.5);
   });
 
   it("empty evidence stays honestly empty", () => {
-    expect(deterministicFallbackCandidates(input, [])).toEqual([]);
+    expect(deterministicFallbackCandidates(luzzuInput, [])).toEqual([]);
+  });
+
+  it("drops AML/accounting evidence for a postal brand instead of saving it", () => {
+    const candidates = deterministicFallbackCandidates(maltaPostInput, [
+      evidenceItem(
+        "AML rules tighten for accounting firms in Malta",
+        "Accounting firms and businesses in Malta face new anti-money laundering compliance duties and customer checks.",
+        "aml",
+      ),
+      evidenceItem(
+        "Malta business services update for customers",
+        "Local businesses and customers in Malta were told about new service rules this week.",
+        "generic",
+      ),
+      evidenceItem(
+        "Parcel delivery delays expected over the holiday week",
+        "Postal operators warned households about slower parcel delivery and mail collection times.",
+        "parcel",
+      ),
+    ]);
+    expect(candidates.map((candidate) => candidate.sourceUrl)).toEqual(["https://example.mt/parcel"]);
+    expect(candidates[0]?.rationale).toContain("Parcel");
+  });
+
+  it("drops generic brand-rules evidence for a hotel, keeps hotel evidence", () => {
+    const candidates = deterministicFallbackCandidates(hotelInput, [
+      evidenceItem(
+        "Brand identity rules every business should follow",
+        "Hotels and guest houses in Malta were cited as examples of consistent branding for customers.",
+        "brand-rules",
+      ),
+      evidenceItem(
+        "Hotel spa weekends draw leisure guests",
+        "Malta hotels reported strong demand for spa stays and suite bookings.",
+        "spa",
+      ),
+    ]);
+    expect(candidates.map((candidate) => candidate.sourceUrl)).toEqual(["https://example.mt/spa"]);
+  });
+
+  it("returns an honest 0 when no confirmed anchors exist or nothing matches them", () => {
+    const noProfile: HunterRunInput = {
+      accountId: "account-1",
+      brand: {
+        workspaceId: "workspace-1", brandId: "brand-1", contextVersion: "v1",
+        brandName: "Luzzu Cruises", audience: "Visitors and families",
+      },
+    };
+    // Audience words alone cannot prove relevance without confirmed
+    // sector/service terms.
+    expect(deterministicFallbackCandidates(noProfile, [
+      evidenceItem("Blue Lagoon swim stops guide", "Best times for visitors and families to visit Comino.", "a"),
+    ])).toEqual([]);
+    expect(deterministicFallbackCandidates(maltaPostInput, [
+      evidenceItem("Accounting awards announced in Malta", "Firms celebrated audit and tax work.", "awards"),
+    ])).toEqual([]);
+  });
+
+  it("scans all evidence for relevant items instead of taking the first six", () => {
+    const irrelevant = Array.from({ length: 7 }, (_, index) =>
+      evidenceItem(`Accounting update number ${index} for Malta firms`, "Audit and tax compliance news.", `irr-${index}`));
+    const candidates = deterministicFallbackCandidates(maltaPostInput, [
+      ...irrelevant,
+      evidenceItem("Post office extends parcel collection hours", "Customers can collect parcels later.", "post-office"),
+    ]);
+    expect(candidates.map((candidate) => candidate.sourceUrl)).toEqual(["https://example.mt/post-office"]);
+  });
+
+  it("drops evidence matching a confirmed excluded topic even when it matches the sector", () => {
+    const candidates = deterministicFallbackCandidates(hotelInput, [
+      evidenceItem("Hotel gambling weekends draw guests", "Casino packages at Malta hotels.", "gambling"),
+    ]);
+    expect(candidates).toEqual([]);
+  });
+});
+
+class FakeTools implements ToolGatewayPort {
+  constructor(private readonly output: DiscoveryEvidence[]) {}
+  async invoke<TOutput>(request: ToolRequest): Promise<ToolResult<TOutput>> {
+    if (request.capability === "public-content-fetch") throw new Error("fetch unavailable");
+    return { output: this.output as TOutput, provenance: [] };
+  }
+}
+
+class FailingRuntime implements AgentRuntimePort {
+  calls = 0;
+  constructor(private readonly failure: () => Error) {}
+  async invoke<TOutput>(): Promise<AgentRuntimeResult<TOutput>> {
+    this.calls += 1;
+    throw this.failure();
+  }
+}
+
+class FakeSink {
+  records: unknown[] = [];
+  async recordCandidate(_accountId: string, _brandId: string, input: unknown) {
+    this.records.push(input);
+    return { signal: { id: "signal-1" }, opportunity: { id: "opportunity-1" } } as never;
+  }
+}
+
+describe("Hunter model-unavailable quota behaviour", () => {
+  it("does not retry a 429/quota failure inside the run and saves no irrelevant fallback idea", async () => {
+    const runtime = new FailingRuntime(() =>
+      Object.assign(new Error("Model provider returned 429"), {
+        kind: "rate-limited", statusCode: 429, providerCode: "quota-exhausted",
+      }));
+    const sink = new FakeSink();
+    const hunter = new HunterOrchestrator(new FakeTools([
+      evidenceItem(
+        "AML rules tighten for accounting firms in Malta",
+        "Accounting firms and businesses face new anti-money laundering compliance duties.",
+        "aml",
+      ),
+    ]), runtime, sink as never);
+
+    const result = await hunter.runForAuthorizedBrand({
+      ...maltaPostInput,
+      query: "parcel delivery Malta",
+    });
+
+    expect(runtime.calls).toBe(1);
+    expect(result.candidateCount).toBe(0);
+    expect(result.opportunityCount).toBe(0);
+    expect(result.degradedSources).toContain("hunter-model");
+    expect(sink.records).toHaveLength(0);
+  });
+
+  it("retries a transient upstream failure once, then falls back to relevant evidence only", async () => {
+    const runtime = new FailingRuntime(() =>
+      Object.assign(new Error("Model provider returned 503"), { kind: "upstream", statusCode: 503 }));
+    const sink = new FakeSink();
+    const hunter = new HunterOrchestrator(new FakeTools([
+      evidenceItem(
+        "Parcel delivery delays expected over the holiday week",
+        "Postal operators warned households about slower parcel delivery and mail collection times.",
+        "parcel",
+      ),
+    ]), runtime, sink as never);
+
+    const result = await hunter.runForAuthorizedBrand({
+      ...maltaPostInput,
+      query: "parcel delivery Malta",
+    });
+
+    expect(runtime.calls).toBe(2);
+    expect(result.candidateCount).toBe(1);
+    expect(result.opportunityCount).toBe(1);
+    expect(sink.records).toHaveLength(1);
+    expect(result.degradedSources).toContain("hunter-model");
   });
 });

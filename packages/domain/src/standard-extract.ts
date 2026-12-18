@@ -51,11 +51,12 @@ export interface StandardFieldLike {
 export function ownerTapsRequiredBeforeHunter(
   fields: readonly StandardFieldLike[],
 ): string[] {
+  const placeholder = /\b(?:not known yet|to be confirmed|not yet confirmed|primary audience to be confirmed)\b/i;
   const confirmed = (keys: string[]) =>
-    fields.some((f) => keys.includes(f.fieldKey) && f.state === "confirmed" && f.value.trim());
+    fields.some((f) => keys.includes(f.fieldKey) && f.state === "confirmed" && f.value.trim() && !placeholder.test(f.value));
   const required: string[] = [];
   if (!confirmed(["identity.sector-pack-id"])) required.push("sector");
   if (!confirmed(["audience.primary"])) required.push("audience");
-  if (!confirmed(["identity.products-services", "identity.offers", "identity.category"])) required.push("offer");
+  if (!confirmed(["identity.products-services", "identity.offers"])) required.push("offer");
   return required;
 }

@@ -113,11 +113,11 @@ for (const [mode, action, outcome] of [
       await expect(result(page)).toContainText("could not finish analysing");
     } else {
       await expect(result(page)).not.toContainText("could not finish analysing");
-      await expect(result(page)).toContainText(outcome === "ready" ? "ready to look for ideas" : "audience and positioning");
+      await expect(result(page)).toContainText(outcome === "ready" ? "ready to look for ideas" : "Add or confirm audience before finding ideas.");
     }
     await page.reload();
     await expect(result(page)).toContainText(outcome === "ready" ? "ready to look for ideas"
-      : outcome === "needs DNA" ? "audience and positioning" : "could not finish analysing");
+      : outcome === "needs DNA" ? "Add or confirm audience before finding ideas." : "could not finish analysing");
     expect((await (await request.get(`${api}/__e2e/onboarding`)).json()).creates).toBe(1);
     if (outcome === "ready") {
       const writes = [];

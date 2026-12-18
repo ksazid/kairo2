@@ -238,6 +238,10 @@ async function fetchWithRetry(
       continue;
     }
     if (!retryableStatus(response.status) || attempt >= maxAttempts) return response;
+    // Quota window longer than our bounded delay: do not retry into a
+    // still-closed window (429 amplification across brands). Surface
+    // rate-limited with the provider hint instead.
+    if (response.status === 429 && retryAfterMs(response.headers.get("retry-after")) > maxRetryDelayMs) return response;
     try { await response.body?.cancel(); } catch { /* best-effort cleanup */ }
     await sleep(retryDelayMs(response.headers.get("retry-after"), attempt, maxRetryDelayMs));
   }
@@ -254,6 +258,14 @@ function statusFailureKind(status: number): ModelGatewayError["kind"] {
 
 function retryableStatus(status: number): boolean {
   return status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+function retryAfterMs(retryAfter: string | null): number {
+  if (!retryAfter) return 0;
+  const seconds = Number(retryAfter);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.round(seconds * 1_000);
+  const dateMs = Date.parse(retryAfter);
+  return Number.isNaN(dateMs) ? 0 : Math.max(0, dateMs - Date.now());
 }
 
 function retryDelayMs(retryAfter: string | null, attempt: number, maxRetryDelayMs: number): number {
