@@ -168,7 +168,7 @@ export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnap
     ...splitList(field("identity.products-services")),
     sector,
   ]).filter((topic) => topic && !isJunkSearchTopic(topic) && !isContaminatedTopic(topic, sectorText)).slice(0, 4);
-  const chosen = topics.length ? unique([...topics, ...fallbackTopics]).slice(0, 6) : fallbackTopics;
+  const chosen = topics.length ? topics : fallbackTopics;
   const channelClasses = sourceClasses(splitList(field("content.channels")));
 
   return {
