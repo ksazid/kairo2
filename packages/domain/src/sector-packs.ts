@@ -270,6 +270,27 @@ export const SECTOR_INTELLIGENCE_PACKS = {
     sourceWeights: { "agent-reach": 0.85, rss: 0.95, youtube: 0.8, "hacker-news": 0.05, bluesky: 0.5, github: 0, openalex: 0.1, crossref: 0.05 },
     queryTemplates: ["logistics {topic} {geography}", "freight {topic}", "{topic} {audience}"],
   },
+  "energy-utilities": {
+    id: "energy-utilities", version: "1", sector: "Energy / Utilities",
+    subsectors: ["Energy", "Electricity", "Utilities", "Power Supply", "Water Supply", "Renewable Energy", "Solar"],
+    topics: ["energy saving guidance", "outage and service updates", "renewable energy", "utility bills and tariffs"],
+    sourceWeights: { "agent-reach": 0.85, rss: 0.95, youtube: 0.7, "hacker-news": 0.1, bluesky: 0.4, github: 0, openalex: 0.2, crossref: 0.1 },
+    queryTemplates: ["energy {topic} {geography}", "official {topic}", "{topic} {audience}"],
+  },
+  "media-publishing": {
+    id: "media-publishing", version: "1", sector: "Media / Publishing",
+    subsectors: ["Media", "Publishing", "Newspaper", "News", "Magazine", "Broadcasting", "Journalism"],
+    topics: ["local news and community stories", "media and publishing trends", "reader questions", "events coverage"],
+    sourceWeights: { "agent-reach": 0.9, rss: 0.95, youtube: 0.8, "hacker-news": 0.2, bluesky: 0.6, github: 0, openalex: 0.15, crossref: 0.1 },
+    queryTemplates: ["{topic} {geography}", "media {topic}", "{topic} {audience}"],
+  },
+  "sports": {
+    id: "sports", version: "1", sector: "Sport / Clubs",
+    subsectors: ["Sport", "Football", "Sports Club", "Athletics", "Sports Association", "Stadium"],
+    topics: ["match and fixture updates", "grassroots sport guidance", "fan engagement", "youth development in sport"],
+    sourceWeights: { "agent-reach": 0.9, rss: 0.95, youtube: 0.85, "hacker-news": 0, bluesky: 0.6, github: 0, openalex: 0.1, crossref: 0.05 },
+    queryTemplates: ["sport {topic} {geography}", "{topic} {audience}", "official {topic}"],
+  },
 } as const satisfies Record<string, SectorIntelligencePack>;
 
 export function selectSectorIntelligencePack(

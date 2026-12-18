@@ -40,6 +40,9 @@ const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
   ["banking-finance", /\b(?:banks?|banking|financial services|insurance|mortgages?|loans?|fintech|wealth management|savings accounts?|current accounts?|payments?)\b/i],
   ["construction-property", /\b(?:construction|property development|property developers?|building contractors?|civil engineering|property group|(?:property|housing|construction) developments?|building contractors?)\b/i],
   ["logistics-freight", /\b(?:logistics|freight|shipping|warehousing|courier|haulage|supply chain|trailers?|transport(?:ation)? (?:services|company|group)?)\b/i],
+  ["energy-utilities", /\b(?:electricity (?:supply|provider|company)|energy (?:provider|company|supplier)|utilities|power (?:station|grid|supply)|water (?:supply|authority)|renewable energy|solar (?:panels|energy))\b/i],
+  ["media-publishing", /\b(?:newspaper|news (?:portal|site|media|publisher)|publishing house|magazine publisher|broadcast(?:ing)? (?:station|company)|journalism)\b/i],
+  ["sports", /\b(?:football (?:association|club|federation)|sports? (?:association|federation|club)|athletics (?:club|association)|olympic committee)\b/i],
   // Strong firm labels / service phrases only: generic "consulting" or a
   // passing "tax" mention never suggests professional services alone.
   ["professional-services", /\b(?:professional services|audit,? tax|tax and advisory|audit and advisory|accounting firm|audit firm|law firm|legal services|chartered accountants?|audit services|tax services|advisory services|accounting services)\b/i],
