@@ -201,7 +201,7 @@ class FakeSink {
 }
 
 describe("Hunter model-unavailable quota behaviour", () => {
-  it("does not retry a 429/quota failure inside the run and saves no irrelevant fallback idea", async () => {
+  it("spends no model call on irrelevant evidence and saves no fallback idea", async () => {
     const runtime = new FailingRuntime(() =>
       Object.assign(new Error("Model provider returned 429"), {
         kind: "rate-limited", statusCode: 429, providerCode: "quota-exhausted",
@@ -220,14 +220,13 @@ describe("Hunter model-unavailable quota behaviour", () => {
       query: "parcel delivery Malta",
     });
 
-    expect(runtime.calls).toBe(1);
+    expect(runtime.calls).toBe(0);
     expect(result.candidateCount).toBe(0);
     expect(result.opportunityCount).toBe(0);
-    expect(result.degradedSources).toContain("hunter-model");
     expect(sink.records).toHaveLength(0);
   });
 
-  it("retries a transient upstream failure once, then falls back to relevant evidence only", async () => {
+  it("makes one model call, then falls back to relevant evidence only", async () => {
     const runtime = new FailingRuntime(() =>
       Object.assign(new Error("Model provider returned 503"), { kind: "upstream", statusCode: 503 }));
     const sink = new FakeSink();
@@ -244,7 +243,7 @@ describe("Hunter model-unavailable quota behaviour", () => {
       query: "parcel delivery Malta",
     });
 
-    expect(runtime.calls).toBe(2);
+    expect(runtime.calls).toBe(1);
     expect(result.candidateCount).toBe(1);
     expect(result.opportunityCount).toBe(1);
     expect(sink.records).toHaveLength(1);

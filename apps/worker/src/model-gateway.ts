@@ -45,6 +45,7 @@ export interface OpenAICompatibleGatewayOptions {
   fetchImpl?: FetchLike;
   maxAttempts?: number;
   maxRetryDelayMs?: number;
+  minIntervalMs?: number;
   sleep?: SleepLike;
 }
 
@@ -58,7 +59,10 @@ export class OpenAICompatibleModelGateway implements ModelGatewayPort {
   private readonly pricing: ModelTokenPricing;
   private readonly maxAttempts: number;
   private readonly maxRetryDelayMs: number;
+  private readonly minIntervalMs: number;
   private readonly sleep: SleepLike;
+  private queue: Promise<unknown> = Promise.resolve();
+  private lastStartedAt = 0;
 
   constructor(options: OpenAICompatibleGatewayOptions) {
     this.provider = required(options.provider, "provider").toLowerCase();
@@ -73,6 +77,7 @@ export class OpenAICompatibleModelGateway implements ModelGatewayPort {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.maxAttempts = boundedInteger(options.maxAttempts ?? 3, "maxAttempts", 1, 5);
     this.maxRetryDelayMs = boundedInteger(options.maxRetryDelayMs ?? 5_000, "maxRetryDelayMs", 0, 30_000);
+    this.minIntervalMs = boundedInteger(options.minIntervalMs ?? 0, "minIntervalMs", 0, 120_000);
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     if (!/^https:\/\//.test(this.baseUrl) && !/^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(this.baseUrl) && !/^http:\/\/localhost(?::\d+)?$/.test(this.baseUrl)) {
       throw new ModelGatewayError("Model gateway baseUrl must use HTTPS outside local development");
@@ -80,6 +85,17 @@ export class OpenAICompatibleModelGateway implements ModelGatewayPort {
   }
 
   async generate<TOutput>(request: ModelGatewayRequest): Promise<ModelGatewayResult<TOutput>> {
+    if (!this.minIntervalMs) return this.generateOnce<TOutput>(request);
+    const run = this.queue.then(async () => {
+      const waitMs = this.lastStartedAt + this.minIntervalMs - Date.now();
+      if (waitMs > 0) await this.sleep(waitMs);
+      this.lastStartedAt = Date.now();
+      return this.generateOnce<TOutput>(request);
+    });
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+  private async generateOnce<TOutput>(request: ModelGatewayRequest): Promise<ModelGatewayResult<TOutput>> {
     if (request.policy.allowedProviders.length && !request.policy.allowedProviders.includes(this.provider)) {
       throw new ModelGatewayError(`Provider ${this.provider} is not allowed by this invocation policy`);
     }
@@ -241,6 +257,7 @@ export function hunterGatewayFromEnv(env: NodeJS.ProcessEnv = process.env): Open
   }
   return new OpenAICompatibleModelGateway({
     provider: values.provider!, baseUrl: values.baseUrl!, model: values.model!, apiKey: values.apiKey!,
+    maxAttempts: 1, minIntervalMs: 20_000,
     pricing: {
       inputUsdPerMillionTokens: pricingRate(values.inputRate!, "KAIRO_HUNTER_LLM_INPUT_USD_PER_1M_TOKENS"),
       outputUsdPerMillionTokens: pricingRate(values.outputRate!, "KAIRO_HUNTER_LLM_OUTPUT_USD_PER_1M_TOKENS"),

@@ -200,7 +200,14 @@ export class HunterOrchestrator {
       }
     }
 
-    const shortlisted = rankDiscoveryEvidence(uniqueEvidence(discovered), input).slice(0, maxEvidence);
+    const rankedEvidence = rankDiscoveryEvidence(uniqueEvidence(discovered), input).slice(0, maxEvidence);
+    // Relevance before enrichment/model: generic evidence never burns
+    // fetch or model budget. At most six sector/service-relevant items
+    // reach judgment; evidenceCount below still reports the shortlist.
+    const anchors = fallbackAnchors(input);
+    const shortlisted = rankedEvidence
+      .filter((item) => fallbackRelevanceMatch(item, anchors))
+      .slice(0, HUNTER_MODEL_EVIDENCE_LIMIT);
     const enrichedDocuments = new Map<string, NormalizedSourceDocument>();
     const evidence: DiscoveryEvidence[] = [];
     for (const item of shortlisted) {
@@ -212,8 +219,8 @@ export class HunterOrchestrator {
         evidence.push(enrichDiscoveryEvidence(item, fetched.output.document));
       } catch (error) { this.diagnose("enrichment", "public-content-fetch", error); evidence.push(item); }
     }
-    if (!evidence.length) return withDegraded({ evidenceCount: 0, candidateCount: 0, opportunityCount: 0,
-      diagnostics: emptyDiagnostics("search-empty", discovered.length) }, degradedSources, sourcesScanned);
+    if (!evidence.length) return withDegraded({ evidenceCount: rankedEvidence.length, candidateCount: 0, opportunityCount: 0,
+      diagnostics: emptyDiagnostics(rankedEvidence.length ? "no-candidates" : "search-empty", discovered.length) }, degradedSources, sourcesScanned);
 
     const invocation = prepareAgentInvocation({
       role: "hunter",
@@ -221,14 +228,14 @@ export class HunterOrchestrator {
       approvedContextVersion: input.brand.contextVersion,
       capabilities: ["public-content-search", "public-content-fetch"],
       task: {
-        instruction: "Evaluate the supplied public evidence for this Brand. Review the strongest evidence first and assess at least the top five items (or every item when fewer than five exist) against Brand/topic/audience relevance, concrete source support, timeliness and novelty. Return 1-6 evidence-linked candidates when any item clears those minimums. Zero candidates is valid only when none of the supplied evidence supports a credible Brand-relevant content move. Do not require exceptional or viral certainty: Kairo applies deterministic quality gates after your judgment. Never invent evidence, and every candidate must use an exact sourceUrl supplied in the evidence. Optimize for useful Brand action, not clicks or screen time. If the proposed angle itself relies on artificial urgency, fear/anxiety exploitation, deceptive re-engagement, hidden opt-outs, sensitive-trait targeting, outrage amplification, or a compulsive reward loop, flag the applicable boolean fields in optional engagementRisks; otherwise omit engagementRisks.",
+        instruction: "Evaluate the supplied public evidence for this Brand. Review the strongest evidence first and assess every supplied item (at most six) against Brand/topic/audience relevance, concrete source support, timeliness and novelty. Return 1-3 evidence-linked candidates when any item clears those minimums. Zero candidates is valid only when none of the supplied evidence supports a credible Brand-relevant content move. Do not require exceptional or viral certainty: Kairo applies deterministic quality gates after your judgment. Never invent evidence, and every candidate must use an exact sourceUrl supplied in the evidence. Optimize for useful Brand action, not clicks or screen time. If the proposed angle itself relies on artificial urgency, fear/anxiety exploitation, deceptive re-engagement, hidden opt-outs, sensitive-trait targeting, outrage amplification, or a compulsive reward loop, flag the applicable boolean fields in optional engagementRisks; otherwise omit engagementRisks.",
         context: compactHunterContext(input, evidence, enrichedDocuments),
       },
       outputSchema: { name: "hunter-opportunities", version: "2" },
-      budget: { maxOutputTokens: 4_000, maxToolCalls: 0, maxCostUsd: 0.12, timeoutMs: 30_000 },
+      budget: { maxOutputTokens: 1_200, maxToolCalls: 0, maxCostUsd: 0.04, timeoutMs: 30_000 },
     });
 
-    // Model resilience: one transient retry, then a deterministic
+    // Model budget: exactly one judgment call per brand, then a deterministic
     // evidence-based fallback. A first Hunter run must never end at a
     // silent 0 because the model layer was unavailable (round 2:
     // ideas for only 1/6 brands, "model unavailable" on the rest).
@@ -242,7 +249,7 @@ export class HunterOrchestrator {
     // 6/6 in the standard-extract proof).
     let judgmentOutput: HunterJudgmentOutput | undefined;
     let modelUnavailable = false;
-    const maxJudgmentAttempts = input.disableModelFallback ? 1 : 2;
+    const maxJudgmentAttempts = 1;
     for (let attempt = 0; attempt < maxJudgmentAttempts && !judgmentOutput; attempt++) {
       try {
         const judgment = await this.runtime.invoke<HunterJudgmentOutput>(invocation);
@@ -255,7 +262,7 @@ export class HunterOrchestrator {
     }
     if (!judgmentOutput && input.disableModelFallback) {
       return withDegraded({
-        evidenceCount: evidence.length,
+        evidenceCount: rankedEvidence.length,
         candidateCount: 0,
         opportunityCount: 0,
         diagnostics: emptyDiagnostics("judgment-unavailable", discovered.length),
@@ -268,43 +275,14 @@ export class HunterOrchestrator {
       console.info(JSON.stringify({
         event: "hunter_model_fallback",
         hunterRunId: input.hunterRunId?.trim() || "untracked",
-        evidenceCount: evidence.length,
+        evidenceCount: rankedEvidence.length,
         fallbackCandidateCount: judgmentOutput.candidates.length,
         fallbackDroppedCount: evidence.length - judgmentOutput.candidates.length,
       }));
     }
 
     const initialCandidateCount = judgmentOutput.candidates.length;
-    let retryCandidateCount: number | undefined;
-    // The zero-candidate recheck is only for a model that actually
-    // responded with zero. After a model-unavailable fallback it
-    // would just spend another call against the same quota window;
-    // an honest filtered 0 stays 0 and the next run retries.
-    if (!modelUnavailable && !input.query?.trim() && initialCandidateCount === 0) {
-      try {
-        const retry = await this.runtime.invoke<HunterJudgmentOutput>(prepareAgentInvocation({
-          role: "hunter",
-          scope: { visibility: "brand-private", workspaceId: input.brand.workspaceId, brandId: input.brand.brandId },
-          approvedContextVersion: input.brand.contextVersion,
-          capabilities: ["public-content-search", "public-content-fetch"],
-          task: {
-            instruction: "Recheck the strongest supplied evidence before returning zero candidates. Evaluate the top five evidence items (or all items when fewer than five exist) individually. Propose a candidate whenever the source gives concrete support for a timely Brand/topic/audience-relevant angle with reasonable novelty. A candidate does not need to be exceptional or provably viral; it must be useful, grounded and specific. Return zero only if every reviewed item fails those minimums. Use only exact supplied sourceUrl values and do not invent facts. Optimize for usefulness rather than attention capture, and flag any prohibited engagement tactic in optional engagementRisks.",
-            context: compactHunterContext(input, evidence, enrichedDocuments),
-          },
-          outputSchema: { name: "hunter-opportunities", version: "2" },
-          budget: { maxOutputTokens: 3_000, maxToolCalls: 0, maxCostUsd: 0.08, timeoutMs: 30_000 },
-        }));
-        if (isHunterJudgmentOutput(retry.output)) {
-          judgmentOutput = retry.output;
-          retryCandidateCount = retry.output.candidates.length;
-        } else {
-          this.diagnose("judgment", "hunter-model", { kind: "invalid-response" });
-        }
-      } catch (error) {
-        this.diagnose("judgment", "hunter-model", error);
-      }
-    }
-
+    const retryCandidateCount: number | undefined = undefined;
     const byUrl = new Map(evidence.map((item) => [item.sourceUrl, item]));
     const qualityContext = {
       evidenceByUrl: byUrl,
@@ -330,7 +308,7 @@ export class HunterOrchestrator {
 
     console.info(JSON.stringify({
       event: "hunter_candidate_pipeline",
-      evidenceCount: evidence.length,
+      evidenceCount: rankedEvidence.length,
       initialCandidateCount,
       ...(retryCandidateCount !== undefined ? { retryCandidateCount } : {}),
       modelCandidateCount: judgmentOutput.candidates.length,
@@ -400,7 +378,7 @@ export class HunterOrchestrator {
     }));
 
     return withDegraded({
-      evidenceCount: evidence.length,
+      evidenceCount: rankedEvidence.length,
       candidateCount: judgmentOutput.candidates.length,
       opportunityCount,
       diagnostics: {
@@ -567,7 +545,7 @@ function fallbackRelevanceMatch(
   anchors: FallbackAnchors,
 ): { terms: string[]; strength: number; audienceMatched: boolean } | undefined {
   const titleText = item.title.toLowerCase().replace(/\s+/g, " ");
-  const bodyText = `${item.title} ${(item.summary ?? "").slice(0, 1_000)}`.toLowerCase().replace(/\s+/g, " ");
+  const bodyText = `${item.title} ${(item.summary ?? "").slice(0, 300)}`.toLowerCase().replace(/\s+/g, " ");
   const titleTokens = fallbackTokens(item.title);
   const bodyTokens = fallbackTokens(bodyText);
 
@@ -756,7 +734,7 @@ export function projectOpportunityIntelligenceV2(inputValue: {
     },
     explanation: {
       whyRecommended: inputValue.candidate.rationale,
-      evidenceSummary: `${inputValue.source.publisher ?? inputValue.source.platform}: ${inputValue.source.title}`.slice(0, 1_000),
+      evidenceSummary: `${inputValue.source.publisher ?? inputValue.source.platform}: ${inputValue.source.title}`.slice(0, 300),
       brandFitReason: inputValue.candidate.rationale,
       ...(confidence < 0.8 ? { uncertainty: "Evidence confidence is still developing; verify the source before making strong claims." } : {}),
       userControl: "Save, dismiss, or mark this recommendation not relevant to shape future Hunter results.",
@@ -886,11 +864,11 @@ function withDegraded(
 function compactBrand(brand: BrandContextProjection) {
   return {
     brandName: brand.brandName.slice(0, 300),
-    ...(brand.positioning ? { positioning: brand.positioning.slice(0, 1_000) } : {}),
-    ...(brand.audience ? { audience: brand.audience.slice(0, 1_000) } : {}),
-    ...(brand.voice ? { voice: brand.voice.slice(0, 1_000) } : {}),
-    ...(brand.goals ? { goals: brand.goals.slice(0, 1_000) } : {}),
-    ...(brand.boundaries ? { boundaries: brand.boundaries.slice(0, 1_000) } : {}),
+    ...(brand.positioning ? { positioning: brand.positioning.slice(0, 300) } : {}),
+    ...(brand.audience ? { audience: brand.audience.slice(0, 300) } : {}),
+    ...(brand.voice ? { voice: brand.voice.slice(0, 300) } : {}),
+    ...(brand.goals ? { goals: brand.goals.slice(0, 300) } : {}),
+    ...(brand.boundaries ? { boundaries: brand.boundaries.slice(0, 300) } : {}),
   };
 }
 
@@ -901,10 +879,10 @@ function compactIntelligenceProfile(profile: BrandIntelligenceProfile) {
     ...(profile.subsector ? { subsector: profile.subsector.slice(0, 200) } : {}),
     geographies: boundedStrings(profile.geographies, 10, 120),
     languages: boundedStrings(profile.languages, 10, 120),
-    audiences: boundedStrings(profile.audiences, 12, 300),
-    topics: boundedStrings(profile.topics, 20, 300),
-    excludedTopics: boundedStrings(profile.excludedTopics, 20, 300),
-    goals: boundedStrings(profile.goals, 12, 500),
+    audiences: boundedStrings(profile.audiences, 4, 160),
+    topics: boundedStrings(profile.topics, 8, 160),
+    excludedTopics: boundedStrings(profile.excludedTopics, 8, 160),
+    goals: boundedStrings(profile.goals, 4, 200),
   };
 }
 
@@ -912,8 +890,9 @@ function compactIntelligenceProfile(profile: BrandIntelligenceProfile) {
 // request ceiling than the worker's original 32k serialization budget. Keep the
 // complete evidence set for provenance and quality checks, but send the model a
 // compact judgment packet that has reliable transport headroom.
-const HUNTER_CONTEXT_MAX_CHARS = 12_000;
-const HUNTER_EVIDENCE_TEXT_CHARS = 600;
+const HUNTER_MODEL_EVIDENCE_LIMIT = 6;
+const HUNTER_CONTEXT_MAX_CHARS = 6_000;
+const HUNTER_EVIDENCE_TEXT_CHARS = 280;
 
 function compactHunterContext(
   input: HunterRunInput,
@@ -947,14 +926,14 @@ function compactHunterEvidence(
     const sourceText = item.summary ?? document?.transcript ?? document?.body ?? document?.description;
     const summary = sourceText?.trim().slice(0, HUNTER_EVIDENCE_TEXT_CHARS);
     const candidate: Record<string, JsonValue> = {
-      title: item.title.slice(0, 500),
+      title: item.title.slice(0, 220),
       ...(summary ? { summary } : {}),
       sourceUrl: item.sourceUrl,
       platform: item.platform,
-      ...(item.publisher ? { publisher: item.publisher.slice(0, 300) } : {}),
+      ...(item.publisher ? { publisher: item.publisher.slice(0, 120) } : {}),
       ...(item.publishedAt ? { publishedAt: item.publishedAt } : {}),
       retrievedAt: item.retrievedAt,
-      ...(document?.tags?.length ? { tags: document.tags.slice(0, 20).map((tag) => tag.slice(0, 120)) } : {}),
+      ...(document?.tags?.length ? { tags: document.tags.slice(0, 6).map((tag) => tag.slice(0, 60)) } : {}),
     };
     if (JSON.stringify({ ...baseContext, evidence: [...result, candidate] }).length <= HUNTER_CONTEXT_MAX_CHARS) {
       result.push(candidate);
