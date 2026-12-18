@@ -1,5 +1,6 @@
 import type { BrandBrainActivationInput } from "./brand-brain-view-model";
 import type { BrandBrainField, DiscoveryTopic } from "./brand-brain";
+import { SECTOR_TAP_OPTIONS } from "./value-first";
 
 export interface BrandDiscoveryPlanData {
   schemaVersion: "1";
@@ -150,26 +151,7 @@ export function projectRuntimeFields(input?: BrandBrainRuntimeData): BrandBrainF
   });
 }
 
-export const BRAND_SECTOR_OPTIONS = [
-  { value: "generic", label: "General / another sector" },
-  { value: "ai-technology", label: "AI, SaaS & developer technology" },
-  { value: "umrah-religious-travel", label: "Umrah & religious travel" },
-  { value: "motorcycles", label: "Motorcycles" },
-  { value: "ias-upsc-education", label: "IAS & UPSC education" },
-  { value: "hospitality", label: "Restaurants & hospitality" },
-  { value: "fashion-retail", label: "Fashion & retail" },
-  { value: "clinics", label: "Clinics & healthcare" },
-  { value: "real-estate", label: "Real estate" },
-  { value: "salons-spas", label: "Salons, barbers & spas" },
-  { value: "hotels-experiences", label: "Hotels & experiences" },
-  { value: "fitness-coaching", label: "Fitness & coaching" },
-  { value: "home-services", label: "Home services & contractors" },
-  { value: "education", label: "Education & courses" },
-  { value: "professional-services", label: "Professional services (audit, tax, legal, advisory)" },
-  { value: "banking-finance", label: "Banking & finance" },
-  { value: "construction-property", label: "Construction & property development" },
-  { value: "logistics-freight", label: "Logistics, freight & transport" },
-] as const;
+export const BRAND_SECTOR_OPTIONS = SECTOR_TAP_OPTIONS;
 
 export function brandSectorLabel(value: string): string {
   return BRAND_SECTOR_OPTIONS.find((option) => option.value === value)?.label ?? value;
