@@ -7,7 +7,7 @@ import type {
   ToolRequest,
   ToolResult,
 } from "@kairo/agent-contracts";
-import { deterministicFallbackCandidates, HunterOrchestrator, type HunterRunInput } from "./hunter";
+import { deterministicFallbackCandidates, evergreenAnchoredCandidates, HunterOrchestrator, type HunterRunInput } from "./hunter";
 
 function evidenceItem(title: string, summary: string, slug: string): DiscoveryEvidence {
   return {
@@ -285,5 +285,22 @@ describe("strict anchor matching", () => {
       evidenceItem("Charity fundraising volunteers needed","Donations and volunteering for community support programmes.","ngo"),
     ]);
     expect(kept.map((c)=>c.title)).toEqual(["Charity fundraising volunteers needed"]);
+  });
+});
+
+describe("evergreen anchored ideas", () => {
+  it("builds pillar+offer+audience ideas anchored to brand website", () => {
+    const input: HunterRunInput = { accountId:"a", brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:"MAPFRE Middlesea",audience:"Families"},
+      intelligenceProfile:{sectorPackId:"banking-finance",geographies:["Malta"],languages:["English"],audiences:["Families"],topics:[],excludedTopics:[],goals:[],websiteUrl:"https://www.mapfre.com.mt/",confirmedFacts:["Banking & finance","Families","Insurance policies"]} };
+    const { candidates, evidence } = evergreenAnchoredCandidates(input);
+    expect(candidates).toHaveLength(3);
+    expect(candidates[0]?.title).toMatch(/Families/);
+    expect(evidence[0]?.sourceUrl).toContain("mapfre.com.mt");
+    expect(evidence[0]?.provider).toBe("kairo-evergreen");
+  });
+  it("no website means no fake evergreen source", () => {
+    const input: HunterRunInput = { accountId:"a", brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:"X",audience:"Families"},
+      intelligenceProfile:{sectorPackId:"banking-finance",geographies:[],languages:[],audiences:["Families"],topics:[],excludedTopics:[],goals:[],confirmedFacts:["Insurance"]} };
+    expect(evergreenAnchoredCandidates(input).candidates).toEqual([]);
   });
 });

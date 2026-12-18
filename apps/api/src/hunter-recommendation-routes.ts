@@ -92,7 +92,8 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
     const discoveryPlan = plans
       ? await plans.ensure(accountId, snapshot)
       : projectInitialBrandDiscoveryPlan(snapshot);
-    const baseProfile = { ...projectBrandIntelligenceProfile(brain), sectorPackId: activation.sectorClassification.sectorPackId };
+    const websiteUrl = sources.find((source) => (source.type === "website" || source.type === "url") && source.sourceUrl)?.sourceUrl;
+    const baseProfile = { ...projectBrandIntelligenceProfile(brain), sectorPackId: activation.sectorClassification.sectorPackId, ...(websiteUrl ? { websiteUrl } : {}) };
     const intelligenceProfile = applyDiscoveryPlan(baseProfile, discoveryPlan);
     const pack = selectSectorIntelligencePack(intelligenceProfile);
     const graphRecord = options.graphStore

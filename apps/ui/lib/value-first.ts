@@ -180,7 +180,38 @@ export async function saveAllInParallel<T,R>(items:readonly T[],save:(item:T)=>P
  *  borderline-rejected (Phoenicia "discerning travellers"): tap options
  *  are suggestions only — nothing is audience until the owner taps one,
  *  which owner-confirms that exact wording. Sector-aware, max 3. */
+/** Audience options per sector pack: every tappable sector has its own
+ *  pack, so a confirmed/suggested sector never inherits another
+ *  sector's audience (MAPFRE insurer got media readers). */
+export const AUDIENCE_PACKS:Record<string,string[]> = {
+ "generic":["People nearby","Visitors to the area","Families","Everyone in our community"],
+ "ai-technology":["Businesses and teams","Founders and operators","Developers and technical leaders"],
+ "umrah-religious-travel":["Families planning Umrah","First-time pilgrims","Groups and community travellers"],
+ "motorcycles":["Riders","New riders choosing a first bike","Owners planning servicing"],
+ "ias-upsc-education":["UPSC aspirants","Students and repeaters","Parents supporting aspirants"],
+ "hospitality":["Local diners","Visitors and tourists","Families and groups"],
+ "fashion-retail":["Local shoppers","Gift buyers","Visitors shopping locally"],
+ "clinics":["Local patients","Families","Professionals nearby"],
+ "real-estate":["Buyers and sellers","Landlords and tenants","Families moving home"],
+ "salons-spas":["Local clients","Regulars booking ahead","New clients trying us first"],
+ "hotels-experiences":["Couples and leisure travellers","Business travellers","Families visiting the area"],
+ "fitness-coaching":["Local clients","Beginners getting started","Regular members"],
+ "home-services":["Homeowners","Landlords and property managers","Local businesses"],
+ "education":["Adult learners","Students","Parents choosing for their children"],
+ "professional-services":["Businesses and finance leaders","Founders and directors","Local companies"],
+ "banking-finance":["Personal banking customers","Families","Local businesses"],
+ "construction-property":["Homebuyers","Property investors","Local businesses"],
+ "logistics-freight":["Businesses that ship goods","Importers and exporters","Local companies"],
+ "energy-utilities":["Households","Local businesses","Homeowners saving energy"],
+ "media-publishing":["Local readers","Business readers","Sports and community readers"],
+ "sports":["Fans and supporters","Players and clubs","Families and young players"],
+ "telecom":["Households","Local businesses","Mobile and broadband customers"],
+ "ngo-charity":["Supporters and donors","Volunteers","People we support"],
+ "arts-culture":["Culture lovers","Families and school groups","Visitors to the area"],
+};
 export function audienceQuestionOptions(fields:Array<BrainFieldLike>):string[]{
+ const pack=suggestedSectorPack(fields);
+ if(pack!=="generic"&&AUDIENCE_PACKS[pack])return AUDIENCE_PACKS[pack]!;
  const core=fields.filter(f=>f.state!=="stale"&&!/^audience\./.test(f.fieldKey)).map(f=>f.value).join(" ");
  const identity=fields.filter(f=>/identity\.(sector|category|subsector)/.test(f.fieldKey)).map(f=>f.value).join(" ");
  if(/\b(?:restaurants?|caf[eé]s?|bakery|bakeries|bistros?|dining|menus?)\b/i.test(core))
