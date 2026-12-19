@@ -9,6 +9,7 @@ import {
   type BadgeShape, type FontPairId, type LayerId, type SavedBrandTemplate,
   type StickerId, type StudioDesign, type StudioLayer,
 } from "../lib/template-studio";
+import { useStockPhotos } from "../lib/stock-photos";
 
 export interface StudioSavePayload {
   title: string; caption: string; format: string; intent: string;
@@ -49,7 +50,7 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial, dnaFie
   const [zoom, setZoom] = useState(1);
   const [layers, setLayers] = useState<StudioLayer[]>(DEFAULT_LAYERS);
   const [photoId, setPhotoId] = useState("");
-  const [stockQuery, setStockQuery] = useState("");
+  const [stockQuery, setStockQuery] = useState(""); const stock=useStockPhotos(brandId); const [stockId,setStockId]=useState(""); const stockPhoto=stock.assets.find(a=>a.id===stockId)??stock.assets[0];
   const [savedName, setSavedName] = useState("");
   const [brandTemplates, setBrandTemplates] = useState<SavedBrandTemplate[]>([]);
   const [saving, setSaving] = useState(false);
@@ -129,7 +130,7 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial, dnaFie
         template: {
           id: templateId, brandName: brand, headline, body: body || studioCaption(design),
           cta, ...(price.trim() ? { price: price.trim() } : {}),
-          imageSource: photoId ? "owner" : "placeholder",
+          imageSource: photoId ? "owner" : stockPhoto ? "stock" : "placeholder",
           palette: preset.palette, ...(photoId ? { photoMediaId: photoId } : {}),
         },
       });
@@ -142,9 +143,9 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial, dnaFie
   const layerNode = (id: LayerId) => {
     switch (id) {
       case "photo": return <div key={id} className="ts-photo">
-        {photo?.previewRef
-          ? <img src={photo.previewRef} alt="" style={{ objectPosition: `${focalX}% ${focalY}%`, transform: `scale(${zoom})` }} />
-          : <span>{photo ? "Your photo composites into the rendered artwork." : "Photo placeholder — add your own photo, or search stock phrases below (stock is not connected yet)."}</span>}
+        {photo?.previewRef||stockPhoto
+          ? <img src={photo?.previewRef??stockPhoto!.url} alt="" style={{ objectPosition: `${focalX}% ${focalY}%`, transform: `scale(${zoom})` }} />
+          : <span>{photo ? "Your photo composites into the rendered artwork." : "Photo placeholder — add your own photo."}</span>}
       </div>;
       case "logo": return logoMode === "none" ? null : <span key={id} className="ts-logo">
         <i style={{ background: preset.palette.accent, color: preset.palette.bg }}>{monogram(brand)}</i>
@@ -257,11 +258,11 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial, dnaFie
             <label>Focal point ↕ {focalY}%<input type="range" min={0} max={100} value={focalY} onChange={(e) => setFocalY(Number(e.target.value))} /></label>
             <label>Zoom {zoom.toFixed(2)}×<input type="range" min={1} max={2} step={0.05} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label>
           </div>
-          <label>Stock photo search (not connected — no provider key yet)
+          {stock.assets.length?<div className="ts-row" role="group" aria-label="Unsplash stock photos">{stock.assets.map(a=><button key={a.id} type="button" className="ts-chip" aria-pressed={stockPhoto?.id===a.id} onClick={()=>setStockId(a.id)}><img src={a.url} alt="" width={72} height={54} style={{objectFit:"cover",display:"block"}}/><small>{a.attribution}</small></button>)}</div>:null}
+          <label>Stock photo search ({stock.connected?"Unsplash connected":"not connected"})
             <input type="search" value={stockQuery} onChange={(e) => setStockQuery(e.target.value)} placeholder="What photo do you need?" /></label>
           {stockQuery.trim() ? <div className="ts-stock"><p className="ts-note">
-            Stock search is not connected, so Kairo cannot fetch or license photos yet. Use these phrases in your
-            stock library, then upload the licensed file to Brand media:</p>
+            {stock.connected?"Unsplash connected — pick a licensed sample photo below. Attribution is carried on the artwork.":"Stock search is not connected. Use these phrases:"}</p>
             <ul>{stockSearchPhrases(stockQuery, sector).map((p) => <li key={p}>{p}</li>)}</ul></div> : null}
         </fieldset>
 

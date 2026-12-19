@@ -9,6 +9,7 @@ import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
 import { monogram } from "../lib/template-studio";
 import { TemplateStudio, type StudioInitial, type StudioPhoto, type StudioSavePayload } from "./template-studio";
 import { WhatsAppIntake } from "./whatsapp-intake";
+import { useStockPhotos, type StockPhoto } from "../lib/stock-photos";
 
 async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;cta?:string;price?:string;imageSource?:string;photoMediaId?:string;palette?:{bg:string;fg:string;accent:string}}}){
  const format=manualDraftFormat(input.format);
@@ -23,14 +24,14 @@ async function saveManualDraft(input:{brandId:string;title:string;caption:string
 /** Designed artwork preview for a first-week card: the brand's own name,
  *  monogram, headline and CTA in the post's palette, with an honestly
  *  labelled photo placeholder (never a stock/fake photo). */
-function PostArtwork({brandName,post}:{brandName:string;post:FreePost}){
+function PostArtwork({brandName,post,stock}:{brandName:string;post:FreePost;stock?:StockPhoto}){
  return <div className="value-first-artwork" role="img"
-   aria-label={`Artwork preview: ${post.headline} — photo placeholder, add your photo`}
+   aria-label={`Artwork preview: ${post.headline}${stock?` — sample imagery, ${stock.attribution}`:" — photo placeholder, add your photo"}`}
    style={{background:post.palette.bg,color:post.palette.fg,borderColor:post.palette.accent}}>
   <span className="value-first-artwork-brand">
    <i style={{background:post.palette.accent,color:post.palette.bg}}>{monogram(brandName)}</i><span title={brandName}>{cardDisplayText(brandName,60)}</span>
   </span>
-  <span className="value-first-artwork-photo">Add your photo</span>
+  {stock?<span className="value-first-artwork-photo"><img src={stock.url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/><small>Sample imagery · {stock.attribution}</small></span>:<span className="value-first-artwork-photo">Add your photo</span>}
   <strong title={post.headline}>{cardDisplayText(post.headline,96)}</strong>
   <span className="value-first-artwork-cta" title={post.cta} style={{background:post.palette.fg,color:post.palette.bg}}>{cardDisplayText(post.cta,48)}</span>
  </div>;
@@ -44,7 +45,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
  onConfirmStep?:(step:YesRightStep)=>Promise<boolean>;
  cleanCount:number;
 }){
- const brand=brandName??"Your brand";
+ const brand=brandName??"Your brand"; const stock=useStockPhotos(brandId);
  const [confirmedKeys,setConfirmedKeys]=useState<ReadonlySet<string>>(new Set());
  const [confirmedValues,setConfirmedValues]=useState<ReadonlyMap<string,string>>(new Map());
  const [audienceSkipped,setAudienceSkipped]=useState(false);const [skippedAsk,setSkippedAsk]=useState<ReadonlySet<string>>(new Set());
@@ -139,7 +140,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
   {confirmError?<p role="alert">{confirmError}</p>:null}
   {posts.length?<>
    <div className="value-first-posts">{posts.map(p=><article key={p.template} className="value-first-post">
-    <PostArtwork brandName={brand} post={p}/>
+    <PostArtwork brandName={brand} post={p} stock={stock.assets[posts.indexOf(p)%Math.max(1,stock.assets.length)]} />
     <small>{p.day} · {p.label}</small>
     <strong title={p.headline}>{cardDisplayText(p.headline,96)}</strong>
     <p title={p.caption}>{cardDisplayText(p.caption,240)}</p>
