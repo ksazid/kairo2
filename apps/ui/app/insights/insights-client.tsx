@@ -42,6 +42,8 @@ import {
   type InsightTab,
 } from "../../lib/insights";
 import { InsightsChart } from "./insights-chart";
+import { TrustChip, TrustLegend } from "../trust-chip";
+import { trustLabelForMetric } from "@kairo/domain/trust-labels";
 
 const tabs: Array<{ value: InsightTab; label: string }> = [
   { value: "overview", label: "Overview" },
@@ -124,6 +126,7 @@ export function InsightsClient({
         : <span><small>Data type</small><b>{dataState.isLive ? "Live" : "No live data yet"}</b></span>}
     </section>
 
+    <TrustLegend/>
     <section className="insights-toolbar" aria-label="Insight filters">
       <label className="insights-range">
         <CalendarDays aria-hidden="true"/>
@@ -154,7 +157,7 @@ export function InsightsClient({
         const Icon = metricIcons[metric.id];
         const DeltaIcon = metric.direction === "up" ? ArrowUpRight : ArrowDownRight;
         return <article key={metric.id}>
-          <header><span><Icon aria-hidden="true"/></span><small>{metric.label}</small>{sample ? <SampleBadge/> : null}</header>
+          <header><span><Icon aria-hidden="true"/></span><small>{metric.label}</small>{sample ? <SampleBadge/> : null}<TrustChip label={trustLabelForMetric({ sample, connected: !sample && dataState.isLive, capturedAt: liveView?.lastCapturedAt })}/></header>
           <div>
             <strong>{metric.value}</strong>
             {metric.delta === "Live"

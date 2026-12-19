@@ -16,6 +16,8 @@ import { FirstPostGuide } from "./first-post-guide";
 import { AskLaterCard } from "./value-first-panels";
 import { firstPostSteps, shouldShowFirstPostGuide } from "../lib/onboarding";
 import { KairoShell } from "./kairo-shell";
+import { TrustChip, TrustLegend } from "./trust-chip";
+import { classifyTrustLabel } from "@kairo/domain/trust-labels";
 
 export const metadata = { title: "This week · Kairo" };
 function weekLabel(){const n=new Date();const d=(n.getDay()+6)%7;const mon=new Date(n);mon.setDate(n.getDate()-d);const sun=new Date(mon);sun.setDate(mon.getDate()+6);const f=(x:Date)=>x.toLocaleDateString("en-GB",{day:"numeric",month:"short"});return `${f(mon)} – ${f(sun)}`;}
@@ -79,17 +81,17 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
           {item.thumbnailUrl
             ? <img className="week-queue-thumb" src={item.thumbnailUrl} alt="" loading="lazy"/>
             : <span className="week-queue-thumb week-queue-thumb-empty" role="img" aria-label={`Preview pending for ${title}`}>{item.formatLabel??"Draft"}</span>}
-          <div><strong>{title}</strong><span className="week-status">{presentAiText(item.context,"label")}{item.formatLabel?` · ${item.formatLabel}`:""}</span></div>
+          <div><strong>{title}</strong><span className="week-status">{presentAiText(item.context,"label")}{item.formatLabel?` · ${item.formatLabel}`:""}<TrustChip label={classifyTrustLabel({state:"confirmed"})}/></span></div>
           <div className="week-queue-actions">
             <Link className="k-btn-secondary" href={item.editHref??item.href} aria-label={`Edit ${title}`}>Edit</Link>
             {item.approveHref?<Link className="k-btn" href={item.approveHref} aria-label={`Approve ${title}`}>Approve</Link>:null}
           </div>
-        </article>;})}</div></section>
+        </article>;})}</div><TrustLegend/></section>
         <section className="hero"><h2>Create</h2><p>{previewMode ? "Explore an example while Kairo gets to know your brand" : `Start with: ${featuredCopy.title}`}</p><HeroControls key={insightTitle && insight ? `insight:${data.brandId}:${insight.campaignId}:${insight.assetId}:${insight.versionId}` : "home"} brandId={data.brandId} selectedFormat={selectedFormat} insightTitle={insightTitle} insightUnavailable={Boolean(insight && !insightTitle)}/></section>
         <DiscoveryReadinessNotice readiness={readiness}/>
         {data.authenticated&&data.brandId?<AskLaterCard brandId={data.brandId} brandName={data.brandName} fields={(activation as {brain?:Array<{fieldKey:string;value:string;state:string;version?:number}>}|null)?.brain??[]}/>:null}
         {continueRows.length===0 ? <section className="recommendation">
-          <div className="recommend-head"><h2><Check aria-hidden="true"/>Kairo recommends</h2><div>{previewMode ? <span className="preview-badge">Preview only</span> : <span><TrendingUp aria-hidden="true"/>Trending</span>}</div></div>
+          <div className="recommend-head"><h2><Check aria-hidden="true"/>Kairo recommends</h2><div>{previewMode ? <span className="preview-badge">Preview only</span> : <span><TrendingUp aria-hidden="true"/>Trending</span>}<TrustChip label={classifyTrustLabel({state:"suggested"})}/></div></div>
           <div className={`recommend-grid${featuredMockup ? "" : " no-visual"}`}>
             {featuredMockup ? <div className="hero-image concept-home-preview"><ConceptMockupPreview mockup={featuredMockup} mode="compact"/></div> : null}
             <div className="recommend-copy"><h3>{selectedFormat === "campaign" ? `Build a campaign around: ${featuredCopy.title}` : featuredCopy.title}</h3><h4><ShieldCheck aria-hidden="true"/>Why this fits your Brand</h4><p>{featuredCopy.fit}</p><h4 className="trend-copy"><TrendingUp aria-hidden="true"/>{previewMode ? "What happens next" : "Why it is trending"}</h4><p>{featuredCopy.timing}</p><div className="actions"><CreateButton brandId={data.brandId} opportunityId={data.brandId && !previewMode ? featured.id : undefined} title={featured.title} direction={featured.developmentDirection ?? featured.rationale} format={selectedFormat}/>{previewMode ? <Link href={discoverHref}>See ideas</Link> : <>{nextFeatured.id !== featured.id ? <Link href={`/?${nextQuery.toString()}`}>See another</Link> : null}<Link href={featuredHref}>View evidence</Link></>}</div></div>
@@ -98,7 +100,7 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
         </section> : null}
         <section className="bottom-grid">
           {continueRows.length > 5 ? <article><header><h2><FileText aria-hidden="true"/>Continue working</h2><Link href={data.brandId ? `/content?brand=${encodeURIComponent(data.brandId)}` : "/content"}>View all</Link></header>{continueRows.slice(5,7).map((item, index) => <Link className="draft" key={item.id} href={item.kind === "campaign" ? item.href : discoverHref}><span className={`draft-thumb ${index === 1 ? "second" : "first"}`}/><p><small>DRAFT</small><strong>{item.title.trim()}</strong><em>{presentAiText(item.context, "label")}</em></p><MoreVertical aria-hidden="true"/></Link>)}</article> : null}
-          <article><header><h2><Lightbulb aria-hidden="true"/>What Kairo learned</h2></header><div className="learning"><b><Lightbulb aria-hidden="true"/></b><p>{presentAiText(data.learning?.statement, "summary", "No accepted performance learning yet.")}<small>{presentAiText(data.learning?.interpretation, "summary", "Accepted evidence-backed learnings will appear after content has measurable results.")}</small></p></div><Link className="bottom-link" href={insightsHref}>See all insights <span>›</span></Link></article>
+          <article><header><h2><Lightbulb aria-hidden="true"/>What Kairo learned</h2><TrustChip label={classifyTrustLabel({state:"suggested"})}/></header><div className="learning"><b><Lightbulb aria-hidden="true"/></b><p>{presentAiText(data.learning?.statement, "summary", "No accepted performance learning yet.")}<small>{presentAiText(data.learning?.interpretation, "summary", "Accepted evidence-backed learnings will appear after content has measurable results.")}</small></p></div><Link className="bottom-link" href={insightsHref}>See all insights <span>›</span></Link></article>
           <article className="discover"><header><h2><Compass aria-hidden="true"/>More ideas</h2><Link href={discoverHref}>View all</Link></header><div className="discover-row">{ideas.filter((item) => item.id !== featured.id).slice(0,3).map((item,index) => <Link key={item.id} className={`idea idea-${index + 1}`} href={`/discover/${encodeURIComponent(item.id)}${data.brandId ? `?brand=${encodeURIComponent(data.brandId)}` : ""}`}><span><i><TrendingUp aria-hidden="true"/>Trending</i></span><strong>{item.title.trim()}</strong><small>{item.details?.recommendedFormat ?? "Post"} · <b>{index === 2 ? "Medium" : "High"} fit</b></small></Link>)}</div></article>
         </section>
   </KairoShell>;

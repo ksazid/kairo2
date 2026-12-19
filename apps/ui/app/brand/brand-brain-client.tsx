@@ -65,6 +65,8 @@ import { BrandLearningLoader } from "../../components/brand-learning-loader";
 import { ValueFirstPanel } from "../value-first-panels";
 import type { YesRightStep } from "../../lib/value-first";
 import { cardDisplayText } from "../../lib/ai-presentation";
+import { TrustChip, TrustLegend } from "../trust-chip";
+import { trustLabelForBrandField } from "@kairo/domain/trust-labels";
 
 type TabId = "overview" | "dna" | "discovery" | "sources" | "learning";
 
@@ -413,6 +415,7 @@ export function BrandBrainClient({ brandId, brandName, activation, initialTab = 
       </button>)}
     </div>
 
+    <TrustLegend/>
     {activeTab !== "overview" ? <DiscoveryReadinessNotice readiness={activeTab === "dna" && !readinessState.action?.reload ? { ...readinessState, action: undefined } : readinessState}/> : null}
     {activeTab !== "sources" ? <p className="brand-sr-status" role="status" aria-live="polite">{notice}</p> : null}
 
@@ -609,7 +612,7 @@ function LearningPanel({ learnings, brandId }: { learnings: BrandLearningUi[]; b
 }
 
 function FieldReviewRow({ field, expanded, draft, setDraft, onEdit, onSave, onCancel, saving }: { field: BrandBrainField; expanded: boolean; draft: string; setDraft: (value: string) => void; onEdit: () => void; onSave: () => void; onCancel: () => void; saving: boolean }) {
-  return <section className={`brand-review-row ${expanded ? "is-expanded" : ""}`}><header><span><UserRound aria-hidden="true"/><span><strong>{field.label}</strong><small>{field.description}</small></span></span><StateLabel state={field.state}/>{expanded ? <ChevronDown aria-hidden="true"/> : <button type="button" onClick={onEdit} aria-label={`Edit ${field.label}`}><ChevronRight aria-hidden="true"/></button>}</header>{expanded ? <div className="brand-inline-editor"><label htmlFor={`overview-${field.key}`}>{field.description}</label><textarea id={`overview-${field.key}`} value={draft} onChange={(event) => setFieldDraftOrNoop(setDraft, event.target.value)} rows={3}/><div className="brand-evidence"><small>Evidence</small><span>{field.evidence.map((item) => <i key={item} title={item}>{cardDisplayText(item, 160)}</i>)}</span><p>{field.origin ? `${originLabel(field.origin)} · ${confidenceLabel(field.confidence)}` : "Evidence unavailable"}</p></div><div className="brand-editor-actions"><button type="button" onClick={onSave} disabled={saving}>{saving ? "Saving…" : "Save & confirm"}</button><button type="button" onClick={onCancel} disabled={saving}>Cancel</button></div></div> : <p title={field.value}>{cardDisplayText(field.value, 320)}</p>}</section>;
+  return <section className={`brand-review-row ${expanded ? "is-expanded" : ""}`}><header><span><UserRound aria-hidden="true"/><span><strong>{field.label}</strong><small>{field.description}</small></span></span><StateLabel field={field}/>{expanded ? <ChevronDown aria-hidden="true"/> : <button type="button" onClick={onEdit} aria-label={`Edit ${field.label}`}><ChevronRight aria-hidden="true"/></button>}</header>{expanded ? <div className="brand-inline-editor"><label htmlFor={`overview-${field.key}`}>{field.description}</label><textarea id={`overview-${field.key}`} value={draft} onChange={(event) => setFieldDraftOrNoop(setDraft, event.target.value)} rows={3}/><div className="brand-evidence"><small>Evidence</small><span>{field.evidence.map((item) => <i key={item} title={item}>{cardDisplayText(item, 160)}</i>)}</span><p>{field.origin ? `${originLabel(field.origin)} · ${confidenceLabel(field.confidence)}` : "Evidence unavailable"}</p></div><div className="brand-editor-actions"><button type="button" onClick={onSave} disabled={saving}>{saving ? "Saving…" : "Save & confirm"}</button><button type="button" onClick={onCancel} disabled={saving}>Cancel</button></div></div> : <p title={field.value}>{cardDisplayText(field.value, 320)}</p>}</section>;
 }
 
 function editableValue(value?: string) {
@@ -640,7 +643,7 @@ function BrandFieldRow({ field, editing, draft, setDraft, onEdit, onSave, onConf
       {sectorSaved && !editing ? <p>Sector confirmed.{discoverHref ? "" : " Review the remaining requirements before finding ideas."}</p> : null}
     </div>
     <div className="brand-field-evidence">{field.evidence.map((item) => <span key={item} title={item}>{cardDisplayText(item, 160)}</span>)}{field.origin ? <small>{originLabel(field.origin)} · {confidenceLabel(field.confidence)} confidence — confirm to use</small> : null}</div>
-    <StateLabel state={field.state}/>
+    <StateLabel field={field}/>
     <div className="brand-field-actions">{editing ? <>
       <button className="save" type="button" onClick={onSave} disabled={saving || (sector && !draft)}><Check aria-hidden="true"/>{saving ? "Saving…" : sectorReview ? "Confirm sector" : "Save"}</button>
       <button type="button" onClick={onCancel} disabled={saving}><X aria-hidden="true"/>Cancel</button>
@@ -661,9 +664,9 @@ function ScoreBar({ label, value }: { label: string; value: number }) {
   return <div className="brand-score-bar"><span><small>{label}</small><strong>{normalized}%</strong></span><progress value={normalized} max={100} aria-label={`${label} ${normalized}%`}/></div>;
 }
 
-function StateLabel({ state }: { state: BrandBrainField["state"] }) {
-  const label = state === "confirmed" ? "Confirmed" : state === "suggested" ? "AI suggested" : "Needs review";
-  return <span className={`brand-field-state ${state}`}><i/>{label}</span>;
+function StateLabel({ field }: { field: BrandBrainField }) {
+  const label = field.state === "confirmed" ? "Confirmed" : field.state === "suggested" ? "AI suggested" : "Needs review";
+  return <span className={`brand-field-state ${field.state}`}><i/>{label}<TrustChip label={trustLabelForBrandField(field)}/></span>;
 }
 
 function confirmationScore(runtime?: BrandBrainRuntimeData): number {

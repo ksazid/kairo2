@@ -2707,3 +2707,19 @@ button, a { text-wrap: balance; }
 .ig-ranking-category li { min-width: 0; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 .ig-ranking-category li a { color: #c01f00; min-height: 44px; display: inline-flex; align-items: center; overflow-wrap: anywhere; }
 .ig-ranking-category small { display: block; color: #646464; font-size: 11px; overflow-wrap: anywhere; }
+
+/* Trust chips: existing pill shape, red theme tokens only. */
+.trust-chip { min-height: 24px; width: fit-content; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-soft); color: #3a3a3a; padding: 0 9px; display: inline-flex; align-items: center; font-size: 11px; font-weight: 700; line-height: 1.2; white-space: nowrap; vertical-align: middle; }
+.trust-chip-verified { border-color: #2b9a66; background: rgba(43, 154, 102, 0.13); color: var(--lime); }
+.trust-chip-owner-declared { border-color: #cfc6b4; background: var(--panel-soft); color: #202020; }
+.trust-chip-ai-inferred { border-color: rgba(234, 40, 4, .35); background: rgba(234, 40, 4, .09); color: #c01f00; }
+.trust-chip-blocked { border-color: #c01f00; background: #c01f00; color: #ffffff; }
+.trust-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 0; }
+.trust-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.trust-legend small { color: var(--muted); font-size: 11px; }
+.week-status .trust-chip, .insights-metrics article > header .trust-chip { margin-left: 6px; }
+.insights-metrics article > header .trust-chip { margin-left: auto; }
+.brand-field-state .trust-chip { margin-left: 6px; }
+.recommend-head > div span.trust-chip { height: auto; min-height: 24px; padding: 0 9px; }
+.recommend-head > div span.trust-chip-ai-inferred { border-color: rgba(234, 40, 4, .35); background: rgba(234, 40, 4, .09); color: #c01f00; }
+.insights-metrics article > header > span.trust-chip { width: auto; height: auto; min-height: 24px; border-radius: 999px; display: inline-flex; }
