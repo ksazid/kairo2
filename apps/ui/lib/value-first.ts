@@ -156,7 +156,7 @@ export function cleanSuggestionValue(value:string|undefined):string|undefined{
  if(!value)return undefined;
  const junk=/^(?:yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed|logo|site logo|brand logo|header|footer|navigation|nav|main menu|skip to content|back to top|follow us|subscribe|newsletter|share|print|download|brochure|view all|see all|show all|load more|our (?:story|team|services|products)|who we are|what we do|get in touch|find us|opening hours|identity\.[a-z-]+|audience\.[a-z-]+|voice\.[a-z-]+|[a-z]+(?:-[a-z]+)+)$/i;
  value=value.replace(/<[^>]+>/g," ").replace(/&(?:amp|#0?38);/gi,"&").replace(/&(?:quot|#0?34);/gi,'"').replace(/&(?:apos|#0?39);/gi,"'").replace(/&nbsp;/gi," ")
-  .replace(/[\u0000-\u001f\u007f\ufffd\u200b-\u200f\ufeff]/g," ")
+  .replace(/\*+/g," ").replace(/[\u0000-\u001f\u007f\ufffd\u200b-\u200f\ufeff]/g," ")
   .replace(/\b(?:identity|audience|voice|boundaries|positioning|content|goals?)\.[a-z][a-z-]*\b/gi," ").replace(/\s+/g," ");
  // Garbled scraped values never become tappable options: nav pipe
  // dumps, mojibake, entity remnants, long concatenated tokens.
@@ -244,6 +244,15 @@ export const OFFER_PACKS:Record<string,string[]> = {
  "salons-spas":["Hair and beauty treatments","Spa and massage treatments","Nails, barbering and grooming"],
  "fitness-coaching":["Gym memberships and classes","Personal training","Pilates and yoga classes"],
 };
+
+/** Hair/beauty offer leakage: extracted offer from a salon template
+ *  must never be first tap for hotel/restaurant/real-estate/clinic
+ *  (PR354 proof 4/5). Salon/spa and aesthetic clinic may keep it. */
+export function isContaminatedOfferSuggestion(value:string,pack:string):boolean{
+ const beauty=/\b(?:hair (?:removal|treatments?|styling|colour|color)|manicures?|pedicures?|nail (?:treatments?|salon|bar)|blow[- ]?dry|waxing|beauty treatments?)\b/i;
+ if(!beauty.test(value))return false;
+ return pack!=="salons-spas" && !(pack==="clinics" && /aesthetic|laser|skin/i.test(value));
+}
 export function audienceQuestionOptions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):string[]{
  const pack=suggestedSectorPack(fields,context);
  const demoCore=fields.filter(f=>f.state!=="stale").map(f=>f.value).join(" ");
@@ -438,8 +447,14 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSu
    options:ordered.map(o=>o.value),optionLabels:ordered.map(o=>o.label),...(stored?.version?{version:stored.version}:{})});
  }
  if(!confirmed("audience.primary"))out.push({fieldKey:"audience.primary",section:"audience",label:"Audience",question:"Who is this mainly for?",...withSuggestion("audience.primary",audienceQuestionOptions(fields,context))});
- if(!confirmed("identity.products-services")&&!confirmed("identity.offers"))
-  out.push({fieldKey:"identity.products-services",section:"identity",label:"Offer",question:"What do you mainly offer?",...withSuggestion("identity.products-services",OFFER_PACKS[suggestedSectorPack(fields,context)]??["Services people book","Products people buy","Experiences people join"])});
+ if(!confirmed("identity.products-services")&&!confirmed("identity.offers")){
+  const pack=suggestedSectorPack(fields,context);
+  const cleanFields=fields.map(f=>f.fieldKey==="identity.products-services"&&isContaminatedOfferSuggestion(f.value,pack)?{...f,value:""}:f);
+  const sug=(k:string)=>cleanFields.find(f=>f.fieldKey===k&&f.state!=="stale"&&f.state!=="confirmed"&&cleanSuggestionValue(f.value));
+  const s=sug("identity.products-services"); const suggestion=s?cleanSuggestionValue(s.value):undefined;
+  const fallback=OFFER_PACKS[pack]??["Services people book","Products people buy","Experiences people join"];
+  out.push({fieldKey:"identity.products-services",section:"identity",label:"Offer",question:"What do you mainly offer?",options:[...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())].slice(0,3),...(s?.version?{version:s.version}:{})});
+ }
  if(!confirmed("voice.tone"))out.push({fieldKey:"voice.tone",section:"voice",label:"Tone",question:"How should posts sound?",...withSuggestion("voice.tone",["Warm and welcoming","Expert and clear","Playful and lively"])});
  const geo=fields.find(f=>f.fieldKey==="identity.geography"&&f.state==="inferred"&&f.value.trim());
  if(geo)out.push({fieldKey:"identity.geography",section:"identity",label:"Location",question:"Is this your location?",options:[geo.value],...(geo.version?{version:geo.version}:{})});
