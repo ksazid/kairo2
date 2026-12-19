@@ -36,8 +36,8 @@ function PostArtwork({brandName,post}:{brandName:string;post:FreePost}){
  </div>;
 }
 
-export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirmStep,cleanCount}:{
- brandId?:string;brandName?:string;fields:Array<BrainFieldLike>;
+export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAll,onConfirmStep,cleanCount}:{
+ brandId?:string;brandName?:string;websiteUrl?:string;fields:Array<BrainFieldLike>;
  onConfirmAll:()=>void;
  /** Confirm exactly the field the owner just said Yes to. Resolves true
   *  only when the save landed, so the tick/gate never go stale. */
@@ -112,7 +112,7 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
  const allSaved=posts.length>0&&posts.every(p=>saved[p.template]);
  return <section className="value-first" aria-label="Value first onboarding">
   <header><strong>Get 3 free posts</strong><small>No card. No connect yet. Confirm what we found, see posts, then connect.</small></header>
-  {askLaterQuestions(effectiveFields).filter(q=>["identity.sector-pack-id","audience.primary","identity.products-services"].includes(q.fieldKey)&&!(q.fieldKey==="audience.primary"&&steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet")))&&!skippedAsk.has(q.fieldKey)).map(q=><div key={q.fieldKey} className="value-first-audience-question">
+  {askLaterQuestions(effectiveFields,{brandName:brand,websiteUrl}).filter(q=>["identity.sector-pack-id","audience.primary","identity.products-services"].includes(q.fieldKey)&&!(q.fieldKey==="audience.primary"&&steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet")))&&!skippedAsk.has(q.fieldKey)).map(q=><div key={q.fieldKey} className="value-first-audience-question">
    <strong>{q.question}</strong>
    <small>Kairo’s suggestion is first — tap only if it is right, or pick another. Nothing counts as fact until you tap.</small>
    <div className="value-first-chips">
@@ -129,7 +129,7 @@ export function ValueFirstPanel({brandId,brandName,fields,onConfirmAll,onConfirm
    <strong>Who is this mainly for?</strong>
    <small>Kairo could not find this on your site, so it will not guess. Tap one only if it is right — that confirms it.</small>
    <div className="value-first-chips">
-    {audienceQuestionOptions(effectiveFields).map(option=><button key={option} type="button" disabled={confirming!==null}
+    {audienceQuestionOptions(effectiveFields,{brandName:brand,websiteUrl}).map(option=><button key={option} type="button" disabled={confirming!==null}
       aria-busy={confirming==="audience.primary"}
       title={option}
       onClick={()=>void confirmStep({label:"Audience",value:option,confirmed:false,fieldKey:"audience.primary",section:"audience"})}>{cardDisplayText(option,240)}</button>)}
@@ -204,9 +204,9 @@ export function BestTimeChips({onPick}:{onPick:(time:string)=>void}){
 
 /** One optional ask-later question for Today/Ask: improves Hunter later,
  *  never blocks. Tap owner-confirms via existing edit-field API. */
-export function AskLaterCard({brandId,fields}:{brandId?:string;fields:Array<BrainFieldLike>}){
+export function AskLaterCard({brandId,brandName,websiteUrl,fields}:{brandId?:string;brandName?:string;websiteUrl?:string;fields:Array<BrainFieldLike>}){
  const [done,setDone]=useState(false);const [skipped,setSkipped]=useState(false);const [busy,setBusy]=useState(false);
- const q=askLaterQuestions(fields)[0];
+ const q=askLaterQuestions(fields,{brandName,websiteUrl})[0];
  if(!brandId||!q||done||skipped)return null;
  async function tap(option:string){
   setBusy(true);

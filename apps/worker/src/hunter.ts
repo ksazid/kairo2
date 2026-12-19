@@ -179,6 +179,31 @@ export function isGarbledHunterTitle(value: string | undefined): boolean {
 export function normalizeHunterTitle(value: string): string {
   return sanitizeHunterTitle(value).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
+/** Scraped audience sentences must never reach persistence whole:
+ *  targetAudience is a short label (<=14 words, <=120 chars, cut on a
+ *  word boundary), on every path (evergreen, fallback, model). */
+export function truncateTargetAudience(value: string | undefined): string | undefined {
+  const clean = sanitizeHunterTitle(value).replace(/[.;:,]+$/g, "").trim();
+  if (!clean) return undefined;
+  const words = clean.split(/\s+/).slice(0, 14);
+  let out = words.join(" ");
+  while (out.length > 120 && words.length > 1) { words.pop(); out = words.join(" "); }
+  return out.slice(0, 120).trim() || undefined;
+}
+const TITLE_STOP = new Set(["a","an","and","are","as","at","be","by","for","from","how","in","is","it","of","on","or","the","to","what","with","your","you","our"]);
+export function hunterTitleSimilarity(a: string, b: string): number {
+  const tokens = (v: string) => new Set(normalizeHunterTitle(v).split(/\s+/).filter((t) => t.length > 2 && !TITLE_STOP.has(t)));
+  const left = tokens(a); const right = tokens(b);
+  if (!left.size || !right.size) return 0;
+  const shared = [...left].filter((t) => right.has(t)).length;
+  return shared / Math.max(left.size, right.size);
+}
+/** Near-duplicate = same idea reworded, not just exact title match.
+ *  Threshold mirrors the domain materially-similar topic gate (0.70). */
+export function isNearDuplicateHunterTitle(title: string, existing: readonly string[]): boolean {
+  const key = normalizeHunterTitle(title);
+  return existing.some((other) => normalizeHunterTitle(other) === key || hunterTitleSimilarity(title, other) >= 0.7);
+}
 
 export class HunterOrchestrator {
   constructor(
@@ -383,19 +408,22 @@ export class HunterOrchestrator {
   ): Promise<HunterRunResult> {
     // Title sanitizer on ALL paths before quality/persist: internal
     // keys (audience.primary etc.) never reach a saved idea title.
-    const existingTitles = new Set((input.existingOpportunityTitles ?? []).map(normalizeHunterTitle));
     const seenTitles = new Set<string>(); const seenUrls = new Set<string>();
     candidates = candidates.map((c) => ({ ...c, title: sanitizeHunterTitle(c.title),
       ...(c.hook ? { hook: sanitizeHunterTitle(c.hook) } : {}),
-      ...(c.topic ? { topic: sanitizeHunterTitle(c.topic) } : {}) }))
+      ...(c.topic ? { topic: sanitizeHunterTitle(c.topic) } : {}),
+      ...(truncateTargetAudience(c.targetAudience) ? { targetAudience: truncateTargetAudience(c.targetAudience) } : {}) }))
       .filter((c) => {
-        // Duplicate Hunter retry guard: same normalized title/URL in
-        // this run, or a title already saved for the brand, never
-        // persists twice. Garbled scraped titles never persist.
+        // Duplicate Hunter retry guard: same/near-duplicate title or
+        // same URL in this run, or a title already saved for the
+        // brand, never persists twice. Evergreen rotation (below)
+        // guarantees fresh titles, so no evergreen exemption: an
+        // exact/near duplicate here is a rotation failure, dropped
+        // rather than saved twice. Garbled titles never persist.
         const key = normalizeHunterTitle(c.title);
         if (c.title.length < 8 || isGarbledHunterTitle(c.title)) return false;
         if (seenTitles.has(key) || seenUrls.has(c.sourceUrl)) return false;
-        if (existingTitles.has(key) && !c.sourceUrl.includes("#kairo-evergreen-")) return false;
+        if (isNearDuplicateHunterTitle(c.title, [...seenTitles, ...(input.existingOpportunityTitles ?? [])])) return false;
         seenTitles.add(key); seenUrls.add(c.sourceUrl); return true;
       });
     evidence = evidence.map((e) => ({ ...e, title: sanitizeHunterTitle(e.title) || e.title }));
@@ -577,7 +605,7 @@ export function demoSectorPillars(packId: string | undefined, text: string): str
       return [
         "Seasonal menu highlights: dishes to try this week",
         "Table for two or family lunch: booking and menu guide",
-        "Chef's picks and local ingredients behind the menu"];
+        "Chef's picks: local ingredients behind the menu"];
     case "real-estate":
       if (/letting|rental|rent|tenant|landlord/.test(s) && !/sales|buying|selling/.test(s)) return [
         "Renting guide: budgets, areas and viewing checklist",
@@ -638,21 +666,32 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
   const profile = input.intelligenceProfile;
   const pack = profile?.sectorPackId ? SECTOR_INTELLIGENCE_PACKS[profile.sectorPackId] : undefined;
   const facts = (profile?.confirmedFacts ?? []).map((fact) => fact.trim()).filter(Boolean);
-  const bareDomain = facts.find((fact) => /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\.[a-z]{2,}(?:\/\S*)?$/i.test(fact.trim()));
-  const websiteUrl = profile?.websiteUrl?.trim()
+  const bareDomain = facts.find((fact) => /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?$/i.test(fact.trim()));
+  const rawWebsite = profile?.websiteUrl?.trim()
     || facts.find((fact) => /^https?:\/\//i.test(fact))
     || (bareDomain ? `https://${bareDomain.trim()}` : undefined);
+  // A bare domain stored without scheme (rubinomalta.com) must not
+  // silently zero the guaranteed evergreen base.
+  const websiteUrl = rawWebsite && !/^https?:\/\//i.test(rawWebsite)
+    && /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?$/i.test(rawWebsite)
+    ? `https://${rawWebsite}` : rawWebsite;
   if (!websiteUrl) return { candidates: [], evidence: [] };
   let base: URL;
   try { base = new URL(websiteUrl); } catch { return { candidates: [], evidence: [] }; }
   if (!/^https?:$/.test(base.protocol)) return { candidates: [], evidence: [] };
-  const packId = profile?.sectorPackId;
+  // Pack aliases from older/other paths still get demo pillars:
+  // restaurant and real-estate evergreen is guaranteed, not alias-lucky.
+  const rawPackId = profile?.sectorPackId as string | undefined;
+  const packId = rawPackId === "restaurants-cafes" || rawPackId === "restaurant"
+    ? "hospitality" as const
+    : rawPackId === "realestate" ? "real-estate" as const
+    : profile?.sectorPackId;
   const audienceGuard = (value: string) =>
     packId === "hotels-experiences" && /\b(?:diners?|restaurant guests?|foodies?)\b/i.test(value) ? undefined
     : packId === "clinics" && /\b(?:hair|nail|barber|salon) (?:clients?|customers?)\b/i.test(value) ? undefined
     : value;
-  const audience = [input.brand.audience, ...(profile?.audiences ?? [])]
-    .map((value) => cleanAnchoredValue(value)).map((v) => v && audienceGuard(v)).find(Boolean)
+  const audience = truncateTargetAudience([input.brand.audience, ...(profile?.audiences ?? [])]
+    .map((value) => cleanAnchoredValue(value)).map((v) => v && audienceGuard(v)).find(Boolean))
     ?? (packId === "hotels-experiences" ? "travellers" : packId === "clinics" ? "patients" : "customers");
   const normalizeFact = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const excluded = new Set([input.brand.brandName, audience, pack?.sector ?? "", profile?.sector ?? "",
@@ -672,7 +711,7 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
   // Guaranteed three: pad thin pillar lists (generic pack has two
   // topics) with sector/offer pillars instead of returning <3.
   const sectorLabel = cleanAnchoredValue(pack?.sector) ?? cleanAnchoredValue(profile?.sector) ?? "sector";
-  const demoPillars = demoSectorPillars(profile?.sectorPackId, [brandNameForDemo(input), profile?.sector, profile?.subsector, offer, ...facts].join(" "));
+  const demoPillars = demoSectorPillars(packId, [brandNameForDemo(input), profile?.sector, profile?.subsector, offer, ...facts].join(" "));
   const pillars = [...demoPillars, ...(demoPillars.length ? [] : pack?.topics ?? []), ...(profile?.topics ?? []).map((t) => cleanAnchoredValue(t)).filter((t): t is string => Boolean(t)),
     `${sectorLabel} guidance`, `${offer} questions`, `Choosing ${offer}`]
     .map((topic) => topic.trim())
@@ -683,6 +722,10 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
     || /\.mt$/i.test(base.hostname) || /\bmalta\b/i.test(brand) ? "Malta"
     : cleanAnchoredValue(profile?.geographies?.[0]);
   const inPlace = place ? ` in ${place}` : "";
+  // Title uses the pillar head (before the colon): the full pillar
+  // sentence dominates token similarity, so reworded retries all
+  // read as near-duplicates and rotation exhausts by the third run.
+  // Full pillar stays in topic/rationale/direction.
   const formulas = [
     (pillar: string) => `${pillar}${inPlace}: what ${audience} need to know`,
     (pillar: string) => `${offer} explained for ${audience}${inPlace}`,
@@ -690,19 +733,35 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
     (pillar: string) => `${pillar}${inPlace}: a practical guide for ${audience}`,
     (pillar: string) => `Planning ahead${inPlace}: ${pillar.toLowerCase()} for ${audience}`,
     (pillar: string) => `${audience} guide${inPlace}: ${pillar.toLowerCase()} explained simply`,
+    (pillar: string) => `Before you book${inPlace}: ${pillar.toLowerCase()} checklist`,
+    (pillar: string) => `First visit${inPlace}: ${pillar.toLowerCase()} step by step`,
+    (pillar: string) => `${brand} answers: ${pillar.toLowerCase()}${inPlace}`,
+    (pillar: string) => `Save this${inPlace}: ${pillar.toLowerCase()} basics`,
+    (pillar: string) => `Choosing well${inPlace}: ${pillar.toLowerCase()} questions`,
+    (pillar: string) => `This week${inPlace}: ${pillar.toLowerCase()} for ${audience}`,
+    (pillar: string) => `Local guide${inPlace}: ${pillar.toLowerCase()} without the guesswork`,
+    (pillar: string) => `New here${inPlace}? Start with ${pillar.toLowerCase()}`,
+    (pillar: string) => `Weekend plans${inPlace}: ${pillar.toLowerCase()} ideas`,
+    (pillar: string) => `Behind the scenes${inPlace}: how we approach ${pillar.toLowerCase()}`,
   ];
-  const existingTitleKeys = new Set((input.existingOpportunityTitles ?? []).map(normalizeHunterTitle));
+  const takenTitles: string[] = [...(input.existingOpportunityTitles ?? [])];
   const candidates: HunterJudgmentCandidate[] = [];
   const evidence: DiscoveryEvidence[] = [];
   pillars.forEach((pillar, index) => {
     const slug = pillar.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     const sourceUrl = `${base.origin}${base.pathname}#kairo-evergreen-${slug}`;
-    // Retry: if this exact evergreen title is already saved, rotate
-    // to a fresh formula instead of persisting a duplicate.
-    let title = sanitizeHunterTitle(formulas[index % formulas.length]!(sanitizeHunterTitle(pillar)));
-    for (let shift = 1; existingTitleKeys.has(normalizeHunterTitle(title)) && shift <= formulas.length; shift++)
-      title = sanitizeHunterTitle(formulas[(index + shift) % formulas.length]!(sanitizeHunterTitle(pillar)));
-    existingTitleKeys.add(normalizeHunterTitle(title));
+    // Retry rotation is near-duplicate aware: a reworded title that
+    // the domain materially-similar gate would reject rotates to the
+    // next formula, so the guaranteed three survive repeat runs
+    // (restaurant/real-estate retries previously collapsed here).
+    const pillarHead = sanitizeHunterTitle(pillar.split(":")[0] ?? pillar) || sanitizeHunterTitle(pillar);
+    let title = "";
+    for (let shift = 0; shift < formulas.length; shift++) {
+      const candidate = sanitizeHunterTitle(formulas[(index + shift) % formulas.length]!(pillarHead));
+      if (!isNearDuplicateHunterTitle(candidate, takenTitles)) { title = candidate; break; }
+    }
+    if (!title) title = sanitizeHunterTitle(`${brand} answers${inPlace}: your questions about ${offer.toLowerCase()}, part ${takenTitles.length + 1}`);
+    takenTitles.push(title);
     evidence.push({
       title: sanitizeHunterTitle(`${brand} — ${pillar}`),
       summary: `${brand} offers ${offer} for ${audience}. Evergreen sector pillar: ${pillar}.`,
@@ -717,7 +776,7 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
       title,
       rationale: `Evergreen idea anchored in confirmed sector pillar (${pillar}), confirmed offer (${offer}) and confirmed audience (${audience}) for ${brand}.`,
       whyNow: "Evergreen guidance stays useful while external evidence is thin or irrelevant.",
-      developmentDirection: `Turn this into a useful post for ${brand} using confirmed brand facts only. Do not add prices, claims or proof that are not confirmed.`,
+      developmentDirection: `Build the ${pillar.toLowerCase()} post for ${audience} around confirmed ${offer} at ${brand}. Use confirmed brand facts only; do not add prices, claims or proof that are not confirmed.`,
       targetAudience: audience,
       topic: pillar,
       proposedAngle: `${pillar} for ${audience}, grounded in confirmed ${offer}`,
@@ -769,7 +828,7 @@ export function deterministicFallbackCandidates(
   evidence: readonly DiscoveryEvidence[],
 ): HunterJudgmentCandidate[] {
   const brand = input.brand.brandName;
-  const audience = input.brand.audience?.trim();
+  const audience = truncateTargetAudience(input.brand.audience);
   const anchors = fallbackAnchors(input);
   if (!anchors.core.size && !anchors.brandPhrase) return [];
 
@@ -1157,7 +1216,7 @@ export function projectOpportunityIntelligenceV2(inputValue: {
   const actionability = inputValue.candidate.estimatedEffort === "high" ? 0.6
     : inputValue.candidate.estimatedEffort === "medium" ? 0.75 : 0.9;
   const rankingVersion = "hunter-v2-deterministic-1";
-  const audience = inputValue.candidate.targetAudience?.trim();
+  const audience = truncateTargetAudience(inputValue.candidate.targetAudience);
 
   return prepareOpportunityIntelligence({
     id: inputValue.opportunityId,
@@ -1485,7 +1544,7 @@ function opportunityDetails(candidate: HunterJudgmentCandidate, source: Discover
   const confidence = clamp01(candidate.confidence ?? Object.values(candidate.scores).reduce((sum, score) => sum + score, 0) / 6);
   const freshnessDays = Math.max(1, Math.min(365, Math.round(candidate.freshnessDays ?? 30)));
   return { topic: candidate.topic?.trim() || bestTopic(source, input) || candidate.title, proposedAngle: candidate.proposedAngle?.trim() || candidate.developmentDirection,
-    hook: candidate.hook?.trim() || candidate.title, targetAudience: candidate.targetAudience?.trim() || input.intelligenceProfile?.audiences[0] || "Brand audience",
+    hook: candidate.hook?.trim() || candidate.title, targetAudience: truncateTargetAudience(candidate.targetAudience) || truncateTargetAudience(input.intelligenceProfile?.audiences[0]) || "Brand audience",
     objective: candidate.objective?.trim() || input.intelligenceProfile?.goals[0] || "Build relevant authority", recommendedFormat: candidate.recommendedFormat?.trim() || "post",
     recommendedChannel: candidate.recommendedChannel?.trim() || "best-fit channel", confidence, expiresAt: new Date(Date.now() + freshnessDays * 86_400_000).toISOString(),
     estimatedEffort: candidate.estimatedEffort ?? "medium", ...(input.intelligenceVersion !== undefined ? { intelligenceVersion: input.intelligenceVersion } : {}) };

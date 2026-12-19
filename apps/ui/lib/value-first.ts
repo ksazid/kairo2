@@ -244,8 +244,8 @@ export const OFFER_PACKS:Record<string,string[]> = {
  "salons-spas":["Hair and beauty treatments","Spa and massage treatments","Nails, barbering and grooming"],
  "fitness-coaching":["Gym memberships and classes","Personal training","Pilates and yoga classes"],
 };
-export function audienceQuestionOptions(fields:Array<BrainFieldLike>):string[]{
- const pack=suggestedSectorPack(fields);
+export function audienceQuestionOptions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):string[]{
+ const pack=suggestedSectorPack(fields,context);
  const demoCore=fields.filter(f=>f.state!=="stale").map(f=>f.value).join(" ");
  if(pack==="clinics"&&/dental|dentist|implant|teeth/i.test(demoCore))return ["Local dental patients","Families","Patients considering implants or whitening"];
  if(pack==="clinics"&&/aesthetic|skin|laser|filler|botox/i.test(demoCore))return ["Local aesthetics clients","Professionals nearby","Clients booking a first consultation"];
@@ -350,11 +350,35 @@ export const SECTOR_TAP_OPTIONS=[
  {value:"central-bank",label:"Central bank"},
  {value:"government-public-service",label:"Government & public service"},
 ] as const;
-export function suggestedSectorPack(fields:Array<BrainFieldLike>):string{
+export interface SectorSuggestionContext{brandName?:string;websiteUrl?:string}
+/** Name/domain demo-sector signal for bot-blocked sites: when the
+ *  site cannot be read, "Hotel Juliani" / hoteljuliani.com,
+ *  "Rubino Restaurant" / rubinorestaurant.com and
+ *  "Dhalia Real Estate" / dhaliarealestate.com still suggest the
+ *  right demo sector. Suggestion only — owner tap confirms, and a
+ *  confirmed sector always wins. */
+export function nameDomainSectorSignal(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):string|undefined{
+ const domainTokens=fields.filter(f=>f.state!=="stale").map(f=>f.value).join(" ")
+  .match(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)+\.[a-z]{2,}\b/gi)??[];
+ const raw=[context?.brandName??"",context?.websiteUrl??"",...domainTokens].join(" ").toLowerCase();
+ if(!raw.trim())return undefined;
+ const squashed=raw.replace(/[^a-z]/g," ");
+ const has=(re:RegExp)=>re.test(raw)||re.test(squashed);
+ if(has(/hotel|resort|guesthouse/))return "hotels-experiences";
+ if(has(/realestate|real estate|realty|estateagency|estate agency|properties/)&&!/estate wines|winery|vineyard/.test(raw))return "real-estate";
+ if(has(/restaurant|trattoria|pizzeria|bistro|eatery|cafe|dining/))return "hospitality";
+ return undefined;
+}
+export function suggestedSectorPack(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):string{
  const storedField=fields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale");
  const stored=storedField?.value.trim();
  if(stored&&storedField?.state==="confirmed"&&SECTOR_TAP_OPTIONS.some(o=>o.value===stored))return stored;
  const core=fields.filter(f=>/identity\.(category|sector|subsector|description|products-services|offers)/.test(f.fieldKey)&&f.state!=="stale").map(f=>f.value).join(" ");
+ // Bot-blocked site: name/domain signal beats an inferred stored
+ // pack and scraped leakage, unless the readable core hard-signals
+ // a different demo sector (clinic/salon/fitness).
+ const nameDomain=nameDomainSectorSignal(fields,context);
+ if(nameDomain&&!/\b(?:dental|dentist|clinics?|salons?|barbershop|gym|pilates|physiotherapy)\b/i.test(core))return nameDomain;
  // Demo-sector locks beat a wrong inferred pack (bot-blocked hotel
  // scraped as dining, clinic scraped as salon). Owner-confirmed
  // sector above always wins; these only correct inference.
@@ -383,7 +407,7 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>):string{
   ["construction-property",/\b(?:construction|contractor|property development|civil engineering)\b/i],
   ["logistics-freight",/\b(?:logistics|freight|shipping|warehousing|courier|haulage|maritime|port operations)\b/i],
   ["clinics",/\b(?:hospital|clinic|dental|medical|healthcare|physiotherapy|aesthetic medicine|dermatolog\w*)\b/i],
-  ["education",/\b(?:school|college|university|courses?|lessons?|tuition|academy)\b/i],
+  ["education",/\b(?:school|college|university|(?<!main )courses?|lessons?|tuition|academy)\b/i],
   ["real-estate",/\b(?:real estate|estate agency|lettings?|property (?:sales|rentals?))\b/i],
   ["hotels-experiences",/\b(?:hotel|resort|guest ?house|accommodation|tours?|experiences?)\b/i],
   ["hospitality",/\b(?:restaurant|caf[eé]|bakery|bistro|dining|winery|brunch|patisserie|coffee shop)\b/i],
@@ -396,7 +420,7 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>):string{
  return rules.find(([,re])=>re.test(core))?.[0]??"generic";
 }
 export interface AskLaterQuestion{fieldKey:string;section:string;label:string;question:string;options:string[];optionLabels?:string[];version?:number}
-export function askLaterQuestions(fields:Array<BrainFieldLike>):AskLaterQuestion[]{
+export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):AskLaterQuestion[]{
  const confirmed=(k:string)=>fields.some(f=>f.fieldKey===k&&f.state==="confirmed"&&f.value.trim()&&!/not known yet|to be confirmed/i.test(f.value));
  const suggested=(k:string)=>fields.find(f=>f.fieldKey===k&&f.state!=="stale"&&f.state!=="confirmed"&&cleanSuggestionValue(f.value)&&!/not known yet|to be confirmed/i.test(f.value));
  const withSuggestion=(k:string,fallback:string[])=>{
@@ -407,15 +431,15 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>):AskLaterQuestion
  };
  const out:AskLaterQuestion[]=[];
  if(!confirmed("identity.sector-pack-id")){
-  const suggestedPack=suggestedSectorPack(fields);
+  const suggestedPack=suggestedSectorPack(fields,context);
   const ordered=[...SECTOR_TAP_OPTIONS].sort((a,b)=>(a.value===suggestedPack?-1:b.value===suggestedPack?1:0));
   const stored=fields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale"&&f.state!=="confirmed");
   out.push({fieldKey:"identity.sector-pack-id",section:"identity",label:"Sector",question:"Which sector are you in?",
    options:ordered.map(o=>o.value),optionLabels:ordered.map(o=>o.label),...(stored?.version?{version:stored.version}:{})});
  }
- if(!confirmed("audience.primary"))out.push({fieldKey:"audience.primary",section:"audience",label:"Audience",question:"Who is this mainly for?",...withSuggestion("audience.primary",audienceQuestionOptions(fields))});
+ if(!confirmed("audience.primary"))out.push({fieldKey:"audience.primary",section:"audience",label:"Audience",question:"Who is this mainly for?",...withSuggestion("audience.primary",audienceQuestionOptions(fields,context))});
  if(!confirmed("identity.products-services")&&!confirmed("identity.offers"))
-  out.push({fieldKey:"identity.products-services",section:"identity",label:"Offer",question:"What do you mainly offer?",...withSuggestion("identity.products-services",OFFER_PACKS[suggestedSectorPack(fields)]??["Services people book","Products people buy","Experiences people join"])});
+  out.push({fieldKey:"identity.products-services",section:"identity",label:"Offer",question:"What do you mainly offer?",...withSuggestion("identity.products-services",OFFER_PACKS[suggestedSectorPack(fields,context)]??["Services people book","Products people buy","Experiences people join"])});
  if(!confirmed("voice.tone"))out.push({fieldKey:"voice.tone",section:"voice",label:"Tone",question:"How should posts sound?",...withSuggestion("voice.tone",["Warm and welcoming","Expert and clear","Playful and lively"])});
  const geo=fields.find(f=>f.fieldKey==="identity.geography"&&f.state==="inferred"&&f.value.trim());
  if(geo)out.push({fieldKey:"identity.geography",section:"identity",label:"Location",question:"Is this your location?",options:[geo.value],...(geo.version?{version:geo.version}:{})});

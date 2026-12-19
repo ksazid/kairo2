@@ -205,3 +205,154 @@ describe("PR350 proof defects: hotel/clinic/garbled/duplicate", () => {
     expect(P / T).toBeGreaterThanOrEqual(0.85);
   });
 });
+
+describe("held-out real-fetched Malta+UAE+India demo sectors", () => {
+  it("heldout scores per sector and geo", async () => {
+    const { HELDOUT } = await import("./demo-heldout-corpus");
+    const { truncateTargetAudience, isNearDuplicateHunterTitle, nameDomainSectorSignal: _nd } = await import("./hunter").then(async (h) => ({
+      ...h,
+      // @ts-ignore cross-app shadow import
+      nameDomainSectorSignal: (await import("../../ui/lib/value-first")).nameDomainSectorSignal,
+    }));
+    const AUD_KW: Record<string, RegExp> = {
+      "clinics": /dental patients/i, "hotels-experiences": /travellers/i,
+      "hospitality": /diners/i, "real-estate": /buyers/i,
+      "fitness-coaching": /clients|members|beginners/i,
+    };
+    const PILLAR: Record<string, RegExp> = {
+      "clinics": /dental|clinic|patient|health/i,
+      "hotels-experiences": /stay|guest|weekend|visit/i,
+      "hospitality": /menu|table|chef|dining/i,
+      "real-estate": /buying|selling|renting|landlord|moving|home|property/i,
+      "fitness-coaching": /gym|training|member|class|fitness/i,
+    };
+    const LEAK: Record<string, [string, string]> = {
+      // wrong inferred pack + scraped leakage text a bot-blocked site returns
+      "hotels-experiences": ["hospitality", "Restaurant dining menus chef brunch local diners"],
+      "real-estate": ["hospitality", "Restaurant dining menus chef brunch local diners"],
+      "hospitality": ["hotels-experiences", "Hotel rooms accommodation stays travellers"],
+      "clinics": ["salons-spas", "Hair salon nails manicure beauty treatments"],
+      "fitness-coaching": ["salons-spas", "Hair salon nails manicure beauty treatments"],
+    };
+    const perSector: Record<string, { pass: number; total: number; fails: string[] }> = {};
+    const perGeo: Record<string, { pass: number; total: number; fails: string[] }> = {};
+    const bump = (bag: Record<string, { pass: number; total: number; fails: string[] }>, key: string, name: string, ok: boolean, detail: string) => {
+      bag[key] ??= { pass: 0, total: 0, fails: [] };
+      bag[key].total++;
+      if (ok) bag[key].pass++; else bag[key].fails.push(`${name}:${detail}`);
+    };
+    for (const b of HELDOUT) {
+      const ctx = { brandName: b.name, websiteUrl: b.url };
+      const fld = (pack: string | undefined, core: string, state = "inferred") => [
+        ...(pack ? [{ fieldKey: "identity.sector-pack-id", section: "identity", value: pack, state }] : []),
+        { fieldKey: "identity.category", section: "identity", value: b.category, state: "inferred" },
+        { fieldKey: "identity.products-services", section: "identity", value: core, state: "inferred" },
+      ] as never[];
+      const fetchedFields = fld(undefined, `${b.title} ${b.offerings}`);
+      const aud = audienceQuestionOptions(fld(b.sector, b.offerings), ctx);
+      const mk = (over: Partial<HunterRunInput> = {}, profileOver: Record<string, unknown> = {}): HunterRunInput => ({
+        accountId: "a",
+        brand: { workspaceId: "w", brandId: "b", contextVersion: "v", brandName: b.name, audience: aud[0] },
+        intelligenceProfile: {
+          sectorPackId: b.sector as never, geographies: [b.geo], languages: ["English"],
+          audiences: [aud[0]!], topics: [], excludedTopics: [], goals: [],
+          websiteUrl: b.url, confirmedFacts: [b.offer, b.offerings], ...profileOver,
+        } as never,
+        ...over,
+      });
+      const run1 = evergreenAnchoredCandidates(mk()).candidates;
+      const bare = b.url.replace(/^https?:\/\//, "");
+      const bareRun = evergreenAnchoredCandidates(mk({}, { websiteUrl: bare })).candidates;
+      const longRun = evergreenAnchoredCandidates({
+        ...mk(),
+        brand: { workspaceId: "w", brandId: "b", contextVersion: "v", brandName: b.name, audience: b.longAudience },
+        intelligenceProfile: { ...(mk().intelligenceProfile as object), audiences: [b.longAudience] } as never,
+      }).candidates;
+      const run2 = evergreenAnchoredCandidates(mk({ existingOpportunityTitles: run1.map((c) => c.title) })).candidates;
+      const run3 = evergreenAnchoredCandidates(mk({ existingOpportunityTitles: [...run1, ...run2].map((c) => c.title) })).candidates;
+      const blocked = suggestedSectorPack([] as never[], ctx);
+      const [leakPack, leakText] = LEAK[b.sector]!;
+      const leakFields = [
+        { fieldKey: "identity.sector-pack-id", section: "identity", value: leakPack, state: "inferred" },
+        { fieldKey: "identity.category", section: "identity", value: leakText, state: "inferred" },
+        { fieldKey: "identity.products-services", section: "identity", value: leakText, state: "inferred" },
+      ] as never[];
+      const host = new URL(b.url).hostname;
+      const checks: Array<[string, boolean, string]> = [
+        ["sector-fetched", suggestedSectorPack(fetchedFields, ctx) === b.sector, `got=${suggestedSectorPack(fetchedFields, ctx)}`],
+        ["sector-blocked", b.signal ? blocked === b.sector : blocked === b.sector || blocked === "generic", `got=${blocked} signal=${b.signal}`],
+        ["confirmed-wins", suggestedSectorPack(fld(b.sector, leakText, "confirmed"), ctx) === b.sector, "confirmed sector overridden"],
+        ["blocked-leakage-or-nosignal", b.signal
+          ? suggestedSectorPack(leakFields, ctx) === b.sector
+          : _nd([] as never[], ctx) === undefined,
+          `got=${suggestedSectorPack(leakFields, ctx)} signal=${_nd([] as never[], ctx)}`],
+        ["audience-pack", AUD_KW[b.sector]!.test(aud.join(" ")), `aud=${aud.join("|")}`],
+        ["evergreen-3", run1.length === 3, `n=${run1.length}`],
+        ["evergreen-bare-domain-3", bareRun.length === 3, `n=${bareRun.length} bare=${bare}`],
+        ["anchored-own-domain", run1.every((c) => new URL(c.sourceUrl).hostname === host), run1.map((c) => c.sourceUrl).join("|")],
+        ["pillar-relevant", PILLAR[b.sector]!.test(run1.map((c) => `${c.title} ${c.topic}`).join(" ")), run1.map((c) => c.title).join(" | ")],
+        ["place-title", run1.every((c) => c.title.includes(b.geo))
+          && (b.geo === "Malta" || run1.every((c) => !/\bMalta\b/.test(c.title))), run1.map((c) => c.title).join(" | ")],
+        ["no-leak-garble", run1.every((c) => !/audience\.|identity\.|\||€|₹|\bAED\b|guaranteed|miracle/i.test(c.title)), run1.map((c) => c.title).join(" | ")],
+        ["targetAudience-truncated", longRun.length === 3 && longRun.every((c) =>
+          Boolean(c.targetAudience) && c.targetAudience!.split(/\s+/).length <= 14 && c.targetAudience!.length <= 120
+          && b.longAudience.toLowerCase().replace(/[^a-z0-9 ]/g, "").includes(c.targetAudience!.split(/\s+/).slice(0, 3).join(" ").toLowerCase().replace(/[^a-z0-9 ]/g, ""))),
+          longRun.map((c) => c.targetAudience).join(" | ")],
+        ["near-dup-rotation", run2.length === 3 && run3.length === 3
+          && run2.every((c) => !isNearDuplicateHunterTitle(c.title, run1.map((x) => x.title)))
+          && run3.every((c) => !isNearDuplicateHunterTitle(c.title, [...run1, ...run2].map((x) => x.title))),
+          `r2=${run2.map((c) => c.title).join(" | ")} r3=${run3.map((c) => c.title).join(" | ")}`],
+        ["distinct-titles", new Set(run1.map((c) => c.title)).size === 3, run1.map((c) => c.title).join(" | ")],
+      ];
+      for (const [k, ok, detail] of checks) {
+        bump(perSector, b.sector, b.name, ok, `${k} ${detail}`);
+        bump(perGeo, b.geo, b.name, ok, `${k} ${detail}`);
+      }
+      console.log(`HELDOUT ${b.geo} ${b.sector} ${b.name} titles=${JSON.stringify(run1.map((c) => c.title))}`);
+    }
+    let P = 0, T = 0;
+    for (const [s, v] of Object.entries(perSector)) { P += v.pass; T += v.total; console.log(`HELDOUT-SECTOR ${s} ${v.pass}/${v.total} ${(100 * v.pass / v.total).toFixed(1)}% fails=${JSON.stringify(v.fails)}`); }
+    for (const [g, v] of Object.entries(perGeo)) console.log(`HELDOUT-GEO ${g} ${v.pass}/${v.total} ${(100 * v.pass / v.total).toFixed(1)}% fails=${JSON.stringify(v.fails)}`);
+    console.log(`HELDOUT TOTAL ${P}/${T} ${(100 * P / T).toFixed(1)}% brands=${HELDOUT.length}`);
+    expect(P / T).toBeGreaterThanOrEqual(0.85);
+    for (const v of Object.values(perSector)) expect(v.pass / v.total).toBeGreaterThanOrEqual(0.85);
+    for (const v of Object.values(perGeo)) expect(v.pass / v.total).toBeGreaterThanOrEqual(0.85);
+  });
+
+  it("unit: truncate, near-duplicate, alias evergreen, name/domain", async () => {
+    const { truncateTargetAudience, hunterTitleSimilarity, isNearDuplicateHunterTitle } = await import("./hunter");
+    // @ts-ignore cross-app shadow import
+    const { nameDomainSectorSignal } = await import("../../ui/lib/value-first");
+    let pass = 0, total = 0; const fails: string[] = [];
+    const chk = (name: string, ok: boolean) => { total++; if (ok) pass++; else fails.push(name); };
+    const long = "Families and groups of friends who love long slow lunches with seasonal menus and local wines every single weekend";
+    const t = truncateTargetAudience(long)!;
+    chk("truncate-words", t.split(/\s+/).length <= 14 && t.length <= 120 && long.startsWith(t.split(/\s+/).slice(0, 4).join(" ")));
+    chk("truncate-empty", truncateTargetAudience("") === undefined && truncateTargetAudience(undefined) === undefined);
+    chk("truncate-short-kept", truncateTargetAudience("Local diners") === "Local diners");
+    chk("truncate-long-word", (truncateTargetAudience("x".repeat(200)) ?? "").length <= 120);
+    chk("near-dup-reworded", isNearDuplicateHunterTitle(
+      "Seasonal menu highlights in Malta: what Local diners need to know",
+      ["Seasonal menu highlights in Malta: a practical guide for Local diners"]));
+    chk("near-dup-unrelated", !isNearDuplicateHunterTitle(
+      "Dental implants explained for patients in India",
+      ["Seasonal menu highlights in Malta: what Local diners need to know"]));
+    chk("similarity-range", hunterTitleSimilarity("Buying guide areas budgets", "Buying guide areas budgets") === 1);
+    // Alias packs + bare domain: restaurant/real-estate evergreen guaranteed.
+    for (const geo of ["Malta", "UAE", "India"]) {
+      for (const [alias, offer] of [["restaurant", "Seasonal dining menus"], ["restaurants-cafes", "Cafe brunch menus"], ["realestate", "Property sales and rentals"]] as const) {
+        const input: HunterRunInput = { accountId: "a", brand: { workspaceId: "w", brandId: "b", contextVersion: "v", brandName: `Demo ${geo}`, audience: "Local customers" },
+          intelligenceProfile: { sectorPackId: alias as never, geographies: [geo], languages: ["English"], audiences: ["Local customers"], topics: [], excludedTopics: [], goals: [], websiteUrl: "example.com", confirmedFacts: [offer] } };
+        chk(`alias-${alias}-${geo}`, evergreenAnchoredCandidates(input).candidates.length === 3);
+      }
+    }
+    chk("nd-hotel-domain", nameDomainSectorSignal([], { websiteUrl: "https://hoteljuliani.com/" }) === "hotels-experiences");
+    chk("nd-restaurant-domain", nameDomainSectorSignal([], { websiteUrl: "https://rubinorestaurant.com/" }) === "hospitality");
+    chk("nd-realestate-domain", nameDomainSectorSignal([], { websiteUrl: "https://dhaliarealestate.com/" }) === "real-estate");
+    chk("nd-real-estate-spaced-name", nameDomainSectorSignal([], { brandName: "Sky View Real Estate" }) === "real-estate");
+    chk("nd-estate-wines-guard", nameDomainSectorSignal([], { brandName: "Estate Wines Winery" }) === undefined);
+    chk("nd-none", nameDomainSectorSignal([], { brandName: "one80", websiteUrl: "http://one80.com.mt/" }) === undefined);
+    console.log(`HELDOUT-UNIT ${pass}/${total} ${(100 * pass / total).toFixed(1)}% fails=${JSON.stringify(fails)}`);
+    expect(pass).toBe(total);
+  });
+});
