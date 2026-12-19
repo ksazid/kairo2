@@ -53,6 +53,12 @@ const FRAMEWORK_CHAIN_GUIDANCE =
   "(4) Offer value at the same price — where a confirmed price exists, stack evidenced included value around that same price instead of discounting; " +
   "never invent a price, discount, bonus or proof point to make the offer look stronger, and omit the offer angle entirely when no confirmed price/offer exists.";
 
+const MARKETING_TEAM_GUIDANCE =
+  "Marketing team (advisory roles, owner approves): CMO sets goal/audience/lead step; Hunter supplies evidenced ideas; " +
+  "Writer drafts from confirmed facts only; Designer uses huge hook, hero, 3 proof points, one loud CTA, one message per slide; " +
+  "QA runs why-switch/who-leads/share-screenshot/offer-value checks and blocks invented price/proof/discount; " +
+  "Analyst reports verified numbers only. No role may publish, approve, spend, or override the truth gate.";
+
 const MEMORABILITY_GUIDANCE =
   "Memorability (SUCCESs): keep the core idea simple, open with something unexpected where honest, prefer concrete specifics over abstractions, " +
   "stay credible by tying claims to supplied evidence, speak to a real feeling, and use a brief story or example when it helps. " +
@@ -75,7 +81,7 @@ export function marketingPromptGuidance(format: string | undefined): string {
       "Frame each angle around the job the audience is trying to get done, the circumstance they are in, and the progress they want; " +
       "where positioning evidence exists, note the alternatives they would otherwise choose and the unique value offered instead.",
   };
-  return `${SHAREABILITY_GUIDANCE} ${MEMORABILITY_GUIDANCE} ${perFormat[kind]} ${FRAMEWORK_CHAIN_GUIDANCE} ${INFLUENCE_GUARDRAILS}`;
+  return `${SHAREABILITY_GUIDANCE} ${MEMORABILITY_GUIDANCE} ${perFormat[kind]} ${FRAMEWORK_CHAIN_GUIDANCE} ${MARKETING_TEAM_GUIDANCE} ${INFLUENCE_GUARDRAILS}`;
 }
 
 /** Strategy/brief guidance: Jobs to Be Done + positioning + journey. */
@@ -87,7 +93,7 @@ export function strategyPromptGuidance(): string {
     "best-fit customers and market category; if that evidence is missing, treat positioning as advisory and do not invent it. " +
     "Campaign journey (1-Page Marketing): place the angle on the prospect to lead to customer to fan journey and match the ask to that stage. " +
     "StoryBrand: the customer is the hero and the brand is the guide; name the problem levels and one clear next step for campaign-level copy. " +
-    FRAMEWORK_CHAIN_GUIDANCE + " " +
+    FRAMEWORK_CHAIN_GUIDANCE + " " + MARKETING_TEAM_GUIDANCE + " " +
     INFLUENCE_GUARDRAILS
   );
 }
