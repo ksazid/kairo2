@@ -373,12 +373,12 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>):string{
   ["education",/\b(?:school|college|university|courses?|lessons?|tuition|academy)\b/i],
   ["real-estate",/\b(?:real estate|estate agency|lettings?|property (?:sales|rentals?))\b/i],
   ["hotels-experiences",/\b(?:hotel|resort|guest ?house|accommodation|tours?|experiences?)\b/i],
-  ["hospitality",/\b(?:restaurant|caf[eé]|bakery|bistro|dining|winery)\b/i],
+  ["hospitality",/\b(?:restaurant|caf[eé]|bakery|bistro|dining|winery|brunch|patisserie|coffee shop)\b/i],
   ["fashion-retail",/\b(?:fashion|clothing|retail|jewellery|boutique|supermarket|groceries)\b/i],
   ["professional-services",/\b(?:audit|tax|advisory|accounting|legal|law firm)\b/i],
   ["ai-technology",/\b(?:software|saas|artificial intelligence|developer)\b/i],
-  ["fitness-coaching",/\b(?:gym|fitness|pilates|personal training)\b/i],
-  ["salons-spas",/\b(?:salon|spa|barber|beauty|hair)\b/i],
+  ["fitness-coaching",/\b(?:gym|fitness|pilates|yoga|personal training|reformer)\b/i],
+  ["salons-spas",/\b(?:salon|spa|barber|barbershop|beauty|hair|nail studio|manicure)\b/i],
  ];
  return rules.find(([,re])=>re.test(core))?.[0]??"generic";
 }
