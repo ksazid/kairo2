@@ -142,6 +142,16 @@ interface ExecutableDiscoveryPlan {
   explicit: boolean;
 }
 
+const INTERNAL_FIELD_KEY = /\b(?:identity|audience|voice|boundaries|positioning|content|goals?)\.[a-z][a-z-]*\b/gi;
+const INTERNAL_PACK_ID = /\b(?:capital-markets|development-bank|public-transport|public-safety|financial-regulation|planning-authority|taxi-cab|science-research|hospice-care|central-bank|government-public-service|banking-finance|construction-property|logistics-freight|energy-utilities|media-publishing|ngo-charity|arts-culture|fashion-retail|hotels-experiences|fitness-coaching|home-services|professional-services|real-estate|salons-spas|ai-technology|sector-pack-id)\b/gi;
+/** Strip internal field keys / pack ids from any user-visible title,
+ *  on every path (evergreen, fallback, model, RSS). */
+export function sanitizeHunterTitle(value: string | undefined): string {
+  return (value ?? "").replace(INTERNAL_FIELD_KEY, " ").replace(INTERNAL_PACK_ID, " ")
+    .replace(/\s*[:\-–—|]\s*(?=[:\-–—|]|$)/g, " ").replace(/^\s*[:\-–—|,]+\s*/, "")
+    .replace(/\s+/g, " ").replace(/\s+([:,.!?])/g, "$1").trim().slice(0, 140);
+}
+
 export class HunterOrchestrator {
   constructor(
     private readonly tools: ToolGatewayPort,
@@ -343,6 +353,13 @@ export class HunterOrchestrator {
     degradedSources: Set<string>,
     sourcesScanned: Set<string>,
   ): Promise<HunterRunResult> {
+    // Title sanitizer on ALL paths before quality/persist: internal
+    // keys (audience.primary etc.) never reach a saved idea title.
+    candidates = candidates.map((c) => ({ ...c, title: sanitizeHunterTitle(c.title),
+      ...(c.hook ? { hook: sanitizeHunterTitle(c.hook) } : {}),
+      ...(c.topic ? { topic: sanitizeHunterTitle(c.topic) } : {}) }))
+      .filter((c) => c.title.length >= 8);
+    evidence = evidence.map((e) => ({ ...e, title: sanitizeHunterTitle(e.title) || e.title }));
     const initialCandidateCount = candidates.length;
     const retryCandidateCount: number | undefined = undefined;
     const byUrl = new Map(evidence.map((item) => [item.sourceUrl, item]));
@@ -493,8 +510,10 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
   const profile = input.intelligenceProfile;
   const pack = profile?.sectorPackId ? SECTOR_INTELLIGENCE_PACKS[profile.sectorPackId] : undefined;
   const facts = (profile?.confirmedFacts ?? []).map((fact) => fact.trim()).filter(Boolean);
+  const bareDomain = facts.find((fact) => /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\.[a-z]{2,}(?:\/\S*)?$/i.test(fact.trim()));
   const websiteUrl = profile?.websiteUrl?.trim()
-    || facts.find((fact) => /^https?:\/\//i.test(fact));
+    || facts.find((fact) => /^https?:\/\//i.test(fact))
+    || (bareDomain ? `https://${bareDomain.trim()}` : undefined);
   if (!websiteUrl) return { candidates: [], evidence: [] };
   let base: URL;
   try { base = new URL(websiteUrl); } catch { return { candidates: [], evidence: [] }; }
@@ -518,19 +537,23 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
     .filter((topic, index, all) => topic && all.findIndex((t) => t.toLowerCase() === topic.toLowerCase()) === index)
     .slice(0, 3);
   const brand = input.brand.brandName;
+  const place = (profile?.geographies ?? []).some((g) => /malta|gozo/i.test(g))
+    || /\.mt$/i.test(base.hostname) || /\bmalta\b/i.test(brand) ? "Malta"
+    : cleanAnchoredValue(profile?.geographies?.[0]);
+  const inPlace = place ? ` in ${place}` : "";
   const formulas = [
-    (pillar: string) => `${pillar}: what ${audience} need to know`,
-    (pillar: string) => `${offer} explained for ${audience}`,
-    (pillar: string) => `Questions ${audience} ask about ${pillar.toLowerCase()}`,
+    (pillar: string) => `${pillar}${inPlace}: what ${audience} need to know`,
+    (pillar: string) => `${offer} explained for ${audience}${inPlace}`,
+    (pillar: string) => `Questions ${audience}${inPlace} ask about ${pillar.toLowerCase()}`,
   ];
   const candidates: HunterJudgmentCandidate[] = [];
   const evidence: DiscoveryEvidence[] = [];
   pillars.forEach((pillar, index) => {
     const slug = pillar.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     const sourceUrl = `${base.origin}${base.pathname}#kairo-evergreen-${slug}`;
-    const title = formulas[index % formulas.length]!(pillar).slice(0, 140);
+    const title = sanitizeHunterTitle(formulas[index % formulas.length]!(sanitizeHunterTitle(pillar)));
     evidence.push({
-      title: `${brand} — ${pillar}`,
+      title: sanitizeHunterTitle(`${brand} — ${pillar}`),
       summary: `${brand} offers ${offer} for ${audience}. Evergreen sector pillar: ${pillar}.`,
       sourceUrl,
       platform: "brand-website",
@@ -563,6 +586,8 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
  * -> "Insurance policies").
  */
 export function cleanAnchoredValue(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  value = sanitizeHunterTitle(value);
   if (!value) return undefined;
   const junk = /^(?:yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed|logo|site logo|brand logo|header|footer|navigation|nav|main menu|skip to content|back to top|follow us|subscribe|newsletter|share|print|download|brochure|view all|see all|show all|load more|our (?:story|team|services|products)|who we are|what we do|get in touch|find us|opening hours|warm and welcoming|expert and clear|playful and lively|identity\.[a-z-]+|audience\.[a-z-]+|voice\.[a-z-]+|boundaries\.[a-z-]+|positioning\.[a-z-]+|[a-z]+(?:-[a-z]+)+)$/i;
   const kept = value.split(/[,;]/).map((part) => part.trim()).filter((part) => part && !junk.test(part));
@@ -599,7 +624,7 @@ export function deterministicFallbackCandidates(
 
   const kept: Array<{ candidate: HunterJudgmentCandidate; strength: number; index: number }> = [];
   evidence.forEach((item, index) => {
-    const title = item.title.replace(/\s+/g, " ").trim().slice(0, 140);
+    const title = sanitizeHunterTitle(item.title);
     if (title.length < 8) return;
     const match = strictExternalMatch(item, anchors);
     if (!match) return;
@@ -655,6 +680,7 @@ interface FallbackAnchors {
   offerIsProxy: boolean;
   geographies: string[];
   hasProfile: boolean;
+  sectorText: string;
 }
 
 function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
@@ -749,6 +775,8 @@ function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
     audience,
     brandPhrase: brandPhrase.length >= 4 ? brandPhrase : "",
     pillars: [...(pack?.topics ?? []), ...(profile?.topics ?? [])].filter(Boolean),
+    sectorText: [profile?.sectorPackId ?? "", pack?.sector ?? "", ...(pack?.subsectors ?? []),
+      ...(pack?.topics ?? []), profile?.sector ?? "", profile?.subsector ?? ""].join(" ").toLowerCase(),
     excludedPhrases: (profile?.excludedTopics ?? [])
       .map((topic) => fallbackTokens(topic))
       .filter((tokens) => tokens.length > 0),
@@ -828,6 +856,25 @@ function strictExternalMatch(
 ): { terms: string[]; strength: number; audienceMatched: boolean; pillar: string } | undefined {
   const base = fallbackRelevanceMatch(item, anchors);
   if (!base) return undefined;
+  // Sensitive mismatch: death/crime/accident/disease/fraud headlines
+  // only pass when the brand's own sector is that domain (hospice
+  // bereavement, police crime) or the brand is named in the title.
+  // A cab brand never gets crash news; a science brand never gets
+  // outbreak news on a loose anchor match.
+  {
+    const title = item.title.toLowerCase();
+    const brandInTitle = Boolean(anchors.brandPhrase) && title.includes(anchors.brandPhrase);
+    const groups: Array<[RegExp, RegExp]> = [
+      [/\b(?:death|dead|dies|died|funeral|bereavement|terminal)\b/, /hospice|palliative|bereavement|funeral/],
+      [/\b(?:crime|arrest|arrested|murder|stabbing|shooting|theft|robbery|court case|charged)\b/, /police|public safety|legal|law firm/],
+      [/\b(?:accident|crash|collision|pile-?up|fatal crash)\b/, /road safety|insurance|public transport|transport authority/],
+      [/\b(?:outbreak|epidemic|pandemic|infection|disease)\b/, /clinic|hospital|health|medical|hospice/],
+      [/\b(?:fraud|scam|scandal|corruption|bribery|money laundering)\b/, /financial regulation|regulator|police|public safety|consumer protection/],
+      [/\b(?:war|conflict|attack|terror)\b/, /police|public safety|government|defence|defense/],
+    ];
+    if (!brandInTitle && groups.some(([sensitive, allowed]) =>
+      sensitive.test(title) && !allowed.test(anchors.sectorText))) return undefined;
+  }
   const bodyText = `${item.title} ${(item.summary ?? "").slice(0, 300)}`.toLowerCase();
   const bodyTokens = fallbackTokens(bodyText);
   let host = "";

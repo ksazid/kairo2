@@ -274,3 +274,17 @@ describe("PR347 nav/logo offer rejection", () => {
     expect(suggestedSectorPack(f("Transport authority public transport"))).toBe("public-transport");
   });
 });
+
+describe("PR348 sectors + sanitizer", () => {
+  it("new packs suggested; internal keys stripped", async () => {
+    const { cleanSuggestionValue, suggestedSectorPack } = await import("./value-first");
+    expect(cleanSuggestionValue("audience.primary Airport transfers")).toBe("Airport transfers");
+    const f = (value:string) => [{fieldKey:"identity.category",section:"identity",value,state:"inferred"}] as never;
+    expect(suggestedSectorPack(f("Planning Authority development applications"))).toBe("planning-authority");
+    expect(suggestedSectorPack(f("Taxi cab airport transfers"))).toBe("taxi-cab");
+    expect(suggestedSectorPack(f("Science council research funding"))).toBe("science-research");
+    expect(suggestedSectorPack(f("Hospice palliative care"))).toBe("hospice-care");
+    expect(suggestedSectorPack(f("Central bank monetary policy"))).toBe("central-bank");
+    expect(suggestedSectorPack(f("Government agency public service"))).toBe("government-public-service");
+  });
+});

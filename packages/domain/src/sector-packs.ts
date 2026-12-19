@@ -349,6 +349,49 @@ export const SECTOR_INTELLIGENCE_PACKS = {
     sourceWeights: { "agent-reach": 0.85, rss: 0.95, youtube: 0.7, "hacker-news": 0.1, bluesky: 0.45, github: 0, openalex: 0.15, crossref: 0.1 },
     queryTemplates: ["official {topic} {geography}", "financial regulator {topic}", "{topic} {audience}"],
   },
+
+  "planning-authority": {
+    id: "planning-authority", version: "1", sector: "Planning Authority / Development Planning",
+    subsectors: ["Planning Authority", "Development Applications", "Planning Permits", "Public Consultation Planning", "Heritage and Environment Planning"],
+    topics: ["development applications guidance", "planning permits explained", "public consultation on planning policy", "heritage and environment in planning decisions"],
+    sourceWeights: { "agent-reach": 0.9, rss: 0.95, youtube: 0.7, "hacker-news": 0, bluesky: 0.5, github: 0, openalex: 0.15, crossref: 0.1 },
+    queryTemplates: ["official {topic} {geography}", "planning authority {topic}", "{topic} {audience}"],
+  },
+  "taxi-cab": {
+    id: "taxi-cab", version: "1", sector: "Taxi / Cab / Private Hire",
+    subsectors: ["Taxi Service", "Cab Service", "Airport Transfers", "Private Hire", "Chauffeur Service"],
+    topics: ["airport transfers and pickup guidance", "safe late-night cab rides", "booking and pickup tips", "family and group travel by cab"],
+    sourceWeights: { "agent-reach": 0.9, rss: 0.9, youtube: 0.75, "hacker-news": 0, bluesky: 0.5, github: 0, openalex: 0.05, crossref: 0.05 },
+    queryTemplates: ["{topic} {geography}", "taxi cab {topic}", "{topic} {audience}"],
+  },
+  "science-research": {
+    id: "science-research", version: "1", sector: "Science / Research / Innovation",
+    subsectors: ["Science Council", "Research Funding", "Innovation Agency", "Research Institute", "Laboratory Science"],
+    topics: ["research funding and grants guidance", "innovation projects and discoveries", "science careers and education", "research impact for the community"],
+    sourceWeights: { "agent-reach": 0.85, rss: 0.95, youtube: 0.8, "hacker-news": 0.3, bluesky: 0.6, github: 0.2, openalex: 0.8, crossref: 0.6 },
+    queryTemplates: ["official {topic} {geography}", "science research {topic}", "{topic} {audience}"],
+  },
+  "hospice-care": {
+    id: "hospice-care", version: "1", sector: "Hospice / Palliative Care",
+    subsectors: ["Hospice Care", "Palliative Care", "Bereavement Support", "Carer Support", "End-of-Life Care"],
+    topics: ["palliative care support explained", "support for families and carers", "bereavement support and remembrance", "volunteering and community support"],
+    sourceWeights: { "agent-reach": 0.85, rss: 0.9, youtube: 0.7, "hacker-news": 0, bluesky: 0.45, github: 0, openalex: 0.3, crossref: 0.2 },
+    queryTemplates: ["official {topic} {geography}", "hospice palliative {topic}", "{topic} {audience}"],
+  },
+  "central-bank": {
+    id: "central-bank", version: "1", sector: "Central Bank / Monetary Policy",
+    subsectors: ["Central Bank", "Monetary Policy", "Financial Stability", "Currency and Payments", "Economic Statistics"],
+    topics: ["monetary policy explained", "financial stability updates", "currency and payments guidance", "economic statistics and outlook"],
+    sourceWeights: { "agent-reach": 0.85, rss: 0.95, youtube: 0.7, "hacker-news": 0.1, bluesky: 0.45, github: 0, openalex: 0.3, crossref: 0.2 },
+    queryTemplates: ["official {topic} {geography}", "central bank {topic}", "{topic} {audience}"],
+  },
+  "government-public-service": {
+    id: "government-public-service", version: "1", sector: "Government / Public Service",
+    subsectors: ["Government Agency", "Public Services", "Civil Service", "Local Council", "Public Administration"],
+    topics: ["public services guidance", "applications and permits explained", "community services and support", "public consultations and policy updates"],
+    sourceWeights: { "agent-reach": 0.9, rss: 0.95, youtube: 0.75, "hacker-news": 0, bluesky: 0.5, github: 0, openalex: 0.1, crossref: 0.1 },
+    queryTemplates: ["official {topic} {geography}", "government public service {topic}", "{topic} {audience}"],
+  },
 } as const satisfies Record<string, SectorIntelligencePack>;
 
 export function selectSectorIntelligencePack(

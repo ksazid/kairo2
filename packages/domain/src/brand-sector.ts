@@ -25,6 +25,12 @@ const SIGNALS: ReadonlyArray<readonly [CanonicalSectorPackId, RegExp]> = [
   // Specialist public/finance bodies before generic banking/logistics:
   // a stock exchange is not a retail bank, a regulator is not a bank,
   // a transport authority is not freight, police is not generic NGO.
+  ["planning-authority", /\b(?:planning authority|development applications?|planning permits?|development planning|planning policy)\b/i],
+  ["central-bank", /\b(?:central bank|monetary policy|financial stability.*central|euro system|eurosystem)\b/i],
+  ["hospice-care", /\b(?:hospice|palliative care|bereavement support|end[- ]of[- ]life care)\b/i],
+  ["taxi-cab", /\b(?:taxi|cab service|private hire|airport transfers?|chauffeur)\b/i],
+  ["science-research", /\b(?:science council|research council|research funding|innovation agency|research institute|scientific research)\b/i],
+  ["government-public-service", /\b(?:government (?:agency|department|ministry|services?)|public service|civil service|local council|ministry of)\b/i],
   ["capital-markets", /\b(?:stock exchange|capital markets?|listed (?:companies|securities|bonds|equities)|securities exchange|bonds? and equities)\b/i],
   ["development-bank", /\b(?:development bank|promotional bank|sme (?:finance|financing) schemes?|guarantee schemes?|blended finance)\b/i],
   ["financial-regulation", /\b(?:financial (?:regulator|regulation|services authority)|regulator of financial|consumer protection.*financ|licensing and supervision)\b/i],
@@ -72,6 +78,13 @@ const ABSORBED_BY: ReadonlyArray<readonly [CanonicalSectorPackId, CanonicalSecto
   ["financial-regulation", "banking-finance"],
   ["public-transport", "logistics-freight"],
   ["public-safety", "ngo-charity"],
+  ["planning-authority", "construction-property"],
+  ["central-bank", "banking-finance"],
+  ["hospice-care", "clinics"],
+  ["hospice-care", "ngo-charity"],
+  ["taxi-cab", "logistics-freight"],
+  ["science-research", "education"],
+  ["government-public-service", "ngo-charity"],
 ];
 
 export function isCanonicalSectorPackId(value: string): value is CanonicalSectorPackId {
