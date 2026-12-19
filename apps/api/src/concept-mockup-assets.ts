@@ -5,6 +5,11 @@ import type { OpportunityDetailsDto } from "@kairo/contracts";
 import { ResourceNotFoundError } from "@kairo/domain";
 import { buildConceptMockup } from "@kairo/domain/concept-mockup";
 import type { TemporaryObjectSigner } from "./carousel-studio-postgres";
+import { searchSectorUnsplash, trackUnsplashDownload, unsplashConfigFromEnv } from "./unsplash-stock";
+import type { DemoSector } from "./pexels-stock";
+import { renderTemplateJpeg } from "./template-render";
+import { loadPoppinsFonts } from "./template-media";
+import type { FilledVariant } from "@kairo/domain/restaurant-templates";
 
 const PROMPT_VERSION = "concept-svg-v1";
 
@@ -73,26 +78,53 @@ export class ConceptMockupAssetService {
     }
 
     const existing = await this.list(accountId, brandId, opportunityId);
-    if (existing.some((asset) => asset.status === "ready")) return existing;
+    if (existing.some((asset) => asset.status === "ready" && (asset.mimeType === "image/jpeg" || !unsplashConfigFromEnv()))) return existing;
 
     const specs = renderSpecs(row.name, row.title, mockup);
+    const hero = await this.photoHero(scope.workspaceId, brandId, opportunityId, row.name, row.title, mockup).catch(()=>null);
     for (const spec of specs) {
       const id = randomUUID();
-      const bytes = new TextEncoder().encode(spec.svg);
-      const key = `generated/${scopeKey(scope.workspaceId, brandId)}/concept-mockups/${opportunityId}/${PROMPT_VERSION}/${spec.kind}-${spec.position}.svg`;
-      await this.objects.putPrivateObject({ workspaceId: scope.workspaceId, brandId, objectKey: key, contentType: "image/svg+xml", contentHash: sha256(bytes), bytes });
+      const useHero = hero && spec.position === 0;
+      const bytes = useHero ? hero : new TextEncoder().encode(spec.svg);
+      const key = `generated/${scopeKey(scope.workspaceId, brandId)}/concept-mockups/${opportunityId}/${PROMPT_VERSION}/${spec.kind}-${spec.position}.${useHero ? "jpg" : "svg"}`;
+      await this.objects.putPrivateObject({ workspaceId: scope.workspaceId, brandId, objectKey: key, contentType: useHero ? "image/jpeg" : "image/svg+xml", contentHash: sha256(bytes), bytes });
       await this.pool.query(
         `insert into opportunity_concept_mockup_assets
           (id,workspace_id,brand_id,opportunity_id,kind,position,status,storage_provider,storage_key,mime_type,width,height,prompt_version)
-         values($1,$2,$3,$4,$5,$6,'ready',$7,$8,'image/svg+xml',$9,$10,$11)
+         values($1,$2,$3,$4,$5,$6,'ready',$7,$8,$12,$9,$10,$11)
          on conflict(workspace_id,brand_id,opportunity_id,kind,position) do update
            set status='ready',storage_provider=excluded.storage_provider,storage_key=excluded.storage_key,mime_type=excluded.mime_type,width=excluded.width,height=excluded.height,prompt_version=excluded.prompt_version,failure_reason=null,updated_at=now()`,
-        [id, scope.workspaceId, brandId, opportunityId, spec.kind, spec.position, this.storageProvider, key, spec.width, spec.height, PROMPT_VERSION],
+        [id, scope.workspaceId, brandId, opportunityId, spec.kind, spec.position, this.storageProvider, key, spec.width, spec.height, PROMPT_VERSION, useHero ? 'image/jpeg' : 'image/svg+xml'],
       );
     }
     return this.list(accountId, brandId, opportunityId);
   }
 
+
+  /** Hunter draft photo-hero: licensed Unsplash sample attached to the
+   *  developed Hunter opportunity (never manual/sample ideas). */
+  private async photoHero(workspaceId:string, brandId:string, opportunityId:string, brand:string, title:string, mockup:ConceptMockupDto): Promise<Uint8Array|null> {
+    const config = unsplashConfigFromEnv(); if (!config) return null;
+    const packRow = await this.pool.query<{value:string}>(
+      `select value from brand_brain_fields where workspace_id=$1 and brand_id=$2 and field_key='identity.sector-pack-id' and state='confirmed' limit 1`,
+      [workspaceId, brandId]).catch(()=>({rows:[] as {value:string}[]}));
+    const map:Record<string,DemoSector>={clinics:"clinics","dental-aesthetics":"clinics",healthcare:"clinics",hotels:"hotels","hotels-experiences":"hotels",hospitality:"hotels",restaurants:"restaurants","restaurants-cafes":"restaurants","real-estate":"real-estate","salons-spas":"salons-spas-fitness","fitness-coaching":"salons-spas-fitness",salons:"salons-spas-fitness"};
+    const sector = map[packRow.rows[0]?.value ?? ""] ?? "clinics";
+    const { assets } = await searchSectorUnsplash(sector, 3, config);
+    const asset = assets[[...opportunityId].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7) % Math.max(1,assets.length)];
+    if (!asset) return null;
+    const res = await fetch(asset.url); if (!res.ok) return null;
+    const hero = Buffer.from(await res.arrayBuffer());
+    await trackUnsplashDownload(asset, config).catch(()=>undefined);
+    const headline = (mockup.format==="carousel" ? mockup.carousel?.cover.headline : mockup.format==="reel" ? mockup.reel?.openingFrame : mockup.image?.headline) ?? mockup.hook ?? title;
+    const body = mockup.copyPreview ?? mockup.cta ?? title;
+    const label = `Sample imagery · ${asset.attribution}`;
+    const variant = { templateId:"photo-hero-post", format:"post", variant:1, layout:"photo-hero",
+      media:{source:"stock",label}, slots:{brand,photo:label,headline,body,price:"",cta:mockup.cta??"Visit us",badge:"Sample concept"},
+      caption:headline, truth:{pass:true,reasons:[]} } as FilledVariant;
+    return renderTemplateJpeg(variant, await loadPoppinsFonts(), { palette:{bg:"#ffffff",fg:"#14213d",accent:"#ea2804"},
+      photoDataUri:`data:image/jpeg;base64,${hero.toString("base64")}`, photoLabel:label });
+  }
   private async scope(accountId: string, brandId: string, opportunityId: string) {
     const result = await this.pool.query<{ workspace_id: string }>(
       `select o.workspace_id from brand_opportunities o join workspace_memberships m on m.workspace_id=o.workspace_id
