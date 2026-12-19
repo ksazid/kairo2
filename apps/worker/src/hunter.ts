@@ -16,6 +16,7 @@ import {
   type DiscoverySourceDefinition,
 } from "@kairo/domain/source-policy";
 import { SECTOR_INTELLIGENCE_PACKS, selectSectorIntelligencePack } from "@kairo/domain/sector-packs";
+import { isContaminatedTopic, isDemoSectorPackId } from "@kairo/domain/brand-discovery-plan";
 import { DEFAULT_SOURCE_REGISTRY } from "@kairo/domain/source-registry";
 import type { BrandIntelligenceTopicGraph } from "@kairo/domain/brand-intelligence";
 import { evaluateManipulationRisk, type ManipulationRiskInput } from "@kairo/domain/eei";
@@ -167,6 +168,14 @@ export function isGarbledHunterTitle(value: string | undefined): boolean {
   const title = sanitizeHunterTitle(raw);
   if (title.length < 8) return true;
   if ((title.match(/\|/g) ?? []).length >= 2) return true;
+  // Scraped artifacts: template keys (copy_Home), truncated fragments,
+  // ALL-CAPS nav dumps, comma-separated menu lists, camelCase tokens.
+  if (/\b\w+_\w+\b/.test(title)) return true;
+  if (/(?:…|\.\.\.)\s*$/.test(raw.trim())) return true;
+  if ((title.match(/,/g) ?? []).length >= 3) return true;
+  const capsWords = title.split(/\s+/).filter((w) => /^[A-Z]{3,}$/.test(w.replace(/[^A-Za-z]/g, "")));
+  if (capsWords.length >= 3) return true;
+  if (title.split(/\s+/).some((w) => w.length > 18 && /[a-z][A-Z]/.test(w))) return true;
   if (/[Ãâ][\u0080-\u00bf€]/.test(title)) return true;
   const words = title.split(/\s+/).filter(Boolean);
   if (words.some((w) => w.length > 28)) return true;
@@ -175,6 +184,17 @@ export function isGarbledHunterTitle(value: string | undefined): boolean {
   const vowelless = words.filter((w) => w.length >= 5 && !/[aeiouyà-ÿ]/i.test(w)).length;
   if (words.length >= 4 && vowelless / words.length > 0.4) return true;
   return false;
+}
+/** Sector correction invalidation for Hunter: when a demo pack is the
+ *  confirmed sector, topics/pillars learned under a wrong sector
+ *  (dining topics on a hotel, salon topics on a clinic, student
+ *  topics on real estate) never anchor evergreen or external ideas. */
+export function cleanDemoTopics(packId: string | undefined, topics: readonly string[] | undefined): string[] {
+  const list = [...(topics ?? [])];
+  if (!isDemoSectorPackId(packId)) return list;
+  const pack = SECTOR_INTELLIGENCE_PACKS[packId as keyof typeof SECTOR_INTELLIGENCE_PACKS];
+  const sectorText = `${packId} ${pack?.sector ?? ""}`;
+  return list.filter((topic) => !isContaminatedTopic(topic, sectorText) && !isGarbledHunterTitle(topic));
 }
 export function normalizeHunterTitle(value: string): string {
   return sanitizeHunterTitle(value).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -702,6 +722,9 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
     packId === "hotels-experiences" && /\b(?:dining|restaurant|menus?|chef|brunch)\b/i.test(fact)
       && !/\b(?:hotel|rooms?|stays?|accommodation|resort)\b/i.test(fact) ? false
     : packId === "clinics" && /\b(?:hair|nails?|barber|manicure|pedicure|blow[- ]?dry)\b/i.test(fact) ? false
+    // A long scraped sentence is not an offer; it garbles titles.
+    : fact.split(/\s+/).length > 10 ? false
+    : isDemoSectorPackId(packId) && isContaminatedTopic(fact, `${packId} ${pack?.sector ?? ""}`) ? false
     : !isGarbledHunterTitle(fact.length >= 8 ? fact : `${fact} services`);
   const offer = facts.map(cleanAnchoredValue)
     .filter((fact): fact is string => Boolean(fact))
@@ -712,7 +735,7 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
   // topics) with sector/offer pillars instead of returning <3.
   const sectorLabel = cleanAnchoredValue(pack?.sector) ?? cleanAnchoredValue(profile?.sector) ?? "sector";
   const demoPillars = demoSectorPillars(packId, [brandNameForDemo(input), profile?.sector, profile?.subsector, offer, ...facts].join(" "));
-  const pillars = [...demoPillars, ...(demoPillars.length ? [] : pack?.topics ?? []), ...(profile?.topics ?? []).map((t) => cleanAnchoredValue(t)).filter((t): t is string => Boolean(t)),
+  const pillars = [...demoPillars, ...(demoPillars.length ? [] : pack?.topics ?? []), ...cleanDemoTopics(packId, profile?.topics).map((t) => cleanAnchoredValue(t)).filter((t): t is string => Boolean(t)),
     `${sectorLabel} guidance`, `${offer} questions`, `Choosing ${offer}`]
     .map((topic) => topic.trim())
     .filter((topic, index, all) => topic && all.findIndex((t) => t.toLowerCase() === topic.toLowerCase()) === index)
@@ -921,13 +944,17 @@ function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
     addAnchor(strong, text);
     addAnchor(core, text);
   }
-  const graphTopics = (input.intelligenceGraph?.nodes ?? [])
+  // Sector correction invalidation: a confirmed demo pack outranks
+  // stale inferred sector/subsector text and wrong-sector topics, so
+  // restaurant evidence cannot pass as relevant for a corrected hotel.
+  const demoPack = isDemoSectorPackId(profile?.sectorPackId);
+  const cleanTopics = cleanDemoTopics(profile?.sectorPackId, profile?.topics);
+  const graphTopics = cleanDemoTopics(profile?.sectorPackId, (input.intelligenceGraph?.nodes ?? [])
     .filter((node) => !node.excluded)
-    .flatMap((node) => [node.topic, ...node.aliases]);
+    .flatMap((node) => [node.topic, ...node.aliases]));
   for (const text of [
-    profile?.sector,
-    profile?.subsector,
-    ...(profile?.topics ?? []),
+    ...(demoPack ? [] : [profile?.sector, profile?.subsector]),
+    ...cleanTopics,
     ...graphTopics,
     input.query,
   ]) {
@@ -942,7 +969,7 @@ function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
     if (!core.has(token.stem)) core.set(token.stem, token.display);
   }
   for (const text of [
-    ...(profile?.confirmedFacts ?? []),
+    ...cleanDemoTopics(profile?.sectorPackId, profile?.confirmedFacts),
     input.brand.positioning,
     input.brand.goals,
     ...(profile?.goals ?? []),
@@ -956,7 +983,7 @@ function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
 
   const sector = new Map<string, string>();
   for (const text of [pack?.sector, ...(pack?.subsectors ?? []), ...(pack?.topics ?? []),
-    profile?.sector, profile?.subsector, ...(profile?.topics ?? []), ...graphTopics]) {
+    ...(demoPack ? [] : [profile?.sector, profile?.subsector]), ...cleanTopics, ...graphTopics]) {
     addAnchor(sector, text);
   }
   const offer = new Map<string, string>();
@@ -964,7 +991,7 @@ function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
   const excludedFacts = new Set([input.brand.brandName, ...(profile?.audiences ?? []),
     input.brand.audience ?? "", pack?.sector ?? "", profile?.sector ?? "",
     ...(profile?.geographies ?? []), ...(profile?.languages ?? [])].map(normalizeFact));
-  for (const fact of [...(profile?.confirmedFacts ?? []), ...(profile?.topics ?? [])]) {
+  for (const fact of [...cleanDemoTopics(profile?.sectorPackId, profile?.confirmedFacts), ...cleanTopics]) {
     const cleaned = cleanAnchoredValue(fact);
     if (!cleaned || excludedFacts.has(normalizeFact(cleaned)) || /^https?:\/\//i.test(cleaned)) continue;
     addAnchor(offer, cleaned);
@@ -973,7 +1000,7 @@ function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
   // anchor tokens; sector topics are the honest offer proxy then.
   const offerIsProxy = offer.size === 0;
   if (offerIsProxy) {
-    for (const text of [...(pack?.topics ?? []), ...(pack?.subsectors ?? []), ...(profile?.topics ?? [])]) {
+    for (const text of [...(pack?.topics ?? []), ...(pack?.subsectors ?? []), ...cleanTopics]) {
       addAnchor(offer, text);
     }
   }
@@ -988,9 +1015,9 @@ function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
     core,
     audience,
     brandPhrase: brandPhrase.length >= 4 ? brandPhrase : "",
-    pillars: [...(pack?.topics ?? []), ...(profile?.topics ?? [])].filter(Boolean),
+    pillars: [...(pack?.topics ?? []), ...cleanTopics].filter(Boolean),
     sectorText: [profile?.sectorPackId ?? "", pack?.sector ?? "", ...(pack?.subsectors ?? []),
-      ...(pack?.topics ?? []), profile?.sector ?? "", profile?.subsector ?? ""].join(" ").toLowerCase(),
+      ...(pack?.topics ?? []), ...(demoPack ? [] : [profile?.sector ?? "", profile?.subsector ?? ""])].join(" ").toLowerCase(),
     excludedPhrases: (profile?.excludedTopics ?? [])
       .map((topic) => fallbackTokens(topic))
       .filter((tokens) => tokens.length > 0),
@@ -1523,11 +1550,12 @@ function enrichDiscoveryEvidence(item: DiscoveryEvidence, document: NormalizedSo
   return { ...item, ...(summary ? { summary: summary.slice(0, 8_000) } : {}), contentHash: document.contentHash, providerVersion: document.providerVersion };
 }
 function rankDiscoveryEvidence(items: DiscoveryEvidence[], input: HunterRunInput): DiscoveryEvidence[] {
-  const topics = input.intelligenceGraph?.nodes.filter((node) => !node.excluded).map((node) => node.topic) ?? input.intelligenceProfile?.topics ?? [];
+  const profile = input.intelligenceProfile;
+  const topics = cleanDemoTopics(profile?.sectorPackId,
+    input.intelligenceGraph?.nodes.filter((node) => !node.excluded).map((node) => node.topic) ?? profile?.topics ?? []);
   // OSS hybrid: BM25 + Model2Vec semantic ordering over the confirmed
   // sector/audience/offer/topic query, blended with freshness/authority.
-  const profile = input.intelligenceProfile;
-  const query = [profile?.sector, ...(profile?.audiences ?? []), ...(profile?.topics ?? []),
+  const query = [...(isDemoSectorPackId(profile?.sectorPackId) ? [] : [profile?.sector]), ...(profile?.audiences ?? []), ...cleanDemoTopics(profile?.sectorPackId, profile?.topics),
     ...(profile?.geographies ?? []), input.brand.audience, ...topics].filter(Boolean).join(" ");
   const hybrid = new Map(rankEvidenceHybrid(query, items).map((entry) => [entry.item.sourceUrl, entry.score]));
   const ranked = [...items].sort((a, b) =>

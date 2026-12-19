@@ -148,7 +148,7 @@ export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnap
     ...splitList(field("content.terminology")).slice(0, 2),
     field("positioning.differentiation").match(/\b(?:handcrafted|handmade) in (?:the )?(?:UK|England|Malta)\b/i)?.[0] ?? "",
   ]).filter((entity) => entity && !isJunkSearchTopic(entity));
-  const sectorText = `${field("identity.sector")} ${field("identity.category")} ${field("identity.subsector")}`;
+  const sectorText = snapshotSectorText(snapshot);
   const topics = unique([
     ...splitList(field("content.preferred-topics")),
     ...splitList(field("content.core-topics")),
@@ -168,7 +168,16 @@ export function projectInitialBrandDiscoveryPlan(snapshot: BrandIntelligenceSnap
     ...splitList(field("identity.products-services")),
     sector,
   ]).filter((topic) => topic && !isJunkSearchTopic(topic) && !isContaminatedTopic(topic, sectorText)).slice(0, 4);
-  const chosen = topics.length ? topics : fallbackTopics;
+  // Confirmed demo sector: pack pillars lead, clean brand topics only
+  // supplement. Scraped pillars from a wrong-sector mis-learn never
+  // outrank the corrected sector (sector correction invalidation).
+  const confirmedDemoPack = snapshot.fields.some((item) =>
+    item.fieldKey === "identity.sector-pack-id" && item.state === "confirmed"
+    && isDemoSectorPackId(item.value.trim()));
+  const chosen = confirmedDemoPack
+    ? unique([...(pack?.topics ?? []), ...topics])
+      .filter((topic) => !isJunkSearchTopic(topic) && !isContaminatedTopic(topic, sectorText)).slice(0, 6)
+    : topics.length ? topics : fallbackTopics;
   const channelClasses = sourceClasses(splitList(field("content.channels")));
 
   return {
@@ -210,15 +219,36 @@ const TOPIC_CLUSTERS: ReadonlyArray<readonly [string, RegExp, RegExp]> = [
   // [cluster, sector/category evidence, topic terms]
   ["craft-fashion", /\b(?:fashion|retail|craft|handmade|jewellery|jewelry|clothing|boutique)\b/i,
     /\b(?:handmade|maker process|gifting|gift buyers?|collections?|styling|product care|choosing (?:handmade|pieces)|new collections?)\b/i],
-  ["beauty", /\b(?:salon|spa|beauty|hair|barber|aesthetic)\b/i,
-    /\b(?:facials?|hair (?:styling|colour|color)|manicures?|pedicures?|waxing|beauty treatments?)\b/i],
+  ["beauty", /\b(?:salon|spa|beauty|hair|barber)\b/i,
+    /\b(?:facials?|hair (?:styling|colour|color)|manicures?|pedicures?|waxing|beauty treatments?|blow[- ]?dry|nail (?:care|salon))\b/i],
   ["education", /\b(?:education|school|college|university|language|tutoring|academy)\b/i,
     /\b(?:students?|learners?|courses?|lessons?|exam preparation|study tips?)\b/i],
-  ["hotel", /\b(?:hotels?|accommodation|suites?|guest ?house|resort|hospitality)\b/i,
-    /\b(?:hotel stays?|guest rooms?|check[- ]?in|book (?:your|a) stay|suite stays?)\b/i],
+  // Demo sectors: hotel and restaurant are different clusters. A hotel
+  // corrected from a restaurant mis-learn must drop dining/menu topics
+  // (Hotel Juliani proof), and a restaurant corrected from a hotel
+  // mis-learn must drop stay/check-in topics. "hospitality" alone is
+  // ambiguous, so it evidences neither cluster.
+  ["hotel", /\b(?:hotels?(?:-experiences)?|accommodation|suites?|guest ?house|resort)\b/i,
+    /\b(?:hotel stays?|guest rooms?|check[- ]?in|check[- ]?out|book (?:your|a) stay|suite stays?|room (?:rates?|booking)|breakfast included)\b/i],
+  ["restaurant", /\b(?:hospitality|restaurants?|caf[eé]s?|bistro|brasserie|trattoria|pizzeria|bakery|patisserie|dining|eatery)\b/i,
+    /\b(?:menus?|allergen|dishes|chef'?s picks|table (?:for|booking)|dining|brunch|seasonal (?:menu|dishes)|food (?:labelling|labeling|safety)|restaurant (?:laws?|regulations?|experiences?))\b/i],
+  ["clinic", /\b(?:clinics?|dental|dentist|medical|healthcare|aesthetic|physio(?:therapy)?|orthodont\w*)\b/i,
+    /\b(?:patients?|dental|implants?|whitening|health (?:checks?|screening)|appointments?|consultations?|treatments?|clinicians?)\b/i],
+  ["real-estate", /\b(?:real[- ]estate|estate agency|property (?:sales|lettings|management)|realtor)\b/i,
+    /\b(?:property (?:market|sales|viewings?)|buyers?|sellers?|landlords?|tenants?|viewing checklist|neighbourhood living|renting guide)\b/i],
+  ["fitness", /\b(?:fitness(?:-coaching)?|gym|personal training|pilates|yoga studio|strength training)\b/i,
+    /\b(?:gym|workouts?|strength training|personal training|training habits|member questions|class (?:guide|levels)|pilates|mobility)\b/i],
   ["boat", /\b(?:boat|cruises?|catamaran|ferries|sailing|tours?|experiences?)\b/i,
     /\b(?:boat (?:tours?|trips?)|cruises?|swim stops?|harbour trips?)\b/i],
 ];
+
+/** Demo-perfect pack ids. An owner-confirmed demo pack is the sector
+ *  authority: inferred sector/category text from before the correction
+ *  must not keep old-sector topics alive. */
+export const DEMO_SECTOR_PACK_IDS = ["clinics", "hotels-experiences", "hospitality", "real-estate", "salons-spas", "fitness-coaching"] as const;
+export function isDemoSectorPackId(value: string | undefined): boolean {
+  return Boolean(value) && (DEMO_SECTOR_PACK_IDS as readonly string[]).includes(value!);
+}
 
 export function isContaminatedTopic(topic: string, sectorText: string): boolean {
   const own = TOPIC_CLUSTERS.filter(([, sectorPattern]) => sectorPattern.test(sectorText));
@@ -229,6 +259,16 @@ export function isContaminatedTopic(topic: string, sectorText: string): boolean 
 
 function snapshotSectorText(snapshot: BrandIntelligenceSnapshot): string {
   const field = (key: string) => snapshot.fields.find((item) => item.fieldKey === key && item.state !== "stale")?.value ?? "";
+  // Owner sector correction invalidates derived topics/pillars: a
+  // confirmed demo pack outranks inferred sector/category text learned
+  // before the tap, so old-sector topics cannot survive by matching
+  // the stale text as well as the corrected pack.
+  const confirmedPack = snapshot.fields.find((item) =>
+    item.fieldKey === "identity.sector-pack-id" && item.state === "confirmed")?.value.trim();
+  if (confirmedPack && isDemoSectorPackId(confirmedPack)) {
+    const pack = (SECTOR_INTELLIGENCE_PACKS as Record<string, { sector: string }>)[confirmedPack];
+    return `${confirmedPack} ${pack?.sector ?? ""}`;
+  }
   return `${field("identity.sector")} ${field("identity.category")} ${field("identity.subsector")}`;
 }
 
