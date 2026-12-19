@@ -7,12 +7,14 @@ import {
 } from "@kairo/domain/restaurant-templates";
 import type { HomeMediaService } from "./home-media";
 import { renderTemplateJpeg } from "./template-render";
+import { searchSectorUnsplash, trackUnsplashDownload, unsplashConfigFromEnv, type DemoSector } from "./unsplash-stock";
 import {
   canvixConfigFromEnv, renderCanvixTemplateJpeg,
   type CanvixConfig, type FetchImpl,
 } from "./canvix-adapter";
 
 const hex = /^#[0-9a-f]{6}$/i;
+const hashIndex = (s: string, n: number) => n ? [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % n : 0;
 let fonts: Promise<Array<{name:string;data:Uint8Array;weight:number}>> | undefined;
 function loadFonts() {
   fonts ??= Promise.all([
@@ -24,6 +26,26 @@ function loadFonts() {
   ]);
   return fonts;
 }
+let poppinsFonts: Promise<Array<{name:string;data:Uint8Array;weight:number}>> | undefined;
+/** True Poppins (OFL) for photo-hero export; fetched in Docker build
+ * (binary fonts cannot ride snapshot push). Local fallback: Barlow. */
+function loadPoppinsFonts() {
+  poppinsFonts ??= Promise.all([
+    readFile(new URL("../assets/fonts/Poppins-Regular.ttf", import.meta.url)),
+    readFile(new URL("../assets/fonts/Poppins-SemiBold.ttf", import.meta.url)),
+  ]).then(([regular, semibold]) => [
+    { name: "Poppins", data: new Uint8Array(regular), weight: 500 },
+    { name: "Poppins", data: new Uint8Array(semibold), weight: 700 },
+  ]).catch(() => loadFonts());
+  return poppinsFonts;
+}
+const SECTOR_MAP: Record<string, DemoSector> = {
+  clinics: "clinics", "dental-aesthetics": "clinics", healthcare: "clinics",
+  hotels: "hotels", "hotels-experiences": "hotels", hospitality: "hotels",
+  restaurants: "restaurants", "restaurants-cafes": "restaurants",
+  "real-estate": "real-estate", "salons-spas": "salons-spas-fitness",
+  "fitness-coaching": "salons-spas-fitness", salons: "salons-spas-fitness",
+};
 
 export type BrandField = { fieldKey: string; value: string; state: string };
 
@@ -128,6 +150,11 @@ export async function renderTemplateMedia(
       "Confirm the fact in Brand, or remove the claim/price (prices need channel + date).");
   }
 
+  const stockConfig = unsplashConfigFromEnv();
+  if (template.slotRules.includes("photo-required") && !t.photoMediaId && !stockConfig
+      && !["stock", "ai", "owner"].includes(String(t.imageSource))) {
+    throw new DomainValidationError("Photo-hero template needs an owner photo or licensed stock/AI sample image — add media or use a text template.");
+  }
   const photoMediaId = typeof t.photoMediaId === "string" && t.photoMediaId.trim() ? t.photoMediaId.trim().slice(0, 200) : "";
   if (photoMediaId.startsWith("template-")) {
     throw new DomainValidationError("That image is previously rendered template artwork, not a photo. Choose a real owner photo so an old headline cannot be reused.");
@@ -140,9 +167,29 @@ export async function renderTemplateMedia(
     photoBytes = photo.bytes;
     photoDataUri = `data:${photo.mimeType};base64,${Buffer.from(photo.bytes).toString("base64")}`;
   }
-  const source = imageSource ?? (photoDataUri ? "owner" : "placeholder");
-  const label = source === "ai" ? "AI image" : source === "owner" ? "Owner photo"
-    : source === "stock" ? "Licensed stock" : "Add your photo";
+  let stockAttribution = "";
+  if (!photoDataUri && template.slotRules.includes("photo-required") && stockConfig) {
+    const pack = brandFields.find((f) => f.fieldKey === "identity.sector-pack-id" && f.state === "confirmed")?.value ?? "";
+    const sector = SECTOR_MAP[pack] ?? "clinics";
+    try {
+      const { assets } = await searchSectorUnsplash(sector, 3, stockConfig);
+      const asset = assets[hashIndex(brandId + headline, assets.length)];
+      if (asset) {
+        const res = await fetch(asset.url);
+        if (res.ok) {
+          photoBytes = new Uint8Array(await res.arrayBuffer());
+          photoDataUri = `data:image/jpeg;base64,${Buffer.from(photoBytes).toString("base64")}`;
+          stockAttribution = asset.attribution;
+          await trackUnsplashDownload(asset, stockConfig).catch(() => undefined);
+        }
+      }
+    } catch { /* honest placeholder below, never fake */ }
+  }
+  const source = photoDataUri && stockAttribution ? "stock"
+    : imageSource ?? (photoDataUri ? "owner" : "placeholder");
+  const label = stockAttribution ? `Sample imagery · ${stockAttribution}`
+    : source === "ai" ? "AI image" : source === "owner" ? "Owner photo"
+    : source === "stock" ? "Sample imagery · Licensed stock" : "Add your photo";
   const variant: FilledVariant = {
     templateId: template.id, format: template.format, variant: 1, layout: template.layout,
     media: { source: source === "ai" ? "placeholder" : source as FilledVariant["media"]["source"], label },
@@ -164,7 +211,7 @@ export async function renderTemplateMedia(
       fallbackReason = error instanceof Error ? error.message.slice(0, 200) : "Canvix render failed";
     }
   }
-  if (!jpeg) jpeg = await render(variant, await loadFonts(), { palette, photoDataUri });
+  if (!jpeg) jpeg = await render(variant, template.layout === "photo-hero" ? await loadPoppinsFonts() : await loadFonts(), { palette, photoDataUri, photoLabel: label });
   if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new Error("Template render did not produce a JPEG.");
   const id = `template-${createHash("sha256").update(JSON.stringify([brandId, requestId, template.id, headline, palette, photoMediaId, template.layout, engine])).digest("hex").slice(0, 40)}`;
   const saved = await homeMedia.saveGeneratedImage(accountId, workspaceId, brandId, {

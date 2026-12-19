@@ -103,3 +103,16 @@ describe("template hard eligibility matrix", () => {
     expect(fillTemplateWithDna("first-bite", { ...bare, kit: { colours: [], hasPhoto: false, hasVideo: true } })[0]!.truth.pass).toBe(true);
   });
 });
+
+describe("photo-hero eligibility", () => {
+  it("blocked without image supply, eligible+boosted with stock", async () => {
+    const { templateEligibilityForBrand, selectTemplatesForBrand } = await import("./brand-template-dna");
+    const { RESTAURANT_TEMPLATES } = await import("./restaurant-templates");
+    const tpl = RESTAURANT_TEMPLATES.find((t) => t.id === "photo-hero-post")!;
+    const base = { brandName: "Savina Clinic", sector: "salon-clinic" as const, products: ["implants"], offers: [], voicePhrases: [], pillars: [], proof: [], competitors: [], approvedExamples: [], kit: { colours: [], hasPhoto: false } };
+    expect(templateEligibilityForBrand(tpl, base).eligible).toBe(false);
+    const withStock = { ...base, kit: { colours: [], hasPhoto: false, hasStockPhoto: true } };
+    expect(templateEligibilityForBrand(tpl, withStock).eligible).toBe(true);
+    expect(selectTemplatesForBrand(withStock, { format: "post", count: 3 }).map((x) => x.template.id)).toContain("photo-hero-post");
+  });
+});

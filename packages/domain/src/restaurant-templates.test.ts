@@ -8,9 +8,9 @@ const naanBar = {
   confirmedText: "Indian restaurant in Valletta",
 };
 describe("restaurant templates", () => {
-  it("pool: 38 templates, 16 post / 12 carousel / 10 reel, layered slots", () => {
-    expect(TEMPLATE_POOL_COUNTS).toEqual({ total: 38, post: 16, carousel: 12, reel: 10 });
-    expect(new Set(RESTAURANT_TEMPLATES.map((t) => t.id)).size).toBe(38);
+  it("pool: 41 templates, 17 post / 13 carousel / 11 reel, layered slots", () => {
+    expect(TEMPLATE_POOL_COUNTS).toEqual({ total: 41, post: 17, carousel: 13, reel: 11 });
+    expect(new Set(RESTAURANT_TEMPLATES.map((t) => t.id)).size).toBe(41);
     for (const tpl of RESTAURANT_TEMPLATES) {
       expect(tpl.goal).toBeTruthy(); expect(tpl.sectors.length).toBeGreaterThan(0);
       expect(tpl.slotRules).toContain("photo-replaceable");
@@ -32,8 +32,8 @@ describe("restaurant templates", () => {
     const withPrice = { ...naanBar, offers: [{ name: "biryani", price: "€10", channel: "in-store", observedDate: "2026-12-12" }] };
     expect(fillTemplate("price-anchor", withPrice)[0]!.truth.pass).toBe(true);
   });
-  it("14 layout archetypes, de-duplicated copy", () => {
-    expect(new Set(RESTAURANT_TEMPLATES.map((t) => t.layout)).size).toBe(14);
+  it("15 layout archetypes, de-duplicated copy", () => {
+    expect(new Set(RESTAURANT_TEMPLATES.map((t) => t.layout)).size).toBe(15);
     const v = fillTemplate("hero-dish", naanBar);
     expect(v[0]!.slots.body).toBe("Valletta, Malta");
     expect(v[1]!.slots.headline).not.toContain("Naan Bar");
@@ -65,5 +65,17 @@ describe("pool truth rules", () => {
     expect(fillTemplate("countdown-event", naanBar)[0]!.truth.pass).toBe(false);
     expect(truthGate("50% off biryani", naanBar).pass).toBe(false);
     expect(truthGate("Customers love our 5-star biryani", naanBar).pass).toBe(false);
+  });
+});
+
+describe("photo-hero templates (Phase 2)", () => {
+  const facts = { brandName: "Savina Clinic", products: ["dental implants"], location: "Malta" };
+  it("photo-hero blocked without image, passes with stock sample labelled", () => {
+    expect(fillTemplate("photo-hero-post", facts)[0]!.truth.pass).toBe(false);
+    const v = fillTemplate("photo-hero-post", facts, { stock: "https://images.pexels.com/x.jpg" })[0]!;
+    expect(v.truth.pass).toBe(true);
+    expect(v.media.label).toMatch(/Sample imagery/);
+    expect(fillTemplate("photo-hero-carousel", facts, { owner: "o.jpg" })[0]!.truth.pass).toBe(true);
+    expect(fillTemplate("photo-hero-reel", facts)[0]!.truth.pass).toBe(false);
   });
 });

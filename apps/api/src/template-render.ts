@@ -75,6 +75,32 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
     "myth-fact": "editorial", tip: "split" } as Record<string, string>)[variant.layout ?? tpl.layout]
     ?? variant.layout ?? tpl.layout;
   switch (layoutKey) {
+    case "photo-hero": {
+      // v2 standard: photo hero top ~65%, clean brand panel below,
+      // headline + one support line + CTA, sample label on stock/AI.
+      const photoH = Math.round(tpl.height * (tpl.format === "reel" ? 0.58 : 0.66));
+      const sample = /sample|stock|ai/i.test(options.photoLabel ?? variant.slots.photo);
+      return el({ flexDirection: "column", width: tpl.width, height: tpl.height, overflow: "hidden", backgroundColor: bg, color: fg, fontFamily }, [
+        el({ position: "relative", width: "100%", height: photoH, flexShrink: 0 }, [
+          photo ? img(photo, { width: "100%", height: photoH, objectFit: "cover" })
+            : el({ width: "100%", height: photoH, alignItems: "center", justifyContent: "center", backgroundImage: `linear-gradient(150deg, ${accent}33, ${bg})` },
+                txt({ fontSize: 34, fontWeight: 700, color: accent }, options.photoLabel ?? variant.slots.photo)),
+          ...(sample && photo ? [el({ position: "absolute", top: 36, left: 36, backgroundColor: "#111111cc", borderRadius: 999, padding: "12px 28px" },
+            txt({ fontSize: 28, fontWeight: 700, color: "#ffffff" }, "SAMPLE CONCEPT"))] : []),
+        ]),
+        el({ flexDirection: "column", flexGrow: 1, paddingTop: 44, paddingBottom: tpl.format === "post" ? 48 : 56, paddingLeft: padX, paddingRight: padX, gap: 24, justifyContent: "space-between" }, [
+          el({ flexDirection: "column", gap: 20 }, [
+            brandRow,
+            txt({ fontSize: Math.min(hs, 72), fontWeight: 800, lineHeight: 1.08, color: fg }, headline),
+            ...(body ? [txt({ fontSize: 38, lineHeight: 1.3, opacity: 0.88, color: fg }, body)] : []),
+          ]),
+          el({ flexDirection: "column", alignItems: "flex-start", gap: 18 }, [
+            cta,
+            ...(sample ? [txt({ fontSize: 24, opacity: 0.75, color: fg }, /photo by/i.test(options.photoLabel ?? "") ? `${options.photoLabel} · Not official content` : "Sample imagery · Not official content")] : footer ? [footer] : []),
+          ]),
+        ]),
+      ]);
+    }
     case "full-bleed":
       return el({ flexDirection: "column", width: tpl.width, height: tpl.height, overflow: "hidden", backgroundColor: bg, color: fg, fontFamily, position: "relative" }, [
         ...(photo ? [img(photo, { position: "absolute", top: 0, left: 0, width: tpl.width, height: tpl.height, objectFit: "cover" })] : []),

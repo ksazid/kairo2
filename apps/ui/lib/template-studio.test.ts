@@ -13,9 +13,9 @@ const design: StudioDesign = {
 };
 
 describe("template studio catalog", () => {
-  it("covers all 38 backend-known pool templates with sector/goal tags", () => {
-    expect(TEMPLATE_CATALOG).toHaveLength(38);
-    expect(new Set(TEMPLATE_CATALOG.map((x) => x.id)).size).toBe(38);
+  it("covers all 41 backend-known pool templates with sector/goal tags", () => {
+    expect(TEMPLATE_CATALOG).toHaveLength(41);
+    expect(new Set(TEMPLATE_CATALOG.map((x) => x.id)).size).toBe(41);
     expect(TEMPLATE_CATALOG.every((x) => x.sectors.length && x.goal)).toBe(true);
   });
   it("searches and filters by sector, goal and format", () => {

@@ -8,11 +8,11 @@
 export type TemplateFormat = "post" | "carousel" | "reel";
 export type SlotKind = "headline" | "body" | "price" | "cta" | "photo" | "brand" | "badge";
 export type TemplateLayout = "full-bleed" | "split" | "editorial" | "price-badge" | "carousel-list" | "quote"
-  | "checklist" | "before-after" | "announcement" | "countdown" | "proof" | "lead-magnet" | "myth-fact" | "tip";
+  | "checklist" | "before-after" | "announcement" | "countdown" | "proof" | "lead-magnet" | "myth-fact" | "tip" | "photo-hero";
 export type TemplateGoal = "hero" | "question" | "checklist" | "before-after" | "offer" | "proof" | "announcement"
   | "tip" | "myth-fact" | "weekend" | "first-visit" | "tour" | "quote" | "countdown" | "lead-magnet" | "footfall" | "saves" | "conversion";
 export type TemplateSector = "all" | "restaurant" | "retail-fashion" | "salon-clinic" | "real-estate" | "fitness-coach" | "bike-auto" | "hotel-experience" | "professional-services" | "education";
-export type SlotRule = "price-channel-date" | "proof-evidence" | "event-date-evidence" | "photo-replaceable" | "ai-labelled";
+export type SlotRule = "price-channel-date" | "proof-evidence" | "event-date-evidence" | "photo-replaceable" | "ai-labelled" | "photo-required" | "sample-imagery-label";
 export interface TemplateLayer { id: string; kind: SlotKind; aiEditable: boolean; }
 export interface RestaurantTemplate {
   id: string; name: string; format: TemplateFormat; hook: string;
@@ -86,6 +86,12 @@ export const RESTAURANT_TEMPLATES: RestaurantTemplate[] = [
   t("countdown-reel", "Countdown reel", "reel", "Counting down: {product}", { layout: "countdown", goal: "countdown", badge: "Soon", rules: DATE }, 1, 3),
   t("proof-reel", "Proof reel", "reel", "Real results at {brand}", { layout: "proof", goal: "proof", badge: "Proof", rules: PROOF }, 1, 1),
   t("checklist-reel", "Checklist reel", "reel", "Check these before {product}", { layout: "checklist", goal: "checklist", badge: "Checklist" }, 1, 0),
+  // ── Photo-hero (Phase 2): photo top ~65%, clean panel below. Hard
+  // eligibility: real image asset required (owner > licensed stock/AI
+  // sample, always labelled). No image = text templates, never empty hero.
+  t("photo-hero-post", "Photo hero", "post", "{product} at {brand}", { layout: "photo-hero", goal: "hero", badge: "Sample concept", rules: ["photo-required", "sample-imagery-label"] }, 1, 0),
+  t("photo-hero-carousel", "Photo hero carousel", "carousel", "{product} at {brand}", { layout: "photo-hero", goal: "hero", badge: "Sample concept", rules: ["photo-required", "sample-imagery-label"] }, 4, 1),
+  t("photo-hero-reel", "Photo hero reel cover", "reel", "{product} at {brand}", { layout: "photo-hero", goal: "hero", badge: "Sample concept", rules: ["photo-required", "sample-imagery-label"] }, 1, 2),
 ];
 export const TEMPLATE_POOL_COUNTS = {
   total: RESTAURANT_TEMPLATES.length,
@@ -138,7 +144,7 @@ export function truthGate(text: string, facts: ConfirmedFacts): { pass: boolean;
 }
 export function pickMedia(owner?: string, stock?: string): TemplateMedia {
   if (owner) return { source: "owner", url: owner, label: "Owner photo" };
-  if (stock) return { source: "stock", url: stock, label: "Licensed stock" };
+  if (stock) return { source: "stock", url: stock, label: "Sample imagery · Licensed stock" };
   return { source: "placeholder", label: "Add your photo" };
 }
 const fill = (s: string, f: ConfirmedFacts, product: string, price: string) =>
@@ -180,6 +186,8 @@ export function fillTemplate(
       truth.reasons.push("before/after template needs owner media"), truth.pass = false;
     if (tpl.hook.includes("{location}") && !facts.location)
       truth.reasons.push("location template needs a confirmed location"), truth.pass = false;
+    if (tpl.slotRules.includes("photo-required") && pickMedia(media.owner, media.stock).source === "placeholder")
+      truth.reasons.push("photo-hero template needs an owner photo or licensed stock/AI sample image"), truth.pass = false;
     if (tpl.format === "reel" && pickMedia(media.owner, media.stock).source === "placeholder")
       truth.reasons.push("reel needs owner photo/video media — use a carousel/post fallback or add media"), truth.pass = false;
     if (tpl.slotRules.includes("proof-evidence")

@@ -216,7 +216,7 @@ describe("visual acceptance (grid crop, reuse, placeholder)", () => {
   });
 });
 
-describe("template pool geometry (all 38, grid-crop safe)", () => {
+describe("template pool geometry (all 41, grid-crop safe)", () => {
   it("every pool template plans inside its format crop with badge + brand + CTA", async () => {
     const { RESTAURANT_TEMPLATES } = await import("@kairo/domain/restaurant-templates");
     for (const tpl of RESTAURANT_TEMPLATES) {

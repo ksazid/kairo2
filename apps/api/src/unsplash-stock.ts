@@ -1,0 +1,127 @@
+/**
+ * Phase 1 image supply: Unsplash (free Demo app, 50 req/hour; Pexels
+ * key issuance paused 2026-12-19). Env: KAIRO_UNSPLASH_ACCESS_KEY.
+ * Missing key = adapter disabled, honest fallback — never a silent fake.
+ * Unsplash API guidelines honoured:
+ * - Auth: Authorization: Client-ID <access key> (server-side only).
+ * - Hotlink: image URL is the original Unsplash CDN URL returned by
+ *   the API, stored verbatim; photos are never re-hosted/copied.
+ * - Attribution: photographer + Unsplash, with utm referral params,
+ *   carried on every asset for caption/panel display.
+ * - Download tracking: GET links.download_location when a photo is
+ *   actually used (trackUnsplashDownload), not on search.
+ * Stock imagery can never imply a patient, result, premises or staff
+ * of the brand: assets are labelled "Sample imagery" until an owner
+ * photo replaces them, and before/after-style assets are rejected.
+ */
+import { SECTOR_STOCK_QUERIES, type DemoSector } from "./pexels-stock";
+export type { DemoSector };
+export { SECTOR_STOCK_QUERIES };
+
+export interface UnsplashStockAsset {
+  provider: "unsplash"; providerId: string;
+  /** Hotlinked original Unsplash CDN URL, verbatim from API. */
+  url: string; pageUrl: string;
+  photographer: string; photographerUrl: string;
+  attribution: string; attributionUrl: string;
+  downloadLocation: string;
+  alt: string; width: number; height: number;
+  licence: "Unsplash License (free commercial use, attribution + download tracking required)";
+  label: "Sample imagery · Licensed stock"; query: string; sector: DemoSector;
+}
+export interface UnsplashConfig { accessKey: string }
+export function unsplashConfigFromEnv(env: Record<string, string | undefined> = process.env): UnsplashConfig | null {
+  const accessKey = env.KAIRO_UNSPLASH_ACCESS_KEY?.trim();
+  return accessKey ? { accessKey } : null;
+}
+type FetchImpl = (url: string, init?: { headers?: Record<string, string> }) =>
+  Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+const headers = (c: UnsplashConfig) => ({ Authorization: `Client-ID ${c.accessKey}`, "Accept-Version": "v1" });
+const UTM = "utm_source=kairo&utm_medium=referral";
+const withUtm = (u: string) => (u ? `${u}${u.includes("?") ? "&" : "?"}${UTM}` : u);
+
+const REJECT_ALT = /before\s*(and|&|\/)?\s*after|weight loss result|transformation result/i;
+export function parseUnsplashPhotos(json: unknown, sector: DemoSector, query: string): UnsplashStockAsset[] {
+  const results = (json as { results?: unknown[] })?.results ?? [];
+  const out: UnsplashStockAsset[] = [];
+  for (const raw of results) {
+    const p = raw as Record<string, unknown>;
+    const urls = (p.urls ?? {}) as Record<string, unknown>;
+    const links = (p.links ?? {}) as Record<string, unknown>;
+    const user = (p.user ?? {}) as Record<string, unknown>;
+    const userLinks = (user.links ?? {}) as Record<string, unknown>;
+    const url = typeof urls.regular === "string" ? urls.regular : typeof urls.full === "string" ? urls.full : "";
+    const alt = typeof p.alt_description === "string" ? p.alt_description
+      : typeof p.description === "string" ? p.description : "";
+    if (!url || typeof p.id !== "string" || REJECT_ALT.test(alt)) continue;
+    const photographer = typeof user.name === "string" && user.name ? user.name : "Unknown";
+    out.push({
+      provider: "unsplash", providerId: p.id, url,
+      pageUrl: typeof links.html === "string" ? links.html : "",
+      photographer,
+      photographerUrl: withUtm(typeof userLinks.html === "string" ? userLinks.html : "https://unsplash.com"),
+      attribution: `Photo by ${photographer} on Unsplash`,
+      attributionUrl: withUtm("https://unsplash.com"),
+      downloadLocation: typeof links.download_location === "string" ? links.download_location : "",
+      alt, width: Number(p.width) || 0, height: Number(p.height) || 0,
+      licence: "Unsplash License (free commercial use, attribution + download tracking required)",
+      label: "Sample imagery · Licensed stock", query, sector,
+    });
+  }
+  return out;
+}
+/** Distinct heroes for a brand week: never repeat an asset in one set. */
+export function pickDistinctUnsplash(assets: UnsplashStockAsset[], count: number, usedIds: ReadonlySet<string> = new Set()): UnsplashStockAsset[] {
+  const seen = new Set(usedIds); const out: UnsplashStockAsset[] = [];
+  for (const a of assets) {
+    if (seen.has(a.providerId)) continue;
+    seen.add(a.providerId); out.push(a);
+    if (out.length >= count) break;
+  }
+  return out;
+}
+export async function searchSectorUnsplash(
+  sector: DemoSector, count: number,
+  config: UnsplashConfig | null = unsplashConfigFromEnv(),
+  fetchImpl: FetchImpl = fetch as never,
+): Promise<{ assets: UnsplashStockAsset[]; disabled?: string }> {
+  if (!config) return { assets: [], disabled: "KAIRO_UNSPLASH_ACCESS_KEY not set — stock supply disabled, use owner photo or labelled AI sample" };
+  const assets: UnsplashStockAsset[] = [];
+  for (const query of SECTOR_STOCK_QUERIES[sector]) {
+    if (assets.length >= count) break;
+    const url = `https://api.unsplash.com/search/photos?query=${encodeURIComponent(query)}&per_page=10&orientation=portrait&content_filter=high`;
+    const res = await fetchImpl(url, { headers: headers(config) });
+    if (!res.ok) throw new Error(`Unsplash search failed (${res.status}) for "${query}"`);
+    assets.push(...pickDistinctUnsplash(parseUnsplashPhotos(await res.json(), sector, query), count - assets.length, new Set(assets.map((a) => a.providerId))));
+  }
+  return { assets: assets.slice(0, count) };
+}
+/** Required by Unsplash guidelines when a photo is used in a post. */
+export async function trackUnsplashDownload(
+  asset: UnsplashStockAsset,
+  config: UnsplashConfig | null = unsplashConfigFromEnv(),
+  fetchImpl: FetchImpl = fetch as never,
+): Promise<{ tracked: boolean; reason?: string }> {
+  if (!config) return { tracked: false, reason: "KAIRO_UNSPLASH_ACCESS_KEY not set" };
+  if (!asset.downloadLocation) return { tracked: false, reason: "asset has no download_location" };
+  const res = await fetchImpl(asset.downloadLocation, { headers: headers(config) });
+  if (!res.ok) throw new Error(`Unsplash download tracking failed (${res.status}) for ${asset.providerId}`);
+  return { tracked: true };
+}
+/** Fixture shaped like the real Unsplash API, for tests/shadow without a key. */
+export const UNSPLASH_FIXTURE = {
+  results: [
+    { id: "abc123", width: 1200, height: 1600, alt_description: "Woman smiling at dental clinic",
+      urls: { regular: "https://images.unsplash.com/photo-abc?ixid=fixture&w=1080", full: "https://images.unsplash.com/photo-abc?ixid=fixture" },
+      links: { html: "https://unsplash.com/photos/abc123", download_location: "https://api.unsplash.com/photos/abc123/download?ixid=fixture" },
+      user: { name: "Fixture Photographer", links: { html: "https://unsplash.com/@fixture" } } },
+    { id: "def456", width: 1200, height: 1600, alt_description: "Before and after teeth transformation result",
+      urls: { regular: "https://images.unsplash.com/photo-def?ixid=fixture" },
+      links: { html: "https://unsplash.com/photos/def456", download_location: "https://api.unsplash.com/photos/def456/download" },
+      user: { name: "Fixture Photographer", links: { html: "https://unsplash.com/@fixture" } } },
+    { id: "abc123", width: 1200, height: 1600, alt_description: "Duplicate",
+      urls: { regular: "https://images.unsplash.com/photo-abc?ixid=fixture&w=1080" },
+      links: { html: "https://unsplash.com/photos/abc123", download_location: "https://api.unsplash.com/photos/abc123/download?ixid=fixture" },
+      user: { name: "Fixture Photographer", links: { html: "https://unsplash.com/@fixture" } } },
+  ],
+};
