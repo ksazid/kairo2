@@ -189,7 +189,7 @@ describe("VS-97 Hunter recommendations API", () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(captured?.intelligenceProfile).toMatchObject({ sector: "Restaurant", sectorPackId: "hospitality", topics: ["seasonal menus"] });
+    expect(captured?.intelligenceProfile).toMatchObject({ sector: "Restaurant", sectorPackId: "hospitality", topics: ["local dining trends", "seasonal menus", "restaurant experiences", "hospitality trends"] });
     expect(captured?.query).toBeUndefined();
     await app.close();
   });

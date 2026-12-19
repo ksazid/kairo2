@@ -356,3 +356,60 @@ describe("held-out real-fetched Malta+UAE+India demo sectors", () => {
     expect(pass).toBe(total);
   });
 });
+
+describe("sector correction invalidation (demo only)", () => {
+  it("corrected sector drops old topics/pillars/Hunter anchors, garble rejected", async () => {
+    const { projectInitialBrandDiscoveryPlan, isContaminatedTopic } = await import("@kairo/domain/brand-discovery-plan");
+    const { deterministicFallbackCandidates, isGarbledHunterTitle, cleanDemoTopics } = await import("./hunter");
+    let pass = 0, total = 0; const fails: string[] = [];
+    const chk = (name: string, ok: boolean) => { total++; if (ok) pass++; else fails.push(name); };
+    const field = (fieldKey: string, section: string, value: string, state = "inferred") =>
+      ({ fieldKey, section, value, state, origin: "source-backed", confidence: { score: .8, level: "high" }, sourceIds: [], version: 1, updatedAt: "2026-12-19T00:00:00.000Z" });
+    const snap = (pack: string, staleSector: string, pillars: string) => ({
+      schemaVersion: "1", snapshotVersion: "b@1", workspaceId: "w", brandId: "b", brandName: "Demo",
+      status: "ready-for-hunter", hunterReady: true,
+      completeness: { score: 90, knownGroups: 6, totalGroups: 6 },
+      readiness: { status: "ready", score: 90, brandIntelligenceScore: 90, evidenceCoverage: 80, confidence: 80, gaps: [], generationReady: true, generationGaps: [], evaluatedAt: "2026-12-19T00:00:00.000Z" },
+      context: { brandName: "Demo" },
+      fields: [
+        field("identity.sector-pack-id", "identity", pack, "confirmed"),
+        field("identity.sector", "identity", staleSector),
+        field("identity.category", "identity", staleSector),
+        field("audience.primary", "audience", "Local customers", "confirmed"),
+        field("content.pillars", "content-strategy", pillars),
+      ],
+      weakFields: [], readinessGaps: [], evidenceSourceIds: [], activeSourceIds: [], performanceMemory: [],
+      updatedAt: "2026-12-19T00:00:00.000Z",
+    }) as never;
+    // Hotel corrected from restaurant mis-learn (Juliani): dining topics gone, pack topics lead.
+    const hotelPlan = projectInitialBrandDiscoveryPlan(snap("hotels-experiences", "Restaurants / Hospitality", "Seasonal menus, allergen labelling, chef's picks"));
+    chk("hotel-plan-no-dining", !/menu|allergen|chef/i.test(hotelPlan.topics.map(t => t.name).join(" ")));
+    chk("hotel-plan-pack-first", /visitor|travel|guest/i.test(hotelPlan.topics[0]!.name));
+    // Restaurant corrected from hotel mis-learn: stay topics gone.
+    const restPlan = projectInitialBrandDiscoveryPlan(snap("hospitality", "Hotels / Experiences", "Hotel stays, check-in guide, guest rooms"));
+    chk("restaurant-plan-no-stay", !/hotel stay|check-in|guest room/i.test(restPlan.topics.map(t => t.name).join(" ")));
+    chk("restaurant-plan-pack-first", /dining|menu|restaurant/i.test(restPlan.topics[0]!.name));
+    // Clinic corrected from salon, real estate from education.
+    chk("clinic-topics-clean", cleanDemoTopics("clinics", ["Hair styling", "manicures", "patient questions"]).join() === "patient questions");
+    chk("realestate-topics-clean", cleanDemoTopics("real-estate", ["students", "study tips", "property market"]).join() === "property market");
+    chk("fitness-topics-clean", cleanDemoTopics("fitness-coaching", ["seasonal menus", "training habits"]).join() === "training habits");
+    chk("contaminated-hotel-dining", isContaminatedTopic("allergen menu labelling", "hotels-experiences Hotels / Experiences"));
+    chk("own-restaurant-dining", !isContaminatedTopic("allergen menu labelling", "hospitality Restaurants / Hospitality"));
+    // Hunter external: restaurant allergen evidence must not pass for corrected hotel.
+    const hotelInput: HunterRunInput = { accountId: "a", brand: { workspaceId: "w", brandId: "b", contextVersion: "v", brandName: "Harbour Hotel Malta", audience: "Couples and leisure travellers" },
+      intelligenceProfile: { sectorPackId: "hotels-experiences" as never, sector: "Restaurants / Hospitality", geographies: ["Malta"], languages: ["English"], audiences: ["Couples and leisure travellers"], topics: ["seasonal menus", "allergen labelling"], excludedTopics: [], goals: [], websiteUrl: "https://example.mt/", confirmedFacts: ["Hotel stays", "seasonal menus"] } };
+    const evidence = [
+      { title: "Malta restaurant allergen menu labelling law update", summary: "Malta restaurants must update menus and allergen labelling for diners.", sourceUrl: "https://news.example.mt/allergen", platform: "rss" },
+      { title: "Malta hotel guest experiences and seasonal travel occasions", summary: "Malta hotels report guest experiences demand for hotel stays.", sourceUrl: "https://news.example.mt/hotel", platform: "rss" },
+    ] as never[];
+    const fallback = deterministicFallbackCandidates(hotelInput, evidence);
+    chk("hunter-no-restaurant-for-hotel", !fallback.some(c => /allergen/i.test(c.title)));
+    chk("evergreen-hotel-clean", evergreenAnchoredCandidates(hotelInput).candidates.every(c => !/menu|allergen|chef/i.test(`${c.title} ${c.topic}`)));
+    // Garbled titles.
+    for (const [name, title] of [["copy-home", "copy_Home seasonal menu highlights"], ["caps-dump", "MOC OLYMPIC GAMES TICKETS MEMBERSHIP"], ["comma-nav", "Markets, News, Publications, Courses, Fees, Legal"], ["truncated", "Seasonal menu highlights and chef specials…"], ["camel", "SeasonalMenuHighlightsMalta dining guide"]] as const)
+      chk(`garble-${name}`, isGarbledHunterTitle(title));
+    chk("garble-clean-title-ok", !isGarbledHunterTitle("Seasonal menu highlights in Malta for local diners"));
+    console.log(`CORRECTION ${pass}/${total} ${(100 * pass / total).toFixed(1)}% fails=${JSON.stringify(fails)}`);
+    expect(pass).toBe(total);
+  });
+});
