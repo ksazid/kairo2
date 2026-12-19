@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  frameworkChainChecks,
   isMarketingAdvisoryFinding,
   marketingGuardrailFindings,
   marketingPromptGuidance,
@@ -27,6 +28,17 @@ describe("marketing prompt guidance", () => {
     expect(guidance).toContain("competitive alternatives");
     expect(guidance).toContain("prospect to lead to customer to fan");
     expect(guidance).toContain("do not invent it");
+  });
+
+  it("prompt guidance carries the framework chain, truth-gated", () => {
+    for (const guidance of [marketingPromptGuidance("post"), strategyPromptGuidance()]) {
+      expect(guidance).toContain("Why-switch positioning");
+      expect(guidance).toContain("Who and leads");
+      expect(guidance).toContain("Share/screenshot");
+      expect(guidance).toContain("Offer value at the same price");
+      expect(guidance).toContain("truth gate always wins");
+      expect(guidance).toContain("never invent a price, discount, bonus or proof");
+    }
   });
 
   it("reviewer guidance keeps marketing advisory and names next driver", () => {
@@ -72,5 +84,40 @@ describe("marketing guardrails", () => {
     expect(isMarketingAdvisoryFinding("shareability", "STEPPS score is low")).toBe(true);
     expect(isMarketingAdvisoryFinding("memorability", "Weak SUCCESs memorability")).toBe(true);
     expect(isMarketingAdvisoryFinding("invented-social-proof", "Invented popularity")).toBe(false);
+  });
+});
+
+describe("frameworkChainChecks", () => {
+  it("scores all four checks on a complete piece", () => {
+    const checks = frameworkChainChecks(
+      "Tired of waiting weeks instead of same-day care? For busy parents: message us on WhatsApp to book. " +
+      "Screenshot this checklist and share this with a parent. €49 check-up, also includes a free assessment at the same price.",
+      "Confirmed price: €49 check-up.",
+    );
+    expect(checks.map((check) => check.id)).toEqual(
+      ["why-switch", "who-leads", "share-screenshot", "offer-value-same-price"],
+    );
+    expect(checks.every((check) => check.score === 2)).toBe(true);
+  });
+
+  it("is advisory on a bare piece: zeros with plain next steps", () => {
+    const checks = frameworkChainChecks("Our product is available now.");
+    expect(checks.every((check) => check.score === 0)).toBe(true);
+    expect(checks.every((check) => check.nextStep.length > 0)).toBe(true);
+  });
+
+  it("truth gate wins: ungrounded price/discount scores 0 despite value language", () => {
+    const checks = frameworkChainChecks(
+      "Now 50% off, also includes a free bonus at the same price!",
+      "No confirmed price or offer.",
+    );
+    const offer = checks.find((check) => check.id === "offer-value-same-price")!;
+    expect(offer.score).toBe(0);
+    expect(offer.nextStep).toContain("never invent price or proof");
+  });
+
+  it("framework-chain findings are advisory, invented price is not", () => {
+    expect(isMarketingAdvisoryFinding("framework-chain", "Why-switch positioning is weak")).toBe(true);
+    expect(isMarketingAdvisoryFinding("offer-value", "Invented discount claim")).toBe(false);
   });
 });
