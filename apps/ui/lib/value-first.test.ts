@@ -301,3 +301,23 @@ describe("demo sectors pivot UI", () => {
     expect(q.find((x)=>x.fieldKey==="identity.products-services")?.options.join(" ")).toMatch(/Restaurant|Café/);
   });
 });
+
+describe("offer contamination PR354",()=>{
+ it("hair/beauty offer never first tap outside salon/clinic",()=>{
+  for(const pack of ["hotels-experiences","hospitality","real-estate"]){
+   const q=askLaterQuestions([
+    {fieldKey:"identity.sector-pack-id",value:pack,state:"confirmed"},
+    {fieldKey:"audience.primary",value:"Local people",state:"confirmed"},
+    {fieldKey:"identity.products-services",value:"** Hair Removal, manicure and hair treatments",state:"inferred"},
+   ] as never).find(x=>x.fieldKey==="identity.products-services");
+   expect(q?.options.join(" ")).not.toMatch(/hair|manicure/i);
+   expect(q?.options).toHaveLength(3);
+  }
+  const salon=askLaterQuestions([
+   {fieldKey:"identity.sector-pack-id",value:"salons-spas",state:"confirmed"},
+   {fieldKey:"audience.primary",value:"Local clients",state:"confirmed"},
+   {fieldKey:"identity.products-services",value:"Hair treatments",state:"inferred"},
+  ] as never).find(x=>x.fieldKey==="identity.products-services");
+  expect(salon?.options[0]).toBe("Hair treatments");
+ });
+});
