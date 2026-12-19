@@ -39,7 +39,7 @@ export interface BrandDna {
   eventDate?: string;
   hasFreeGuide?: boolean;
   beforeAfterEvidence?: boolean;
-  kit: { colours: string[]; hasPhoto: boolean; hasVideo?: boolean; monogram?: string };
+  kit: { colours: string[]; hasPhoto: boolean; hasVideo?: boolean; hasStockPhoto?: boolean; monogram?: string };
 }
 export interface DnaField { fieldKey: string; value: string; state: string }
 
@@ -152,6 +152,9 @@ export function templateEligibilityForBrand(
   if (tpl.format === "reel" && !dna.kit.hasPhoto && !dna.kit.hasVideo) {
     reasons.push("reel without media — add photo/video or use carousel/post fallback");
   }
+  if (tpl.slotRules.includes("photo-required") && !dna.kit.hasPhoto && !dna.kit.hasVideo && !dna.kit.hasStockPhoto) {
+    reasons.push("photo-hero needs owner photo or licensed stock/AI sample image");
+  }
   return { eligible: reasons.length === 0, reasons };
 }
 
@@ -173,7 +176,7 @@ export function selectTemplatesForBrand(
       }
       if (tpl.slotRules.includes("price-channel-date")) { score += 15; reasons.push("provenanced price available"); }
       if (tpl.slotRules.includes("proof-evidence")) { score += 15; reasons.push("proof evidence available"); }
-      if (dna.kit.hasPhoto && ["full-bleed", "split", "before-after"].includes(tpl.layout)) { score += 10; reasons.push("owner photo fits layout"); }
+      if ((dna.kit.hasPhoto || dna.kit.hasStockPhoto) && ["full-bleed", "split", "before-after", "photo-hero"].includes(tpl.layout)) { score += tpl.layout === "photo-hero" ? 20 : 10; reasons.push(tpl.layout === "photo-hero" ? "photo-hero with image supply" : "owner photo fits layout"); }
       if (!dna.kit.hasPhoto && ["editorial", "quote", "checklist", "myth-fact"].includes(tpl.layout)) { score += 10; reasons.push("works without photo"); }
       if (dna.pillars.some((p) => tpl.name.toLowerCase().includes(p.toLowerCase()))) { score += 5; reasons.push("matches a content pillar"); }
       return { template: tpl, score, reasons };
@@ -233,7 +236,7 @@ export function fillTemplateWithDna(templateId: string, dna: BrandDna): DnaVaria
     ...(dna.hasFreeGuide ? { hasFreeGuide: true } : {}),
     ...(dna.beforeAfterEvidence ? { beforeAfterEvidence: true } : {}),
   };
-  return fillTemplate(templateId, facts, dna.kit.hasPhoto || dna.kit.hasVideo ? { owner: "brand-media" } : {}).map((variant) => {
+  return fillTemplate(templateId, facts, dna.kit.hasPhoto || dna.kit.hasVideo ? { owner: "brand-media" } : dna.kit.hasStockPhoto ? { stock: "licensed-stock" } : {}).map((variant) => {
     const voice = dna.voicePhrases[0];
     const body = variant.slots.body || dna.pillars[0] || dna.audience || "";
     const slots = {
@@ -254,7 +257,7 @@ export function fillTemplateWithDna(templateId: string, dna: BrandDna): DnaVaria
         dna.sector ? `sector ${dna.sector}` : "sector-neutral",
         voice ? `voice “${voice}”` : "no confirmed voice phrase",
         dna.kit.colours.length ? "brand colours" : "template palette",
-        dna.kit.hasPhoto ? "owner photo" : "labelled placeholder",
+        dna.kit.hasPhoto ? "owner photo" : dna.kit.hasStockPhoto ? "sample imagery (licensed stock)" : "labelled placeholder",
       ],
     };
   });

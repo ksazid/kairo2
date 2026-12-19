@@ -51,6 +51,9 @@ export const TEMPLATE_CATALOG: CatalogTemplate[] = [
   t("countdown-reel", "Countdown reel", "reel", ["all", "restaurant", "hotel", "experience"], "Countdown", "Counting down (confirmed date)"),
   t("proof-reel", "Proof reel", "reel", ["all", "salon", "fitness"], "Proof", "Real results, evidenced"),
   t("checklist-reel", "Checklist reel", "reel", ["all", "bike-auto", "fitness"], "Checklist", "Check these first"),
+  t("photo-hero-post", "Photo hero", "post", ["clinic", "hotel", "restaurant", "real-estate", "salon", "fitness"], "Showcase", "Photo hero + clean panel (image required)"),
+  t("photo-hero-carousel", "Photo hero carousel", "carousel", ["clinic", "hotel", "restaurant", "real-estate", "salon", "fitness"], "Showcase", "Photo cover + proof slides"),
+  t("photo-hero-reel", "Photo hero reel cover", "reel", ["clinic", "hotel", "restaurant", "real-estate", "salon", "fitness"], "Showcase", "9:16 photo cover"),
 ];
 export const SECTORS = [...new Set(TEMPLATE_CATALOG.flatMap((x) => x.sectors))].sort();
 

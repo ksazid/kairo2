@@ -54,6 +54,29 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
   const text = (args: Record<string, unknown>) => steps.push({ tool: "add_text", args: { fontFamily: tpl.fontPair.body, align: "left", ...args } });
   const heading = (args: Record<string, unknown>) => text({ fontFamily: tpl.fontPair.heading, ...args });
 
+  if (layout === "photo-hero") {
+    // Photo top ~62%, clean panel below (v2 standard). Photo composited
+    // by adapter into photoRect; sample label drawn after compositing.
+    const photoY = tpl.format === "reel" ? 420 : 0;
+    const photoH = Math.round(H * (tpl.format === "reel" ? 0.36 : 0.66));
+    const panelY = photoY + photoH + 44;
+    const lines = (t2: string, w: number, fs: number) => Math.max(1, Math.ceil(t2.length / Math.max(8, w / (fs * 0.58))));
+    shape({ shape: "rect", x: 0, y: photoY, width: W, height: photoH, fill: accent });
+    shape({ shape: "rect", x: M, y: photoY + 36, width: 264, height: 64, fill: "#111111", cornerRadius: 32 });
+    text({ text: clampText(variant.slots.badge?.trim() || tpl.badge, 24), x: M, y: photoY + 50, width: 264, fontSize: 28, bold: true, color: "#ffffff", align: "center" });
+    shape({ shape: "ellipse", x: M, y: panelY, width: 72, height: 72, fill: accent });
+    text({ text: brandInitials(brand), x: M, y: panelY + 16, width: 72, fontSize: 30, bold: true, color: "#ffffff", align: "center" });
+    heading({ text: brand, x: M + 92, y: panelY + 14, width: CW - 92, fontSize: 36, bold: true, color: fg });
+    heading({ text: headline, x: M, y: panelY + 104, width: CW, fontSize: 68, bold: true, color: fg });
+    if (body) text({ text: body, x: M, y: panelY + 104 + lines(headline, CW, 68) * 80 + 16, width: CW, fontSize: 38, color: fg });
+    const ctaW2 = Math.min(CW, 120 + cta.length * 22);
+    shape({ shape: "rect", x: M, y: tpl.format === "reel" ? 1384 : tpl.format === "post" ? H - 210 : H - 140, width: ctaW2, height: 72, fill: accent, cornerRadius: 36 });
+    text({ text: cta, x: M, y: tpl.format === "reel" ? 1400 : tpl.format === "post" ? H - 194 : H - 124, width: ctaW2, fontSize: 34, bold: true, color: "#ffffff", align: "center" });
+    if (options.imageSource === "stock" || options.imageSource === "ai")
+      text({ text: "Sample imagery · Not official content", x: W - M - 520, y: H - 118, width: 520, fontSize: 26, color: fg, align: "right" });
+    return { name: `${brand} — ${tpl.name}`.slice(0, 80), width: W, height: H,
+      background: { kind: "solid", color: bg }, photoRect: { x: 0, y: photoY, width: W, height: photoH }, steps };
+  }
   // Brand row: monogram disc + brand name — present on every layout so the
   // rendered post visibly reads as a designed template, not a plain photo.
   shape({ shape: "ellipse", x: M, y: brandY, width: 84, height: 84, fill: accent });
