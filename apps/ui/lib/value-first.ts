@@ -155,7 +155,13 @@ export function changeDesignHref(brandId:string,post:FreePost,options?:{replaceI
 export function cleanSuggestionValue(value:string|undefined):string|undefined{
  if(!value)return undefined;
  const junk=/^(?:yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed|logo|site logo|brand logo|header|footer|navigation|nav|main menu|skip to content|back to top|follow us|subscribe|newsletter|share|print|download|brochure|view all|see all|show all|load more|our (?:story|team|services|products)|who we are|what we do|get in touch|find us|opening hours|identity\.[a-z-]+|audience\.[a-z-]+|voice\.[a-z-]+|[a-z]+(?:-[a-z]+)+)$/i;
- value=value.replace(/\b(?:identity|audience|voice|boundaries|positioning|content|goals?)\.[a-z][a-z-]*\b/gi," ").replace(/\s+/g," ");
+ value=value.replace(/<[^>]+>/g," ").replace(/&(?:amp|#0?38);/gi,"&").replace(/&(?:quot|#0?34);/gi,'"').replace(/&(?:apos|#0?39);/gi,"'").replace(/&nbsp;/gi," ")
+  .replace(/[\u0000-\u001f\u007f\ufffd\u200b-\u200f\ufeff]/g," ")
+  .replace(/\b(?:identity|audience|voice|boundaries|positioning|content|goals?)\.[a-z][a-z-]*\b/gi," ").replace(/\s+/g," ");
+ // Garbled scraped values never become tappable options: nav pipe
+ // dumps, mojibake, entity remnants, long concatenated tokens.
+ if((value.match(/\|/g)??[]).length>=2||/[Ãâ][\u0080-\u00bf€]/.test(value)||/&[a-z]+;|&#\d+;/.test(value))return undefined;
+ if(value.split(/\s+/).some(w=>w.length>28))return undefined;
  const kept=value.split(/[,;]/).map(part=>part.trim()).filter(part=>part&&!junk.test(part));
  const cleaned=kept.join(", ").trim();
  return cleaned&&!junk.test(cleaned)?cleaned:undefined;
@@ -345,9 +351,16 @@ export const SECTOR_TAP_OPTIONS=[
  {value:"government-public-service",label:"Government & public service"},
 ] as const;
 export function suggestedSectorPack(fields:Array<BrainFieldLike>):string{
- const stored=fields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale")?.value.trim();
- if(stored&&SECTOR_TAP_OPTIONS.some(o=>o.value===stored))return stored;
+ const storedField=fields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale");
+ const stored=storedField?.value.trim();
+ if(stored&&storedField?.state==="confirmed"&&SECTOR_TAP_OPTIONS.some(o=>o.value===stored))return stored;
  const core=fields.filter(f=>/identity\.(category|sector|subsector|description|products-services|offers)/.test(f.fieldKey)&&f.state!=="stale").map(f=>f.value).join(" ");
+ // Demo-sector locks beat a wrong inferred pack (bot-blocked hotel
+ // scraped as dining, clinic scraped as salon). Owner-confirmed
+ // sector above always wins; these only correct inference.
+ if(/\b(?:hotels?|resorts?|guest ?houses?|boutique hotel|accommodation)\b/i.test(core))return "hotels-experiences";
+ if(/\b(?:dental|dentist|orthodont\w*|medical clinic|aesthetic clinic|dermatolog\w*|physiotherapy|clinics?)\b/i.test(core))return "clinics";
+ if(stored&&SECTOR_TAP_OPTIONS.some(o=>o.value===stored))return stored;
  const rules:Array<[string,RegExp]>=[
   ["planning-authority",/\b(?:planning authority|development applications?|planning permits?|development planning)\b/i],
   ["central-bank",/\b(?:central bank|monetary policy)\b/i],
@@ -369,7 +382,7 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>):string{
   ["banking-finance",/\b(?:bank|banking|insurance|mortgage|fintech|payments?)\b/i],
   ["construction-property",/\b(?:construction|contractor|property development|civil engineering)\b/i],
   ["logistics-freight",/\b(?:logistics|freight|shipping|warehousing|courier|haulage|maritime|port operations)\b/i],
-  ["clinics",/\b(?:hospital|clinic|dental|medical|healthcare|physiotherapy)\b/i],
+  ["clinics",/\b(?:hospital|clinic|dental|medical|healthcare|physiotherapy|aesthetic medicine|dermatolog\w*)\b/i],
   ["education",/\b(?:school|college|university|courses?|lessons?|tuition|academy)\b/i],
   ["real-estate",/\b(?:real estate|estate agency|lettings?|property (?:sales|rentals?))\b/i],
   ["hotels-experiences",/\b(?:hotel|resort|guest ?house|accommodation|tours?|experiences?)\b/i],

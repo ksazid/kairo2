@@ -147,9 +147,37 @@ const INTERNAL_PACK_ID = /\b(?:capital-markets|development-bank|public-transport
 /** Strip internal field keys / pack ids from any user-visible title,
  *  on every path (evergreen, fallback, model, RSS). */
 export function sanitizeHunterTitle(value: string | undefined): string {
-  return (value ?? "").replace(INTERNAL_FIELD_KEY, " ").replace(INTERNAL_PACK_ID, " ")
+  return (value ?? "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&(?:amp|#0?38);/gi, "&").replace(/&(?:quot|#0?34);/gi, '"')
+    .replace(/&(?:apos|#0?39);/gi, "'").replace(/&nbsp;/gi, " ")
+    .replace(/[\u0000-\u001f\u007f\ufffd\u200b-\u200f\ufeff]/g, " ")
+    .replace(/Ã©/g, "é").replace(/Ã¨/g, "è").replace(/â€™/g, "'").replace(/â€“|â€”/g, "—")
+    .replace(INTERNAL_FIELD_KEY, " ").replace(INTERNAL_PACK_ID, " ")
+    .replace(/\b(\w+)(\s+\1\b)+/gi, "$1")
     .replace(/\s*[:\-–—|]\s*(?=[:\-–—|]|$)/g, " ").replace(/^\s*[:\-–—|,]+\s*/, "")
     .replace(/\s+/g, " ").replace(/\s+([:,.!?])/g, "$1").trim().slice(0, 140);
+}
+/** Garbled scraped titles (nav pipe dumps, mojibake, entity remnants,
+ *  concatenated tokens, symbol soup) are rejected, never saved. */
+export function isGarbledHunterTitle(value: string | undefined): boolean {
+  const raw = value ?? "";
+  if (/[\ufffd\u0000-\u0008\u000e-\u001f]/.test(raw)) return true;
+  if (/&[a-z]+;|&#\d+;/.test(raw) && !/&(?:amp|quot|apos|nbsp);/i.test(raw)) return true;
+  const title = sanitizeHunterTitle(raw);
+  if (title.length < 8) return true;
+  if ((title.match(/\|/g) ?? []).length >= 2) return true;
+  if (/[Ãâ][\u0080-\u00bf€]/.test(title)) return true;
+  const words = title.split(/\s+/).filter(Boolean);
+  if (words.some((w) => w.length > 28)) return true;
+  const letters = (title.match(/[A-Za-zÀ-ÿ]/g) ?? []).length;
+  if (letters / Math.max(1, title.length) < 0.55) return true;
+  const vowelless = words.filter((w) => w.length >= 5 && !/[aeiouyà-ÿ]/i.test(w)).length;
+  if (words.length >= 4 && vowelless / words.length > 0.4) return true;
+  return false;
+}
+export function normalizeHunterTitle(value: string): string {
+  return sanitizeHunterTitle(value).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
 export class HunterOrchestrator {
@@ -355,10 +383,21 @@ export class HunterOrchestrator {
   ): Promise<HunterRunResult> {
     // Title sanitizer on ALL paths before quality/persist: internal
     // keys (audience.primary etc.) never reach a saved idea title.
+    const existingTitles = new Set((input.existingOpportunityTitles ?? []).map(normalizeHunterTitle));
+    const seenTitles = new Set<string>(); const seenUrls = new Set<string>();
     candidates = candidates.map((c) => ({ ...c, title: sanitizeHunterTitle(c.title),
       ...(c.hook ? { hook: sanitizeHunterTitle(c.hook) } : {}),
       ...(c.topic ? { topic: sanitizeHunterTitle(c.topic) } : {}) }))
-      .filter((c) => c.title.length >= 8);
+      .filter((c) => {
+        // Duplicate Hunter retry guard: same normalized title/URL in
+        // this run, or a title already saved for the brand, never
+        // persists twice. Garbled scraped titles never persist.
+        const key = normalizeHunterTitle(c.title);
+        if (c.title.length < 8 || isGarbledHunterTitle(c.title)) return false;
+        if (seenTitles.has(key) || seenUrls.has(c.sourceUrl)) return false;
+        if (existingTitles.has(key) && !c.sourceUrl.includes("#kairo-evergreen-")) return false;
+        seenTitles.add(key); seenUrls.add(c.sourceUrl); return true;
+      });
     evidence = evidence.map((e) => ({ ...e, title: sanitizeHunterTitle(e.title) || e.title }));
     const initialCandidateCount = candidates.length;
     const retryCandidateCount: number | undefined = undefined;
@@ -528,7 +567,7 @@ export function demoSectorPillars(packId: string | undefined, text: string): str
         "Family and group visits: booking tips and best times to come"];
       return [
         "A slower stay: rooms, breakfast and time by the pool",
-        "Weekend break guide: check-in, dining and nearby highlights",
+        "Weekend break guide: check-in, rooms and nearby highlights",
         "Guest questions answered: parking, late check-out and local tips"];
     case "hospitality":
       if (/caf[eé]|bakery|patisserie|coffee|brunch/.test(s) && !/restaurant|dining|bistro/.test(s)) return [
@@ -607,14 +646,27 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
   let base: URL;
   try { base = new URL(websiteUrl); } catch { return { candidates: [], evidence: [] }; }
   if (!/^https?:$/.test(base.protocol)) return { candidates: [], evidence: [] };
+  const packId = profile?.sectorPackId;
+  const audienceGuard = (value: string) =>
+    packId === "hotels-experiences" && /\b(?:diners?|restaurant guests?|foodies?)\b/i.test(value) ? undefined
+    : packId === "clinics" && /\b(?:hair|nail|barber|salon) (?:clients?|customers?)\b/i.test(value) ? undefined
+    : value;
   const audience = [input.brand.audience, ...(profile?.audiences ?? [])]
-    .map((value) => cleanAnchoredValue(value)).find(Boolean) ?? "customers";
+    .map((value) => cleanAnchoredValue(value)).map((v) => v && audienceGuard(v)).find(Boolean)
+    ?? (packId === "hotels-experiences" ? "travellers" : packId === "clinics" ? "patients" : "customers");
   const normalizeFact = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const excluded = new Set([input.brand.brandName, audience, pack?.sector ?? "", profile?.sector ?? "",
     ...(profile?.geographies ?? []), ...(profile?.languages ?? [])].map(normalizeFact));
+  const offerGuard = (fact: string) =>
+    // Bot-blocked hotel scraped dining / clinic scraped salon terms
+    // never become the anchored offer for the demo sector.
+    packId === "hotels-experiences" && /\b(?:dining|restaurant|menus?|chef|brunch)\b/i.test(fact)
+      && !/\b(?:hotel|rooms?|stays?|accommodation|resort)\b/i.test(fact) ? false
+    : packId === "clinics" && /\b(?:hair|nails?|barber|manicure|pedicure|blow[- ]?dry)\b/i.test(fact) ? false
+    : !isGarbledHunterTitle(fact.length >= 8 ? fact : `${fact} services`);
   const offer = facts.map(cleanAnchoredValue)
     .filter((fact): fact is string => Boolean(fact))
-    .find((fact) => !excluded.has(normalizeFact(fact)) && !/^https?:\/\//i.test(fact)
+    .find((fact) => offerGuard(fact) && !excluded.has(normalizeFact(fact)) && !/^https?:\/\//i.test(fact)
       && fact.length >= 3 && fact.length <= 120)
     ?? cleanAnchoredValue(pack?.sector) ?? "our services";
   // Guaranteed three: pad thin pillar lists (generic pack has two
@@ -635,13 +687,22 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
     (pillar: string) => `${pillar}${inPlace}: what ${audience} need to know`,
     (pillar: string) => `${offer} explained for ${audience}${inPlace}`,
     (pillar: string) => `Questions ${audience}${inPlace} ask about ${pillar.toLowerCase()}`,
+    (pillar: string) => `${pillar}${inPlace}: a practical guide for ${audience}`,
+    (pillar: string) => `Planning ahead${inPlace}: ${pillar.toLowerCase()} for ${audience}`,
+    (pillar: string) => `${audience} guide${inPlace}: ${pillar.toLowerCase()} explained simply`,
   ];
+  const existingTitleKeys = new Set((input.existingOpportunityTitles ?? []).map(normalizeHunterTitle));
   const candidates: HunterJudgmentCandidate[] = [];
   const evidence: DiscoveryEvidence[] = [];
   pillars.forEach((pillar, index) => {
     const slug = pillar.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     const sourceUrl = `${base.origin}${base.pathname}#kairo-evergreen-${slug}`;
-    const title = sanitizeHunterTitle(formulas[index % formulas.length]!(sanitizeHunterTitle(pillar)));
+    // Retry: if this exact evergreen title is already saved, rotate
+    // to a fresh formula instead of persisting a duplicate.
+    let title = sanitizeHunterTitle(formulas[index % formulas.length]!(sanitizeHunterTitle(pillar)));
+    for (let shift = 1; existingTitleKeys.has(normalizeHunterTitle(title)) && shift <= formulas.length; shift++)
+      title = sanitizeHunterTitle(formulas[(index + shift) % formulas.length]!(sanitizeHunterTitle(pillar)));
+    existingTitleKeys.add(normalizeHunterTitle(title));
     evidence.push({
       title: sanitizeHunterTitle(`${brand} — ${pillar}`),
       summary: `${brand} offers ${offer} for ${audience}. Evergreen sector pillar: ${pillar}.`,
@@ -713,9 +774,13 @@ export function deterministicFallbackCandidates(
   if (!anchors.core.size && !anchors.brandPhrase) return [];
 
   const kept: Array<{ candidate: HunterJudgmentCandidate; strength: number; index: number }> = [];
+  const seenFallback = new Set<string>();
   evidence.forEach((item, index) => {
     const title = sanitizeHunterTitle(item.title);
-    if (title.length < 8) return;
+    if (title.length < 8 || isGarbledHunterTitle(item.title)) return;
+    const dedupeKey = `${normalizeHunterTitle(title)}|${item.sourceUrl}`;
+    if (seenFallback.has(dedupeKey) || seenFallback.has(normalizeHunterTitle(title))) return;
+    seenFallback.add(dedupeKey); seenFallback.add(normalizeHunterTitle(title));
     const match = strictExternalMatch(item, anchors);
     if (!match) return;
     kept.push({
