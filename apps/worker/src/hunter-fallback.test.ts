@@ -407,3 +407,35 @@ describe("PR348 proof defects", () => {
     expect(kept.length).toBeGreaterThan(0);
   });
 });
+
+describe("demo sectors pivot", () => {
+  const mk3 = (pack: string, name: string, offer: string): HunterRunInput => ({ accountId:"a", brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:name,audience:"Local clients"},
+    intelligenceProfile:{sectorPackId:pack as never,geographies:["Malta"],languages:["English"],audiences:["Local clients"],topics:[],excludedTopics:[],goals:[],websiteUrl:"https://example.mt/",confirmedFacts:[offer]} });
+  it("subsector pillars demo-perfect, generic fallback others", () => {
+    const cases: Array<[string,string,string,RegExp]> = [
+      ["clinics","Smile Dental Malta","Dental implants",/dental|implants|whitening/i],
+      ["clinics","Glow Aesthetics Malta","Aesthetic skin treatments",/aesthetic|skin|consultation/i],
+      ["hotels-experiences","Harbour Hotel Malta","Hotel rooms and spa",/stay|weekend|guest/i],
+      ["hotels-experiences","Blue Cave Tours Malta","Boat tours and experiences",/visit|visitor|booking/i],
+      ["hospitality","Olive Restaurant Malta","Restaurant dining menus",/menu|table|chef/i],
+      ["hospitality","Corner Cafe Malta","Café brunch and bakery",/coffee|brunch|cafe/i],
+      ["real-estate","Island Estates Malta","Property sales",/buying|selling|neighbourhood/i],
+      ["salons-spas","Studio Hair Malta","Hair salon colour",/hair|colour|aftercare/i],
+      ["fitness-coaching","Core Pilates Malta","Pilates classes",/pilates|mobility|class/i],
+      ["generic","Example Malta","Local services",/./],
+    ];
+    for (const [pack,name,offer,re] of cases) {
+      const { candidates } = evergreenAnchoredCandidates(mk3(pack,name,offer));
+      expect(candidates).toHaveLength(3);
+      expect(candidates.map((c)=>`${c.title} ${c.topic}`).join(" ")).toMatch(re);
+      for (const c of candidates) {
+        expect(c.title).toContain("Malta");
+        expect(c.title).not.toMatch(/audience\.|identity\.|guaranteed|miracle|€|\$/i);
+      }
+    }
+    // dental and aesthetics pillars must differ
+    const dental = evergreenAnchoredCandidates(mk3("clinics","Smile Dental","Dental implants")).candidates.map((c)=>c.topic).join("|");
+    const aes = evergreenAnchoredCandidates(mk3("clinics","Glow Aesthetics","Skin treatments")).candidates.map((c)=>c.topic).join("|");
+    expect(dental).not.toBe(aes);
+  });
+});

@@ -288,3 +288,16 @@ describe("PR348 sectors + sanitizer", () => {
     expect(suggestedSectorPack(f("Government agency public service"))).toBe("government-public-service");
   });
 });
+
+describe("demo sectors pivot UI", () => {
+  it("demo sectors first, offer/audience packs", async () => {
+    const { SECTOR_TAP_OPTIONS, OFFER_PACKS, audienceQuestionOptions, askLaterQuestions } = await import("./value-first");
+    expect(SECTOR_TAP_OPTIONS.slice(1,7).map((o)=>o.value)).toEqual(
+      ["hospitality","clinics","real-estate","salons-spas","hotels-experiences","fitness-coaching"]);
+    expect(OFFER_PACKS["clinics"]).toContain("Dental treatments");
+    const f=(fieldKey:string,value:string)=>({fieldKey,section:"identity",value,state:"inferred"}) as never;
+    expect(audienceQuestionOptions([f("identity.sector-pack-id","clinics"),f("identity.products-services","Dental implants")])[0]).toMatch(/dental/i);
+    const q=askLaterQuestions([f("identity.sector-pack-id","hospitality")]);
+    expect(q.find((x)=>x.fieldKey==="identity.products-services")?.options.join(" ")).toMatch(/Restaurant|Café/);
+  });
+});
