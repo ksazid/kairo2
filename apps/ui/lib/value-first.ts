@@ -155,6 +155,7 @@ export function changeDesignHref(brandId:string,post:FreePost,options?:{replaceI
 export function cleanSuggestionValue(value:string|undefined):string|undefined{
  if(!value)return undefined;
  const junk=/^(?:yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed|logo|site logo|brand logo|header|footer|navigation|nav|main menu|skip to content|back to top|follow us|subscribe|newsletter|share|print|download|brochure|view all|see all|show all|load more|our (?:story|team|services|products)|who we are|what we do|get in touch|find us|opening hours|identity\.[a-z-]+|audience\.[a-z-]+|voice\.[a-z-]+|[a-z]+(?:-[a-z]+)+)$/i;
+ value=value.replace(/\b(?:identity|audience|voice|boundaries|positioning|content|goals?)\.[a-z][a-z-]*\b/gi," ").replace(/\s+/g," ");
  const kept=value.split(/[,;]/).map(part=>part.trim()).filter(part=>part&&!junk.test(part));
  const cleaned=kept.join(", ").trim();
  return cleaned&&!junk.test(cleaned)?cleaned:undefined;
@@ -222,6 +223,12 @@ export const AUDIENCE_PACKS:Record<string,string[]> = {
  "public-transport":["Daily commuters","Residents and visitors","Drivers and road users"],
  "public-safety":["Residents and families","Local community members","Businesses and visitors"],
  "financial-regulation":["Consumers using financial services","Licensed firms and professionals","Local businesses"],
+ "planning-authority":["Residents and applicants","Architects and developers","Local community members"],
+ "taxi-cab":["Airport travellers","Residents and visitors","Families and groups"],
+ "science-research":["Researchers and innovators","Students and educators","Businesses and community"],
+ "hospice-care":["Patients and families","Carers","Supporters and volunteers"],
+ "central-bank":["Households and businesses","Finance professionals","Local community members"],
+ "government-public-service":["Residents and families","Local businesses","Community members"],
 };
 export function audienceQuestionOptions(fields:Array<BrainFieldLike>):string[]{
  const pack=suggestedSectorPack(fields);
@@ -317,12 +324,24 @@ export const SECTOR_TAP_OPTIONS=[
  {value:"public-transport",label:"Public transport & transport authority"},
  {value:"public-safety",label:"Police & public safety"},
  {value:"financial-regulation",label:"Financial regulator"},
+ {value:"planning-authority",label:"Planning authority & development"},
+ {value:"taxi-cab",label:"Taxi & cab service"},
+ {value:"science-research",label:"Science, research & innovation"},
+ {value:"hospice-care",label:"Hospice & palliative care"},
+ {value:"central-bank",label:"Central bank"},
+ {value:"government-public-service",label:"Government & public service"},
 ] as const;
 export function suggestedSectorPack(fields:Array<BrainFieldLike>):string{
  const stored=fields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale")?.value.trim();
  if(stored&&SECTOR_TAP_OPTIONS.some(o=>o.value===stored))return stored;
  const core=fields.filter(f=>/identity\.(category|sector|subsector|description|products-services|offers)/.test(f.fieldKey)&&f.state!=="stale").map(f=>f.value).join(" ");
  const rules:Array<[string,RegExp]>=[
+  ["planning-authority",/\b(?:planning authority|development applications?|planning permits?|development planning)\b/i],
+  ["central-bank",/\b(?:central bank|monetary policy)\b/i],
+  ["hospice-care",/\b(?:hospice|palliative care|bereavement support)\b/i],
+  ["taxi-cab",/\b(?:taxi|cab service|private hire|airport transfers?)\b/i],
+  ["science-research",/\b(?:science council|research funding|innovation agency|research institute|scientific research)\b/i],
+  ["government-public-service",/\b(?:government (?:agency|department|ministry|services?)|public service|civil service|local council|ministry of)\b/i],
   ["capital-markets",/\b(?:stock exchange|capital markets?|listed (?:companies|securities|bonds|equities))\b/i],
   ["development-bank",/\b(?:development bank|promotional bank|sme (?:finance|financing)|guarantee schemes?)\b/i],
   ["financial-regulation",/\b(?:financial (?:regulator|regulation|services authority)|licensing and supervision)\b/i],

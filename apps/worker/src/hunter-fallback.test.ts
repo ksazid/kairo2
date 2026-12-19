@@ -371,3 +371,39 @@ describe("PR347 proof defects", () => {
     expect(result.degradedSources).toContain("low-readiness-evergreen");
   });
 });
+
+describe("PR348 proof defects", () => {
+  const mk2 = (pack: string, name: string, offer: string): HunterRunInput => ({ accountId:"a", brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:name,audience:"audience.primary Local residents"},
+    intelligenceProfile:{sectorPackId:pack as never,geographies:["Malta"],languages:["English"],audiences:["Local residents"],topics:["audience.primary","identity.sector"],excludedTopics:[],goals:[],websiteUrl:"https://example.mt/",confirmedFacts:[offer,"audience.motivations"]} });
+  it("sanitizer strips internal keys; Malta in every evergreen title; distinct new pillars", async () => {
+    const { sanitizeHunterTitle } = await import("./hunter");
+    expect(sanitizeHunterTitle("audience.primary: planning permits identity.sector explained")).not.toMatch(/audience\.|identity\./);
+    const cases: Array<[string,string,string,RegExp]> = [
+      ["planning-authority","Planning Authority","Development applications",/development applications|planning permits|consultation/i],
+      ["taxi-cab","Example Cab Malta","Airport transfers",/airport|cab|pickup/i],
+      ["science-research","Xjenza Malta","Research funding",/research|innovation|science/i],
+      ["hospice-care","Hospice Malta","Palliative care",/palliative|carers|bereavement/i],
+      ["central-bank","Central Bank of Malta","Monetary policy",/monetary|financial stability|currency/i],
+      ["government-public-service","Servizz Malta","Public services",/public services|permits|community services/i],
+    ];
+    const sets = cases.map(([pack,name,offer,re]) => {
+      const { candidates } = evergreenAnchoredCandidates(mk2(pack,name,offer));
+      expect(candidates).toHaveLength(3);
+      for (const c of candidates) {
+        expect(c.title).toContain("Malta");
+        expect(JSON.stringify(c)).not.toMatch(/audience\.|identity\.|planning-authority|taxi-cab|hospice-care|central-bank/);
+      }
+      expect(candidates.map((c)=>c.topic).join(" ")).toMatch(re);
+      return candidates.map((c)=>c.topic).join("|");
+    });
+    expect(new Set(sets).size).toBe(cases.length);
+  });
+  it("external sensitive mismatch rejected, hospice bereavement allowed", () => {
+    const cab = mk2("taxi-cab","Example Cab Malta","Airport transfers");
+    const rss = (title:string,id:string) => ({ ...evidenceItem(title,`${title} Malta airport transfers cab pickup.`,id), provider:"rss", platform:"rss", sourceUrl:`https://timesofmalta.com/${id}` });
+    expect(deterministicFallbackCandidates(cab,[rss("Malta taxi crash leaves driver injured after airport collision","crash")])).toEqual([]);
+    const hospice = mk2("hospice-care","Hospice Malta","Palliative care");
+    const kept = deterministicFallbackCandidates(hospice,[{ ...evidenceItem("Malta bereavement support for families after hospice palliative care","Bereavement support and palliative care in Malta for families and carers.","h1"), provider:"rss", platform:"rss", sourceUrl:"https://timesofmalta.com/h1" }]);
+    expect(kept.length).toBeGreaterThan(0);
+  });
+});
