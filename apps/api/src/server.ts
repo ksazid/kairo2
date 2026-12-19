@@ -94,7 +94,7 @@ import{KairoInstagramPublisher}from"@kairo/domain/instagram-publisher";
 import{RepositoryInstagramPublishingOperations,StoredInstagramInsightsReader}from"./instagram-mcp-adapters";
 import{MetaMcpToolHandler}from"./meta-mcp-tools";
 import{registerMetaMcpRoutes}from"./meta-mcp-routes";
-import{SimpleCreationService}from"./simple-creation";import{PgSimpleCreationStore}from"./simple-creation-postgres";import{registerSimpleCreationRoutes}from"./simple-creation-routes";
+import{SimpleCreationService,type HunterPhotoPort}from"./simple-creation";import{renderTemplateMedia}from"./template-media";import{KairoService}from"@kairo/domain";import{PgSimpleCreationStore}from"./simple-creation-postgres";import{registerSimpleCreationRoutes}from"./simple-creation-routes";
 import{homeMediaServiceFromEnv}from"./home-media-factory";
 import{imageGeneratorFromEnv}from"./image-generator";
 import{registerContentImageGenerationRoutes}from"./content-image-generation-routes";
@@ -237,7 +237,18 @@ registerBrandPresenterRoutes(app,{coreStore,identityVerifier,service:new BrandPr
 registerContentImageGenerationRoutes(app,{coreStore,campaignStore,libraryStore:contentAssetLibraryStore,identityVerifier,...(homeMediaService?{homeMedia:homeMediaService}:{}),...(imageGenerator?{imageGenerator}:{})});
 const simpleCreationWorkerId = `api-${randomUUID()}`;
 let simpleCreationService:SimpleCreationService|undefined;let simpleCreationRunning=false;
-if(ideaDeveloper){simpleCreationService=new SimpleCreationService(simpleCreationStore,researchStore,campaignStore,ideaDeveloper,undefined,undefined,contentGenerator,(accountId,brandId)=>coreStore.listBrandBrainFields(accountId,brandId),simpleCreationReviewer);}
+const hunterPhoto:HunterPhotoPort|undefined=homeMediaService?{async attach({accountId,workspaceId,brandId,title,format,requestId}){
+ const brand=await new KairoService(coreStore).getBrand(accountId,brandId).catch(()=>null);
+ const fields=await coreStore.listBrandBrainFields(accountId,brandId).catch(()=>[]);
+ const template=(headline:string)=>({id:format==="carousel"?"photo-hero-carousel":"photo-hero-post",brandName:brand?.name??"Your brand",headline,body:"",cta:"Visit us"});
+ // Hunter title first; truth-gate rejection falls back to brand headline
+ // so the photo still attaches instead of a text-concept draft.
+ const rendered=await renderTemplateMedia(homeMediaService,accountId,workspaceId,brandId,template(title.slice(0,120)),`hunter-${requestId}`,undefined,fields)
+  .catch(()=>renderTemplateMedia(homeMediaService,accountId,workspaceId,brandId,template(brand?.name??"Your brand"),`hunter-${requestId}`,undefined,fields));
+ if(!rendered.mediaAssetIds.length||!rendered.stockAttribution)return null;
+ return{mediaAssetIds:rendered.mediaAssetIds,attribution:rendered.stockAttribution};
+}}:undefined;
+if(ideaDeveloper){simpleCreationService=new SimpleCreationService(simpleCreationStore,researchStore,campaignStore,ideaDeveloper,undefined,undefined,contentGenerator,(accountId,brandId)=>coreStore.listBrandBrainFields(accountId,brandId),simpleCreationReviewer,hunterPhoto);}
 registerHomeLinkAnalysisRoutes(app,{coreStore,identityVerifier,analyzer:new HomeLinkAnalyzer(new PublicBrandReferenceHttpReader({timeoutMs:4500,maxBytes:1_000_000,maxRedirects:2,includePublicPageMetadata:true}))});
 registerSimpleCreationRoutes(app,{coreStore,identityVerifier,service:simpleCreationService,manualDraft:new ManualDraftService(campaignStore,simpleCreationStore.homeMedia,undefined,{campaigns:campaignStore,research:researchStore}),...(homeMediaService?{homeMedia:homeMediaService}:{}),trigger:()=>void collectSimpleCreationTick()});
 registerWorkspaceControls(app,{coreStore,identityVerifier,controls:workspaceControls});

@@ -273,6 +273,34 @@ describe("Create with Kairo generation v1", () => {
     expect(harness.store.row(job.id)).toMatchObject({ status: "needs-attention", attempt: 3, assetId: expect.any(String) });
   });
 
+  it("attaches licensed photo-hero + attribution to a Hunter draft, never text-concept", async () => {
+    const harness = createHarness({ critic: "passed", hunterPhoto: true });
+    harness.research.seedOpportunity({ accountId: "account-a", premise: "Hunter signal premise" });
+    const created = await harness.service.start("account-a", "workspace-a", "brand-a", {
+      goal: "Develop this recommendation", contentPreference: "image", ideaId: "idea-opportunity",
+    });
+    expect(await harness.service.runOnce("worker-a")).toBe(true);
+    expect(harness.hunterCalls).toEqual(["Hunter opportunity"]);
+    const row = harness.store.row(created.id)!;
+    expect(row.status).toBe("ready");
+    const detail = await harness.campaigns.getCampaign("account-a", "brand-a", row.campaignId!);
+    const versions = detail!.assets[0]!.versions;
+    expect(versions.at(-1)?.libraryAssetRefs?.map((r) => r.libraryAssetId)).toEqual(["template-hunter-1"]);
+    expect(versions.at(-1)?.content).toContain("Sample imagery · Photo by Jane Doe on Unsplash");
+  });
+
+  it("does not attach stock photo to a manual user idea", async () => {
+    const harness = createHarness({ critic: "passed", hunterPhoto: true });
+    const created = await harness.service.start("account-a", "workspace-a", "brand-a", {
+      goal: "My own idea", contentPreference: "image",
+    });
+    expect(await harness.service.runOnce("worker-a")).toBe(true);
+    expect(harness.hunterCalls).toEqual([]);
+    const row = harness.store.row(created.id)!;
+    const detail = await harness.campaigns.getCampaign("account-a", "brand-a", row.campaignId!);
+    expect(detail!.assets[0]!.versions.at(-1)?.content).not.toContain("Unsplash");
+  });
+
   it("rejects an Opportunity Idea owned by another account before creating any request", async () => {
     const harness = createHarness({ critic: "passed" });
     harness.research.seedOpportunity({ accountId: "account-owner", premise: "Private concept brief" });
@@ -289,8 +317,14 @@ describe("Create with Kairo generation v1", () => {
   });
 });
 
-function createHarness(options: { critic: "passed" | "revision-required" | "runtime-failure" }) {
+function createHarness(options: { critic: "passed" | "revision-required" | "runtime-failure"; hunterPhoto?: boolean }) {
   const store = new MemoryCreationStore();
+  const hunterCalls: string[] = [];
+  if (options.hunterPhoto) {
+    store.homeMedia = { async requireAssets(_a: string, _b: string, ids: string[]) {
+      return ids.map((id) => ({ id, libraryId: "lib-1", name: "Photo hero.jpg", kind: "image" as const, mimeType: "image/jpeg", sizeBytes: 10, indexedAt: now().toISOString() }));
+    } };
+  }
   const research = new MemoryResearchRepository();
   const campaigns = new MemoryCampaignRepository();
   const generator = new CapturingGenerator();
@@ -312,12 +346,17 @@ function createHarness(options: { critic: "passed" | "revision-required" | "runt
     generator,
     undefined,
     reviewer,
+    options.hunterPhoto ? { async attach(input: { title: string }) {
+      hunterCalls.push(input.title);
+      return { mediaAssetIds: ["template-hunter-1"], attribution: "Photo by Jane Doe on Unsplash" };
+    } } : undefined,
   );
-  return { store, research, campaigns, generator, reviewer, developedIdeas, service };
+  return { store, research, campaigns, generator, reviewer, developedIdeas, service, hunterCalls };
 }
 
 class MemoryCreationStore implements SimpleCreationStore {
   rows: SimpleCreationRequest[] = [];
+  homeMedia?: SimpleCreationStore["homeMedia"];
   async create(value: SimpleCreationRequest) { const found = this.row(value.id); if (found) return found; this.rows.push(structuredClone(value)); return value; }
   async get(accountId: string, brandId: string, id: string) { return this.rows.find((row) => row.accountId === accountId && row.brandId === brandId && row.id === id) ?? null; }
   async retryWeeklyInstagram(accountId: string, brandId: string, id: string) {

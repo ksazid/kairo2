@@ -93,6 +93,13 @@ export interface StartSimpleCreationInput {
   ideaId?: string;
 }
 
+/** Hunter-only photo attach: licensed stock photo-hero for a draft
+ * developed from a Hunter opportunity suggestion. Never manual ideas. */
+export interface HunterPhotoPort {
+  attach(input: { accountId: string; workspaceId: string; brandId: string; title: string; format: string; requestId: string }):
+    Promise<{ mediaAssetIds: string[]; attribution: string } | null>;
+}
+
 export class SimpleCreationService {
   private research: ResearchService;
   private campaigns: CampaignService;
@@ -108,6 +115,7 @@ export class SimpleCreationService {
     contentGenerator?: ContentGenerationPort,
     brandBrain?: (accountId: string, brandId: string) => Promise<Array<{ fieldKey: string; value: string; state: string }>>,
     private reviewer?: SimpleCreationReviewPort,
+    private hunterPhoto?: HunterPhotoPort,
   ) {
     this.research = new ResearchService(researchRepo, now);
     this.campaigns = new CampaignService(campaignRepo, researchRepo, contentGenerator, now, brandBrain);
@@ -244,7 +252,22 @@ export class SimpleCreationService {
       let assetId = job.assetId;
       let critic: SimpleCreationCriticSummary | undefined;
       if (job.contentPreference !== "campaign") {
-        const media = job.mediaAssetIds?.length && this.store.homeMedia ? await this.store.homeMedia.requireAssets(job.accountId, job.brandId, job.mediaAssetIds) : [];
+        let media = job.mediaAssetIds?.length && this.store.homeMedia ? await this.store.homeMedia.requireAssets(job.accountId, job.brandId, job.mediaAssetIds) : [];
+        // Hunter suggestions only: a draft developed from a Hunter
+        // opportunity gets a licensed photo-hero attached, never a
+        // text-concept placeholder. Manual/user ideas are untouched.
+        let hunterAttribution = "";
+        if (!media.length && this.hunterPhoto && this.store.homeMedia
+            && bundle.idea.source.type === "opportunity" && format !== "reel" && format !== "video") {
+          const attached = await this.hunterPhoto.attach({
+            accountId: job.accountId, workspaceId: job.workspaceId, brandId: job.brandId,
+            title: bundle.idea.title, format, requestId: job.id,
+          }).catch(() => null);
+          if (attached?.mediaAssetIds.length) {
+            media = await this.store.homeMedia.requireAssets(job.accountId, job.brandId, attached.mediaAssetIds);
+            hunterAttribution = attached.attribution;
+          }
+        }
         const seeded = await this.campaigns.prepareGeneratedAsset(job.accountId, job.brandId, campaignId, {
           assetId: assetId ?? `seed-${job.id}`,
           channel: editorial || job.weeklyInstagram ? "instagram" : supportedChannel(preferred.recommendedChannel),
@@ -255,7 +278,7 @@ export class SimpleCreationService {
           cta: editorial?.brief.callToAction ?? (job.weeklyInstagram && format === "carousel"
             ? weeklyCarouselAction(bundle.idea.title, bundle.research.claims, preferred.supportingClaimIds)
             : "Learn more"),
-          seedContent: editorial ? "Draft generation pending." : creationSeed(bundle.idea.premise),
+          seedContent: editorial ? "Draft generation pending." : creationSeed(bundle.idea.premise) + (hunterAttribution ? `\n\nSample imagery · ${hunterAttribution}` : ""),
           libraryAssetRefs: media.map((item): ContentLibraryAssetReference => ({
             libraryId: item.libraryId,
             libraryAssetId: item.id,
@@ -276,8 +299,18 @@ export class SimpleCreationService {
           const generated = await this.campaigns.generateVersion(job.accountId, job.brandId, campaignId, assetId, {
             expectedVersion: 1, action: "initial-draft", brandContextVersion,
           });
-          const asset = generated.assets.find((item) => item.asset.id === assetId)?.asset;
+          let asset = generated.assets.find((item) => item.asset.id === assetId)?.asset;
           if (!asset) throw new Error("Generated Content Asset was not found");
+          if (hunterAttribution) {
+            const current = generated.assets.find((item) => item.asset.id === assetId)?.versions.at(-1);
+            if (current && !current.content.includes(hunterAttribution)) {
+              const edited = await this.campaigns.appendManualEdit(job.accountId, job.brandId, campaignId, assetId, {
+                expectedVersion: asset.currentVersion,
+                content: `${current.content.trim()}\n\nSample imagery · ${hunterAttribution}`,
+              });
+              asset = edited.assets.find((item) => item.asset.id === assetId)?.asset ?? asset;
+            }
+          }
           critic = await this.evaluateCritic(job.accountId, job.brandId, campaignId, assetId, asset.currentVersion, brandContextVersion);
         }
       }
