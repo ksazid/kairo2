@@ -230,8 +230,21 @@ export const AUDIENCE_PACKS:Record<string,string[]> = {
  "central-bank":["Households and businesses","Finance professionals","Local community members"],
  "government-public-service":["Residents and families","Local businesses","Community members"],
 };
+export const OFFER_PACKS:Record<string,string[]> = {
+ "clinics":["Dental treatments","Aesthetic treatments","Clinic appointments and health checks"],
+ "hotels-experiences":["Hotel stays and rooms","Tours and visitor experiences","Spa and leisure breaks"],
+ "hospitality":["Restaurant dining and menus","Café, brunch and bakery","Private events and group bookings"],
+ "real-estate":["Property sales","Rentals and lettings","Valuations and property management"],
+ "salons-spas":["Hair and beauty treatments","Spa and massage treatments","Nails, barbering and grooming"],
+ "fitness-coaching":["Gym memberships and classes","Personal training","Pilates and yoga classes"],
+};
 export function audienceQuestionOptions(fields:Array<BrainFieldLike>):string[]{
  const pack=suggestedSectorPack(fields);
+ const demoCore=fields.filter(f=>f.state!=="stale").map(f=>f.value).join(" ");
+ if(pack==="clinics"&&/dental|dentist|implant|teeth/i.test(demoCore))return ["Local dental patients","Families","Patients considering implants or whitening"];
+ if(pack==="clinics"&&/aesthetic|skin|laser|filler|botox/i.test(demoCore))return ["Local aesthetics clients","Professionals nearby","Clients booking a first consultation"];
+ if(pack==="hospitality"&&/caf[eé]|bakery|brunch|coffee/i.test(demoCore))return ["Local café regulars","Remote workers and students","Families and groups"];
+ if(pack==="fitness-coaching"&&/pilates|yoga/i.test(demoCore))return ["Beginners getting started","Regular class members","Local clients improving mobility"];
  if(pack!=="generic"&&AUDIENCE_PACKS[pack])return AUDIENCE_PACKS[pack]!;
  const core=fields.filter(f=>f.state!=="stale"&&!/^audience\./.test(f.fieldKey)).map(f=>f.value).join(" ");
  const identity=fields.filter(f=>/identity\.(sector|category|subsector)/.test(f.fieldKey)).map(f=>f.value).join(" ");
@@ -296,17 +309,17 @@ export function withConfirmedStepValues<T extends BrainFieldLike>(fields:Array<T
  *  auto-fact. Shown onboarding + later (Ask/Today/Brand). */
 export const SECTOR_TAP_OPTIONS=[
  {value:"generic",label:"General / another sector"},
+ {value:"hospitality",label:"Restaurants & cafés"},
+ {value:"clinics",label:"Clinics, dental & aesthetics"},
+ {value:"real-estate",label:"Real estate"},
+ {value:"salons-spas",label:"Salons, spas & barbers"},
+ {value:"hotels-experiences",label:"Hotels & experiences"},
+ {value:"fitness-coaching",label:"Fitness & coaching"},
  {value:"ai-technology",label:"AI, SaaS & developer technology"},
  {value:"umrah-religious-travel",label:"Umrah & religious travel"},
  {value:"motorcycles",label:"Motorcycles"},
  {value:"ias-upsc-education",label:"IAS & UPSC education"},
- {value:"hospitality",label:"Restaurants & hospitality"},
  {value:"fashion-retail",label:"Fashion & retail"},
- {value:"clinics",label:"Clinics & healthcare"},
- {value:"real-estate",label:"Real estate"},
- {value:"salons-spas",label:"Salons, barbers & spas"},
- {value:"hotels-experiences",label:"Hotels & experiences"},
- {value:"fitness-coaching",label:"Fitness & coaching"},
  {value:"home-services",label:"Home services & contractors"},
  {value:"education",label:"Education & courses"},
  {value:"professional-services",label:"Professional services (audit, tax, legal, advisory)"},
@@ -360,12 +373,12 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>):string{
   ["education",/\b(?:school|college|university|courses?|lessons?|tuition|academy)\b/i],
   ["real-estate",/\b(?:real estate|estate agency|lettings?|property (?:sales|rentals?))\b/i],
   ["hotels-experiences",/\b(?:hotel|resort|guest ?house|accommodation|tours?|experiences?)\b/i],
-  ["hospitality",/\b(?:restaurant|caf[eé]|bakery|bistro|dining|winery)\b/i],
+  ["hospitality",/\b(?:restaurant|caf[eé]|bakery|bistro|dining|winery|brunch|patisserie|coffee shop)\b/i],
   ["fashion-retail",/\b(?:fashion|clothing|retail|jewellery|boutique|supermarket|groceries)\b/i],
   ["professional-services",/\b(?:audit|tax|advisory|accounting|legal|law firm)\b/i],
   ["ai-technology",/\b(?:software|saas|artificial intelligence|developer)\b/i],
-  ["fitness-coaching",/\b(?:gym|fitness|pilates|personal training)\b/i],
-  ["salons-spas",/\b(?:salon|spa|barber|beauty|hair)\b/i],
+  ["fitness-coaching",/\b(?:gym|fitness|pilates|yoga|personal training|reformer)\b/i],
+  ["salons-spas",/\b(?:salon|spa|barber|barbershop|beauty|hair|nail studio|manicure)\b/i],
  ];
  return rules.find(([,re])=>re.test(core))?.[0]??"generic";
 }
@@ -389,7 +402,7 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>):AskLaterQuestion
  }
  if(!confirmed("audience.primary"))out.push({fieldKey:"audience.primary",section:"audience",label:"Audience",question:"Who is this mainly for?",...withSuggestion("audience.primary",audienceQuestionOptions(fields))});
  if(!confirmed("identity.products-services")&&!confirmed("identity.offers"))
-  out.push({fieldKey:"identity.products-services",section:"identity",label:"Offer",question:"What do you mainly offer?",...withSuggestion("identity.products-services",["Services people book","Products people buy","Experiences people join"])});
+  out.push({fieldKey:"identity.products-services",section:"identity",label:"Offer",question:"What do you mainly offer?",...withSuggestion("identity.products-services",OFFER_PACKS[suggestedSectorPack(fields)]??["Services people book","Products people buy","Experiences people join"])});
  if(!confirmed("voice.tone"))out.push({fieldKey:"voice.tone",section:"voice",label:"Tone",question:"How should posts sound?",...withSuggestion("voice.tone",["Warm and welcoming","Expert and clear","Playful and lively"])});
  const geo=fields.find(f=>f.fieldKey==="identity.geography"&&f.state==="inferred"&&f.value.trim());
  if(geo)out.push({fieldKey:"identity.geography",section:"identity",label:"Location",question:"Is this your location?",options:[geo.value],...(geo.version?{version:geo.version}:{})});

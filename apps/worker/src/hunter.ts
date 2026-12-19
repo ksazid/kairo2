@@ -494,6 +494,95 @@ export class HunterOrchestrator {
 
 }
 
+function brandNameForDemo(input: HunterRunInput): string { return input.brand.brandName; }
+
+/** Demo-perfect sectors: subsector-specific evergreen pillars.
+ *  Clinics/dental/aesthetics, hotels/experiences, restaurants/cafes,
+ *  real estate, salons/spas/fitness get concrete demo angles; every
+ *  other sector keeps the generic pack fallback. No invented
+ *  prices, claims, results or proof in any pillar. */
+export function demoSectorPillars(packId: string | undefined, text: string): string[] {
+  const s = text.toLowerCase();
+  switch (packId) {
+    case "clinics":
+      if (/dental|dentist|implant|orthodont|teeth|smile/.test(s)) return [
+        "Dental check-ups and hygiene: what happens at your first visit",
+        "Dental implants explained: suitability, steps and aftercare questions",
+        "Teeth whitening and smile care: options, limits and maintenance"];
+      if (/aesthetic|botox|filler|skin|laser|dermal|cosmetic/.test(s)) return [
+        "Aesthetic consultations explained: assessment before any treatment",
+        "Skin treatment aftercare: what clients should plan for",
+        "Choosing an aesthetic treatment: questions to ask your practitioner"];
+      if (/physio|rehab|osteopath|chiropract/.test(s)) return [
+        "Physiotherapy first visit: assessment and treatment plan explained",
+        "Back and neck pain: when to book a physio assessment",
+        "Recovery exercises and progress checks between sessions"];
+      return [
+        "First clinic visit explained: booking, assessment and next steps",
+        "Preventive health checks: who they suit and what they cover",
+        "Patient questions answered: appointments, referrals and follow-up"];
+    case "hotels-experiences":
+      if (/tour|experience|boat|cruise|attraction|excursion|dive|diving/.test(s) && !/hotel|resort|guest ?house|accommodation/.test(s)) return [
+        "Planning your visit: timings, meeting point and what to bring",
+        "First-time visitor guide: highlights without rushing the day",
+        "Family and group visits: booking tips and best times to come"];
+      return [
+        "A slower stay: rooms, breakfast and time by the pool",
+        "Weekend break guide: check-in, dining and nearby highlights",
+        "Guest questions answered: parking, late check-out and local tips"];
+    case "hospitality":
+      if (/caf[eé]|bakery|patisserie|coffee|brunch/.test(s) && !/restaurant|dining|bistro/.test(s)) return [
+        "Morning coffee and fresh bakes: start the day with us",
+        "Brunch favourites and seasonal specials on the counter",
+        "Work-friendly cafe guide: quiet hours, wifi and lunch picks"];
+      return [
+        "Seasonal menu highlights: dishes to try this week",
+        "Table for two or family lunch: booking and menu guide",
+        "Chef's picks and local ingredients behind the menu"];
+    case "real-estate":
+      if (/letting|rental|rent|tenant|landlord/.test(s) && !/sales|buying|selling/.test(s)) return [
+        "Renting guide: budgets, areas and viewing checklist",
+        "Landlord guide: preparing a property for quality tenants",
+        "Moving-in checklist: contracts, deposits and utilities"];
+      return [
+        "Buying guide: areas, budgets and viewing checklist",
+        "Selling guide: valuation, presentation and pricing questions",
+        "Neighbourhood living: schools, transport and daily life"];
+    case "salons-spas":
+      if (/barber|beard|fade/.test(s)) return [
+        "Fresh cut guide: styles, beard care and booking ahead",
+        "Barber consultation: choosing a cut that suits your hair",
+        "Grooming maintenance between visits"];
+      if (/nail|manicure|pedicure/.test(s)) return [
+        "Nail care guide: shapes, finishes and aftercare",
+        "Manicure and pedicure occasions: booking ahead for events",
+        "Healthy nails between appointments"];
+      if (/spa|massage|wellness|facial/.test(s)) return [
+        "Spa day guide: treatments, timings and switching off",
+        "Massage and facial aftercare: making results last",
+        "Self-care occasions: gifts, couples and quiet hours"];
+      return [
+        "Hair consultation guide: colour, cut and condition first",
+        "Seasonal hair refresh: trends adapted to your hair type",
+        "Aftercare at home: products and routines stylists recommend"];
+    case "fitness-coaching":
+      if (/pilates|yoga|mobility/.test(s)) return [
+        "First Pilates or yoga class: what beginners should expect",
+        "Mobility and core strength: small sessions, steady progress",
+        "Class guide: levels, timings and booking your spot"];
+      if (/personal train|pt|coach/.test(s)) return [
+        "Personal training explained: assessment, plan and progress checks",
+        "Strength training basics: form, recovery and consistency",
+        "Goal setting with a coach: realistic first 90 days"];
+      return [
+        "Gym starter guide: first week, classes and equipment basics",
+        "Training habits that stick: scheduling, recovery and nutrition basics",
+        "Member questions answered: peak hours, classes and support"];
+    default:
+      return [];
+  }
+}
+
 /**
  * Evergreen anchored ideas: sector pillar + confirmed offer/audience.
  * Used when external evidence is irrelevant/empty (or too thin), so a
@@ -531,7 +620,8 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
   // Guaranteed three: pad thin pillar lists (generic pack has two
   // topics) with sector/offer pillars instead of returning <3.
   const sectorLabel = cleanAnchoredValue(pack?.sector) ?? cleanAnchoredValue(profile?.sector) ?? "sector";
-  const pillars = [...(pack?.topics ?? []), ...(profile?.topics ?? []).map((t) => cleanAnchoredValue(t)).filter((t): t is string => Boolean(t)),
+  const demoPillars = demoSectorPillars(profile?.sectorPackId, [brandNameForDemo(input), profile?.sector, profile?.subsector, offer, ...facts].join(" "));
+  const pillars = [...demoPillars, ...(demoPillars.length ? [] : pack?.topics ?? []), ...(profile?.topics ?? []).map((t) => cleanAnchoredValue(t)).filter((t): t is string => Boolean(t)),
     `${sectorLabel} guidance`, `${offer} questions`, `Choosing ${offer}`]
     .map((topic) => topic.trim())
     .filter((topic, index, all) => topic && all.findIndex((t) => t.toLowerCase() === topic.toLowerCase()) === index)
@@ -871,6 +961,7 @@ function strictExternalMatch(
       [/\b(?:outbreak|epidemic|pandemic|infection|disease)\b/, /clinic|hospital|health|medical|hospice/],
       [/\b(?:fraud|scam|scandal|corruption|bribery|money laundering)\b/, /financial regulation|regulator|police|public safety|consumer protection/],
       [/\b(?:war|conflict|attack|terror)\b/, /police|public safety|government|defence|defense/],
+      [/\b(?:miracle|guaranteed results?|instant cure|100% effective|before and after)\b/, /$^/],
     ];
     if (!brandInTitle && groups.some(([sensitive, allowed]) =>
       sensitive.test(title) && !allowed.test(anchors.sectorText))) return undefined;
