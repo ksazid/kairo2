@@ -38,6 +38,21 @@ const SHAREABILITY_GUIDANCE =
   "a trigger (a routine moment that reminds them), genuine emotion, public visibility, practical value worth passing on, or a short story. " +
   "Do not mechanically force all six into one piece.";
 
+/**
+ * Framework chain: four advisory checks that make a piece earn its place —
+ * why switch, who it is for and where leads go, whether it gets shared or
+ * screenshotted, and whether the offer adds value at the same price.
+ * Advisory only: the truth gate always wins, and no price, discount or
+ * proof may be invented to satisfy a check.
+ */
+const FRAMEWORK_CHAIN_GUIDANCE =
+  "Framework chain (advisory; the truth gate always wins): " +
+  "(1) Why-switch positioning — say plainly why someone would switch from what they do today, using only evidenced differences; never disparage or invent competitor claims. " +
+  "(2) Who and leads — name exactly who this is for and give one clear lead step (message, book, claim, visit) matched to that person. " +
+  "(3) Share/screenshot — include one element worth sharing or screenshotting (a checklist, a before/after, a number worth keeping); ask for the share only where it fits naturally. " +
+  "(4) Offer value at the same price — where a confirmed price exists, stack evidenced included value around that same price instead of discounting; " +
+  "never invent a price, discount, bonus or proof point to make the offer look stronger, and omit the offer angle entirely when no confirmed price/offer exists.";
+
 const MEMORABILITY_GUIDANCE =
   "Memorability (SUCCESs): keep the core idea simple, open with something unexpected where honest, prefer concrete specifics over abstractions, " +
   "stay credible by tying claims to supplied evidence, speak to a real feeling, and use a brief story or example when it helps. " +
@@ -60,7 +75,7 @@ export function marketingPromptGuidance(format: string | undefined): string {
       "Frame each angle around the job the audience is trying to get done, the circumstance they are in, and the progress they want; " +
       "where positioning evidence exists, note the alternatives they would otherwise choose and the unique value offered instead.",
   };
-  return `${SHAREABILITY_GUIDANCE} ${MEMORABILITY_GUIDANCE} ${perFormat[kind]} ${INFLUENCE_GUARDRAILS}`;
+  return `${SHAREABILITY_GUIDANCE} ${MEMORABILITY_GUIDANCE} ${perFormat[kind]} ${FRAMEWORK_CHAIN_GUIDANCE} ${INFLUENCE_GUARDRAILS}`;
 }
 
 /** Strategy/brief guidance: Jobs to Be Done + positioning + journey. */
@@ -72,6 +87,7 @@ export function strategyPromptGuidance(): string {
     "best-fit customers and market category; if that evidence is missing, treat positioning as advisory and do not invent it. " +
     "Campaign journey (1-Page Marketing): place the angle on the prospect to lead to customer to fan journey and match the ask to that stage. " +
     "StoryBrand: the customer is the hero and the brand is the guide; name the problem levels and one clear next step for campaign-level copy. " +
+    FRAMEWORK_CHAIN_GUIDANCE + " " +
     INFLUENCE_GUARDRAILS
   );
 }
@@ -254,7 +270,67 @@ export function marketingGuardrailFindings(content: string, groundingText: strin
   return findings;
 }
 
-const MARKETING_ADVISORY = /stepps|shareab\w*|social currency|succes|memorab\w*|storybrand|positioning|jobs? to be done|one[- ]page marketing|marketing (?:score|framework|driver)/i;
+export type FrameworkChainCheck = {
+  id: "why-switch" | "who-leads" | "share-screenshot" | "offer-value-same-price";
+  label: string;
+  /** 0 absent, 1 present but weak, 2 strong and deliberate. Advisory only. */
+  score: 0 | 1 | 2;
+  nextStep: string;
+};
+
+const WHY_SWITCH_STRONG = /\b(?:switch(?:ing)? (?:from|to)|instead of|rather than|unlike|stop (?:doing|using|paying)|tired of|fed up|why (?:switch|change)|the old way)\b/i;
+const WHY_SWITCH_WEAK = /\b(?:instead|alternative|different|better way|upgrade)\b/i;
+const WHO_STRONG = /\bfor (?:busy |new |first[- ]time |local )?(?:parents|riders|owners|clinics|hotels|restaurants|salons|teams|families|students|beginners|professionals|businesses|guests|customers|you if)\b|\bif you(?:'re| are)\b/i;
+const LEAD_STEP = /\b(?:dm|message us|whatsapp|book|claim|sign up|join|visit|call|reply|tap|link in bio|get started|reserve)\b/i;
+const SHARE_STRONG = /\b(?:screenshot|save this|share this|send this to|tag (?:a|someone)|forward this)\b/i;
+const SHARE_WEAK = /\b(?:share|save|tag|send)\b/i;
+const VALUE_STACK = /\b(?:included|also (?:get|includes)|comes with|free (?:check|consult|assessment|trial|guide)|bonus|at no extra (?:cost|charge)|same price)\b/i;
+const PRICE_CLAIM = /(?:€|\$|£|rs\.?|₹)\s?\d|\b\d+(?:\.\d+)?\s?(?:eur|usd|gbp|% off|percent off)\b|\b\d+%\s*(?:off|discount)\b/i;
+
+/**
+ * Deterministic framework-chain checks. Advisory: a low score suggests an
+ * improvement, it never blocks approval. The offer check is truth-gated —
+ * a price/discount claim that grounding does not support scores 0 with a
+ * removal step, however strong the value language around it.
+ */
+export function frameworkChainChecks(content: string, groundingText = ""): FrameworkChainCheck[] {
+  const text = content ?? "";
+  const who = WHO_STRONG.test(text);
+  const lead = LEAD_STEP.test(text);
+  const priceMatch = text.match(PRICE_CLAIM)?.[0];
+  const priceGrounded = !priceMatch
+    || groundingText.toLowerCase().includes(priceMatch.toLowerCase().replace(/\s+/g, " ").trim())
+    || groundingText.toLowerCase().includes(priceMatch.toLowerCase());
+  const valueStack = VALUE_STACK.test(text);
+  return [
+    {
+      id: "why-switch", label: "Says why someone would switch",
+      score: strength(text, WHY_SWITCH_STRONG, WHY_SWITCH_WEAK),
+      nextStep: "Say plainly why someone would switch from what they do today, using only evidenced differences.",
+    },
+    {
+      id: "who-leads", label: "Names who it is for and the lead step",
+      score: who && lead ? 2 : who || lead ? 1 : 0,
+      nextStep: who
+        ? "Add one clear lead step (message, book, claim) for that person."
+        : "Name exactly who this is for, then give them one clear lead step.",
+    },
+    {
+      id: "share-screenshot", label: "Worth sharing or screenshotting",
+      score: strength(text, SHARE_STRONG, SHARE_WEAK),
+      nextStep: "Add one element worth sharing or screenshotting, like a checklist or a number worth keeping.",
+    },
+    {
+      id: "offer-value-same-price", label: "Offer adds value at the same price",
+      score: !priceGrounded ? 0 : valueStack ? 2 : priceMatch ? 1 : 0,
+      nextStep: !priceGrounded
+        ? "Remove the price or discount claim unless confirmed evidence supports it; never invent price or proof."
+        : "Stack evidenced included value around the confirmed price instead of discounting — or omit the offer angle.",
+    },
+  ];
+}
+
+const MARKETING_ADVISORY = /stepps|shareab\w*|social currency|succes|memorab\w*|storybrand|positioning|jobs? to be done|one[- ]page marketing|marketing (?:score|framework|driver)|framework chain|why[- ]switch|share\/screenshot|offer value/i;
 
 /** Marketing-framework findings are advisory unless they allege invention. */
 export function isMarketingAdvisoryFinding(code: string, message: string): boolean {
