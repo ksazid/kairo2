@@ -5,6 +5,8 @@ import type{IdentityVerifier}from"./auth";
 import type{BeginHomeMediaUploadInput,HomeMediaService}from"./home-media";
 import{SimpleCreationService,type StartSimpleCreationInput}from"./simple-creation";
 import{renderTemplateMedia}from"./template-media";
+import{searchSectorUnsplash,unsplashConfigFromEnv}from"./unsplash-stock";
+import type{DemoSector}from"./pexels-stock";
 
 export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
   coreStore:KairoRepository;
@@ -46,6 +48,21 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
      return r.status(201).send({...saved,templateMedia:{coverMediaId:rendered.coverMediaId,attached:rendered.mediaAssetIds.length>0,format:rendered.format,engine:rendered.engine,...(rendered.designId?{designId:rendered.designId}:{}),...(rendered.fallbackReason?{fallbackReason:rendered.fallbackReason}:{})}});
    }
    return r.status(201).send(await d.manualDraft.save(a.id, brand.workspaceId, brand.id, body));
+ });
+
+ app.get<{Params:{brandId:string};Querystring:{count?:string}}>("/api/v1/brands/:brandId/stock-photos", async (q, r) => {
+   const a = await auth(q, r, core, d.identityVerifier); if (!a) return;
+   const brand = await core.getBrand(a.id, q.params.brandId);
+   const config = unsplashConfigFromEnv();
+   if (!config) return { connected:false, provider:"unsplash", assets:[], detail:"KAIRO_UNSPLASH_ACCESS_KEY not set" };
+   const fields = await core.listBrandBrain(a.id, brand.id).catch(()=>[]);
+   const pack = fields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state==="confirmed")?.value ?? "";
+   const map:Record<string,DemoSector>={clinics:"clinics","dental-aesthetics":"clinics",healthcare:"clinics",hotels:"hotels","hotels-experiences":"hotels",hospitality:"hotels",restaurants:"restaurants","restaurants-cafes":"restaurants","real-estate":"real-estate","salons-spas":"salons-spas-fitness","fitness-coaching":"salons-spas-fitness",salons:"salons-spas-fitness"};
+   const sector = map[pack] ?? "clinics";
+   const count = Math.min(6, Math.max(1, Number(q.query.count)||3));
+   try { const {assets}=await searchSectorUnsplash(sector,count,config);
+     return {connected:true,provider:"unsplash",sector,assets:assets.map(x=>({id:x.providerId,url:x.url,attribution:x.attribution,photographer:x.photographer,photographerUrl:x.photographerUrl,attributionUrl:x.attributionUrl,label:x.label}))};
+   } catch(e){ return r.status(502).send({connected:true,provider:"unsplash",assets:[],detail:e instanceof Error?e.message:"Unsplash search failed"}); }
  });
  app.get<{Params:{brandId:string}}>("/api/v1/brands/:brandId/home-media",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;await core.getBrand(a.id,q.params.brandId);if(!d.homeMedia)return unavailable(r,q.id);return d.homeMedia.list(a.id,q.params.brandId);});
  app.post<{Params:{brandId:string};Body:BeginHomeMediaUploadInput}>("/api/v1/brands/:brandId/home-media/uploads",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;const b=await core.getBrand(a.id,q.params.brandId);if(!d.homeMedia)return unavailable(r,q.id);return r.status(201).send(await d.homeMedia.begin(a.id,b.workspaceId,b.id,q.body??({}as BeginHomeMediaUploadInput)));});

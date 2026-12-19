@@ -29,7 +29,7 @@ function loadFonts() {
 let poppinsFonts: Promise<Array<{name:string;data:Uint8Array;weight:number}>> | undefined;
 /** True Poppins (OFL) for photo-hero export; fetched in Docker build
  * (binary fonts cannot ride snapshot push). Local fallback: Barlow. */
-function loadPoppinsFonts() {
+export function loadPoppinsFonts() {
   poppinsFonts ??= Promise.all([
     readFile(new URL("../assets/fonts/Poppins-Regular.ttf", import.meta.url)),
     readFile(new URL("../assets/fonts/Poppins-SemiBold.ttf", import.meta.url)),
