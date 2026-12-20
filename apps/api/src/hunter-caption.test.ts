@@ -90,3 +90,13 @@ describe("clinic subsector headline", () => {
     expect(deterministicHunterHeadline({ title: "Guide", sector: "clinics", brandName: "City Clinic" })).toBe("Your clinic appointment, explained simply");
   });
 });
+describe("salon headline/caption alignment",()=>{
+ it("alias sector, no audience leak, no truncation",()=>{
+  const h=deterministicHunterHeadline({title:"Hair guide for hotel guests and car buyers in Malta this season",sector:"salons-spas-fitness",audience:"hotel guests"});
+  expect(h).toBe("Fresh hair, styled your way"); expect(h.length).toBeLessThanOrEqual(42);
+ });
+ it("caption mismatch Hunter topic rebuilds sector topic",()=>{
+  const out=polishHunterCaption("Book your hotel stay with pool breakfast and late check-out for a relaxing weekend away today.",{title:"Hair colour guide",sector:"salons-spas"});
+  expect(out).toMatch(/Fresh hair/); expect(out).not.toMatch(/hotel|pool|breakfast/i);
+ });
+});

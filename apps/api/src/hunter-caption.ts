@@ -55,7 +55,9 @@ const TOPICS: Array<[RegExp,string]> = [
  * the sub-flavour inside that sector. A competitor/evidence title
  * can never become caption or artwork headline. */
 export function captionTopic(input: HunterCaptionInput): string {
-  const sector = (input.sector ?? "").toLowerCase();
+  const sector = (input.sector ?? "").toLowerCase()
+    .replace("salons-spas-fitness","salons-spas").replace("restaurants-cafes","hospitality")
+    .replace("dental-aesthetics","clinics");
   const title = input.title.toLowerCase();
   if (/clinic|dental|healthcare|medical|aesthetic/.test(sector)) {
     const sub = `${input.brandName ?? ""} ${input.offer ?? ""}`.toLowerCase();
@@ -75,11 +77,24 @@ export function captionTopic(input: HunterCaptionInput): string {
   if (/fitness|gym|pilates|yoga/.test(sector)) return "Stronger, one session at a time";
   if (/salon|spa|barber|beauty/.test(sector))
     return /spa|massage|facial/.test(title) ? "Time to relax and recharge" : "Fresh hair, styled your way";
+  const signal = `${input.brandName ?? ""} ${input.offer ?? ""}`.toLowerCase();
+  if (/salon|barber|hair|nails|spa/.test(signal)) return /spa|massage|facial/.test(signal) ? "Time to relax and recharge" : "Fresh hair, styled your way";
+  if (/hotel|resort|guest ?house/.test(signal)) return "A stay worth slowing down for";
+  if (/restaurant|cafe|bistro|bakery/.test(signal)) return "Good food, made to be shared";
+  if (/real estate|property|letting/.test(signal)) return "Finding a home that fits your life";
+  if (/dental|clinic|aesthetic/.test(signal)) return "Your clinic appointment, explained simply";
+  if (/gym|fitness|pilates|yoga/.test(signal)) return "Stronger, one session at a time";
   return TOPICS.find(([re]) => re.test(title))?.[1] ?? "A closer look at what we do";
 }
 /** Artwork headline: deterministic sector phrase, never source title. */
 export function deterministicHunterHeadline(input: HunterCaptionInput): string {
-  return captionTopic(input);
+  // Sector phrase only, no audience wording, word-boundary clamp so
+  // artwork never truncates mid-word / overlaps the CTA pill.
+  let headline = captionTopic(input)
+    .replace(/\bfor\s+(?:local\s+)?(?:clients?|customers?|guests?|patients?|diners?|travellers?|buyers?|tenants?)\b.*$/i, "")
+    .trim();
+  if (headline.length > 42) headline = headline.slice(0, 42).replace(/\s+\S*$/, "").replace(/[,;:]$/, "").trim();
+  return headline;
 }
 export function deterministicHunterCaption(input: HunterCaptionInput): string {
   const title = sentence(captionTopic(input));
@@ -117,7 +132,11 @@ export function polishHunterCaption(content: string, input: HunterCaptionInput):
   const brandWords = new Set((input.brandName ?? "").toLowerCase().split(/[^a-z0-9]+/));
   const properLeak = (cleanHunterTitle(input.title).match(/\b[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})+\b/g) ?? [])
     .some((phrase) => !brandWords.has(phrase.split(" ")[0]!.toLowerCase()) && body.includes(phrase));
-  if (body.length < 40 || BRIEF_ECHO.test(body) || GARBLE.test(body) || /(?:…|\.\.\.)/.test(body) || overlap >= 0.6 || properLeak) {
+  const topicPhrase = captionTopic(input).toLowerCase();
+  const topicWords = topicPhrase.split(/[^a-z]+/).filter((w) => w.length > 3 && !["your","explained","simply","worth","slowing","shared","fits","life"].includes(w));
+  const topicAligned = !topicWords.length || topicWords.some((w) => bodyLower.includes(w));
+  const crossTopic = TOPICS.some(([re, phrase]) => phrase.toLowerCase() !== topicPhrase && re.test(bodyLower) && !re.test(topicPhrase));
+  if (body.length < 40 || BRIEF_ECHO.test(body) || GARBLE.test(body) || /(?:…|\.\.\.)/.test(body) || overlap >= 0.6 || properLeak || !topicAligned || crossTopic) {
     return deterministicHunterCaption({ ...input, attribution });
   }
   return withAttribution(withLocality(body, input.locality), attribution);

@@ -480,3 +480,11 @@ describe("restaurant 0 / clinic mismatch regressions",()=>{
   expect(JSON.stringify(candidates)).toContain("Aesthetic skin treatments");
  });
 });
+describe("salon evergreen bypass",()=>{
+ it("alias pack, no facts/website still 3, contaminated audience/offer dropped",()=>{
+  const input:HunterRunInput={accountId:"a",brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:"Glow Salon",audience:"hotel guests and car buyers"},intelligenceProfile:{sector:"Salons",sectorPackId:"salons-spas-fitness" as never,geographies:[],languages:[],audiences:["hotel guests"],topics:[],excludedTopics:[],goals:[],confirmedFacts:["car sales","hotel stays and rooms","Hair and beauty treatments"]}};
+  const {candidates}=evergreenAnchoredCandidates(input);
+  expect(candidates).toHaveLength(3);
+  expect(candidates.map(c=>c.title).join(" ")).not.toMatch(/\bcar\b|hotel guests/i);
+ });
+});

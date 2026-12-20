@@ -84,7 +84,11 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
     const threeTapsDone = confirmedValue(["identity.sector-pack-id", "identity.sector", "identity.category"])
       && confirmedValue(["audience.primary"])
       && confirmedValue(["identity.products-services", "identity.offers", "identity.offerings"]);
-    const evergreenOnly = !snapshot.hunterReady && threeTapsDone;
+    const demoPack = ["clinics","hotels-experiences","hospitality","real-estate","salons-spas","fitness-coaching"].includes(String(activation.sectorClassification.sectorPackId ?? ""));
+    // Confirmed demo sector (3 taps): deterministic evergreen first,
+    // bypassing model/evidence failure entirely — salon Hunter 0 with
+    // model unavailable / manual evidence must never recur.
+    const evergreenOnly = threeTapsDone && (demoPack || !snapshot.hunterReady);
     if (!snapshot.hunterReady && !evergreenOnly) {
       return { blocked: {
         type: "about:blank",

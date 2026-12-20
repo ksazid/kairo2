@@ -379,6 +379,12 @@ export class HunterOrchestrator {
       }
     }
     if (!judgmentOutput && input.disableModelFallback) {
+      // Confirmed demo sector: deterministic evergreen bypasses the
+      // unavailable model / failed manual evidence — never Hunter 0.
+      if (evergreen.candidates.length) {
+        for (const item of evergreen.evidence) if (!evidence.some((e) => e.sourceUrl === item.sourceUrl)) evidence.push(item);
+        return this.persistCandidates(input, evergreen.candidates, evidence, enrichedDocuments, rankedEvidence.length, discovered.length, new Set([...degradedSources, "hunter-model", "evergreen-model-bypass"]), sourcesScanned);
+      }
       return withDegraded({
         evidenceCount: rankedEvidence.length,
         candidateCount: 0,
@@ -727,9 +733,10 @@ export function evergreenAnchoredCandidates(input: HunterRunInput, anchorUrl?: s
   // regardless of evidence/website: bot-blocked brands with no stored
   // website anchor to a clearly internal evergreen URL, never a
   // fabricated external source (provider stays kairo-evergreen).
-  const demoSignal = facts.length > 0 && (isDemoSectorPackId(profile?.sectorPackId)
+  const aliasPack = ({ "salons-spas-fitness": "salons-spas", salons: "salons-spas", salon: "salons-spas", hotels: "hotels-experiences", restaurants: "hospitality", "restaurants-cafes": "hospitality", healthcare: "clinics", "dental-aesthetics": "clinics" } as Record<string,string>)[String(profile?.sectorPackId ?? "")];
+  const demoSignal = isDemoSectorPackId(profile?.sectorPackId) || Boolean(aliasPack)
     || /\b(?:restaurants?|caf[eé]s?|bistros?|salons?|barbershops?|dental|clinics?|hotels?|resorts?|real estate|gym|pilates)\b/i
-      .test([profile?.sector, profile?.subsector, input.brand.brandName, ...facts].join(" ")));
+      .test([profile?.sector, profile?.subsector, input.brand.brandName, input.brand.audience ?? "", ...facts].join(" "));
   if (!websiteUrl && !demoSignal) return { candidates: [], evidence: [] };
   let base: URL;
   try { base = new URL(websiteUrl ?? `https://evergreen.kairo.invalid/brands/${encodeURIComponent(input.brand.brandId)}`); }
@@ -746,16 +753,24 @@ export function evergreenAnchoredCandidates(input: HunterRunInput, anchorUrl?: s
     : /\b(?:real estate|estate agency|property sales|lettings?)\b/i.test(sectorSignalText) ? "real-estate" as const
     : /\b(?:gym|fitness|pilates|yoga|personal training)\b/i.test(sectorSignalText) ? "fitness-coaching" as const
     : undefined;
-  const packId = rawPackId === "restaurants-cafes" || rawPackId === "restaurant"
+  const packId = aliasPack ? aliasPack as NonNullable<typeof profile>["sectorPackId"]
+    : rawPackId === "restaurants-cafes" || rawPackId === "restaurant"
     ? "hospitality" as const
     : rawPackId === "realestate" ? "real-estate" as const
     : (!rawPackId || rawPackId === "generic") && inferredPackId ? inferredPackId
     : profile?.sectorPackId;
-  const audienceGuard = (value: string) =>
-    packId === "hospitality" && /\b(?:hotel guests?|travellers?|tourists?|visitors and tourists|guests staying)\b/i.test(value) ? undefined
-    : packId === "hotels-experiences" && /\b(?:diners?|restaurant guests?|foodies?)\b/i.test(value) ? undefined
-    : packId === "clinics" && /\b(?:hair|nail|barber|salon) (?:clients?|customers?)\b/i.test(value) ? undefined
-    : value;
+  const audienceGuard = (value: string) => {
+    const clusters: Array<[RegExp,string[]]> = [
+      [/\b(?:hotel guests?|travellers?|tourists?|guests staying|holidaymakers?)\b/i,["hotels-experiences"]],
+      [/\b(?:diners?|foodies?|restaurant guests?)\b/i,["hospitality"]],
+      [/\b(?:home ?buyers?|tenants?|landlords?|property (?:buyers?|sellers?|investors?))\b/i,["real-estate"]],
+      [/\b(?:car (?:buyers?|owners?|drivers?)|motorists?|vehicle owners?)\b/i,[]],
+      [/\b(?:patients?)\b/i,["clinics"]],
+      [/\b(?:hair|nail|barber|salon) (?:clients?|customers?)\b/i,["salons-spas"]],
+      [/\b(?:gym members?|fitness (?:clients?|members?))\b/i,["fitness-coaching","salons-spas"]],
+    ];
+    return clusters.some(([re,ok])=>re.test(value)&&!ok.includes(String(packId))) ? undefined : value;
+  };
   const audience = truncateTargetAudience([input.brand.audience, ...(profile?.audiences ?? [])]
     .map((value) => cleanAnchoredValue(value)).map((v) => v && audienceGuard(v)).find(Boolean))
     ?? (packId === "hotels-experiences" ? "travellers" : packId === "hospitality" ? "local diners" : packId === "clinics" ? "patients" : "customers");

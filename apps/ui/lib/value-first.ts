@@ -287,6 +287,9 @@ export function isContaminatedOfferSuggestion(value:string,pack:string):boolean{
   [/\b(?:restaurant dining|menus?|chef|brunch)\b/i,["hospitality","hotels-experiences"]],
   [/\b(?:property sales|lettings?|valuations?)\b/i,["real-estate"]],
   [/\b(?:gym membership|personal training|pilates|yoga classes)\b/i,["fitness-coaching","salons-spas"]],
+  [/\b(?:car (?:sales|hire|rental|servicing|repairs?)|vehicle (?:sales|hire)|test drives?|motorcycles?)\b/i,[]],
+  [/\b(?:hotel stays?|check-in|late check-out|concierge)\b/i,["hotels-experiences"]],
+  [/\b(?:property (?:sales|management)|estate agency|home valuations?)\b/i,["real-estate"]],
  ];
  return cross.some(([re,ok])=>re.test(value)&&!ok.includes(pack)&&!(pack==="clinics"&&/aesthetic|laser|skin/i.test(value)));
 }
@@ -299,7 +302,18 @@ export function isContaminatedAudienceSuggestion(value:string,pack:string):boole
  if(/\b(?:hotel guests?|travellers|tourists|visitors and tourists|guests staying|staying with us)\b/i.test(value)&&pack!=="hotels-experiences")return true;
  if(/\b(?:home ?buyers|tenants|landlords)\b/i.test(value)&&pack!=="real-estate")return true;
  if(/\b(?:patients)\b/i.test(value)&&pack!=="clinics")return true;
+ if(/\b(?:car (?:buyers?|owners?|drivers?)|motorists?|vehicle owners?)\b/i.test(value))return true;
+ if(/\b(?:property (?:buyers?|sellers?|investors?)|home ?owners? selling)\b/i.test(value)&&pack!=="real-estate")return true;
+ if(/\b(?:holidaymakers?|hotel guests?|guests staying|staying with us)\b/i.test(value)&&pack!=="hotels-experiences")return true;
+ if(/\b(?:gym members?|fitness members?)\b/i.test(value)&&pack!=="fitness-coaching"&&pack!=="salons-spas")return true;
  return false;
+}
+/** Tone suggestion contamination: sector-flavoured tone copy from
+ *  another demo sector (luxury-hotel tone on a salon, clinical tone
+ *  on a restaurant) never becomes first tap. Generic tones pass. */
+export function isContaminatedToneSuggestion(value:string,pack:string):boolean{
+ const clusters:Array<[RegExp,string[]]>=[[/\b(?:luxury hotel|resort|concierge|five-star stay)\b/i,["hotels-experiences"]],[/\b(?:clinical|medical|dental)\b/i,["clinics"]],[/\b(?:property|estate agency|home-buying)\b/i,["real-estate"]],[/\b(?:salon|hair|beauty)\b/i,["salons-spas"]],[/\b(?:chef|culinary|dining)\b/i,["hospitality"]],[/\b(?:car|automotive|motorcycle)\b/i,[]]];
+ return clusters.some(([re,ok])=>re.test(value)&&!ok.includes(pack));
 }
 export function audienceQuestionOptions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):string[]{
  const pack=suggestedSectorPack(fields,context);
@@ -616,7 +630,7 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSu
   const s=fields.find(f=>f.fieldKey==="identity.products-services"&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value));
   out.push({fieldKey:"identity.products-services",section:"identity",label:"Offer",question:"What do you mainly offer?",options:offerQuestionOptions(fields,context),...(s?.version?{version:s.version}:{})});
  }
- if(!confirmed("voice.tone"))out.push({fieldKey:"voice.tone",section:"voice",label:"Tone",question:"How should posts sound?",...withSuggestion("voice.tone",["Warm and welcoming","Expert and clear","Playful and lively"])});
+ if(!confirmed("voice.tone")){const pack=suggestedSectorPack(fields,context);const cleanTone=fields.map(f=>f.fieldKey==="voice.tone"&&isContaminatedToneSuggestion(f.value,pack)?{...f,value:""}:f);const s=cleanTone.find(f=>f.fieldKey==="voice.tone"&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value));const suggestion=s?cleanSuggestionValue(s.value):undefined;const fallback=["Warm and welcoming","Expert and clear","Playful and lively"];out.push({fieldKey:"voice.tone",section:"voice",label:"Tone",question:"How should posts sound?",options:[...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())].slice(0,3),...(s?.version?{version:s.version}:{})});}
  const geo=fields.find(f=>f.fieldKey==="identity.geography"&&f.state==="inferred"&&f.value.trim());
  const cleanGeo=geo?straightLocationSuggestion(geo.value):undefined; if(cleanGeo)out.push({fieldKey:"identity.geography",section:"identity",label:"Location",question:"Is this your location?",options:[cleanGeo],...(geo!.version?{version:geo!.version}:{})});
  if(!confirmed("goals.objectives"))out.push({fieldKey:"goals.objectives",section:"goals",label:"Objective",question:"What should posts mainly drive?",...withSuggestion("goals.objectives",["Bookings and enquiries","Visits and footfall","Online orders"])});
