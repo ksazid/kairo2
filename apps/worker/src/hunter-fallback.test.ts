@@ -298,10 +298,19 @@ describe("evergreen anchored ideas", () => {
     expect(evidence[0]?.sourceUrl).toContain("mapfre.com.mt");
     expect(evidence[0]?.provider).toBe("kairo-evergreen");
   });
-  it("no website means no fake evergreen source", () => {
+  it("no website non-demo stays honest 0", () => {
     const input: HunterRunInput = { accountId:"a", brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:"X",audience:"Families"},
       intelligenceProfile:{sectorPackId:"banking-finance",geographies:[],languages:[],audiences:["Families"],topics:[],excludedTopics:[],goals:[],confirmedFacts:["Insurance"]} };
     expect(evergreenAnchoredCandidates(input).candidates).toEqual([]);
+  });
+  it("bot-block restaurant/salon clean firsts, no website/evidence, Hunter 3; related products junk", () => {
+    const mk=(pack:string,name:string,aud:string,offer:string):HunterRunInput=>({accountId:"a",brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:name,audience:aud},
+      intelligenceProfile:{sectorPackId:pack as never,geographies:[],languages:[],audiences:[aud],topics:[],excludedTopics:[],goals:[],confirmedFacts:[offer,"Related products"]}});
+    for(const input of [mk("hospitality","Olive Restaurant","Local diners","Restaurant dining and menus"),mk("salons-spas","Studio Hair","Local clients","Hair and beauty treatments")]) {
+      const {candidates}=evergreenAnchoredCandidates(input);
+      expect(candidates).toHaveLength(3);
+      expect(JSON.stringify(candidates)).not.toMatch(/related products/i);
+    }
   });
 });
 
@@ -458,7 +467,7 @@ describe("restaurant 0 / clinic mismatch regressions",()=>{
   intelligenceProfile:{sectorPackId:pack as never,geographies:["Malta"],languages:["English"],audiences:["Local customers"],topics:[],excludedTopics:[],goals:[],...(website?{websiteUrl:website}:{}),confirmedFacts:facts}});
  it("evergreen anchored to evidence when no website stored",()=>{
   const input=mk("hospitality","Olive Restaurant",["Restaurant dining menus"]);
-  expect(evergreenAnchoredCandidates(input).candidates).toEqual([]);
+  expect(evergreenAnchoredCandidates(input).candidates).toHaveLength(3);
   const anchored=evergreenAnchoredCandidates(input,"https://example.mt/olive-guide");
   expect(anchored.candidates).toHaveLength(3);
   expect(anchored.evidence[0]?.sourceUrl).toContain("example.mt");
