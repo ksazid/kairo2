@@ -15,6 +15,7 @@ import type {
   WorkspaceDto,
 } from "@kairo/contracts";
 import { BRAND_SECTOR_FIELD_KEY, isCanonicalSectorPackId } from "./brand-sector";
+import { projectBrainFields } from "./shadow-core";
 
 export class DomainValidationError extends Error {
   readonly code = "validation_error";
@@ -311,7 +312,9 @@ export class KairoService {
 
   async listBrandBrain(accountId: string, brandId: string): Promise<BrandBrainFieldDto[]> {
     await this.getBrand(accountId, brandId);
-    return this.repository.listBrandBrainFields(accountId, brandId);
+    // Shadow-core read projection: stored junk never reaches chips,
+    // Hunter/writer, readiness or templates.
+    return projectBrainFields(await this.repository.listBrandBrainFields(accountId, brandId));
   }
 
   async putBrandBrainField(
