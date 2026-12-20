@@ -26,6 +26,8 @@ export function cleanHunterTitle(value: string): string {
   title = title.replace(/:\s*what\s+(?:In order|Our|We)\b.*$/i, "")
     .replace(/\s+in order to obtain\b.*$/i, "")
     .replace(/[,;:]?\s*(?:such\s+)?excellent results\b.*$/i, "");
+  // Source-section suffix from Hunter evidence titles: "... | Research".
+  title = title.replace(/\s*[|\u2013-]\s*(?:research|blog|news|articles?|guides?|insights?|resources?)\s*$/i, "");
   // Garbled trailing clauses.
   title = title
     .replace(/[,;:]\s*(?:full|fully) equipped\b.*$/i, "")

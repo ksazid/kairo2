@@ -662,6 +662,12 @@ export function extractAddressFromText(text: string): string | undefined {
     /\b(?:Triq|Sqaq|Vjal)\s+(?:[\p{L}'-]+\s+){0,3}[\p{L}'-]+(?:,\s*[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+){0,2})?(?:,?\s*[A-Z]{3}\s?\d{4})?/u,
   )?.[0];
   if (triq) return triq.replace(/\s+/g, " ").trim();
+  // Locality + Malta postcode / country (footer without street):
+  // "Valletta VLT 1234", "St Julian's STJ 3103, Malta", "Sliema, Malta".
+  const locality = clean.match(
+    /\b(?:St\.?\s+)?[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+){0,2}\s+[A-Z]{3}\s?\d{4}(?:,?\s*Malta)?\b|\b(?:St\.?\s+)?[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+){0,2},\s*Malta\b/u,
+  )?.[0];
+  if (locality && !/^(?:Malta|Visit Malta|Discover Malta)/i.test(locality)) return locality.replace(/\s+/g, " ").trim();
   return undefined;
 }
 

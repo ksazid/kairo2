@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   detectPageHealth,
+  extractAddressFromText,
   detectSocialLink,
   extractHtmlPage,
   extractPricesFromText,
@@ -472,5 +473,13 @@ describe("Readability gating", () => {
         "https://shop.example/about",
       ),
     ).resolves.toBeNull();
+  });
+});
+
+describe("locality address rung", () => {
+  it("footer locality+postcode without street is location evidence", () => {
+    expect(extractAddressFromText("Visit us in Valletta VLT 1234 for details")).toContain("Valletta VLT 1234");
+    expect(extractAddressFromText("Find us: Sliema, Malta")).toContain("Sliema, Malta");
+    expect(extractAddressFromText("Discover Malta holidays")).toBeUndefined();
   });
 });
