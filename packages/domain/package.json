@@ -84,7 +84,8 @@
     "./sector-routing": "./src/sector-routing.ts",
     "./standard-extract": "./src/standard-extract.ts",
     "./trust-labels": "./src/trust-labels.ts",
-    "./extraction-quality-gate": "./src/extraction-quality-gate.ts"
+    "./extraction-quality-gate": "./src/extraction-quality-gate.ts",
+    "./extraction-guardrails": "./src/extraction-guardrails.ts"
   },
   "types": "./src/index.ts",
   "scripts": {
