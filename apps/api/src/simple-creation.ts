@@ -13,7 +13,7 @@ import type { AvatarProvider } from "./avatar-provider";
 import { BrandPresenterService, type BrandPresenterStore } from "./brand-presenter";
 import { weeklyCarouselAction } from "./weekly-carousel-action";
 import { normalizeHomeMediaIds, type HomeMediaRepository } from "./home-media";
-import { deterministicHunterCaption, polishHunterCaption, providerUnavailable } from "./hunter-caption";
+import { deterministicHunterCaption, isPendingOrBriefContent, polishHunterCaption } from "./hunter-caption";
 import { deterministicHunterAngles, deterministicHunterDossier, hunterDevelopmentFallbackEligible } from "./hunter-deterministic-development";
 
 export type SimpleCreationStatus =
@@ -311,7 +311,7 @@ export class SimpleCreationService {
             ? weeklyCarouselAction(bundle.idea.title, bundle.research.claims, preferred.supportingClaimIds)
             : "Learn more"),
           seedContent: editorial ? "Draft generation pending."
-            : hunterDeterministic
+            : bundle.idea.source.type === "opportunity" && !job.weeklyInstagram
               ? deterministicHunterCaption({ title: bundle.idea.title, attribution: hunterAttribution || undefined, locality: confirmedLocality, sector: captionSector })
               : creationSeed(bundle.idea.premise) + (hunterAttribution ? `\n\nSample imagery · ${hunterAttribution}` : ""),
           libraryAssetRefs: media.map((item): ContentLibraryAssetReference => ({
@@ -330,6 +330,22 @@ export class SimpleCreationService {
         await this.store.advance(job.id, workerId, "building-campaign", { assetId });
         // The latest version may already have been written before a job went away,
         // or the owner may have edited the saved seed. Never overwrite either.
+        const isHunterDraft = bundle.idea.source.type === "opportunity" && !job.weeklyInstagram;
+        if (seeded.currentVersion !== 1 && isHunterDraft) {
+          // Pending-draft recovery: a retry that finds the saved draft
+          // still holding brief/pending text replaces it deterministically
+          // instead of skipping generation and leaving it visible.
+          const detail = await this.campaigns.get(job.accountId, job.brandId, campaignId).catch(() => null);
+          const entry = detail && "assets" in detail ? detail.assets.find((item) => item.asset.id === assetId) : undefined;
+          const latest = entry?.versions.at(-1);
+          if (latest && isPendingOrBriefContent(latest.content)) {
+            await this.campaigns.appendManualEdit(job.accountId, job.brandId, campaignId, assetId, {
+              expectedVersion: seeded.currentVersion,
+              content: deterministicHunterCaption({ title: bundle.idea.title, attribution: hunterAttribution || undefined, locality: confirmedLocality, sector: captionSector }),
+            });
+            critic = { status: "unavailable" };
+          }
+        }
         if (seeded.currentVersion === 1) {
           const isHunter = bundle.idea.source.type === "opportunity" && !job.weeklyInstagram;
           const captionInput = { title: bundle.idea.title, audience: preferred.audience, cta: "Learn more", attribution: hunterAttribution || undefined, locality: confirmedLocality, sector: captionSector };
@@ -364,8 +380,7 @@ export class SimpleCreationService {
           } catch (error) {
             // Provider unavailable must not leave a Hunter draft as a creative
             // brief: deterministic polished caption, attribution preserved.
-            if (!isHunter || !(providerUnavailable(error)
-              || (error instanceof Error && /not configured|not ready to generate/i.test(error.message)))) throw error;
+            if (!isHunter) throw error;
             await this.campaigns.appendManualEdit(job.accountId, job.brandId, campaignId, assetId, {
               expectedVersion: 1, content: deterministicHunterCaption(captionInput),
             });

@@ -49,7 +49,7 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
   const footer = tpl.format === "carousel" ? txt({ fontSize: 32, color: accent, fontWeight: 700 }, `1 / ${tpl.slides}  ›`)
     : tpl.format === "reel" ? txt({ fontSize: 32, color: accent, fontWeight: 700 }, "▶ Reel · captions on") : null;
   const photoPanel = (height: number): SatoriElement => photo
-    ? img(photo, { width: "100%", height, objectFit: "cover", borderRadius: 32, flexShrink: 0 })
+    ? img(photo, { width: "100%", height, objectFit: "cover", objectPosition: "50% 18%", borderRadius: 32, flexShrink: 0 })
     : el({ width: "100%", height, borderRadius: 32, flexShrink: 0, alignItems: "flex-end", padding: 36,
         backgroundImage: `linear-gradient(150deg, ${accent}33, ${accent}14 55%, ${bg})`, border: `2px dashed ${accent}66` },
       el({ backgroundColor: bg, borderRadius: 999, padding: "12px 28px" },
@@ -82,17 +82,17 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
       const sample = /sample|stock|ai/i.test(options.photoLabel ?? variant.slots.photo);
       return el({ flexDirection: "column", width: tpl.width, height: tpl.height, overflow: "hidden", backgroundColor: bg, color: fg, fontFamily }, [
         el({ position: "relative", width: "100%", height: photoH, flexShrink: 0 }, [
-          photo ? img(photo, { width: "100%", height: photoH, objectFit: "cover" })
+          photo ? img(photo, { width: "100%", height: photoH, objectFit: "cover", objectPosition: "50% 18%" })
             : el({ width: "100%", height: photoH, alignItems: "center", justifyContent: "center", backgroundImage: `linear-gradient(150deg, ${accent}33, ${bg})` },
                 txt({ fontSize: 34, fontWeight: 700, color: accent }, options.photoLabel ?? variant.slots.photo)),
           ...(sample && photo ? [el({ position: "absolute", top: 36, left: 36, backgroundColor: "#111111cc", borderRadius: 999, padding: "12px 28px" },
             txt({ fontSize: 28, fontWeight: 700, color: "#ffffff" }, "SAMPLE CONCEPT"))] : []),
         ]),
-        el({ flexDirection: "column", flexGrow: 1, paddingTop: 44, paddingBottom: tpl.format === "post" ? 48 : 56, paddingLeft: padX, paddingRight: padX, gap: 24, justifyContent: "space-between" }, [
+        el({ flexDirection: "column", flexGrow: 1, paddingTop: 36, paddingBottom: tpl.format === "post" ? 40 : 48, paddingLeft: padX, paddingRight: padX, gap: 18, overflow: "hidden" }, [
           el({ flexDirection: "column", gap: 20 }, [
             brandRow,
-            txt({ fontSize: headline.length > 64 ? 48 : headline.length > 44 ? 56 : Math.min(hs, 64), fontWeight: 800, lineHeight: 1.08, color: fg }, clampCopy(headline, 60)),
-            ...(body ? [txt({ fontSize: 34, lineHeight: 1.25, opacity: 0.88, color: fg }, clampCopy(body, 70))] : []),
+            txt({ fontSize: headline.length > 52 ? 42 : headline.length > 36 ? 50 : Math.min(hs, 58), fontWeight: 800, lineHeight: 1.06, color: fg, maxHeight: 150, flexShrink: 1 }, clampCopy(headline, 60)),
+            ...(body ? [txt({ fontSize: 32, lineHeight: 1.2, opacity: 0.88, color: fg, maxHeight: 84, flexShrink: 1 }, clampCopy(body, 64))] : []),
           ]),
           el({ flexDirection: "column", alignItems: "flex-start", gap: 18 }, [
             cta,
@@ -103,7 +103,7 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
     }
     case "full-bleed":
       return el({ flexDirection: "column", width: tpl.width, height: tpl.height, overflow: "hidden", backgroundColor: bg, color: fg, fontFamily, position: "relative" }, [
-        ...(photo ? [img(photo, { position: "absolute", top: 0, left: 0, width: tpl.width, height: tpl.height, objectFit: "cover" })] : []),
+        ...(photo ? [img(photo, { position: "absolute", top: 0, left: 0, width: tpl.width, height: tpl.height, objectFit: "cover", objectPosition: "50% 18%" })] : []),
         el({ flexDirection: "column", justifyContent: "space-between", height: "100%", paddingTop: padTop, paddingBottom: 72, paddingLeft: padX, paddingRight: padX, gap: 36 }, [
           brandRow,
           el({ flexDirection: "column", gap: 28, backgroundColor: fg, borderRadius: 36, padding: 48 }, textBlock(bg)),

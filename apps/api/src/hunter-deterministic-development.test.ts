@@ -33,3 +33,10 @@ describe("hunter deterministic development", () => {
     expect(angles.every((angle) => angle.supportingClaimIds.length === 0)).toBe(true);
   });
 });
+describe("batch2 questions garble",()=>{
+ it("Questions angle clean, garbled title sector phrase",()=>{
+  const a=deterministicHunterAngles({workspaceId:"w",brandId:"b",idea:{id:"i",title:"Questions hotel guests in Malta ask about: Seasonal menu highlights: dishes, chef, dining"},format:"image",sector:"hospitality"});
+  expect(a.map(x=>x.title).join(" ")).not.toMatch(/hotel guests|Seasonal menu highlights:/i);
+  expect(a[1]?.title).toBe("Questions to ask before you book");
+ });
+});

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Angle, ResearchDossier } from "@kairo/domain/research";
-import { cleanHunterTitle, providerUnavailable } from "./hunter-caption";
+import { captionTopic, cleanHunterTitle, providerUnavailable } from "./hunter-caption";
 
 /** Deterministic completion for a Hunter suggestion when the research
  * provider is unavailable or cannot find enough relevant sources.
@@ -43,8 +43,11 @@ export function deterministicHunterAngles(input: {
   brandId: string;
   idea: { id: string; title: string };
   format: string;
+  sector?: string;
 }): Angle[] {
-  const title = cleanHunterTitle(input.idea.title) || "A note from our team";
+  const cleaned = cleanHunterTitle(input.idea.title);
+  const garbled = !cleaned || cleaned.split(/\s+/).length > 10 || /^(?:questions?\b.*\bask\b|home\b|welcome\b)/i.test(cleaned) || (cleaned.match(/[:,|]/g) ?? []).length >= 2;
+  const title = garbled ? captionTopic({ title: cleaned, sector: input.sector }) : cleaned;
   const primaryFormat = ["image", "carousel", "reel", "video"].includes(input.format) ? input.format : "image";
   const base = {
     workspaceId: input.workspaceId,
@@ -63,7 +66,7 @@ export function deterministicHunterAngles(input: {
       ...base,
       id: randomUUID(),
       title,
-      framing: `Introduce the topic plainly: ${title}`,
+      framing: "Introduce the topic plainly, without unverified detail",
       objective: "Start a useful conversation without unverified claims",
       hookDirection: title,
       expectedValue: "A clean, immediately usable draft from the Hunter suggestion",
@@ -72,7 +75,7 @@ export function deterministicHunterAngles(input: {
     {
       ...base,
       id: randomUUID(),
-      title: `Questions to ask: ${title}`,
+      title: "Questions to ask before you book",
       framing: "Invite questions instead of asserting unverified detail",
       objective: "Invite audience questions on the topic",
       hookDirection: title,

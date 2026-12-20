@@ -67,17 +67,20 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
     shape({ shape: "ellipse", x: M, y: panelY, width: 72, height: 72, fill: accent });
     text({ text: brandInitials(brand), x: M, y: panelY + 16, width: 72, fontSize: 30, bold: true, color: "#ffffff", align: "center" });
     heading({ text: brand, x: M + 92, y: panelY + 14, width: CW - 92, fontSize: 36, bold: true, color: fg });
-    const hfs = headline.length > 64 ? 52 : headline.length > 44 ? 60 : 68;
+    let hfs = headline.length > 52 ? 44 : headline.length > 36 ? 52 : 60;
+    while (hfs > 36 && lines(headline, CW, hfs) > 2) hfs -= 4;
     const headlineY = panelY + 104;
     const headlineBottom = headlineY + lines(headline, CW, hfs) * Math.round(hfs * 1.18);
     heading({ text: headline, x: M, y: headlineY, width: CW, fontSize: hfs, bold: true, color: fg });
     const bodyY = headlineBottom + 16;
-    if (body) text({ text: clampText(body, 90), x: M, y: bodyY, width: CW, fontSize: 36, color: fg });
+    const bodyFits = body && bodyY + lines(clampText(body, 64), CW, 34) * 42 <= (tpl.format === "reel" ? 1384 : H - 238) - 24;
+    if (bodyFits) text({ text: clampText(body, 64), x: M, y: bodyY, width: CW, fontSize: 34, color: fg });
     const ctaW2 = Math.min(CW, 120 + cta.length * 22);
     // Pill always below headline/body, never fixed over it; attribution
     // gets its own full-width line under the pill.
-    const contentBottom = body ? bodyY + lines(clampText(body, 90), CW, 36) * 44 : headlineBottom;
-    const ctaY = Math.max(contentBottom + 28, tpl.format === "reel" ? 1384 : H - 238);
+    const contentBottom = bodyFits ? bodyY + lines(clampText(body, 64), CW, 34) * 42 : headlineBottom;
+    const ctaReserve = tpl.format === "reel" ? 1384 : H - 238;
+    const ctaY = Math.min(Math.max(contentBottom + 24, ctaReserve - 40), ctaReserve);
     shape({ shape: "rect", x: M, y: ctaY, width: ctaW2, height: 72, fill: accent, cornerRadius: 36 });
     text({ text: cta, x: M, y: ctaY + 16, width: ctaW2, fontSize: 34, bold: true, color: "#ffffff", align: "center" });
     if (options.imageSource === "stock" || options.imageSource === "ai")

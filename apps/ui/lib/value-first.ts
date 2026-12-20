@@ -226,7 +226,7 @@ export const AUDIENCE_PACKS:Record<string,string[]> = {
  "umrah-religious-travel":["Families planning Umrah","First-time pilgrims","Groups and community travellers"],
  "motorcycles":["Riders","New riders choosing a first bike","Owners planning servicing"],
  "ias-upsc-education":["UPSC aspirants","Students and repeaters","Parents supporting aspirants"],
- "hospitality":["Local diners","Visitors and tourists","Families and groups"],
+ "hospitality":["Local diners","Families and groups","Food lovers celebrating"],
  "fashion-retail":["Local shoppers","Gift buyers","Visitors shopping locally"],
  "clinics":["Local patients","Families","Professionals nearby"],
  "real-estate":["Buyers and sellers","Landlords and tenants","Families moving home"],
@@ -287,7 +287,7 @@ export function isContaminatedAudienceSuggestion(value:string,pack:string):boole
  const salon=/\b(?:hair|salon|beauty|nails?|manicure|pedicure|barber|blow[- ]?dry|waxing)\b/i;
  if(salon.test(value)&&pack!=="salons-spas"&&!(pack==="clinics"&&/aesthetic|laser|skin/i.test(value)))return true;
  if(/\b(?:diners|foodies|restaurant guests?)\b/i.test(value)&&pack!=="hospitality")return true;
- if(/\b(?:hotel guests?|travellers|tourists)\b/i.test(value)&&!["hotels-experiences","hospitality"].includes(pack))return true;
+ if(/\b(?:hotel guests?|travellers|tourists|visitors and tourists|guests staying|staying with us)\b/i.test(value)&&pack!=="hotels-experiences")return true;
  if(/\b(?:home ?buyers|tenants|landlords)\b/i.test(value)&&pack!=="real-estate")return true;
  if(/\b(?:patients)\b/i.test(value)&&pack!=="clinics")return true;
  return false;
@@ -303,7 +303,7 @@ export function audienceQuestionOptions(fields:Array<BrainFieldLike>,context?:Se
  const core=fields.filter(f=>f.state!=="stale"&&!/^audience\./.test(f.fieldKey)).map(f=>f.value).join(" ");
  const identity=fields.filter(f=>/identity\.(sector|category|subsector)/.test(f.fieldKey)).map(f=>f.value).join(" ");
  if(/\b(?:restaurants?|caf[eé]s?|bakery|bakeries|bistros?|dining|menus?)\b/i.test(core))
-  return ["Local diners","Visitors and tourists","Families and groups"];
+  return ["Local diners","Families and groups","Food lovers celebrating"];
  if(/\b(?:museum|heritage|attraction|exhibits?|historic sites?)\b/i.test(core))
   return ["Local visitors","Tourists and day visitors","Families and school groups"];
  if(/\b(?:ferries|ferry|boat tours?|cruises?)\b/i.test(core))
@@ -415,6 +415,7 @@ export function nameDomainSectorSignal(fields:Array<BrainFieldLike>,context?:Sec
  if(has(/salon|barber|hairdress|beauty|nails|spa\b/))return "salons-spas";
  if(has(/dental|dentist|clinic|medical|aesthetic/))return "clinics";
  if(has(/gym|fitness|pilates|yoga/))return "fitness-coaching";
+ if(has(/restaurant|trattoria|pizzeria|bistro/)&&has(/hotel/))return "hospitality";
  if(has(/hotel|resort|guesthouse/))return "hotels-experiences";
  if(has(/realestate|real estate|realty|estateagency|estate agency|properties/)&&!/estate wines|winery|vineyard/.test(raw))return "real-estate";
  if(has(/restaurant|trattoria|pizzeria|bistro|eatery|cafe|dining/))return "hospitality";
@@ -433,6 +434,7 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>,context?:Sector
  // Demo-sector locks beat a wrong inferred pack (bot-blocked hotel
  // scraped as dining, clinic scraped as salon). Owner-confirmed
  // sector above always wins; these only correct inference.
+ if(/\b(?:restaurants?|caf[eé]s?|bistros?|trattoria|pizzeria|menus?|dining|chef)\b/i.test(core)&&!/\b(?:accommodation|rooms? and suites?|suites? and rooms?|check-in|stay with us)\b/i.test(core))return "hospitality";
  if(/\b(?:hotels?|resorts?|guest ?houses?|boutique hotel|accommodation|rooms? and suites?|suites? and rooms?)\b/i.test(core))return "hotels-experiences";
  if(/\bboutique\b/i.test(core)&&/\b(?:stay|stays|rooms?|suites?|guests?|spa|pool|breakfast)\b/i.test(core))return "hotels-experiences";
  if(/\b(?:salons?|barbershops?|hairdressers?|hair styling|nail studio)\b/i.test(core))return "salons-spas";

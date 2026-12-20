@@ -355,3 +355,14 @@ describe("salon sector + clinic offer junk",()=>{
   expect(q?.options[0]).not.toMatch(/hair|beauty/i);
  });
 });
+describe("batch2 restaurant audience",()=>{
+ it("hotel audience never restaurant tap; restaurant in hotel stays hospitality",()=>{
+  const q=askLaterQuestions([
+   {fieldKey:"identity.sector-pack-id",value:"hospitality",state:"confirmed"},
+   {fieldKey:"audience.primary",value:"Hotel guests and tourists",state:"inferred"},
+   {fieldKey:"identity.products-services",value:"Restaurant dining and menus",state:"confirmed"},
+  ] as never).find(x=>x.fieldKey==="audience.primary");
+  expect(q?.options.join(" ")).not.toMatch(/hotel|tourist|traveller/i);
+  expect(suggestedSectorPack([{fieldKey:"identity.category",value:"Restaurant dining menus chef inside a hotel",state:"inferred"}] as never)).toBe("hospitality");
+ });
+});

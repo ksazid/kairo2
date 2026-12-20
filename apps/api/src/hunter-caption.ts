@@ -8,6 +8,7 @@ export interface HunterCaptionInput { title: string; audience?: string; cta?: st
 const BRIEF_LABEL = /^(creative brief|concept brief|format|visual direction|audience|objective|angle|framing|reason|premise|source|input|supporting claims?|hook direction|channel|topic|evidence|reference|via|according to)\s*:/i;
 // Offer/premise splice fragments seen in provider captions, e.g.
 // "Dental check-ups... what Our clinic is only... full equipped, need to know".
+const BRIEF_ECHO = /\b(?:creative brief|concept brief|visual direction|hook direction|supporting claims?)\b|^\s*(?:turn|create|write|draft|build|make|produce|develop)\b[^.\n]{0,80}\b(?:post|carousel|reel|signal|premise|brief|content)\b|\b(?:the hunter signal|this premise|the premise|target audience|call to action)\s*:/im;
 const GARBLE = /\b(?:WebSite|WebPage|LocalBusiness|schema\.org)\b|\bfull equipped\b|\bis only\s*(?:…|\.\.\.)|\bwhat\s+(?:Our|We|In order)\b|\bin order to obtain\b|\bexcellent results\b|,\s*need to know\b|\bneed to know\.?\s*$/i;
 
 export function cleanHunterTitle(value: string): string {
@@ -109,7 +110,7 @@ export function polishHunterCaption(content: string, input: HunterCaptionInput):
   const brandWords = new Set((input.brandName ?? "").toLowerCase().split(/[^a-z0-9]+/));
   const properLeak = (cleanHunterTitle(input.title).match(/\b[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})+\b/g) ?? [])
     .some((phrase) => !brandWords.has(phrase.split(" ")[0]!.toLowerCase()) && body.includes(phrase));
-  if (body.length < 40 || GARBLE.test(body) || /(?:…|\.\.\.)/.test(body) || overlap >= 0.6 || properLeak) {
+  if (body.length < 40 || BRIEF_ECHO.test(body) || GARBLE.test(body) || /(?:…|\.\.\.)/.test(body) || overlap >= 0.6 || properLeak) {
     return deterministicHunterCaption({ ...input, attribution });
   }
   return withAttribution(withLocality(body, input.locality), attribution);
@@ -124,6 +125,10 @@ function withLocality(body: string, locality?: string): string {
   return `${body.trim()}\n\n📍 ${place}`;
 }
 
+export function isPendingOrBriefContent(content: string): boolean {
+  const body = content.trim();
+  return !body || /^draft generation pending\.?$/i.test(body) || BRIEF_ECHO.test(body) || /^creative brief\s*:/i.test(body);
+}
 export function providerUnavailable(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const d = error as Error & { providerCode?: string; status?: number; statusCode?: number; kind?: string; code?: string };
