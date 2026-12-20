@@ -76,6 +76,15 @@ const PRICE_OR_PRODUCT = [
 /** Cross-sector contamination tokens: never a demo-sector service. */
 const CONTAMINATION = /\b(?:jewellery|jewelry|apartments?|kitchen panels?|scratches|university|enrolments?|enrollments?|students? and learners?|campus)\b/i;
 
+/** Review/testimonial snippets are proof, never an offer/service. */
+export function isReviewSnippet(value: string): boolean {
+  const text = normalizeFieldText(value);
+  return /\b\d(?:\.\d)?\s*(?:\/\s*(?:5|10)|stars?|★)\b/i.test(text)
+    || /^(?:…|\.\.\.)/.test(text)
+    || /\b(?:blood on|tiny|crowded|dirty|rude staff|worst|terrible|awful|disappointing|never again|would not recommend|not recommend)\b/i.test(text)
+    || /\b(?:guest|visitor|customer) reviews?\b/i.test(text);
+}
+
 const GENERIC_ONLY = /^(?:dental clinic|clinic|hotel|restaurant|salon|real estate|services|products|experiences|products or services|business|company)$/i;
 
 export interface CleanedServiceList {
@@ -90,6 +99,7 @@ export function cleanServiceList(value: string): CleanedServiceList {
   // Sentence-style offering ("Food, dining, menu and restaurant services
   // for customers and guests") is prose, not a scraped list: keep whole
   // unless it carries price/product/contamination junk.
+  if (isReviewSnippet(decoded)) return { services: [], rejected: [decoded], unknown: true };
   if (decoded.length > 40 && (decoded.match(/,/g) ?? []).length <= 2 && /\bfor\b/i.test(decoded)
     && !PRICE_OR_PRODUCT.some((pattern) => pattern.test(decoded))
     && !CONTAMINATION.test(decoded)) {
@@ -123,6 +133,7 @@ export function cleanServiceList(value: string): CleanedServiceList {
       || NAV_CTA_JUNK.some((pattern) => pattern.test(part) && !(navTokens < 3 && /^(?:rooms|suites|dining)$/i.test(part)) && !(/^(?:news|blog)$/i.test(part) && parts.length >= 4))
       || PRICE_OR_PRODUCT.some((pattern) => pattern.test(part))
       || CONTAMINATION.test(part)
+      || isReviewSnippet(part)
       || /^(?:eur|usd|gbp)\s?\d/i.test(part)
       || /\b(?:hairdryer|service[-\s]?bell)\b/i.test(part)
     ) {
@@ -197,6 +208,11 @@ export function validateGeography(value: string): GeographyVerdict {
   const text = normalizeFieldText(value);
   if (!text) return { ok: false, reason: "empty", localities: [] };
   const localities = localitiesIn(text);
+  // Multi-site/service-area geography is honest geography, not a guessed
+  // single city: "Malta and Gozo", "Malta (multiple locations: …)".
+  if (/^malta(?:\s+and\s+gozo)?$/i.test(text) || /^malta\s*\(multiple locations:/i.test(text)) {
+    return { ok: true, localities };
+  }
   const hasStreetOrPostcode = /\b(?:street|road|triq|avenue|lane|square|place|hill|bay road)\b/i.test(text)
     || /\b[A-Z]{3}\s?\d{4}\b/.test(text)
     || /^\d+\s/.test(text);
@@ -278,6 +294,39 @@ export function checkSectorCategoryConsistency(fields: Readonly<Record<string, s
     };
   }
   return { consistent: true, demoSectors, educationContamination: false };
+}
+
+/* ------------------------------------------------------------------ */
+/* Cross-sector template isolation                                     */
+/* ------------------------------------------------------------------ */
+
+const TEMPLATE_SECTORS: Array<[string, RegExp]> = [
+  ["education", /\b(?:university|college|students? and teachers?|students? and learners?|enrolments?|enrollments?|campus|courses? for students?)\b/i],
+  ["fashion", /\b(?:fashion label|fragile pieces|car(?:e|ing) for the material|avoiding marks|garments?|handbags?|leather goods)\b/i],
+  ["hotels", /\b(?:boutique hotel|hotel guests?|guest stays|roof ?top pool)\b/i],
+  ["clinics", /\b(?:dental implants?|patients? and families|orthodontics)\b/i],
+];
+
+/**
+ * A field carrying another sector's template language (clinic →
+ * "university / students and teachers", hotel/salon → fashion
+ * "fragile pieces") is leakage, not a suggestion — unless the field's
+ * own evidence quote contains that language.
+ */
+export function crossSectorTemplateLeak(
+  value: string,
+  sectorEvidence: string,
+  evidenceQuote?: string,
+): string | undefined {
+  const demo = DEMO_SECTOR_SIGNALS.filter(([, pattern]) => pattern.test(sectorEvidence)).map(([id]) => id);
+  if (!demo.length) return undefined;
+  for (const [sector, pattern] of TEMPLATE_SECTORS) {
+    if (demo.includes(sector)) continue;
+    if (!pattern.test(value)) continue;
+    if (evidenceQuote && pattern.test(evidenceQuote)) continue;
+    return sector;
+  }
+  return undefined;
 }
 
 /* ------------------------------------------------------------------ */

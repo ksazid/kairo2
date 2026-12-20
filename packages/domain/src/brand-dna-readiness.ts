@@ -195,6 +195,12 @@ export function evaluateBrandDnaReadiness(fields: readonly BrandBrainFieldDto[],
     ["content.pillars", "Content pillars"], ["content.preferred-topics", "Preferred topics"],
   ];
   const generationGaps = generationRequirements.filter(([key]) => !usable.has(key)).map(([, label]) => label);
+  // Core consistency: template tone/pillars alone never make a brand
+  // generation-ready (Ta' Kris enrichment failed, basics missing, yet
+  // "Ready to generate"). Sector/audience/offerings/business gaps block.
+  for (const core of ["sector", "audience", "offerings", "business"] as const) {
+    if (gaps.includes(core)) generationGaps.push(`Core ${core}`);
+  }
   return {
     status: gaps.length ? "needs-enrichment" : "ready",
     generationReady: generationGaps.length === 0,

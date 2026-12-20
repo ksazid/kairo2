@@ -172,7 +172,7 @@ describe("PublicBrandReferenceHttpReader", () => {
       url: "https://example.com/about",
       title: "The Duke 390",
       summary: "Rider-first Duke 390 ownership and riding content",
-      excerpt: "The Duke 390 Rider-first Duke 390 ownership and riding content Language: en. Duke 390 Rides, ownership, modifications and rider questions. Products Other",
+      excerpt: "The Duke 390 Rider-first Duke 390 ownership and riding content Headings: Duke 390. Language: en. Duke 390 Rides, ownership, modifications and rider questions. Products Other",
       retrievedAt: "2026-08-15T18:23:00.000Z",
       links: ["https://example.com/products"],
       extraction: { language: "en" },

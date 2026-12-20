@@ -45,6 +45,10 @@ describe("fresh-6 footer/contact/JSON-LD location rung", () => {
   it("extractAddressFromText: street forms only, no invented address", () => {
     expect(extractAddressFromText("Find us at 214 Merchant Street, Valletta, Malta"))
       .toBe("214 Merchant Street, Valletta");
+    expect(extractAddressFromText("Regent House, Suite 15, Bisazza Street, Sliema, SLM15 Malta"))
+      .toContain("Bisazza Street");
+    expect(extractAddressFromText("Paceville Avenue, St Julian's STJ 3103, Malta Contact"))
+      .toContain("Paceville Avenue");
     expect(extractAddressFromText("Book a treatment or buy gift vouchers online"))
       .toBeUndefined();
   });

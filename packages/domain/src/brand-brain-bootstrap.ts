@@ -10,6 +10,7 @@ import type {
 import { DomainValidationError, type KairoRepository } from "./index";
 import { sanitizeBrandEvidenceAtBoundary } from "./brand-brain-evidence-boundary";
 import { validateAndDeduplicateBrandBrainProposals } from "./brand-brain-write-gate";
+import { cleanServiceList } from "./extraction-quality-gate";
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification } from "./brand-sector";
 import {
   CLEANING_OBJECTIVE, CLEANING_PILLARS, CLEANING_SECTOR_LABEL, CLEANING_TOPICS,
@@ -610,7 +611,9 @@ export function deepExtractionProposals(
     const navLike = /^(?:new in|new arrivals|shop.*|sale|bestsellers?|men'?s|women'?s|collections?|gift cards?|autumn.*|spring.*)$/i;
     const usableName = (name: string) => stripOfferNamePrefix(name);
     const categoryListIsNav = isNavLabelList(categories.join(", "));
-    const concreteProducts = uniqueText([...namedProducts, ...(categoryListIsNav ? [] : categories), ...productTerms.filter((term) => term !== "handmade")].map(usableName))
+    const headingServices = evidence.headings.flatMap((heading) => cleanServiceList(heading).services)
+      .filter((name) => name.split(" ").length <= 5 && !isJunkOfferItem(name, all));
+    const concreteProducts = uniqueText([...namedProducts, ...headingServices, ...(categoryListIsNav ? [] : categories), ...productTerms.filter((term) => term !== "handmade")].map(usableName))
       .filter((name) => name && !navLike.test(name) && !isNavActionItem(name) && !isJunkOfferItem(name, all) && !/[…]$|'\d$/.test(name)
         && !unevidencedContamination(name, all)
         && !/\b(?:log ?in|sign ?in|appointment|portal)\b|@/i.test(name)).slice(0, 12);
@@ -1072,7 +1075,7 @@ export function isSignaturePhrase(value: string): boolean {
   return letters >= 4 && letters / text.length >= 0.6;
 }
 
-interface EvidenceLines { products: string[]; categories: string[]; location?: string; language?: string; offers: string[] }
+interface EvidenceLines { products: string[]; categories: string[]; headings: string[]; location?: string; language?: string; offers: string[] }
 
 /** Parse the reader's structured evidence lines back out of the excerpt. */
 function parseEvidenceLines(raw: string): EvidenceLines {
@@ -1088,6 +1091,7 @@ function parseEvidenceLines(raw: string): EvidenceLines {
   return {
     products: list(grab("Products"), /;/),
     categories: list(grab("Categories"), /,/),
+    headings: list(grab("Headings"), /;/),
     ...(location ? { location } : {}),
     ...(language ? { language } : {}),
     offers,
@@ -1131,7 +1135,11 @@ function extractLocation(text: string): string | undefined {
     return { place, score };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
   const strong = scored.filter((x) => x.score >= 3);
-  if (strong.length >= 3) return `Malta (multiple locations: ${strong.slice(0, 4).map((x) => x.place).join(", ")})`;
+  // Dominant locality (George: St Julian's everywhere, Valletta passing)
+  // is single-site; only balanced multi-site evidence is multiple.
+  if (strong.length >= 3 && !(scored[0] && scored[1] && scored[0].score >= scored[1].score * 2)) {
+    return `Malta (multiple locations: ${strong.slice(0, 4).map((x) => x.place).join(", ")})`;
+  }
   if (scored[0] && scored[0].score >= 3) {
     const place = /^(?:saint julian's|st\. julian's|san giljan)$/i.test(scored[0].place) ? "St Julian's" : scored[0].place;
     return place === "Gozo" ? "Gozo, Malta" : `${place}, Malta`;

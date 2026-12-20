@@ -4,6 +4,7 @@ import { isPlaceholderBrandValue } from "./brand-placeholder";
 import { isNoiseText } from "./brand-field-cleanup";
 import {
   checkSectorCategoryConsistency,
+  crossSectorTemplateLeak,
   cleanServiceList,
   normalizeFieldText,
   reconcileAudience,
@@ -127,6 +128,13 @@ function applyExtractionQualityGate(proposals: BrandBrainProposal[]): BrandBrain
       );
       if (!reconciled.audience) continue;
       result.push({ ...proposal, value: reconciled.audience });
+      continue;
+    }
+    // Template isolation: another sector's language in positioning/
+    // voice/pains/category (clinic→university, hotel→fashion) is dropped
+    // unless its own evidence quote carries that language.
+    if (!["identity.sector", "identity.subsector"].includes(proposal.fieldKey)
+      && crossSectorTemplateLeak(proposal.value, sectorEvidence, proposal.evidenceQuote)) {
       continue;
     }
     if (proposal.fieldKey === "audience.pains" && /\b(?:kitchen panels?|scratches|jewellery|apartments?)\b/i.test(proposal.value)
