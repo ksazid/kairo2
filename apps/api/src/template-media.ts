@@ -89,7 +89,7 @@ export interface TemplateRenderDeps {
 }
 export interface TemplateMediaResult {
   mediaAssetIds: string[]; coverMediaId: string; format: string;
-  engine: "canvix" | "satori"; designId?: string; fallbackReason?: string;
+  engine: "canvix" | "satori"; designId?: string; fallbackReason?: string; stockAttribution?: string;
 }
 
 /**
@@ -220,6 +220,6 @@ export async function renderTemplateMedia(
   return {
     mediaAssetIds: template.format === "reel" ? [] : [saved.id], coverMediaId: saved.id,
     format: template.format, engine, ...(designId ? { designId } : {}),
-    ...(fallbackReason ? { fallbackReason } : {}),
+    ...(fallbackReason ? { fallbackReason } : {}), ...(stockAttribution ? { stockAttribution } : {}),
   };
 }

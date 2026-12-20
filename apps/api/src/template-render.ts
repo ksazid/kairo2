@@ -78,7 +78,7 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
     case "photo-hero": {
       // v2 standard: photo hero top ~65%, clean brand panel below,
       // headline + one support line + CTA, sample label on stock/AI.
-      const photoH = Math.round(tpl.height * (tpl.format === "reel" ? 0.58 : 0.66));
+      const photoH = Math.round(tpl.height * (tpl.format === "reel" ? 0.52 : 0.56));
       const sample = /sample|stock|ai/i.test(options.photoLabel ?? variant.slots.photo);
       return el({ flexDirection: "column", width: tpl.width, height: tpl.height, overflow: "hidden", backgroundColor: bg, color: fg, fontFamily }, [
         el({ position: "relative", width: "100%", height: photoH, flexShrink: 0 }, [
@@ -91,8 +91,8 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
         el({ flexDirection: "column", flexGrow: 1, paddingTop: 44, paddingBottom: tpl.format === "post" ? 48 : 56, paddingLeft: padX, paddingRight: padX, gap: 24, justifyContent: "space-between" }, [
           el({ flexDirection: "column", gap: 20 }, [
             brandRow,
-            txt({ fontSize: Math.min(hs, 72), fontWeight: 800, lineHeight: 1.08, color: fg }, headline),
-            ...(body ? [txt({ fontSize: 38, lineHeight: 1.3, opacity: 0.88, color: fg }, body)] : []),
+            txt({ fontSize: headline.length > 64 ? 52 : headline.length > 44 ? 60 : Math.min(hs, 68), fontWeight: 800, lineHeight: 1.08, color: fg }, headline),
+            ...(body ? [txt({ fontSize: 36, lineHeight: 1.25, opacity: 0.88, color: fg }, clampCopy(body, 90))] : []),
           ]),
           el({ flexDirection: "column", alignItems: "flex-start", gap: 18 }, [
             cta,
