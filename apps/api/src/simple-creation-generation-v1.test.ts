@@ -306,6 +306,29 @@ describe("Create with Kairo generation v1", () => {
     expect(content).toContain("Sample imagery · Photo by Jane Doe on Unsplash");
   });
 
+  it.each([
+    ["provider unavailable at researcher step", Object.assign(new Error("Model provider returned 503"), { statusCode: 503 })],
+    ["insufficient relevant sources", new Error("Research has insufficient relevant evidence: 1/2")],
+  ])("Hunter draft completes deterministically when development fails: %s", async (_label, failure) => {
+    const harness = createHarness({ critic: "passed", hunterPhoto: true, developerFailure: failure });
+    harness.research.seedOpportunityUndeveloped({ accountId: "account-a", premise: "Hunter signal premise" });
+    harness.generator.failures.push(Object.assign(new Error("Writing provider unavailable"), { providerCode: "model-unavailable" }));
+    const created = await harness.service.start("account-a", "workspace-a", "brand-a", {
+      goal: "Develop", contentPreference: "image", ideaId: "idea-opportunity",
+    });
+    expect(await harness.service.runOnce("worker-a")).toBe(true);
+    const row = harness.store.row(created.id)!;
+    expect(row.status).toBe("ready");
+    expect(row.retryAfter).toBeUndefined();
+    const detail = await harness.campaigns.getCampaign("account-a", "brand-a", row.campaignId!);
+    const versions = detail!.assets[0]!.versions;
+    expect(versions.at(-1)?.libraryAssetRefs?.map((r) => r.libraryAssetId)).toEqual(["template-hunter-1"]);
+    const content = versions.at(-1)!.content;
+    expect(content).not.toMatch(/creative brief|concept brief/i);
+    expect(content).toContain("Hunter opportunity.");
+    expect(content).toContain("Sample imagery · Photo by Jane Doe on Unsplash");
+  });
+
   it("does not attach stock photo to a manual user idea", async () => {
     const harness = createHarness({ critic: "passed", hunterPhoto: true });
     const created = await harness.service.start("account-a", "workspace-a", "brand-a", {
@@ -334,7 +357,7 @@ describe("Create with Kairo generation v1", () => {
   });
 });
 
-function createHarness(options: { critic: "passed" | "revision-required" | "runtime-failure"; hunterPhoto?: boolean }) {
+function createHarness(options: { critic: "passed" | "revision-required" | "runtime-failure"; hunterPhoto?: boolean; developerFailure?: Error }) {
   const store = new MemoryCreationStore();
   const hunterCalls: string[] = [];
   if (options.hunterPhoto) {
@@ -350,6 +373,7 @@ function createHarness(options: { critic: "passed" | "revision-required" | "runt
   const developer: IdeaDevelopmentPort = {
     develop: async (input) => {
       developedIdeas.push(input.idea.id);
+      if (options.developerFailure) throw options.developerFailure;
       research.develop(input.accountId, input.idea.id);
     },
   };
@@ -417,6 +441,32 @@ class MemoryResearchRepository implements ResearchRepository {
     this.bundles.set(idea.id, { accountId: input.accountId, idea, research: dossier(idea),
       angles: angles(idea).map(angle => ({ ...angle, recommendedChannel: input.channel ?? angle.recommendedChannel })),
     });
+  }
+
+  seedOpportunityUndeveloped(input: { accountId: string; premise: string }) {
+    const idea: Idea = {
+      id: "idea-opportunity",
+      workspaceId: "workspace-a",
+      brandId: "brand-a",
+      title: "Hunter opportunity",
+      premise: input.premise,
+      source: { type: "opportunity", opportunityId: "opportunity-a" },
+      status: "new",
+      createdAt: now().toISOString(),
+    };
+    this.bundles.set(idea.id, { accountId: input.accountId, idea, research: null, angles: [] });
+  }
+
+  async saveResearchDossier(accountId: string, dossier: ResearchDossier) {
+    const bundle = this.bundles.get(dossier.ideaId);
+    if (!bundle || bundle.accountId !== accountId) throw new Error("Idea not found");
+    if (!bundle.research) bundle.research = dossier;
+  }
+
+  async saveCandidateAngles(accountId: string, angles: readonly Angle[]) {
+    const bundle = this.bundles.get(angles[0]!.ideaId);
+    if (!bundle || bundle.accountId !== accountId) throw new Error("Idea not found");
+    if (bundle.angles.length < 2) bundle.angles = [...bundle.angles, ...angles];
   }
 
   develop(accountId: string, ideaId: string) {
