@@ -109,8 +109,8 @@ export class ConceptMockupAssetService {
     const packRow = await this.pool.query<{value:string}>(
       `select value from brand_brain_fields where workspace_id=$1 and brand_id=$2 and field_key='identity.sector-pack-id' and state='confirmed' limit 1`,
       [workspaceId, brandId]).catch(()=>({rows:[] as {value:string}[]}));
-    const map:Record<string,DemoSector>={clinics:"clinics","dental-aesthetics":"clinics",healthcare:"clinics",hotels:"hotels","hotels-experiences":"hotels",hospitality:"hotels",restaurants:"restaurants","restaurants-cafes":"restaurants","real-estate":"real-estate","salons-spas":"salons-spas-fitness","fitness-coaching":"salons-spas-fitness",salons:"salons-spas-fitness"};
-    const sector = map[packRow.rows[0]?.value ?? ""] ?? "clinics";
+    const map:Record<string,DemoSector>={clinics:"clinics","dental-aesthetics":"clinics",healthcare:"clinics",hotels:"hotels","hotels-experiences":"hotels",hospitality:"restaurants",restaurants:"restaurants","restaurants-cafes":"restaurants","real-estate":"real-estate","salons-spas":"salons-spas-fitness","fitness-coaching":"salons-spas-fitness",salons:"salons-spas-fitness"};
+    const sector = map[packRow.rows[0]?.value ?? ""]; if (!sector) return null;
     const { assets } = await searchSectorUnsplash(sector, 3, config);
     const asset = assets[[...opportunityId].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7) % Math.max(1,assets.length)];
     if (!asset) return null;

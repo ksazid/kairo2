@@ -41,7 +41,7 @@ export function loadPoppinsFonts() {
 }
 const SECTOR_MAP: Record<string, DemoSector> = {
   clinics: "clinics", "dental-aesthetics": "clinics", healthcare: "clinics",
-  hotels: "hotels", "hotels-experiences": "hotels", hospitality: "hotels",
+  hotels: "hotels", "hotels-experiences": "hotels", hospitality: "restaurants",
   restaurants: "restaurants", "restaurants-cafes": "restaurants",
   "real-estate": "real-estate", "salons-spas": "salons-spas-fitness",
   "fitness-coaching": "salons-spas-fitness", salons: "salons-spas-fitness",
@@ -170,8 +170,8 @@ export async function renderTemplateMedia(
   let stockAttribution = "";
   if (!photoDataUri && template.slotRules.includes("photo-required") && stockConfig) {
     const pack = brandFields.find((f) => f.fieldKey === "identity.sector-pack-id" && f.state === "confirmed")?.value ?? "";
-    const sector = SECTOR_MAP[pack] ?? "clinics";
-    try {
+    const sector = SECTOR_MAP[pack];
+    try { if (!sector) throw new Error("unknown sector: no stock photo");
       const { assets } = await searchSectorUnsplash(sector, 3, stockConfig);
       const asset = assets[hashIndex(brandId + headline, assets.length)];
       if (asset) {

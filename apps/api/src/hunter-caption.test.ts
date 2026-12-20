@@ -4,12 +4,12 @@ describe("hunter caption", () => {
   it("strips creative brief labels, keeps hook/cta/attribution", () => {
     const out = polishHunterCaption("Creative brief:\nFormat: image\nHook: Your first dental visit, explained\nVisual direction: bright clinic\nCTA: Message us to book\n\nSample imagery · Photo by Jane Doe on Unsplash", { title: "Dental check-ups in Malta" });
     expect(out).not.toMatch(/creative brief|visual direction|format:/i);
-    expect(out).toContain("Your first dental visit, explained.");
+    expect(out).toContain("Your next dental check-up, explained simply."); expect(out).not.toContain("Your first dental visit");
     expect(out).toContain("Photo by Jane Doe on Unsplash");
   });
   it("rebuilds brief echo deterministically, no invented price/proof", () => {
     const out = polishHunterCaption("Creative brief:\nTurn signal into post", { title: "Dental check-ups and hygiene in Malta", attribution: "Photo by Ozkan Guner on Unsplash" });
-    expect(out).toContain("Dental check-ups and hygiene in Malta.");
+    expect(out).not.toContain("Dental check-ups and hygiene in Malta"); expect(out).toContain("dental check-up");
     expect(out).toContain("Sample imagery · Photo by Ozkan Guner on Unsplash");
     expect(out).not.toMatch(/€|%|rating|guarantee/i);
   });
@@ -18,7 +18,7 @@ describe("hunter caption", () => {
   });
   it("garbled offer splice rebuilds from clean title only", () => {
     const out = polishHunterCaption("Dental check-ups and hygiene in Malta: what happens at your first visit Our clinic is only... full equipped, need to know. Book today for a brighter smile and friendly care.", { title: "Dental check-ups and hygiene in Malta: what happens at your first visit", attribution: "Photo by Ozkan Guner on Unsplash" });
-    expect(out).toContain("Dental check-ups and hygiene in Malta: what happens at your first visit.");
+    expect(out).not.toContain("what happens at your first visit");
     expect(out).not.toMatch(/full equipped|need to know|Our clinic is only/i);
     expect(out).toContain("Sample imagery · Photo by Ozkan Guner on Unsplash");
   });
@@ -41,7 +41,7 @@ describe("hunter caption", () => {
   it("confirmed locality mentioned once in draft copy", () => {
     const out = deterministicHunterCaption({ title: "Implants explained", locality: "Sliema, Malta" });
     expect(out).toContain("📍 Sliema, Malta");
-    expect(deterministicHunterCaption({ title: "Implants in Sliema", locality: "Sliema, Malta" })).not.toContain("📍");
+    expect(deterministicHunterCaption({ title: "Implants in Sliema", locality: "Sliema, Malta" }).match(/Sliema/g)).toHaveLength(1);
     expect(deterministicHunterCaption({ title: "Implants explained" })).not.toContain("📍");
   });
 });
@@ -51,5 +51,14 @@ describe("WebSite leak",()=>{
   expect(cleanHunterTitle("Dental implants explained | WebSite")).not.toMatch(/WebSite/);
   expect(deterministicHunterCaption({title:"WebSite Hair colour guide for salon clients in Malta this season"})).not.toMatch(/WebSite/);
   expect(polishHunterCaption("WebSite\n\nHair colour guide with enough body text to pass the thin check easily today.",{title:"Hair colour guide"})).not.toMatch(/WebSite/);
+ });
+});
+
+describe("competitor/source title leak",()=>{
+ it("caption never evidence title",()=>{
+  const t="Rival Dental Malta: Best Implants Guide 2026";
+  expect(deterministicHunterCaption({title:t,sector:"clinics"})).not.toContain("Rival");
+  expect(polishHunterCaption("Rival Dental Malta: Best Implants Guide 2026. Book with them today for great care and friendly service.",{title:t,sector:"clinics"})).not.toContain("Rival");
+  expect(polishHunterCaption("Source: Rival Dental\nGreat care for everyone who visits us this week, message us today.",{title:t,sector:"clinics"})).not.toContain("Rival");
  });
 });

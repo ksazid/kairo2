@@ -302,7 +302,7 @@ describe("Create with Kairo generation v1", () => {
     const detail = await harness.campaigns.getCampaign("account-a", "brand-a", row.campaignId!);
     const content = detail!.assets[0]!.versions.at(-1)!.content;
     expect(content).not.toMatch(/creative brief|concept brief/i);
-    expect(content).toContain("Hunter opportunity.");
+    expect(content).not.toContain("Hunter opportunity");
     expect(content).toContain("Sample imagery · Photo by Jane Doe on Unsplash");
   });
 
@@ -325,7 +325,7 @@ describe("Create with Kairo generation v1", () => {
     expect(versions.at(-1)?.libraryAssetRefs?.map((r) => r.libraryAssetId)).toEqual(["template-hunter-1"]);
     const content = versions.at(-1)!.content;
     expect(content).not.toMatch(/creative brief|concept brief/i);
-    expect(content).toContain("Hunter opportunity.");
+    expect(content).not.toContain("Hunter opportunity");
     expect(content).toContain("Sample imagery · Photo by Jane Doe on Unsplash");
   });
 
