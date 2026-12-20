@@ -115,7 +115,7 @@ export class SimpleCreationService {
     private now = () => new Date(),
     avatarProvider?: AvatarProvider,
     contentGenerator?: ContentGenerationPort,
-    brandBrain?: (accountId: string, brandId: string) => Promise<Array<{ fieldKey: string; value: string; state: string }>>,
+    private brandBrain?: (accountId: string, brandId: string) => Promise<Array<{ fieldKey: string; value: string; state: string }>>,
     private reviewer?: SimpleCreationReviewPort,
     private hunterPhoto?: HunterPhotoPort,
   ) {
@@ -295,6 +295,11 @@ export class SimpleCreationService {
             hunterAttribution = attached.attribution;
           }
         }
+        // Truth-gated draft locality: confirmed geography only.
+        const confirmedLocality = await this.brandBrain?.(job.accountId, job.brandId)
+          .then((fields) => fields.find((f) => f.fieldKey === "identity.geography" && f.state === "confirmed")?.value)
+          .then((geo) => geo ? geo.replace(/^Malta \(multiple locations:.*\)$/i, "Malta").split(",").slice(0, 2).join(",").trim() : undefined)
+          .catch(() => undefined);
         const seeded = await this.campaigns.prepareGeneratedAsset(job.accountId, job.brandId, campaignId, {
           assetId: assetId ?? `seed-${job.id}`,
           channel: editorial || job.weeklyInstagram ? "instagram" : supportedChannel(preferred.recommendedChannel),
@@ -307,7 +312,7 @@ export class SimpleCreationService {
             : "Learn more"),
           seedContent: editorial ? "Draft generation pending."
             : hunterDeterministic
-              ? deterministicHunterCaption({ title: bundle.idea.title, attribution: hunterAttribution || undefined })
+              ? deterministicHunterCaption({ title: bundle.idea.title, attribution: hunterAttribution || undefined, locality: confirmedLocality })
               : creationSeed(bundle.idea.premise) + (hunterAttribution ? `\n\nSample imagery · ${hunterAttribution}` : ""),
           libraryAssetRefs: media.map((item): ContentLibraryAssetReference => ({
             libraryId: item.libraryId,
@@ -327,7 +332,7 @@ export class SimpleCreationService {
         // or the owner may have edited the saved seed. Never overwrite either.
         if (seeded.currentVersion === 1) {
           const isHunter = bundle.idea.source.type === "opportunity" && !job.weeklyInstagram;
-          const captionInput = { title: bundle.idea.title, audience: preferred.audience, cta: "Learn more", attribution: hunterAttribution || undefined };
+          const captionInput = { title: bundle.idea.title, audience: preferred.audience, cta: "Learn more", attribution: hunterAttribution || undefined, locality: confirmedLocality };
           try {
             const generated = await this.campaigns.generateVersion(job.accountId, job.brandId, campaignId, assetId, {
               expectedVersion: 1, action: "initial-draft", brandContextVersion,

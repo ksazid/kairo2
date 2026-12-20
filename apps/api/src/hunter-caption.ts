@@ -3,7 +3,7 @@
  * generic CTA and stock attribution. Audience/offer/premise text is never
  * spliced in, so garbled offer fragments cannot leak into the caption.
  * No prices, proof, results or offers invented. */
-export interface HunterCaptionInput { title: string; audience?: string; cta?: string; attribution?: string }
+export interface HunterCaptionInput { title: string; audience?: string; cta?: string; attribution?: string; locality?: string }
 
 const BRIEF_LABEL = /^(creative brief|concept brief|format|visual direction|audience|objective|angle|framing|reason|premise|source|input|supporting claims?|hook direction|channel|topic)\s*:/i;
 // Offer/premise splice fragments seen in provider captions, e.g.
@@ -45,7 +45,7 @@ export function deterministicHunterCaption(input: HunterCaptionInput): string {
   const closing = !cta || /^learn more$/i.test(cta) || GARBLE.test(cta)
     ? "Save this post, and message us if you have questions."
     : sentence(cta);
-  return withAttribution(`${title}\n\n${closing}`, input.attribution);
+  return withAttribution(withLocality(`${title}\n\n${closing}`, input.locality), input.attribution);
 }
 
 export function polishHunterCaption(content: string, input: HunterCaptionInput): string {
@@ -71,7 +71,16 @@ export function polishHunterCaption(content: string, input: HunterCaptionInput):
   if (body.length < 40 || GARBLE.test(body) || /(?:…|\.\.\.)/.test(body)) {
     return deterministicHunterCaption({ ...input, attribution });
   }
-  return withAttribution(body, attribution);
+  return withAttribution(withLocality(body, input.locality), attribution);
+}
+
+/** Confirmed locality only (truth-gated by caller): drafts mention
+ * where the brand is. Never invents or repeats a locality in copy. */
+function withLocality(body: string, locality?: string): string {
+  const place = clean(locality ?? "").replace(/\.$/, "");
+  const head = place.split(",")[0]!.trim().toLowerCase();
+  if (!place || (head && body.toLowerCase().includes(head))) return body;
+  return `${body.trim()}\n\n📍 ${place}`;
 }
 
 export function providerUnavailable(error: unknown): boolean {

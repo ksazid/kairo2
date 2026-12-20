@@ -8,6 +8,7 @@ import {
   cleanServiceList,
   normalizeFieldText,
   reconcileAudience,
+  reconcileLocalityMentions,
   validateGeography,
 } from "./extraction-quality-gate";
 
@@ -103,7 +104,7 @@ function applyExtractionQualityGate(proposals: BrandBrainProposal[]): BrandBrain
   const consistency = checkSectorCategoryConsistency(fields);
   const geography = byKey.get("identity.geography");
   const geographyOk = geography ? validateGeography(geography.value).ok : false;
-  const sectorEvidence = [fields["identity.sector"], fields["identity.category"], fields["identity.products-services"], fields["identity.description"]]
+  const sectorEvidence = [fields["identity.sector"], fields["identity.subsector"], fields["identity.category"], fields["identity.products-services"], fields["identity.offers"], fields["identity.description"], fields["positioning.value-proposition"]]
     .filter(Boolean).join(" ");
 
   const result: BrandBrainProposal[] = [];
@@ -139,6 +140,10 @@ function applyExtractionQualityGate(proposals: BrandBrainProposal[]): BrandBrain
     }
     if (proposal.fieldKey === "audience.pains" && /\b(?:kitchen panels?|scratches|jewellery|apartments?)\b/i.test(proposal.value)
       && /\b(?:dental|clinic|hotel|restaurant|real estate|salon)\b/i.test(sectorEvidence)) {
+      continue;
+    }
+    if (proposal.fieldKey === "content.visual-direction" || proposal.fieldKey.startsWith("positioning.")) {
+      result.push({ ...proposal, value: reconcileLocalityMentions(proposal.value, geographyOk ? geography?.value : undefined) });
       continue;
     }
     result.push(proposal);

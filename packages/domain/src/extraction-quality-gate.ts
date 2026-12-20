@@ -85,6 +85,20 @@ export function isReviewSnippet(value: string): boolean {
     || /\b(?:guest|visitor|customer) reviews?\b/i.test(text);
 }
 
+/** Abstract slogan/headline fragments are not services/offers
+ * (George: "Space to Unwind", "More Than a Stay", "An Icon, Reimagined"). */
+export const SLOGAN_JUNK = /^(?:space to unwind|spaces?|more than a stay|enquire about your stay|one room,? many moments|an icon(?:,? reimagined)?|.*\breimagined\b.*|moments?|escape|retreat into .*|discover .*|experience .*)$/i
+  ;
+/** Abstract headline language with no concrete service noun. */
+export function isSloganHeading(value: string): boolean {
+  const text = normalizeFieldText(value);
+  if (SLOGAN_JUNK.test(text)) return true;
+  if (/^(?:rest|one room|lighting|where business feels personal|at the heart of .*)$/i.test(text)) return true;
+  if (/\b(?:suites?|rooms?|spa|pool|dining|restaurant|breakfast|implants?|orthodontics|haircut|colouring|coloring|lettings|sales|valuation|cuisine|menu)\b/i.test(text)) return false;
+  return false || /^(?:rest|one room|lighting|where business feels personal|at the heart of .*)$/i.test(text)
+    || /\b(?:inspire|sanctuary|lobby|linger|refined|gather around|by design|moments?|unwind|reimagined|designed to|warm by|places to|icon|feels personal|heart of malta)\b/i.test(text);
+}
+
 const GENERIC_ONLY = /^(?:dental clinic|clinic|hotel|restaurant|salon|real estate|services|products|experiences|products or services|business|company)$/i;
 
 export interface CleanedServiceList {
@@ -133,6 +147,7 @@ export function cleanServiceList(value: string): CleanedServiceList {
       || NAV_CTA_JUNK.some((pattern) => pattern.test(part) && !(navTokens < 3 && /^(?:rooms|suites|dining)$/i.test(part)) && !(/^(?:news|blog)$/i.test(part) && parts.length >= 4))
       || PRICE_OR_PRODUCT.some((pattern) => pattern.test(part))
       || CONTAMINATION.test(part)
+      || isSloganHeading(part)
       || isReviewSnippet(part)
       || /^(?:eur|usd|gbp)\s?\d/i.test(part)
       || /\b(?:hairdryer|service[-\s]?bell)\b/i.test(part)
@@ -262,11 +277,11 @@ export function reconcileAudience(
 /* ------------------------------------------------------------------ */
 
 const DEMO_SECTOR_SIGNALS: Array<[string, RegExp]> = [
-  ["clinics", /\b(?:dental|dentist|clinic|aesthetics?|implants?|invisalign|physiotherapy)\b/i],
-  ["hotels", /\b(?:hotel|resort|suites?|guest rooms?|accommodation)\b/i],
-  ["restaurants", /\b(?:restaurant|caf[eé]|dining|cuisine|menu)\b/i],
-  ["real-estate", /\b(?:real estate|residential sales|lettings|property sales|estate agent)\b/i],
-  ["salons", /\b(?:salon|spa|beauty|hair styling|manicure|fitness|gym)\b/i],
+  ["clinics", /\b(?:dental|dentists?|clinics?|healthcare|aesthetics?|implants?|invisalign|physiotherapy)\b/i],
+  ["hotels", /\b(?:hotels?|resorts?|suites?|guest rooms?|accommodation)\b/i],
+  ["restaurants", /\b(?:restaurants?|caf[eé]s?|dining|cuisine|menu)\b/i],
+  ["real-estate", /\b(?:real estate|residential sales|lettings|property sales|estate agents?)\b/i],
+  ["salons", /\b(?:salons?|spas?|beauty|hair styling|manicure|fitness|gym)\b/i],
 ];
 
 const EDUCATION_SIGNAL = /\b(?:university|college|school|students?|learners?|enrolments?|enrollments?|campus|education)\b/i;
@@ -301,7 +316,7 @@ export function checkSectorCategoryConsistency(fields: Readonly<Record<string, s
 /* ------------------------------------------------------------------ */
 
 const TEMPLATE_SECTORS: Array<[string, RegExp]> = [
-  ["education", /\b(?:university|college|students? and teachers?|students? and learners?|enrolments?|enrollments?|campus|courses? for students?)\b/i],
+  ["education", /\b(?:education|educational|university|college|learning-led|students?|teachers?|learners?|enrolments?|enrollments?|campus|course outcomes)\b/i],
   ["fashion", /\b(?:fashion label|fragile pieces|car(?:e|ing) for the material|avoiding marks|garments?|handbags?|leather goods)\b/i],
   ["hotels", /\b(?:boutique hotel|hotel guests?|guest stays|roof ?top pool)\b/i],
   ["clinics", /\b(?:dental implants?|patients? and families|orthodontics)\b/i],
@@ -327,6 +342,23 @@ export function crossSectorTemplateLeak(
     return sector;
   }
   return undefined;
+}
+
+/** Wrong-city locality in visual/positioning copy (George in
+ * St Julian's, visual "local Valletta scenes") is genericised to
+ * "local" — never kept as a suggested fact. Correct locality stays. */
+export function reconcileLocalityMentions(value: string, geography: string | undefined): string {
+  const geoCities = geography && validateGeography(geography).ok ? localitiesIn(geography) : [];
+  let text = normalizeFieldText(value);
+  for (const locality of MALTA_LOCALITIES) {
+    const canonical = locality.replace(/^st\.? /, "st ").replace(/^saint /, "st ");
+    if (geoCities.includes(canonical)) continue;
+    const pattern = new RegExp(`\\b${locality.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi");
+    if (pattern.test(text)) {
+      text = text.replace(pattern, "local").replace(/\blocal local\b/gi, "local");
+    }
+  }
+  return text.replace(/\s+/g, " ").trim();
 }
 
 /* ------------------------------------------------------------------ */
