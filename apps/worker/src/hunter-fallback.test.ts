@@ -439,3 +439,16 @@ describe("demo sectors pivot", () => {
     expect(dental).not.toBe(aes);
   });
 });
+
+describe("demo Malta anchor, location unknown (bot-blocked)",()=>{
+ const input:HunterRunInput={accountId:"a",brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:"Olive Restaurant",audience:"Local diners"},
+  intelligenceProfile:{sectorPackId:"hospitality" as never,geographies:[],languages:["English"],audiences:["Local diners"],topics:[],excludedTopics:[],goals:[],websiteUrl:"https://oliverestaurant.com/",confirmedFacts:["Restaurant dining menus"]}};
+ it("evergreen anchored Malta, UK/Dubai external dropped",()=>{
+  const ever=evergreenAnchoredCandidates(input);
+  expect(ever.candidates.length).toBeGreaterThanOrEqual(3);
+  expect(ever.candidates.map(c=>c.title).join(" ")).toMatch(/Malta/);
+  const uk={...evidenceItem("London restaurant dining menus guide","Restaurant dining menus in London, UK.","uk"),sourceUrl:"https://example.co.uk/uk"};
+  const dubai={...evidenceItem("Dubai restaurant dining menus guide","Restaurant dining menus in Dubai.","dxb"),sourceUrl:"https://example.ae/dxb"};
+  expect(deterministicFallbackCandidates(input,[uk,dubai])).toEqual([]);
+ });
+});

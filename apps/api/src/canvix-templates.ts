@@ -42,7 +42,7 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
   // Keep brand/headline/CTA inside the crop so the template reads in grid.
   const M = tpl.format === "carousel" ? 150 : 72, CW = W - M * 2;
   const brandY = tpl.format === "reel" ? 470 : tpl.format === "post" ? 150 : 64; // post grid crop y135..1215
-  const headline = clampText(variant.slots.headline.trim(), 90);
+  const headline = clampText(variant.slots.headline.trim().replace(/\b(?:WebSite|WebPage|LocalBusiness)\b/gi," ").replace(/\s+/g," "), 60);
   const body = variant.slots.body && variant.slots.body.trim().toLowerCase() !== variant.slots.brand.trim().toLowerCase()
     ? clampText(variant.slots.body.trim(), 160) : "";
   const brand = clampText(variant.slots.brand.trim(), 48);
@@ -60,7 +60,7 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
     const photoY = tpl.format === "reel" ? 420 : 0;
     const photoH = Math.round(H * (tpl.format === "reel" ? 0.36 : 0.56));
     const panelY = photoY + photoH + 44;
-    const lines = (t2: string, w: number, fs: number) => Math.max(1, Math.ceil(t2.length / Math.max(8, w / (fs * 0.58))));
+    const lines = (t2: string, w: number, fs: number) => Math.max(1, Math.ceil(t2.length / Math.max(8, w / (fs * 0.64))));
     shape({ shape: "rect", x: 0, y: photoY, width: W, height: photoH, fill: accent });
     shape({ shape: "rect", x: M, y: photoY + 36, width: 264, height: 64, fill: "#111111", cornerRadius: 32 });
     text({ text: clampText(variant.slots.badge?.trim() || tpl.badge, 24), x: M, y: photoY + 50, width: 264, fontSize: 28, bold: true, color: "#ffffff", align: "center" });

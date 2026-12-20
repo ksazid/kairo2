@@ -91,7 +91,7 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
         el({ flexDirection: "column", flexGrow: 1, paddingTop: 44, paddingBottom: tpl.format === "post" ? 48 : 56, paddingLeft: padX, paddingRight: padX, gap: 24, justifyContent: "space-between" }, [
           el({ flexDirection: "column", gap: 20 }, [
             brandRow,
-            txt({ fontSize: headline.length > 64 ? 48 : headline.length > 44 ? 56 : Math.min(hs, 64), fontWeight: 800, lineHeight: 1.08, color: fg }, clampCopy(headline, 84)),
+            txt({ fontSize: headline.length > 64 ? 48 : headline.length > 44 ? 56 : Math.min(hs, 64), fontWeight: 800, lineHeight: 1.08, color: fg }, clampCopy(headline, 60)),
             ...(body ? [txt({ fontSize: 34, lineHeight: 1.25, opacity: 0.88, color: fg }, clampCopy(body, 70))] : []),
           ]),
           el({ flexDirection: "column", alignItems: "flex-start", gap: 18 }, [

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, askLaterQuestions, audienceQuestionOptions, AUDIENCE_PACKS, SECTOR_TAP_OPTIONS, stableRequestId, steerVariant, withConfirmedStepValues, withConfirmedSteps, yesRightSteps } from "./value-first";
+import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, askLaterQuestions, audienceQuestionOptions, AUDIENCE_PACKS, SECTOR_TAP_OPTIONS, stableRequestId, steerVariant, withConfirmedStepValues, withConfirmedSteps, yesRightSteps, cleanSuggestionValue } from "./value-first";
 const fields=[
  {fieldKey:"audience.primary",value:"Diners in Malta",state:"suggested"},
  {fieldKey:"offerings.products",value:"Chicken biryani, kebab",state:"confirmed"},
@@ -322,5 +322,23 @@ describe("offer contamination PR354",()=>{
    {fieldKey:"identity.products-services",value:"Hair treatments",state:"inferred"},
   ] as never).find(x=>x.fieldKey==="identity.products-services");
   expect(salon?.options[0]).toBe("Hair treatments");
+ });
+});
+
+describe("PR368 fresh-proof sector lock",()=>{
+ it("clinic hair audience never first tap; hotel boutique preview not salon",()=>{
+  const q=askLaterQuestions([
+   {fieldKey:"identity.sector-pack-id",value:"clinics",state:"confirmed"},
+   {fieldKey:"audience.primary",value:"Hair salon clients",state:"inferred"},
+   {fieldKey:"identity.products-services",value:"Dental implants",state:"confirmed"},
+  ] as never).find(x=>x.fieldKey==="audience.primary");
+  expect(q?.options.join(" ")).not.toMatch(/hair|salon/i);
+  const posts=freePosts("Boutique Hotel",[
+   {fieldKey:"identity.sector-pack-id",value:"hotels-experiences",state:"confirmed"},
+   {fieldKey:"identity.products-services",value:"Spa and salon treatments, boutique rooms",state:"confirmed"},
+   {fieldKey:"audience.primary",value:"Couples",state:"confirmed"},
+  ] as never);
+  expect(posts[0]?.label).toBe("Hero product");
+  expect(cleanSuggestionValue("WebSite Dental care")).not.toMatch(/WebSite/);
  });
 });
