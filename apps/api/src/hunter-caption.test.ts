@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deterministicHunterCaption, polishHunterCaption, providerUnavailable } from "./hunter-caption";
+import { cleanHunterTitle, deterministicHunterCaption, polishHunterCaption, providerUnavailable } from "./hunter-caption";
 describe("hunter caption", () => {
   it("strips creative brief labels, keeps hook/cta/attribution", () => {
     const out = polishHunterCaption("Creative brief:\nFormat: image\nHook: Your first dental visit, explained\nVisual direction: bright clinic\nCTA: Message us to book\n\nSample imagery · Photo by Jane Doe on Unsplash", { title: "Dental check-ups in Malta" });
@@ -15,6 +15,17 @@ describe("hunter caption", () => {
   });
   it("fallback caption polished", () => {
     expect(deterministicHunterCaption({ title: "Questions to ask at your check-up" })).toContain("Save this post");
+  });
+  it("garbled offer splice rebuilds from clean title only", () => {
+    const out = polishHunterCaption("Dental check-ups and hygiene in Malta: what happens at your first visit Our clinic is only... full equipped, need to know. Book today for a brighter smile and friendly care.", { title: "Dental check-ups and hygiene in Malta: what happens at your first visit", attribution: "Photo by Ozkan Guner on Unsplash" });
+    expect(out).toContain("Dental check-ups and hygiene in Malta: what happens at your first visit.");
+    expect(out).not.toMatch(/full equipped|need to know|Our clinic is only/i);
+    expect(out).toContain("Sample imagery · Photo by Ozkan Guner on Unsplash");
+  });
+  it("clean title drops ellipsis and offer splice tails", () => {
+    expect(cleanHunterTitle("Dental check-ups... what Our clinic is only... full equipped, need to know")).toBe("Dental check-ups");
+    expect(cleanHunterTitle("Dental check-ups in Malta Our clinic is fully equipped, need to know")).toBe("Dental check-ups in Malta");
+    expect(deterministicHunterCaption({ title: "Dental check-ups... full equipped, need to know" })).not.toMatch(/equipped|need to know/i);
   });
   it("provider unavailable detection", () => {
     expect(providerUnavailable(Object.assign(new Error("x"), { providerCode: "model-unavailable" }))).toBe(true);
