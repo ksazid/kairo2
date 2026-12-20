@@ -2,6 +2,7 @@ import { DomainValidationError } from "./index";
 import type { BrandBrainProposal } from "./brand-brain-bootstrap";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
 import { isNoiseText } from "./brand-field-cleanup";
+import { applyExtractionGuardrails } from "./extraction-guardrails";
 import {
   checkSectorCategoryConsistency,
   crossSectorTemplateLeak,
@@ -98,7 +99,14 @@ export function validateAndDeduplicateBrandBrainProposals(
  * genericised, education-contaminated category/audience for a demo-sector
  * business is dropped. Owner confirmation can still add any field manually.
  */
-function applyExtractionQualityGate(proposals: BrandBrainProposal[]): BrandBrainProposal[] {
+function applyExtractionQualityGate(allProposals: BrandBrainProposal[]): BrandBrainProposal[] {
+  // G1–G12 guardrails first: junk becomes a residual, never a stored fact.
+  const sectorEvidenceForGuardrails = allProposals
+    .filter((p) => /sector|category|products|offers|description/.test(p.fieldKey))
+    .map((p) => p.value).join(" ");
+  const proposals = applyExtractionGuardrails(allProposals, {
+    sectorEvidence: sectorEvidenceForGuardrails,
+  }).kept;
   const byKey = new Map(proposals.map((proposal) => [proposal.fieldKey, proposal]));
   const fields: Record<string, string> = Object.fromEntries(proposals.map((p) => [p.fieldKey, p.value]));
   const consistency = checkSectorCategoryConsistency(fields);
