@@ -165,15 +165,23 @@ export function cleanSuggestionValue(value:string|undefined):string|undefined{
  // Sentence-like / spliced / caps-dump suggestions are not tappable options:
  // owner taps a clean pack option instead (run-21 garbled first offers).
  const words=value.split(/\s+/).filter(Boolean);
- if(words.length>14)return undefined;
  if(/\bwhat\s+(?:Our|We|In order)\b|\bfull equipped\b|\bin order to obtain\b/i.test(value))return undefined;
  if(words.length>=4&&words.filter(w=>/^[A-Z]{3,}$/.test(w)).length/words.length>0.6)return undefined;
  if(/(?:^|\s)[-*\u2022]\s/.test(value))return undefined;
- const parts=value.split(/[,;]/).map(x=>x.trim()).filter(Boolean);
- if(parts.length>5)return undefined;
+
  const kept=value.split(/[,;]/).map(part=>part.trim()).filter(part=>part&&!junk.test(part));
  const cleaned=kept.join(", ").trim();
  return cleaned&&!junk.test(cleaned)?cleaned:undefined;
+}
+/** Tappable ask-later options only: long sentence/list values stay
+ * displayable in cards but never become a one-tap confirmation. */
+export function isTappableSuggestion(value:string|undefined):boolean{
+ const cleaned=cleanSuggestionValue(value); if(!cleaned)return false;
+ if(cleaned.split(/\s+/).filter(Boolean).length>14)return false;
+ const parts=cleaned.split(/[,;]/).map(x=>x.trim()).filter(Boolean);
+ if(parts.length>5)return false;
+ if(parts.length>=4&&parts.every(x=>x.split(/\s+/).length<=2)&&/\b(?:home|about|services|gallery|contact|blog|faq|reviews|menu|book|pricing)\b/i.test(cleaned))return false;
+ return true;
 }
 export interface YesRightStep{label:string;value:string;confirmed:boolean;fieldKey:string;section:string;version?:number}
 export function yesRightSteps(fields:Array<BrainFieldLike>):YesRightStep[]{
@@ -440,7 +448,7 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>,context?:Sector
 export interface AskLaterQuestion{fieldKey:string;section:string;label:string;question:string;options:string[];optionLabels?:string[];version?:number}
 export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):AskLaterQuestion[]{
  const confirmed=(k:string)=>fields.some(f=>f.fieldKey===k&&f.state==="confirmed"&&f.value.trim()&&!/not known yet|to be confirmed/i.test(f.value));
- const suggested=(k:string)=>fields.find(f=>f.fieldKey===k&&f.state!=="stale"&&f.state!=="confirmed"&&cleanSuggestionValue(f.value)&&!/not known yet|to be confirmed/i.test(f.value));
+ const suggested=(k:string)=>fields.find(f=>f.fieldKey===k&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value)&&!/not known yet|to be confirmed/i.test(f.value));
  const withSuggestion=(k:string,fallback:string[])=>{
   const s=suggested(k);
   const suggestion=s?cleanSuggestionValue(s.value):undefined;
@@ -459,7 +467,7 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSu
  if(!confirmed("identity.products-services")&&!confirmed("identity.offers")){
   const pack=suggestedSectorPack(fields,context);
   const cleanFields=fields.map(f=>f.fieldKey==="identity.products-services"&&isContaminatedOfferSuggestion(f.value,pack)?{...f,value:""}:f);
-  const sug=(k:string)=>cleanFields.find(f=>f.fieldKey===k&&f.state!=="stale"&&f.state!=="confirmed"&&cleanSuggestionValue(f.value));
+  const sug=(k:string)=>cleanFields.find(f=>f.fieldKey===k&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value));
   const s=sug("identity.products-services"); const suggestion=s?cleanSuggestionValue(s.value):undefined;
   const fallback=OFFER_PACKS[pack]??["Services people book","Products people buy","Experiences people join"];
   out.push({fieldKey:"identity.products-services",section:"identity",label:"Offer",question:"What do you mainly offer?",options:[...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())].slice(0,3),...(s?.version?{version:s.version}:{})});

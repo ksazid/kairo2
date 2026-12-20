@@ -262,12 +262,12 @@ describe("offer Yes junk", () => {
 
 describe("PR347 nav/logo offer rejection", () => {
   it("logo/nav/internal values never become offer options", async () => {
-    const { cleanSuggestionValue, suggestedSectorPack } = await import("./value-first");
+    const { cleanSuggestionValue, isTappableSuggestion, suggestedSectorPack } = await import("./value-first");
     for (const junk of ["Logo","Site logo","Main menu","Skip to content","identity.sector-pack-id","banking-finance","Our services","Follow us"])
       expect(cleanSuggestionValue(junk)).toBeUndefined();
     expect(cleanSuggestionValue("Logo, Listed securities")).toBe("Listed securities");
     for (const junk of ["Dental check-ups what Our clinic is only fully equipped need to know today","BOOK NOW VISIT US TODAY CALL US NOW","- Implants - Whitening - Hygiene - Braces","Home, About, Services, Gallery, Contact, Blog, FAQ, Reviews"])
-      expect(cleanSuggestionValue(junk)).toBeUndefined();
+      expect(isTappableSuggestion(junk)).toBe(false);
     expect(cleanSuggestionValue("General dentistry, Implants, Hygiene")).toBe("General dentistry, Implants, Hygiene");
     const f = (value:string) => [{fieldKey:"identity.category",section:"identity",value,state:"inferred"}] as never;
     expect(suggestedSectorPack(f("Stock exchange and listed securities"))).toBe("capital-markets");
