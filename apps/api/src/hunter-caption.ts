@@ -1,14 +1,43 @@
 /** Deterministic caption polish + provider-unavailable fallback for Hunter drafts.
- * Truth gate: only the Hunter title, confirmed audience/CTA supplied by caller,
- * and stock attribution are used. No prices, proof, results or offers invented. */
+ * Truth gate: deterministic fallback uses the cleaned Hunter title only, plus a
+ * generic CTA and stock attribution. Audience/offer/premise text is never
+ * spliced in, so garbled offer fragments cannot leak into the caption.
+ * No prices, proof, results or offers invented. */
 export interface HunterCaptionInput { title: string; audience?: string; cta?: string; attribution?: string }
 
 const BRIEF_LABEL = /^(creative brief|concept brief|format|visual direction|audience|objective|angle|framing|reason|premise|source|input|supporting claims?|hook direction|channel|topic)\s*:/i;
+// Offer/premise splice fragments seen in provider captions, e.g.
+// "Dental check-ups... what Our clinic is only... full equipped, need to know".
+const GARBLE = /\bfull equipped\b|\bis only\s*(?:…|\.\.\.)|\bwhat\s+(?:Our|We)\b|,\s*need to know\b|\bneed to know\.?\s*$/i;
+
+export function cleanHunterTitle(value: string): string {
+  let title = clean(value)
+    .replace(/^#{1,6}\s+/, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/^(?:hook|title|caption)\s*:\s*/i, "")
+    .replace(/^["“]|["”]$/g, "");
+  // Ellipsis splice: keep the clean head, drop the spliced tail.
+  const head = title.split(/\s*(?:…|\.\.\.)\s*/)[0] ?? "";
+  if (head.split(/\s+/).filter(Boolean).length >= 2) title = head;
+  // Mid-sentence capitalised offer splice: "...first visit Our clinic is..."
+  title = title.replace(/(?<=[a-z])\s+(?:Our|We)\s+(?:clinic|team|practice|salon|hotel|restaurant)\b.*$/i, "");
+  // Garbled trailing clauses.
+  title = title
+    .replace(/[,;:]\s*(?:full|fully) equipped\b.*$/i, "")
+    .replace(/\b(?:full|fully) equipped\b.*$/i, "")
+    .replace(/[,;:]?\s*need to know\b.*$/i, "")
+    .replace(/\s+(?:and|or|with|for|to|in|on|at|the|a|an|is|are|only)$/i, "")
+    .replace(/[,;:]+$/, "")
+    .trim();
+  const words = title.split(/\s+/).filter(Boolean);
+  if (words.length > 14) title = words.slice(0, 14).join(" ").replace(/[,;:]+$/, "");
+  return title ? title[0]!.toUpperCase() + title.slice(1) : "";
+}
 
 export function deterministicHunterCaption(input: HunterCaptionInput): string {
-  const title = sentence(clean(input.title) || "A note from our team");
+  const title = sentence(cleanHunterTitle(input.title) || "A note from our team");
   const cta = clean(input.cta ?? "");
-  const closing = !cta || /^learn more$/i.test(cta)
+  const closing = !cta || /^learn more$/i.test(cta) || GARBLE.test(cta)
     ? "Save this post, and message us if you have questions."
     : sentence(cta);
   return withAttribution(`${title}\n\n${closing}`, input.attribution);
@@ -18,7 +47,6 @@ export function polishHunterCaption(content: string, input: HunterCaptionInput):
   let attribution = input.attribution ?? "";
   const lines = content.replace(/\r\n?/g, "\n").split("\n");
   const kept: string[] = [];
-  let briefMarkers = 0;
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) { kept.push(""); continue; }
@@ -26,16 +54,16 @@ export function polishHunterCaption(content: string, input: HunterCaptionInput):
     if (attr) { attribution = attribution || attr[1]!; continue; }
     if (/^sample imagery\b/i.test(line)) continue;
     const hook = line.match(/^hook\s*:\s*(.+)$/i);
-    if (hook) { briefMarkers++; kept.push(sentence(clean(hook[1]!))); continue; }
+    if (hook) { kept.push(sentence(cleanHunterTitle(hook[1]!))); continue; }
     const cta = line.match(/^cta\s*:\s*(.+)$/i);
-    if (cta) { briefMarkers++; kept.push(sentence(clean(cta[1]!))); continue; }
-    if (BRIEF_LABEL.test(line)) { briefMarkers++; continue; }
-    if (/^(draft generation pending\.?|creative brief:?)$/i.test(line)) { briefMarkers++; continue; }
+    if (cta) { kept.push(sentence(clean(cta[1]!))); continue; }
+    if (BRIEF_LABEL.test(line)) continue;
+    if (/^(draft generation pending\.?|creative brief:?)$/i.test(line)) continue;
     kept.push(line.replace(/^#{1,6}\s+/, "").replace(/\*\*([^*]+)\*\*/g, "$1"));
   }
   const body = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  // Brief echo or too thin to publish: rebuild deterministically.
-  if (body.length < 40) {
+  // Brief echo, too thin, or garbled offer splice: rebuild from clean title only.
+  if (body.length < 40 || GARBLE.test(body) || /(?:…|\.\.\.)/.test(body)) {
     return deterministicHunterCaption({ ...input, attribution });
   }
   return withAttribution(body, attribution);
