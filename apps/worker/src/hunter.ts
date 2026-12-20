@@ -735,8 +735,8 @@ export function evergreenAnchoredCandidates(input: HunterRunInput, anchorUrl?: s
   // fabricated external source (provider stays kairo-evergreen).
   const aliasPack = ({ "salons-spas-fitness": "salons-spas", salons: "salons-spas", salon: "salons-spas", hotels: "hotels-experiences", restaurants: "hospitality", "restaurants-cafes": "hospitality", healthcare: "clinics", "dental-aesthetics": "clinics" } as Record<string,string>)[String(profile?.sectorPackId ?? "")];
   const demoSignal = isDemoSectorPackId(profile?.sectorPackId) || Boolean(aliasPack)
-    || /\b(?:restaurants?|caf[eé]s?|bistros?|salons?|barbershops?|dental|clinics?|hotels?|resorts?|real estate|gym|pilates)\b/i
-      .test([profile?.sector, profile?.subsector, input.brand.brandName, input.brand.audience ?? "", ...facts].join(" "));
+    || (facts.length > 0 && /\b(?:restaurants?|caf[eé]s?|bistros?|salons?|barbershops?|dental|clinics?|hotels?|resorts?|real estate|gym|pilates)\b/i
+      .test([profile?.sector, profile?.subsector, input.brand.brandName, input.brand.audience ?? "", ...facts].join(" ")));
   if (!websiteUrl && !demoSignal) return { candidates: [], evidence: [] };
   let base: URL;
   try { base = new URL(websiteUrl ?? `https://evergreen.kairo.invalid/brands/${encodeURIComponent(input.brand.brandId)}`); }
