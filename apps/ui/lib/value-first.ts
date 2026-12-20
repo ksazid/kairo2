@@ -204,7 +204,9 @@ export function yesRightSteps(fields:Array<BrainFieldLike>):YesRightStep[]{
  const audience=pick(["audience.primary"],"Audience","audience")
   ?? {label:"Audience",value:"Not known yet — add who you serve before confirming.",confirmed:false,fieldKey:"audience.primary",section:"audience"};
  const offer=pick(["identity.products-services","offerings.products","identity.offerings"],"Offer","identity");
- return [audience,offer&&(offer.confirmed||isTappableSuggestion(offer.value))?offer:null].filter(Boolean) as YesRightStep[];
+ // cleanSuggestionValue already rejects concat junk; a long evidenced
+ // service list is a valid offer step even if not a short tappable chip.
+ return [audience,offer].filter(Boolean) as YesRightStep[];
 }
 /** Fields with locally-confirmed Yes steps applied, so the first-week
  *  cards and the confirm gate update immediately after a successful Yes
