@@ -201,7 +201,7 @@ class FakeSink {
 }
 
 describe("Hunter model-unavailable quota behaviour", () => {
-  it("spends no model call on irrelevant evidence, evergreen base still saves", async () => {
+  it("spends no model call on irrelevant evidence and saves no fallback idea", async () => {
     const runtime = new FailingRuntime(() =>
       Object.assign(new Error("Model provider returned 429"), {
         kind: "rate-limited", statusCode: 429, providerCode: "quota-exhausted",
@@ -221,9 +221,9 @@ describe("Hunter model-unavailable quota behaviour", () => {
     });
 
     expect(runtime.calls).toBe(0);
-    expect(result.candidateCount).toBe(3);
-    expect(result.opportunityCount).toBe(3);
-    expect(sink.records).toHaveLength(3);
+    expect(result.candidateCount).toBe(0);
+    expect(result.opportunityCount).toBe(0);
+    expect(sink.records).toHaveLength(0);
   });
 
   it("makes one model call, then falls back to relevant evidence only", async () => {
@@ -244,9 +244,9 @@ describe("Hunter model-unavailable quota behaviour", () => {
     });
 
     expect(runtime.calls).toBe(1);
-    expect(result.candidateCount).toBe(4);
-    expect(result.opportunityCount).toBe(4);
-    expect(sink.records).toHaveLength(4);
+    expect(result.candidateCount).toBe(1);
+    expect(result.opportunityCount).toBe(1);
+    expect(sink.records).toHaveLength(1);
     expect(result.degradedSources).toContain("hunter-model");
   });
 });
@@ -298,13 +298,10 @@ describe("evergreen anchored ideas", () => {
     expect(evidence[0]?.sourceUrl).toContain("mapfre.com.mt");
     expect(evidence[0]?.provider).toBe("kairo-evergreen");
   });
-  it("no website still guarantees evergreen on internal anchor", () => {
+  it("no website non-demo stays honest 0", () => {
     const input: HunterRunInput = { accountId:"a", brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:"X",audience:"Families"},
       intelligenceProfile:{sectorPackId:"banking-finance",geographies:[],languages:[],audiences:["Families"],topics:[],excludedTopics:[],goals:[],confirmedFacts:["Insurance"]} };
-    const {candidates,evidence}=evergreenAnchoredCandidates(input);
-    expect(candidates).toHaveLength(3);
-    expect(evidence[0]?.sourceUrl).toContain("evergreen.kairo.invalid");
-    expect(new Set(evidence.map(e=>e.sourceUrl)).size).toBe(3);
+    expect(evergreenAnchoredCandidates(input).candidates).toEqual([]);
   });
   it("bot-block restaurant/salon clean firsts, no website/evidence, Hunter 3; related products junk", () => {
     const mk=(pack:string,name:string,aud:string,offer:string):HunterRunInput=>({accountId:"a",brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:name,audience:aud},

@@ -727,10 +727,14 @@ export function evergreenAnchoredCandidates(input: HunterRunInput, anchorUrl?: s
   // regardless of evidence/website: bot-blocked brands with no stored
   // website anchor to a clearly internal evergreen URL, never a
   // fabricated external source (provider stays kairo-evergreen).
+  const demoSignal = facts.length > 0 && (isDemoSectorPackId(profile?.sectorPackId)
+    || /\b(?:restaurants?|caf[eé]s?|bistros?|salons?|barbershops?|dental|clinics?|hotels?|resorts?|real estate|gym|pilates)\b/i
+      .test([profile?.sector, profile?.subsector, input.brand.brandName, ...facts].join(" ")));
+  if (!websiteUrl && !demoSignal) return { candidates: [], evidence: [] };
   let base: URL;
   try { base = new URL(websiteUrl ?? `https://evergreen.kairo.invalid/brands/${encodeURIComponent(input.brand.brandId)}`); }
-  catch { base = new URL(`https://evergreen.kairo.invalid/brands/${encodeURIComponent(input.brand.brandId)}`); }
-  if (!/^https?:$/.test(base.protocol)) base = new URL(`https://evergreen.kairo.invalid/brands/${encodeURIComponent(input.brand.brandId)}`);
+  catch { if (!demoSignal) return { candidates: [], evidence: [] }; base = new URL(`https://evergreen.kairo.invalid/brands/${encodeURIComponent(input.brand.brandId)}`); }
+  if (!/^https?:$/.test(base.protocol)) { if (!demoSignal) return { candidates: [], evidence: [] }; base = new URL(`https://evergreen.kairo.invalid/brands/${encodeURIComponent(input.brand.brandId)}`); }
   // Pack aliases from older/other paths still get demo pillars:
   // restaurant and real-estate evergreen is guaranteed, not alias-lucky.
   const rawPackId = profile?.sectorPackId as string | undefined;
