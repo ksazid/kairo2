@@ -170,3 +170,36 @@ describe("extraction quality gate — run4 failures", () => {
     expect(readiness.generationGaps.join(" ")).toMatch(/Core/);
   });
 });
+
+describe("residuals round2 — same 5 brands", () => {
+  it("Camilleri: bare Education category + learning-led voice leak dropped", () => {
+    const gated = validateAndDeduplicateBrandBrainProposals([
+      proposal("identity", "identity.sector", "Clinics / Healthcare"),
+      proposal("identity", "identity.category", "Education"),
+      proposal("identity", "identity.products-services", "Orthodontics, Dental Implants"),
+      proposal("voice", "voice.tone", "Warm, encouraging and learning-led, centred on students, teachers and course outcomes"),
+      proposal("identity", "identity.geography", "Bisazza Street, Sliema, Malta"),
+    ], gateOptions);
+    const values = gated.map((p: { value: string }) => p.value).join(" | ");
+    expect(values).not.toMatch(/Education|learning-led|students/);
+    expect(values).toMatch(/Orthodontics/);
+  });
+
+  it("George: slogan offers rejected, Valletta visual genericised", () => {
+    const cleaned = cleanServiceList("The George. Reimagined, An Icon, Space to Unwind, More Than a Stay, Enquire about your stay, Spa & Rooftop Pool");
+    expect(cleaned.services).toEqual(["Spa & Rooftop Pool"]);
+    const gated = validateAndDeduplicateBrandBrainProposals([
+      proposal("identity", "identity.sector", "Hotels / Experiences"),
+      proposal("identity", "identity.geography", "Paceville Avenue, St Julian's, Malta"),
+      proposal("content-strategy", "content.visual-direction", "Suites in natural light and local Valletta scenes"),
+    ], gateOptions);
+    const visual = gated.find((p: { fieldKey: string }) => p.fieldKey === "content.visual-direction") as { value: string };
+    expect(visual.value).not.toMatch(/Valletta/);
+    expect(visual.value).toMatch(/local scenes/);
+  });
+
+  it("Perry: service-area geography validates", () => {
+    expect(validateGeography("Malta and Gozo").ok).toBe(true);
+    expect(validateGeography("Malta (multiple locations: offices across Malta)").ok).toBe(true);
+  });
+});

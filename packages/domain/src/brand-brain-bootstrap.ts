@@ -864,7 +864,7 @@ export function deepExtractionProposals(
     else if (kind === "hotel") {
       const quote = sentences.find((x) => /\b(?:hotel|suites?|rooms?|guests?|stay)\b/i.test(x)) ?? title;
       addInferred("content-strategy", "content.visual-direction",
-        "Suites and rooms in natural light, guest arrival moments and local Valletta scenes",
+        "Suites and rooms in natural light, guest arrival moments and local scenes",
         quote, reference.sourceId);
     }
     else if (kind === "fitness") {
@@ -1106,10 +1106,19 @@ const MALTA_LOCALITIES = [
 ];
 
 function extractLocation(text: string): string | undefined {
+  // Multi-office service area beats one branch address (Perry).
+  if (/\bMalta\s+and\s+Gozo\b/i.test(text) && /\b(?:offices?|branches|across|throughout)\b/i.test(text)) return "Malta and Gozo";
+  if (/\bMalta\b/.test(text) && /\b(?:\d+\s+offices?|offices across|branches across|multiple (?:offices|branches|locations))\b/i.test(text)) {
+    const places = [...new Set(MALTA_LOCALITIES.filter((place) =>
+      new RegExp(`\\b${escapeRegExp(place)}\\b`, "i").test(text)))].slice(0, 4);
+    return places.length >= 2 ? `Malta (multiple locations: ${places.join(", ")})` : "Malta (multiple locations: offices across Malta)";
+  }
   // Street-address localities first (Sliema/St Julian's salon addresses
   // beat "clients travel from Gozo" passing mentions).
   const addressLocalities = addressLocalitiesFromEvidence(text);
-  if (addressLocalities.length >= 3) {
+  if (addressLocalities.length >= 2) {
+    // Two evidenced addresses = two sites, honest multiple-locations
+    // geography (Elena Sliema + St Julian's), not multi-city guess.
     return `Malta (multiple locations: ${addressLocalities.slice(0, 4).join(", ")})`;
   }
   if (addressLocalities.length >= 1) return formatAddressLocalities(addressLocalities);
@@ -1121,11 +1130,17 @@ function extractLocation(text: string): string | undefined {
   const maltaEvidence = /\b(?:Malta|Gozo)\b|\.mt\b/i.test(text);
   const otherCountry = /\b(?:Netherlands|Nederland|Morocco|Maroc|Belgium|United Kingdom|England|Scotland|Wales|India|Italy|France|Spain|Germany|Ireland|Australia|United States)\b/i.test(text);
   const ambiguous = new Set(["Victoria", "Rabat", "Paola", "Mosta"]);
+  // Diacritic-insensitive scoring: Gżira counts as Gzira (Ta' Kris).
+  const folded = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const scored = (otherCountry && !maltaEvidence ? [] : [...new Set(MALTA_LOCALITIES)]
     .filter((place) => maltaEvidence || !ambiguous.has(place))).map((place) => {
     let score = 0;
-    for (const m of text.matchAll(new RegExp(`\\b${escapeRegExp(place)}\\b`, "gi"))) {
-      const ctx = text.slice(Math.max(0, (m.index ?? 0) - 45), (m.index ?? 0) + place.length + 45);
+    const foldedPlace = place.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const m of folded.matchAll(new RegExp(`\\b${escapeRegExp(foldedPlace)}\\b`, "gi"))) {
+      const ctx = folded.slice(Math.max(0, (m.index ?? 0) - 45), (m.index ?? 0) + place.length + 45);
+      // Closed old site never wins (Ta' Kris Sliema closed → Gzira).
+      if (/\bclosed\b/i.test(ctx)) { score -= 6; continue; }
+      if (/\b(?:now open|visit us|find us|new location)\b/i.test(ctx)) score += 5;
       score += 1;
       if (/\b(?:triq|street|road|avenue|address|visit us)\b/i.test(ctx)) score += 5;
       else if (/\b(?:located|situated|based|clinic|hospital|restaurant|salon|shop|store|outlet|branch)\b/i.test(ctx)) score += 3;
@@ -1148,6 +1163,13 @@ function extractLocation(text: string): string | undefined {
   if (explicit?.[1] && !/^(?:our|the|a|an)\b/i.test(explicit[1])) return explicit[1].trim();
   const cityCountry = text.match(/\b([A-Z][a-z]+(?:\s[A-Z][a-z]+)?,\s*(?:Malta|Gozo|England|Scotland|Wales|United Kingdom|UK|India|Italy|France|Spain|Germany|Ireland|Netherlands|Nederland|Morocco|Belgium))\b/);
   if (cityCountry?.[1]) return cityCountry[1];
+  // Multi-office service area (Perry: Malta and Gozo, 8 offices) is
+  // honest geography, never one guessed branch or missing location.
+  if (/\bMalta\s+and\s+Gozo\b/i.test(text) && /\b(?:offices?|branches|across|throughout)\b/i.test(text)) return "Malta and Gozo";
+  if (/\bMalta\b/.test(text) && /\b(?:\d+\s+offices?|offices across|branches across|multiple (?:offices|branches|locations))\b/i.test(text)) {
+    const places = scored.filter((x) => x.score >= 2).slice(0, 4).map((x) => x.place);
+    return places.length >= 2 ? `Malta (multiple locations: ${places.join(", ")})` : "Malta (multiple locations: offices across Malta)";
+  }
   if (/\bMalta\b/.test(text)) return "Malta";
   if (/\bmade in England\b/i.test(text)) return "England";
   return undefined;
@@ -1543,7 +1565,8 @@ function deriveWebsitePositioning(title: string, excerpt: string): string {
     const text = `${title} ${excerpt}`;
     const category = (hotelCategoryFromEvidence(text) ?? "Hotel").toLowerCase();
     const suites = text.match(/\b(nine|\d+)\s+suites?\b/i)?.[0]?.toLowerCase();
-    const place = /\bvalletta\b/i.test(text) ? " in Valletta" : /\bmalta\b/i.test(text) ? " in Malta" : "";
+    const loc = extractLocation(text);
+    const place = loc && !loc.includes("multiple locations") ? ` in ${loc.replace(/, Malta$/, "")}` : /\bmalta\b/i.test(text) ? " in Malta" : "";
     return `${cleanBrandTitle(title)} is a ${category}${suites ? ` with ${suites}` : ""}${place}, welcoming guests, travellers and couples.`;
   }
   if (kind === "fitness") {

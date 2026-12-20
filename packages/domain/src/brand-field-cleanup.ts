@@ -1219,7 +1219,7 @@ const MALTA_LOCALITY_VARIANTS: ReadonlyArray<readonly [string, RegExp]> = [
   ["Mellieha", /\bMellie[ħh]a\b/i],
   ["San Gwann", /\bSan\s+[GĠ]wann\b/i],
   ["Attard", /\bAttard\b/i], ["Mosta", /\bMosta\b/i], ["Naxxar", /\bNaxxar\b/i],
-  ["Swieqi", /\bSwieqi\b/i], ["Pembroke", /\bPembroke\b/i], ["Gzira", /\bGzira\b/i],
+  ["Swieqi", /\bSwieqi\b/i], ["Pembroke", /\bPembroke\b/i], ["Gzira", /\bG[żz]ira\b/i],
   ["Msida", /\bMsida\b/i], ["Hamrun", /\b[ĦH]amrun\b/i], ["Paola", /\bPaola\b/i],
   ["Fgura", /\bFgura\b/i], ["Zabbar", /\b[ŻZ]abbar\b/i], ["Rabat", /\bRabat\b/i],
   ["Zejtun", /\b[ŻZ]ejtun\b/i], ["Qawra", /\bQawra\b/i], ["Bugibba", /\bBugibba\b/i],
@@ -1242,13 +1242,22 @@ export function addressLocalitiesFromEvidence(text: string): string[] {
       const after = text.slice(index, index + match[0].length + 45);
       // "from Gozo" / "near Sliema" directly before the place = passing.
       if (/\b(?:from|near|close to|travel(?:ling)? from|visiting from|delivery to|areas? served)\s*$/i.test(before)) continue;
+      // Closed old site is not an address (Ta' Kris Sliema closed).
+      if (/\bclosed\b/i.test(text.slice(index, index + match[0].length + 60))) continue;
       const addressContext = /\b(?:triq|street|road|avenue|address|visit us|find us|located at|based at|salon at|clinic at|shop at|store at|restaurant at)\b/i.test(before)
         || /\d+\s+[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+){0,3},?\s*$/u.test(before)
         || /^[^,.;]{0,30},\s*Malta\b/i.test(after) && /\b(?:triq|street|road|avenue|address|visit us|located|based)\b/i.test(before);
       if (addressContext) hits.push({ place, index });
     }
   }
-  const ordered = [...new Map(hits.sort((a, b) => a.index - b.index).map((hit) => [hit.place, hit.place])).values()];
+  // A locality named as closed anywhere is the old site, even when
+  // other mentions lack the closed marker (Ta' Kris Sliema).
+  const closedPlaces = new Set(MALTA_LOCALITY_VARIANTS
+    .filter(([, pattern]) => new RegExp(`(?:${pattern.source})[^.;]{0,60}\\bclos(?:e|es|ed|ing)\\b`, "i").test(text))
+    .map(([place]) => place));
+  const liveHits = closedPlaces.size && hits.some((hit) => !closedPlaces.has(hit.place))
+    ? hits.filter((hit) => !closedPlaces.has(hit.place)) : hits;
+  const ordered = [...new Map(liveHits.sort((a, b) => a.index - b.index).map((hit) => [hit.place, hit.place])).values()];
   // Victoria is in Gozo: the town is the address, Gozo the island.
   return ordered.includes("Victoria") ? ordered.filter((place) => place !== "Gozo") : ordered;
 }
@@ -1286,7 +1295,9 @@ function cleanGeography(value: string, vocabulary: readonly string[]): string | 
     // 1-2 address localities are the geography; passing mentions
     // ("from Gozo") must not expand it into multiple locations.
     if (!coversAll || !/online\s+(?:store|shop)\b/i.test(text)) {
-      return formatAddressLocalities(addressLocalities);
+      return addressLocalities.length >= 2
+        ? `Malta (multiple locations: ${addressLocalities.join(", ")})`
+        : formatAddressLocalities(addressLocalities);
     }
   }
   if (!nonMaltaCountry && !/multiple locations/i.test(text)
@@ -1775,7 +1786,8 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
     if (/\b(?:passionate|knowledgeable|trusted)\b/i.test(text) && !/\b(?:food-led|fashion-led|guest stays)\b/i.test(text)) return text;
     return "Passionate, knowledgeable and helpful, centred on bikes, fitting and repairs";
   }
-  if (hasEducationEvidence(`${signalText} ${evidenceText}`)) {
+  if (hasEducationEvidence(`${signalText} ${evidenceText}`)
+    && !primaryNonEducationBusiness(`${signalText} ${evidenceText}`)) {
     if (/\blearning-led\b/i.test(text)
       && !/\b(?:hospitality-led|food-led|fashion-led|guest stays)\b/i.test(text)) return text;
     return "Warm, encouraging and learning-led, centred on students, teachers and course outcomes";

@@ -77,7 +77,16 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
   }
 
   async read(input: string): Promise<PublicBrandReference> {
-    return this.readUrl(normalizeUrl(input), 0);
+    try {
+      return await this.readUrl(normalizeUrl(input), 0);
+    } catch (error) {
+      // One retry on transient fetch failure (timeout/unavailable);
+      // blocked/unsafe/too-large never retry.
+      if (error instanceof PublicBrandReferenceError && (error.kind === "timeout" || error.kind === "unavailable")) {
+        return this.readUrl(normalizeUrl(input), 0);
+      }
+      throw error;
+    }
   }
 
   private async readUrl(url: URL, redirects: number): Promise<PublicBrandReference> {
@@ -853,6 +862,13 @@ export function deriveOfferNameFromContext(context: string): string | undefined 
 
 export function isBotChallengePage(html: string): boolean {
   const head = html.slice(0, 20000);
+  // SiteGround captcha script ships on ordinary WordPress pages that
+  // serve full content (Ta' Kris): only a challenge when no real
+  // main/body content is present. Never bypass a real challenge.
+  const visibleText = html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const hasContent = /<main[\s>]/i.test(html) || visibleText.length > 1200;
+  if (hasContent) return false;
   if (/sgcaptcha|\/\.well-known\/sgcaptcha/i.test(head)) return true;
   if (/cdn-cgi\/challenge-platform|attention required! \| cloudflare|just a moment\.\.\.|verify you are human|checking your browser/i.test(head)
     && !/<main[\s>]/i.test(head)) return true;

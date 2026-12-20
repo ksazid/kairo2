@@ -16,6 +16,8 @@ describe("PublicBrandReferenceHttpReader", () => {
         transport: async () => ({ status: 200, headers: { "content-type": "text/html" }, body }) });
       await expect(reader.read("https://magricycles.com/")).rejects.toMatchObject({ kind: "blocked-site" });
     }
+    // Ta' Kris: sgcaptcha script on a full-content WordPress page is not a challenge.
+    expect(isBotChallengePage(`<html><head><script src="/.well-known/sgcaptcha/x.js"></script></head><body><main><h1>Ta Kris Restaurant</h1><p>${"Traditional Maltese cuisine in Gzira. ".repeat(60)}</p></main></body></html>`)).toBe(false);
     expect(isBotChallengePage("<html><body><main><h1>Bikes</h1><p>Road bikes and repairs in Malta.</p></main></body></html>")).toBe(false);
   });
   it("OSS ensemble writes fields: gazetteer location, Malta English, junk stripped", async () => {

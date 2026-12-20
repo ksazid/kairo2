@@ -34,4 +34,10 @@ describe("hunter caption", () => {
     expect(providerUnavailable(new Error("Writing provider unavailable"))).toBe(true);
     expect(providerUnavailable(new Error("validation"))).toBe(false);
   });
+  it("confirmed locality mentioned once in draft copy", () => {
+    const out = deterministicHunterCaption({ title: "Implants explained", locality: "Sliema, Malta" });
+    expect(out).toContain("📍 Sliema, Malta");
+    expect(deterministicHunterCaption({ title: "Implants in Sliema", locality: "Sliema, Malta" })).not.toContain("📍");
+    expect(deterministicHunterCaption({ title: "Implants explained" })).not.toContain("📍");
+  });
 });
