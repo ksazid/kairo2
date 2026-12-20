@@ -436,3 +436,28 @@ export function selectDistinctPhotos(photos: readonly string[], slots = 3): Phot
       : {}),
   };
 }
+
+/* Shadow-core concatenation gate: address+phone+hours+nav scraped
+   together is never an offer/service (David/Adelphi/Tartarun). */
+const CONCAT_SIGNALS: RegExp[] = [
+  /\b\d{1,4}\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s+(?:Street|Road|Avenue|Triq|Sqaq|Alley|Lane)\b/, // street address
+  /(?:\+\d{3}[\s-]?\d{4}[\s-]?\d{4}|\b\d{4}\s?\d{4}\b)/, // phone
+  /\b(?:closed on|open(?:ing)? hours?|lunch only|dinner only|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i, // hours
+  /\bheadings?:/i,
+  /\b(?:services offered|where to find us|contact info|choose a room|stay at|dine here|get directions|find us|visit us)\b/i, // nav/CTA headings
+  /\b(?:home|about us|gallery|reviews|blog|faq|menu|book now|contact us)\b.*\b(?:home|about us|gallery|reviews|blog|faq|menu|book now|contact us)\b/i, // nav dump
+];
+
+/** Offer/services value that is really address+phone+hours+nav scraped
+ *  together (David Muscat / Adelphi / Tartarun fresh-proof junk). */
+export function isConcatenatedJunk(value: string): boolean {
+  const text = normalizeFieldText(value);
+  if (!text) return true;
+  const signals = CONCAT_SIGNALS.filter((p) => p.test(text)).length;
+  if (signals >= 2) return true;
+  const parts = text.split(/[,;]/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length >= 5 && signals >= 1) return true;
+  if (parts.length >= 4 && parts.some((p) => /^(?:home|about|contact|menu|gallery|reviews|services|location|rooms?)$/i.test(p))) return true;
+  return false;
+}
+

@@ -30,6 +30,14 @@ type FetchImpl = (url: string, init?: { headers?: Record<string, string> }) =>
   Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
 
 const REJECT_ALT = /before\s*(and|&|\/)?\s*after|weight loss result|transformation result/i;
+/** Sector-locked sample media (shadow-core): dental never on restaurant/salon. */
+const ALT_SECTOR: Record<DemoSector, RegExp> = {
+  clinics: /restaurant|chef plating|hotel pool|hair salon|gym|apartment interior|office|desk|laptop/i,
+  hotels: /dental|dentist|hair salon|chef plating|gym training/i,
+  restaurants: /dental|dentist|clinic|hair salon|hotel room|gym|spa massage/i,
+  "real-estate": /dental|dentist|restaurant table|hair salon|gym|spa massage/i,
+  "salons-spas-fitness": /dental|dentist|clinic|restaurant|chef|hotel pool|apartment/i,
+};
 export function parsePexelsPhotos(json: unknown, sector: DemoSector, query: string): StockAsset[] {
   const photos = (json as { photos?: unknown[] })?.photos ?? [];
   const out: StockAsset[] = [];
@@ -38,7 +46,7 @@ export function parsePexelsPhotos(json: unknown, sector: DemoSector, query: stri
     const src = (p.src ?? {}) as Record<string, unknown>;
     const url = typeof src.portrait === "string" ? src.portrait : typeof src.large2x === "string" ? src.large2x : "";
     const alt = typeof p.alt === "string" ? p.alt : "";
-    if (!url || typeof p.id !== "number" || REJECT_ALT.test(alt)) continue;
+    if (!url || typeof p.id !== "number" || REJECT_ALT.test(alt) || ALT_SECTOR[sector].test(alt)) continue;
     out.push({
       provider: "pexels", providerId: p.id, url,
       pageUrl: typeof p.url === "string" ? p.url : "",

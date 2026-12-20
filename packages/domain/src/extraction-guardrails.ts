@@ -16,6 +16,7 @@
  */
 import {
   cleanServiceList,
+  isConcatenatedJunk,
   isHomepageUrl,
   isReviewSnippet,
   isSloganHeading,
@@ -89,6 +90,8 @@ const SERVICE_JUNK_EXTRA = [
 const OFFER_JUNK = [
   /^(?:book (?:now|an appointment|a consultation)|visit us|message us|call us|contact us|register|register your property|sell your|list your|get the best price|take advantage|buy (?:a )?voucher|gift vouchers?)\b/i,
   /\b(?:register your property|sell or rent your property|ideal client to sell|best price for your property|limited offer|book now)\b/i,
+  /&[a-z]+;|\bshop products?\b/i, // entity garble / shop label (Monada)
+  /^[A-Z][\w' &]*\b(?:caf[eé]|bistro)(?=\s|$)[\w' &]*$/i, // sub-brand café label is identity, not offer (Juliani)
 ];
 
 const NAME_DESCRIPTOR = /\b(?:find your|dream home|welcome|discover|elevate|best|largest|leading|premium\b.*\bin\b|what they say|loading|true hospitality)\b/i;
@@ -168,6 +171,18 @@ export function applyExtractionGuardrails<T extends GuardrailField>(
     }
 
     if (SERVICE_KEYS.has(f.fieldKey) || OFFER_KEYS.has(f.fieldKey)) {
+      if (isConcatenatedJunk(value)) {
+        // Trim to evidenced service phrases only; address/phone/hours/nav
+        // parts never survive. No service phrase => reject (David/Adelphi).
+        const parts = value.split(/[,;.]/).map((s) => s.trim()).filter(Boolean);
+        const phrases = parts
+          .filter((s) => s && !isConcatenatedJunk(s)
+            && /\b(?:suites?|rooms?|treatments?|dining|menus?|stays?|sales|lettings?|styling|appointments?|breakfast)\b/i.test(s)
+            && s.split(/\s+/).length <= 6);
+        if (!phrases.length) { fail(f, "G4/G5", "address/phone/hours/nav concatenation, not an offer"); continue; }
+        kept.push({ ...f, value: phrases.join(", ") });
+        continue;
+      }
       if (OFFER_KEYS.has(f.fieldKey)
         && (OFFER_JUNK.some((p) => p.test(value)) || isReviewSnippet(value) || isSloganHeading(value))) {
         fail(f, "G5", "CTA/seller/slogan/review offer, not a buyer offer");
