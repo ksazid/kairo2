@@ -69,7 +69,7 @@ describe("artwork headline sector-lock",()=>{
   expect(deterministicHunterHeadline({title:"GoToBeach Malta — St Julian's Beach guide",sector:"hotels-experiences"})).toBe("A stay worth slowing down for");
   expect(deterministicHunterHeadline({title:"BeCammo Sliema | Beauty salon",sector:"salons-spas"})).not.toContain("BeCammo");
   expect(deterministicHunterHeadline({title:"Malta Property Guide: Buying Property in Malta (2026)",sector:"real-estate"})).toBe("Finding a home that fits your life");
-  expect(deterministicHunterHeadline({title:"Hair colour trends",sector:"clinics"})).toMatch(/dental check-up/);
+  expect(deterministicHunterHeadline({title:"Hair colour trends",sector:"clinics"})).toMatch(/clinic appointment/);
   expect(deterministicHunterHeadline({title:"Skin treatment guide",sector:"clinics"})).toMatch(/Skin care/);
  });
 });
@@ -82,4 +82,11 @@ describe("batch2 brief echo",()=>{
   expect(isPendingOrBriefContent("Draft generation pending.")).toBe(true);
   expect(isPendingOrBriefContent("Good food, made to be shared.")).toBe(false);
  });
+});
+
+describe("clinic subsector headline", () => {
+  it("GP brand never dental headline", () => {
+    expect(deterministicHunterHeadline({ title: "Dental check-ups", sector: "clinics", brandName: "Dr Borg GP", offer: "Clinic appointments" })).toBe("Your GP appointment, explained simply");
+    expect(deterministicHunterHeadline({ title: "Guide", sector: "clinics", brandName: "City Clinic" })).toBe("Your clinic appointment, explained simply");
+  });
 });

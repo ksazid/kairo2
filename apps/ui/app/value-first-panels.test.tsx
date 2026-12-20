@@ -42,12 +42,11 @@ describe("empty-offer owner entry (guardrails dead end)", () => {
       fields: [{ fieldKey: "audience.primary", section: "audience", value: "Clients in Valletta", state: "suggested" }],
       cleanCount: 0, onConfirmAll: () => {},
     }));
-    expect(empty).toContain("Offer — Unknown");
-    expect(empty).toContain("Type your main offer");
-    expect(empty).toContain("Confirm offer");
-    // One offer question only: no generic sector-pack offer options
-    // alongside the manual owner entry.
-    expect(empty).not.toContain("What do you mainly offer?");
+    // Sector known from name: sector offer chips first, never
+    // Offer Unknown typing (fresh-proof hotel/restaurant failure).
+    expect(empty).not.toContain("Offer — Unknown");
+    expect(empty).toContain("What do you mainly offer?");
+    expect(empty).toContain("Hair and beauty treatments");
     const normal = renderToStaticMarkup(createElement(ValueFirstPanel, {
       brandId: "brand-1", brandName: "Elena Salon",
       fields: [

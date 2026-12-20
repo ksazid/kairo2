@@ -244,7 +244,8 @@ const hunterPhoto:HunterPhotoPort|undefined=homeMediaService?{async attach({acco
  // Artwork headline is a deterministic sector phrase — the Hunter/
  // evidence title (often a competitor page title) never renders.
  const sector=fields.find((f)=>f.fieldKey==="identity.sector-pack-id"&&f.state==="confirmed")?.value;
- const headline=deterministicHunterHeadline({title,sector,brandName:brand?.name});
+ const offer=fields.filter((f)=>f.state==="confirmed"&&/identity\.(category|subsector|products-services|offers)/.test(f.fieldKey)).map((f)=>f.value).join(" ");
+ const headline=deterministicHunterHeadline({title,sector,brandName:brand?.name,offer});
  const rendered=await renderTemplateMedia(homeMediaService,accountId,workspaceId,brandId,template(headline),`hunter-${requestId}`,undefined,fields)
   .catch(()=>renderTemplateMedia(homeMediaService,accountId,workspaceId,brandId,template(brand?.name??"Your brand"),`hunter-${requestId}`,undefined,fields));
  if(!rendered.mediaAssetIds.length||!rendered.stockAttribution)return null;

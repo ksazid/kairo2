@@ -158,7 +158,7 @@ export function changeDesignHref(brandId:string,post:FreePost,options?:{replaceI
  *  become a tappable offer/audience option: "Yes" is not an offer. */
 export function cleanSuggestionValue(value:string|undefined):string|undefined{
  if(!value)return undefined;
- const junk=/^(?:yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed|logo|site logo|brand logo|header|footer|navigation|nav|main menu|skip to content|back to top|follow us|subscribe|newsletter|share|print|download|brochure|view all|see all|show all|load more|our (?:story|team|services|products)|who we are|what we do|get in touch|find us|opening hours|identity\.[a-z-]+|audience\.[a-z-]+|voice\.[a-z-]+|[a-z]+(?:-[a-z]+)+)$/i;
+ const junk=/^(?:yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed|unknown|n\/a|not applicable|logo|site logo|brand logo|header|footer|navigation|nav|main menu|skip to content|back to top|follow us|subscribe|newsletter|share|print|download|brochure|view all|see all|show all|load more|our (?:story|team|services|products)|who we are|what we do|get in touch|find us|opening hours|identity\.[a-z-]+|audience\.[a-z-]+|voice\.[a-z-]+|[a-z]+(?:-[a-z]+)+)$/i;
  value=value.replace(/\b(?:WebSite|WebPage|Organization|LocalBusiness|schema\.org)\b/gi," ").replace(/<[^>]+>/g," ").replace(/&(?:amp|#0?38);/gi,"&").replace(/&(?:quot|#0?34);/gi,'"').replace(/&(?:apos|#0?39);/gi,"'").replace(/&nbsp;/gi," ")
   .replace(/\*+/g," ").replace(/[\u0000-\u001f\u007f\ufffd\u200b-\u200f\ufeff]/g," ")
   .replace(/\b(?:identity|audience|voice|boundaries|positioning|content|goals?)\.[a-z][a-z-]*\b/gi," ").replace(/\s+/g," ");
@@ -266,7 +266,7 @@ export const AUDIENCE_PACKS:Record<string,string[]> = {
  "government-public-service":["Residents and families","Local businesses","Community members"],
 };
 export const OFFER_PACKS:Record<string,string[]> = {
- "clinics":["Dental treatments","Aesthetic treatments","Clinic appointments and health checks"],
+ "clinics":["Clinic appointments and health checks","Dental treatments","Aesthetic treatments"],
  "hotels-experiences":["Hotel stays and rooms","Tours and visitor experiences","Spa and leisure breaks"],
  "hospitality":["Restaurant dining and menus","Café, brunch and bakery","Private events and group bookings"],
  "real-estate":["Property sales","Rentals and lettings","Valuations and property management"],
@@ -420,8 +420,8 @@ export function nameDomainSectorSignal(fields:Array<BrainFieldLike>,context?:Sec
  if(!raw.trim())return undefined;
  const squashed=raw.replace(/[^a-z]/g," ");
  const has=(re:RegExp)=>re.test(raw)||re.test(squashed);
+ if(has(/\bdoctor\b|\bgp\b|general pract|family doctor|dental|dentist|clinic|medical|aesthetic/))return "clinics";
  if(has(/salon|barber|hairdress|beauty|nails|spa\b/))return "salons-spas";
- if(has(/dental|dentist|clinic|medical|aesthetic/))return "clinics";
  if(has(/gym|fitness|pilates|yoga/))return "fitness-coaching";
  if(has(/restaurant|trattoria|pizzeria|bistro/)&&has(/hotel/))return "hospitality";
  if(has(/hotel|resort|guesthouse/))return "hotels-experiences";
@@ -442,6 +442,7 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>,context?:Sector
  // Demo-sector locks beat a wrong inferred pack (bot-blocked hotel
  // scraped as dining, clinic scraped as salon). Owner-confirmed
  // sector above always wins; these only correct inference.
+ if(/\b(?:doctors?|gp|general pract\w*|family doctor|dental|dentist|medical clinic|aesthetic clinic|dermatolog\w*|physiotherapy|clinics?)\b/i.test(core))return "clinics";
  if(/\b(?:restaurants?|caf[eé]s?|bistros?|trattoria|pizzeria|menus?|dining|chef)\b/i.test(core)&&!/\b(?:accommodation|rooms? and suites?|suites? and rooms?|check-in|stay with us)\b/i.test(core))return "hospitality";
  if(/\b(?:hotels?|resorts?|guest ?houses?|boutique hotel|accommodation|rooms? and suites?|suites? and rooms?)\b/i.test(core))return "hotels-experiences";
  if(/\bboutique\b/i.test(core)&&/\b(?:stay|stays|rooms?|suites?|guests?|spa|pool|breakfast)\b/i.test(core))return "hotels-experiences";
@@ -484,6 +485,23 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>,context?:Sector
  ];
  return rules.find(([,re])=>re.test(core))?.[0]??"generic";
 }
+/** Sector offer fallback is the single path: confirmed/suggested
+ * sector always yields tappable offers first, never Offer Unknown
+ * typing when a sector pack exists. Clinic subsector orders first. */
+export function offerQuestionOptions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):string[]{
+ const pack=suggestedSectorPack(fields,context);
+ const cleanFields=fields.map(f=>f.fieldKey==="identity.products-services"&&isContaminatedOfferSuggestion(f.value,pack)?{...f,value:""}:f);
+ const s=cleanFields.find(f=>f.fieldKey==="identity.products-services"&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value));
+ const suggestion=s?cleanSuggestionValue(s.value):undefined;
+ let fallback=OFFER_PACKS[pack]??["Services people book","Products people buy","Experiences people join"];
+ if(pack==="clinics"){
+  const core=[context?.brandName??"",context?.websiteUrl??"",...fields.filter(f=>f.state!=="stale").map(f=>f.value)].join(" ");
+  fallback=/dental|dentist|implant|teeth/i.test(core)?["Dental treatments","Clinic appointments and health checks","Aesthetic treatments"]
+   :/aesthetic|skin|laser|botox|filler/i.test(core)?["Aesthetic treatments","Clinic appointments and health checks","Dental treatments"]
+   :fallback;
+ }
+ return [...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())].slice(0,3);
+}
 export interface AskLaterQuestion{fieldKey:string;section:string;label:string;question:string;options:string[];optionLabels?:string[];version?:number}
 export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):AskLaterQuestion[]{
  const confirmed=(k:string)=>fields.some(f=>f.fieldKey===k&&f.state==="confirmed"&&f.value.trim()&&!/not known yet|to be confirmed/i.test(f.value));
@@ -512,12 +530,8 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSu
    options:[...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())].slice(0,4),...(s?.version?{version:s.version}:{})});
  }
  if(!confirmed("identity.products-services")&&!confirmed("identity.offers")){
-  const pack=suggestedSectorPack(fields,context);
-  const cleanFields=fields.map(f=>f.fieldKey==="identity.products-services"&&isContaminatedOfferSuggestion(f.value,pack)?{...f,value:""}:f);
-  const sug=(k:string)=>cleanFields.find(f=>f.fieldKey===k&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value));
-  const s=sug("identity.products-services"); const suggestion=s?cleanSuggestionValue(s.value):undefined;
-  const fallback=OFFER_PACKS[pack]??["Services people book","Products people buy","Experiences people join"];
-  out.push({fieldKey:"identity.products-services",section:"identity",label:"Offer",question:"What do you mainly offer?",options:[...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())].slice(0,3),...(s?.version?{version:s.version}:{})});
+  const s=fields.find(f=>f.fieldKey==="identity.products-services"&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value));
+  out.push({fieldKey:"identity.products-services",section:"identity",label:"Offer",question:"What do you mainly offer?",options:offerQuestionOptions(fields,context),...(s?.version?{version:s.version}:{})});
  }
  if(!confirmed("voice.tone"))out.push({fieldKey:"voice.tone",section:"voice",label:"Tone",question:"How should posts sound?",...withSuggestion("voice.tone",["Warm and welcoming","Expert and clear","Playful and lively"])});
  const geo=fields.find(f=>f.fieldKey==="identity.geography"&&f.state==="inferred"&&f.value.trim());
