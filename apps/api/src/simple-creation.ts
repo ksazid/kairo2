@@ -13,6 +13,7 @@ import type { AvatarProvider } from "./avatar-provider";
 import { BrandPresenterService, type BrandPresenterStore } from "./brand-presenter";
 import { weeklyCarouselAction } from "./weekly-carousel-action";
 import { normalizeHomeMediaIds, type HomeMediaRepository } from "./home-media";
+import { deterministicHunterCaption, polishHunterCaption, providerUnavailable } from "./hunter-caption";
 
 export type SimpleCreationStatus =
   | "queued"
@@ -296,22 +297,45 @@ export class SimpleCreationService {
         // The latest version may already have been written before a job went away,
         // or the owner may have edited the saved seed. Never overwrite either.
         if (seeded.currentVersion === 1) {
-          const generated = await this.campaigns.generateVersion(job.accountId, job.brandId, campaignId, assetId, {
-            expectedVersion: 1, action: "initial-draft", brandContextVersion,
-          });
-          let asset = generated.assets.find((item) => item.asset.id === assetId)?.asset;
-          if (!asset) throw new Error("Generated Content Asset was not found");
-          if (hunterAttribution) {
-            const current = generated.assets.find((item) => item.asset.id === assetId)?.versions.at(-1);
-            if (current && !current.content.includes(hunterAttribution)) {
-              const edited = await this.campaigns.appendManualEdit(job.accountId, job.brandId, campaignId, assetId, {
-                expectedVersion: asset.currentVersion,
-                content: `${current.content.trim()}\n\nSample imagery · ${hunterAttribution}`,
-              });
-              asset = edited.assets.find((item) => item.asset.id === assetId)?.asset ?? asset;
+          const isHunter = bundle.idea.source.type === "opportunity" && !job.weeklyInstagram;
+          const captionInput = { title: bundle.idea.title, audience: preferred.audience, cta: "Learn more", attribution: hunterAttribution || undefined };
+          try {
+            const generated = await this.campaigns.generateVersion(job.accountId, job.brandId, campaignId, assetId, {
+              expectedVersion: 1, action: "initial-draft", brandContextVersion,
+            });
+            let asset = generated.assets.find((item) => item.asset.id === assetId)?.asset;
+            if (!asset) throw new Error("Generated Content Asset was not found");
+            if (isHunter) {
+              const current = generated.assets.find((item) => item.asset.id === assetId)?.versions.at(-1);
+              if (current) {
+                const polished = polishHunterCaption(current.content, captionInput);
+                if (polished !== current.content.trim()) {
+                  const edited = await this.campaigns.appendManualEdit(job.accountId, job.brandId, campaignId, assetId, {
+                    expectedVersion: asset.currentVersion, content: polished,
+                  });
+                  asset = edited.assets.find((item) => item.asset.id === assetId)?.asset ?? asset;
+                }
+              }
+            } else if (hunterAttribution) {
+              const current = generated.assets.find((item) => item.asset.id === assetId)?.versions.at(-1);
+              if (current && !current.content.includes(hunterAttribution)) {
+                const edited = await this.campaigns.appendManualEdit(job.accountId, job.brandId, campaignId, assetId, {
+                  expectedVersion: asset.currentVersion,
+                  content: `${current.content.trim()}\n\nSample imagery · ${hunterAttribution}`,
+                });
+                asset = edited.assets.find((item) => item.asset.id === assetId)?.asset ?? asset;
+              }
             }
+            critic = await this.evaluateCritic(job.accountId, job.brandId, campaignId, assetId, asset.currentVersion, brandContextVersion);
+          } catch (error) {
+            // Provider unavailable must not leave a Hunter draft as a creative
+            // brief: deterministic polished caption, attribution preserved.
+            if (!isHunter || !providerUnavailable(error)) throw error;
+            await this.campaigns.appendManualEdit(job.accountId, job.brandId, campaignId, assetId, {
+              expectedVersion: 1, content: deterministicHunterCaption(captionInput),
+            });
+            critic = { status: "unavailable" };
           }
-          critic = await this.evaluateCritic(job.accountId, job.brandId, campaignId, assetId, asset.currentVersion, brandContextVersion);
         }
       }
       const recommendation = {
