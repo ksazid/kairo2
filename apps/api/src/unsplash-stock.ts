@@ -42,7 +42,7 @@ const withUtm = (u: string) => (u ? `${u}${u.includes("?") ? "&" : "?"}${UTM}` :
 
 const REJECT_ALT = /before\s*(and|&|\/)?\s*after|weight loss result|transformation result/i;
 const ALT_SECTOR: Record<DemoSector, RegExp> = {
-  clinics: /restaurant|chef plating|hotel pool|hair salon|gym|apartment interior/i,
+  clinics: /restaurant|chef plating|hotel pool|hair salon|gym|apartment interior|office|desk|laptop|meeting room|workspace|business people|conference/i,
   hotels: /dental|dentist|hair salon|chef plating|gym training/i,
   restaurants: /dental|dentist|clinic|hair salon|hotel room|gym|spa massage/i,
   "real-estate": /dental|dentist|restaurant table|hair salon|gym|spa massage/i,

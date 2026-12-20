@@ -301,11 +301,18 @@ export class HunterOrchestrator {
     // Evergreen anchored ideas are the guaranteed base: computed
     // first, persisted first, and never replaced by external
     // evidence. External ideas only supplement them (below).
-    const evergreen = evergreenAnchoredCandidates(input);
+    const anchors = fallbackAnchors(input);
+    // Evidence anchor only for demo sectors when evidence itself
+    // carries a sector term: irrelevant evidence never anchors.
+    const anchorItem = isDemoSectorPackId(anchors.packId)
+      ? rankedEvidence.find((item) => {
+          const tokens = fallbackTokens(`${item.title} ${item.summary ?? ""}`);
+          return [...anchors.sector.keys()].some((stem) => tokens.some((t) => fallbackTokenMatches(t, stem)));
+        }) : undefined;
+    const evergreen = evergreenAnchoredCandidates(input, anchorItem?.sourceUrl);
     // External relevance is strict: Malta + sector + offer must all
     // match in the evidence itself. Anything looser never burns
     // fetch or model budget and never reaches persistence.
-    const anchors = fallbackAnchors(input);
     const shortlisted = rankedEvidence
       .filter((item) => strictExternalMatch(item, anchors))
       .slice(0, HUNTER_MODEL_EVIDENCE_LIMIT);
@@ -679,7 +686,7 @@ export function demoSectorPillars(packId: string | undefined, text: string): str
  * Evergreen is the guaranteed first three; external evidence that
  * passes the strict Malta+sector+offer filter only supplements it.
  */
-export function evergreenAnchoredCandidates(input: HunterRunInput): {
+export function evergreenAnchoredCandidates(input: HunterRunInput, anchorUrl?: string): {
   candidates: HunterJudgmentCandidate[];
   evidence: DiscoveryEvidence[];
 } {
@@ -687,9 +694,13 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
   const pack = profile?.sectorPackId ? SECTOR_INTELLIGENCE_PACKS[profile.sectorPackId] : undefined;
   const facts = (profile?.confirmedFacts ?? []).map((fact) => fact.trim()).filter(Boolean);
   const bareDomain = facts.find((fact) => /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?$/i.test(fact.trim()));
+  // Evidence anchor: a brand with discovered evidence but no stored
+  // website (bot-blocked restaurant) must not zero evergreen. The
+  // evidence URL is a real retrieved source, never fabricated.
   const rawWebsite = profile?.websiteUrl?.trim()
     || facts.find((fact) => /^https?:\/\//i.test(fact))
-    || (bareDomain ? `https://${bareDomain.trim()}` : undefined);
+    || (bareDomain ? `https://${bareDomain.trim()}` : undefined)
+    || anchorUrl?.trim() || undefined;
   // A bare domain stored without scheme (rubinomalta.com) must not
   // silently zero the guaranteed evergreen base.
   const websiteUrl = rawWebsite && !/^https?:\/\//i.test(rawWebsite)
@@ -726,15 +737,36 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
     : fact.split(/\s+/).length > 10 ? false
     : isDemoSectorPackId(packId) && isContaminatedTopic(fact, `${packId} ${pack?.sector ?? ""}`) ? false
     : !isGarbledHunterTitle(fact.length >= 8 ? fact : `${fact} services`);
-  const offer = facts.map(cleanAnchoredValue)
+  const offerCandidates = facts.map(cleanAnchoredValue)
     .filter((fact): fact is string => Boolean(fact))
-    .find((fact) => offerGuard(fact) && !excluded.has(normalizeFact(fact)) && !/^https?:\/\//i.test(fact)
-      && fact.length >= 3 && fact.length <= 120)
+    .filter((fact) => offerGuard(fact) && !excluded.has(normalizeFact(fact)) && !/^https?:\/\//i.test(fact)
+      && fact.length >= 3 && fact.length <= 120);
+  // Offer lock: a fact naming the confirmed subsector service beats
+  // an earlier generic/sector fact (clinic top-idea mismatch).
+  const OFFER_KEYWORDS: Record<string, RegExp> = {
+    clinics: /dental|dentist|implant|whitening|aesthetic|skin|laser|physio|clinic|treatment|check-?up/i,
+    hospitality: /restaurant|dining|menu|chef|cafe|café|brunch|bakery|coffee|bistro/i,
+    "hotels-experiences": /hotel|room|stay|suite|tour|experience|breakfast|pool/i,
+    "real-estate": /property|sales|letting|rental|valuation|apartment|home/i,
+    "salons-spas": /hair|salon|spa|massage|nail|barber|beauty|facial/i,
+    "fitness-coaching": /gym|fitness|pilates|yoga|training|class/i,
+  };
+  const offerKeyword = packId ? OFFER_KEYWORDS[packId as string] : undefined;
+  const offerScore = (fact: string) => (offerKeyword?.test(fact) ? 2 : 0)
+    - (/\b(?:competitor|guide|best|top \d|review|blog|news)\b/i.test(fact) ? 3 : 0);
+  const offer = [...offerCandidates].sort((a, b) => offerScore(b) - offerScore(a))[0]
     ?? cleanAnchoredValue(pack?.sector) ?? "our services";
   // Guaranteed three: pad thin pillar lists (generic pack has two
   // topics) with sector/offer pillars instead of returning <3.
   const sectorLabel = cleanAnchoredValue(pack?.sector) ?? cleanAnchoredValue(profile?.sector) ?? "sector";
-  const demoPillars = demoSectorPillars(packId, [brandNameForDemo(input), profile?.sector, profile?.subsector, offer, ...facts].join(" "));
+  // Pillar sub-flavour from confirmed offer/subsector/brand first;
+  // scraped facts only when those carry no subsector signal, so a
+  // contaminated fact cannot flip an aesthetic clinic to dental.
+  const primaryPillarText = [brandNameForDemo(input), profile?.subsector, offer].join(" ");
+  const SUBSECTOR_SIGNAL = /dental|dentist|implant|orthodont|teeth|smile|aesthetic|botox|filler|skin|laser|dermal|cosmetic|physio|rehab|tour|experience|boat|cruise|dive|caf[eé]|bakery|coffee|brunch|restaurant|dining|bistro|letting|rental|tenant|barber|beard|nail|manicure|spa|massage|facial|pilates|yoga|personal train/i;
+  const demoPillars = demoSectorPillars(packId, SUBSECTOR_SIGNAL.test(primaryPillarText)
+    ? primaryPillarText
+    : [primaryPillarText, profile?.sector, ...facts].join(" "));
   const pillars = [...demoPillars, ...(demoPillars.length ? [] : pack?.topics ?? []), ...cleanDemoTopics(packId, profile?.topics).map((t) => cleanAnchoredValue(t)).filter((t): t is string => Boolean(t)),
     `${sectorLabel} guidance`, `${offer} questions`, `Choosing ${offer}`]
     .map((topic) => topic.trim())

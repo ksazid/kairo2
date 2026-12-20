@@ -50,9 +50,28 @@ const TOPICS: Array<[RegExp,string]> = [
  [/property|home|apartment|letting|rental|estate/i,"Finding a home that fits your life"],
  [/gym|fitness|pilates|yoga|training/i,"Stronger, one session at a time"],
 ];
+/** Sector-locked phrase: confirmed sector decides, title only picks
+ * the sub-flavour inside that sector. A competitor/evidence title
+ * can never become caption or artwork headline. */
 export function captionTopic(input: HunterCaptionInput): string {
-  const hay = `${input.sector ?? ""} ${input.title}`;
-  return TOPICS.find(([re]) => re.test(hay))?.[1] ?? "A closer look at what we do";
+  const sector = (input.sector ?? "").toLowerCase();
+  const title = input.title.toLowerCase();
+  if (/clinic|dental|healthcare|medical|aesthetic/.test(sector))
+    return /aesthetic|skin|facial|laser|botox|filler/.test(title) && !/dental|teeth|implant/.test(title)
+      ? "Skin care, explained simply" : /physio|rehab/.test(title) ? "Your recovery, step by step"
+      : "Your next dental check-up, explained simply";
+  if (/hotel|experience|tour/.test(sector)) return "A stay worth slowing down for";
+  if (/hospitality|restaurant|cafe|café|dining|bistro|bakery/.test(sector))
+    return /coffee|cafe|café|brunch|bakery/.test(title) ? "Coffee and fresh bakes, made to be shared" : "Good food, made to be shared";
+  if (/real-estate|real estate|property/.test(sector)) return "Finding a home that fits your life";
+  if (/fitness|gym|pilates|yoga/.test(sector)) return "Stronger, one session at a time";
+  if (/salon|spa|barber|beauty/.test(sector))
+    return /spa|massage|facial/.test(title) ? "Time to relax and recharge" : "Fresh hair, styled your way";
+  return TOPICS.find(([re]) => re.test(title))?.[1] ?? "A closer look at what we do";
+}
+/** Artwork headline: deterministic sector phrase, never source title. */
+export function deterministicHunterHeadline(input: HunterCaptionInput): string {
+  return captionTopic(input);
 }
 export function deterministicHunterCaption(input: HunterCaptionInput): string {
   const title = sentence(captionTopic(input));

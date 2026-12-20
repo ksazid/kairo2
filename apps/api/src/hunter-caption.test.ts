@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanHunterTitle, deterministicHunterCaption, polishHunterCaption, providerUnavailable } from "./hunter-caption";
+import { cleanHunterTitle, deterministicHunterCaption, deterministicHunterHeadline, polishHunterCaption, providerUnavailable } from "./hunter-caption";
 describe("hunter caption", () => {
   it("strips creative brief labels, keeps hook/cta/attribution", () => {
     const out = polishHunterCaption("Creative brief:\nFormat: image\nHook: Your first dental visit, explained\nVisual direction: bright clinic\nCTA: Message us to book\n\nSample imagery · Photo by Jane Doe on Unsplash", { title: "Dental check-ups in Malta" });
@@ -60,5 +60,16 @@ describe("competitor/source title leak",()=>{
   expect(deterministicHunterCaption({title:t,sector:"clinics"})).not.toContain("Rival");
   expect(polishHunterCaption("Rival Dental Malta: Best Implants Guide 2026. Book with them today for great care and friendly service.",{title:t,sector:"clinics"})).not.toContain("Rival");
   expect(polishHunterCaption("Source: Rival Dental\nGreat care for everyone who visits us this week, message us today.",{title:t,sector:"clinics"})).not.toContain("Rival");
+ });
+});
+
+describe("artwork headline sector-lock",()=>{
+ it("never competitor/evidence title, sector decides",()=>{
+  expect(deterministicHunterHeadline({title:"Home - DaVinci Health | Best Clinic Malta",sector:"clinics"})).not.toContain("DaVinci");
+  expect(deterministicHunterHeadline({title:"GoToBeach Malta — St Julian's Beach guide",sector:"hotels-experiences"})).toBe("A stay worth slowing down for");
+  expect(deterministicHunterHeadline({title:"BeCammo Sliema | Beauty salon",sector:"salons-spas"})).not.toContain("BeCammo");
+  expect(deterministicHunterHeadline({title:"Malta Property Guide: Buying Property in Malta (2026)",sector:"real-estate"})).toBe("Finding a home that fits your life");
+  expect(deterministicHunterHeadline({title:"Hair colour trends",sector:"clinics"})).toMatch(/dental check-up/);
+  expect(deterministicHunterHeadline({title:"Skin treatment guide",sector:"clinics"})).toMatch(/Skin care/);
  });
 });

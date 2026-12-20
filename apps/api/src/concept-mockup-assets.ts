@@ -9,7 +9,7 @@ import { searchSectorUnsplash, trackUnsplashDownload, unsplashConfigFromEnv } fr
 import type { DemoSector } from "./pexels-stock";
 import { renderTemplateJpeg } from "./template-render";
 import { loadPoppinsFonts } from "./template-media";
-import { cleanHunterTitle } from "./hunter-caption";
+import { deterministicHunterHeadline } from "./hunter-caption";
 import type { FilledVariant } from "@kairo/domain/restaurant-templates";
 
 const PROMPT_VERSION = "concept-svg-v1";
@@ -117,8 +117,9 @@ export class ConceptMockupAssetService {
     const res = await fetch(asset.url); if (!res.ok) return null;
     const hero = Buffer.from(await res.arrayBuffer());
     await trackUnsplashDownload(asset, config).catch(()=>undefined);
-    const rawHeadline = (mockup.format==="carousel" ? mockup.carousel?.cover.headline : mockup.format==="reel" ? mockup.reel?.openingFrame : mockup.image?.headline) ?? mockup.hook ?? title;
-    const headline = cleanHunterTitle(rawHeadline) || cleanHunterTitle(title) || brand;
+    // Deterministic sector phrase only: mockup/evidence headline may
+    // be a competitor page title and must never render on artwork.
+    const headline = deterministicHunterHeadline({ title, sector: packRow.rows[0]?.value, brandName: brand });
     const body = "";
     const label = `Sample imagery · ${asset.attribution}`;
     const variant = { templateId:"photo-hero-post", format:"post", variant:1, layout:"photo-hero",
