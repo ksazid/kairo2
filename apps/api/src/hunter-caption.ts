@@ -3,7 +3,7 @@
  * generic CTA and stock attribution. Audience/offer/premise text is never
  * spliced in, so garbled offer fragments cannot leak into the caption.
  * No prices, proof, results or offers invented. */
-export interface HunterCaptionInput { title: string; audience?: string; cta?: string; attribution?: string; locality?: string; sector?: string; brandName?: string }
+export interface HunterCaptionInput { title: string; audience?: string; cta?: string; attribution?: string; locality?: string; sector?: string; brandName?: string; offer?: string }
 
 const BRIEF_LABEL = /^(creative brief|concept brief|format|visual direction|audience|objective|angle|framing|reason|premise|source|input|supporting claims?|hook direction|channel|topic|evidence|reference|via|according to)\s*:/i;
 // Offer/premise splice fragments seen in provider captions, e.g.
@@ -57,10 +57,17 @@ const TOPICS: Array<[RegExp,string]> = [
 export function captionTopic(input: HunterCaptionInput): string {
   const sector = (input.sector ?? "").toLowerCase();
   const title = input.title.toLowerCase();
-  if (/clinic|dental|healthcare|medical|aesthetic/.test(sector))
-    return /aesthetic|skin|facial|laser|botox|filler/.test(title) && !/dental|teeth|implant/.test(title)
-      ? "Skin care, explained simply" : /physio|rehab/.test(title) ? "Your recovery, step by step"
-      : "Your next dental check-up, explained simply";
+  if (/clinic|dental|healthcare|medical|aesthetic/.test(sector)) {
+    const sub = `${input.brandName ?? ""} ${input.offer ?? ""}`.toLowerCase();
+    if (/\bdoctor\b|\bgp\b|general pract|family doctor/.test(sub)) return "Your GP appointment, explained simply";
+    if (/aesthetic|skin|facial|laser|botox|filler/.test(sub)) return "Skin care, explained simply";
+    if (/physio|rehab/.test(sub)) return "Your recovery, step by step";
+    if (/dental|dentist|implant|teeth|whitening/.test(sub)) return "Your next dental check-up, explained simply";
+    if (/aesthetic|skin|facial|laser|botox|filler/.test(title)) return "Skin care, explained simply";
+    if (/physio|rehab/.test(title)) return "Your recovery, step by step";
+    if (/dental|dentist|implant|teeth|whitening/.test(title)) return "Your next dental check-up, explained simply";
+    return "Your clinic appointment, explained simply";
+  }
   if (/hotel|experience|tour/.test(sector)) return "A stay worth slowing down for";
   if (/hospitality|restaurant|cafe|café|dining|bistro|bakery/.test(sector))
     return /coffee|cafe|café|brunch|bakery/.test(title) ? "Coffee and fresh bakes, made to be shared" : "Good food, made to be shared";

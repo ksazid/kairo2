@@ -5,7 +5,7 @@ import type { OpportunityDetailsDto } from "@kairo/contracts";
 import { ResourceNotFoundError } from "@kairo/domain";
 import { buildConceptMockup } from "@kairo/domain/concept-mockup";
 import type { TemporaryObjectSigner } from "./carousel-studio-postgres";
-import { searchSectorUnsplash, trackUnsplashDownload, unsplashConfigFromEnv } from "./unsplash-stock";
+import { clinicStockQueries, searchSectorUnsplash, trackUnsplashDownload, unsplashConfigFromEnv } from "./unsplash-stock";
 import type { DemoSector } from "./pexels-stock";
 import { renderTemplateJpeg } from "./template-render";
 import { loadPoppinsFonts } from "./template-media";
@@ -111,7 +111,7 @@ export class ConceptMockupAssetService {
       [workspaceId, brandId]).catch(()=>({rows:[] as {value:string}[]}));
     const map:Record<string,DemoSector>={clinics:"clinics","dental-aesthetics":"clinics",healthcare:"clinics",hotels:"hotels","hotels-experiences":"hotels",hospitality:"restaurants",restaurants:"restaurants","restaurants-cafes":"restaurants","real-estate":"real-estate","salons-spas":"salons-spas-fitness","fitness-coaching":"salons-spas-fitness",salons:"salons-spas-fitness"};
     const sector = map[packRow.rows[0]?.value ?? ""]; if (!sector) return null;
-    const { assets } = await searchSectorUnsplash(sector, 3, config);
+    const { assets } = await searchSectorUnsplash(sector, 3, config, undefined, clinicStockQueries(brand, []));
     const asset = assets[[...opportunityId].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7) % Math.max(1,assets.length)];
     if (!asset) return null;
     const res = await fetch(asset.url); if (!res.ok) return null;
@@ -119,7 +119,7 @@ export class ConceptMockupAssetService {
     await trackUnsplashDownload(asset, config).catch(()=>undefined);
     // Deterministic sector phrase only: mockup/evidence headline may
     // be a competitor page title and must never render on artwork.
-    const headline = deterministicHunterHeadline({ title, sector: packRow.rows[0]?.value, brandName: brand });
+    const headline = deterministicHunterHeadline({ title, sector: packRow.rows[0]?.value, brandName: brand, offer: brand });
     const body = "";
     const label = `Sample imagery · ${asset.attribution}`;
     const variant = { templateId:"photo-hero-post", format:"post", variant:1, layout:"photo-hero",

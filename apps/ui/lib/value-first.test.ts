@@ -366,3 +366,16 @@ describe("batch2 restaurant audience",()=>{
   expect(suggestedSectorPack([{fieldKey:"identity.category",value:"Restaurant dining menus chef inside a hotel",state:"inferred"}] as never)).toBe("hospitality");
  });
 });
+
+describe("GP clinic + offer fallback single path", () => {
+  it("doctor/GP name-domain suggests clinics first, not hotels", () => {
+    expect(nameDomainSectorSignal([], { brandName: "Dr Borg GP Clinic", websiteUrl: "https://drborggp.com.mt" })).toBe("clinics");
+    expect(askLaterQuestions([], { brandName: "Dr Borg GP", websiteUrl: "https://drborggp.com.mt" })[0]?.options[0]).toBe("clinics");
+  });
+  it("sector offer fallback first, never Unknown typing for hotel/restaurant", () => {
+    const hotel = [{ fieldKey: "identity.sector-pack-id", value: "hotels-experiences", state: "confirmed" }, { fieldKey: "identity.products-services", value: "Unknown", state: "inferred" }];
+    expect(askLaterQuestions(hotel).find(q => q.fieldKey === "identity.products-services")?.options[0]).toBe("Hotel stays and rooms");
+    const rest = [{ fieldKey: "identity.sector-pack-id", value: "hospitality", state: "confirmed" }];
+    expect(askLaterQuestions(rest).find(q => q.fieldKey === "identity.products-services")?.options[0]).toBe("Restaurant dining and menus");
+  });
+});

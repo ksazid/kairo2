@@ -80,7 +80,7 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
     // External discovery/model still require full hunterReady.
     const confirmedValue = (keys: string[]) => brain.some((f) => keys.includes(f.fieldKey)
       && f.state === "confirmed" && f.value.trim()
-      && !/^(?:yes|no|logo|home|menu|contact(?: us)?|not known yet|to be confirmed)$/i.test(f.value.trim()));
+      && !/^(?:yes|no|logo|home|menu|contact(?: us)?|not known yet|to be confirmed|unknown|n\/a)$/i.test(f.value.trim()));
     const threeTapsDone = confirmedValue(["identity.sector-pack-id", "identity.sector", "identity.category"])
       && confirmedValue(["audience.primary"])
       && confirmedValue(["identity.products-services", "identity.offers", "identity.offerings"]);
@@ -103,7 +103,10 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
     const discoveryPlan = plans
       ? await plans.ensure(accountId, snapshot)
       : projectInitialBrandDiscoveryPlan(snapshot);
-    const websiteUrl = sources.find((source) => (source.type === "website" || source.type === "url") && source.sourceUrl)?.sourceUrl;
+    const websiteUrl = sources.find((source) => (source.type === "website" || source.type === "url") && source.sourceUrl)?.sourceUrl
+      ?? sources.find((source) => source.sourceUrl && /^https?:\/\//i.test(source.sourceUrl))?.sourceUrl
+      ?? brain.map((f) => f.value.match(/https?:\/\/[^\s)]+/i)?.[0]).find(Boolean)
+      ?? brain.map((f) => f.value.trim().match(/^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+\.[a-z]{2,}(?:\/\S*)?$/i)?.[0]).find(Boolean);
     const baseProfile = { ...projectBrandIntelligenceProfile(brain), sectorPackId: activation.sectorClassification.sectorPackId, ...(websiteUrl ? { websiteUrl } : {}) };
     const intelligenceProfile = applyDiscoveryPlan(baseProfile, discoveryPlan);
     const pack = selectSectorIntelligencePack(intelligenceProfile);

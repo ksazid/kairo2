@@ -7,7 +7,7 @@ import {
 } from "@kairo/domain/restaurant-templates";
 import type { HomeMediaService } from "./home-media";
 import { renderTemplateJpeg } from "./template-render";
-import { searchSectorUnsplash, trackUnsplashDownload, unsplashConfigFromEnv, type DemoSector } from "./unsplash-stock";
+import { clinicStockQueries, searchSectorUnsplash, trackUnsplashDownload, unsplashConfigFromEnv, type DemoSector } from "./unsplash-stock";
 import {
   canvixConfigFromEnv, renderCanvixTemplateJpeg,
   type CanvixConfig, type FetchImpl,
@@ -172,7 +172,7 @@ export async function renderTemplateMedia(
     const pack = brandFields.find((f) => f.fieldKey === "identity.sector-pack-id" && f.state === "confirmed")?.value ?? "";
     const sector = SECTOR_MAP[pack];
     try { if (!sector) throw new Error("unknown sector: no stock photo");
-      const { assets } = await searchSectorUnsplash(sector, 3, stockConfig);
+      const { assets } = await searchSectorUnsplash(sector, 3, stockConfig, undefined, clinicStockQueries(brand, brandFields));
       const asset = assets[hashIndex(brandId + headline, assets.length)];
       if (asset) {
         const res = await fetch(asset.url);

@@ -48,6 +48,14 @@ const ALT_SECTOR: Record<DemoSector, RegExp> = {
   "real-estate": /dental|dentist|restaurant table|hair salon|gym|spa massage/i,
   "salons-spas-fitness": /dental|dentist|restaurant|chef|hotel pool|apartment/i,
 };
+/** Clinic subsector queries: GP/general never dental-first. */
+export function clinicStockQueries(brandName:string,fields:Array<{fieldKey:string;value:string;state:string}>):string[]|undefined{
+ const core=[brandName,...fields.filter(f=>f.state==="confirmed"&&/identity\.(category|subsector|products-services|offers)/.test(f.fieldKey)).map(f=>f.value)].join(" ");
+ if(/dental|dentist|implant|teeth/i.test(core))return ["woman smiling dental clinic","dentist consultation patient smile","dental clinic interior bright"];
+ if(/aesthetic|skin|laser|botox|filler/i.test(core))return ["aesthetic facial treatment clinic","skin treatment consultation","medical spa treatment room"];
+ if(/physio|rehab/i.test(core))return ["physiotherapy treatment clinic","physical therapy exercise patient"];
+ return ["doctor consultation patient clinic","general practitioner appointment","medical clinic consultation bright"];
+}
 export function parseUnsplashPhotos(json: unknown, sector: DemoSector, query: string): UnsplashStockAsset[] {
   const results = (json as { results?: unknown[] })?.results ?? [];
   const out: UnsplashStockAsset[] = [];
@@ -91,10 +99,11 @@ export async function searchSectorUnsplash(
   sector: DemoSector, count: number,
   config: UnsplashConfig | null = unsplashConfigFromEnv(),
   fetchImpl: FetchImpl = fetch as never,
+  queries?: string[],
 ): Promise<{ assets: UnsplashStockAsset[]; disabled?: string }> {
   if (!config) return { assets: [], disabled: "KAIRO_UNSPLASH_ACCESS_KEY not set — stock supply disabled, use owner photo or labelled AI sample" };
   const assets: UnsplashStockAsset[] = [];
-  for (const query of SECTOR_STOCK_QUERIES[sector]) {
+  for (const query of (sector==="clinics"&&queries?.length?queries:SECTOR_STOCK_QUERIES[sector])) {
     if (assets.length >= count) break;
     const url = `https://api.unsplash.com/search/photos?query=${encodeURIComponent(query)}&per_page=10&orientation=portrait&content_filter=high`;
     const res = await fetchImpl(url, { headers: headers(config) });

@@ -5,7 +5,7 @@ import type{IdentityVerifier}from"./auth";
 import type{BeginHomeMediaUploadInput,HomeMediaService}from"./home-media";
 import{SimpleCreationService,type StartSimpleCreationInput}from"./simple-creation";
 import{renderTemplateMedia}from"./template-media";
-import{searchSectorUnsplash,unsplashConfigFromEnv}from"./unsplash-stock";
+import{clinicStockQueries,searchSectorUnsplash,unsplashConfigFromEnv}from"./unsplash-stock";
 import type{DemoSector}from"./pexels-stock";
 
 export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
@@ -57,10 +57,10 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    if (!config) return { connected:false, provider:"unsplash", assets:[], detail:"KAIRO_UNSPLASH_ACCESS_KEY not set" };
    const fields = await core.listBrandBrain(a.id, brand.id).catch(()=>[]);
    const pack = fields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state==="confirmed")?.value ?? "";
-   const map:Record<string,DemoSector>={clinics:"clinics","dental-aesthetics":"clinics",healthcare:"clinics",hotels:"hotels","hotels-experiences":"hotels",hospitality:"hotels",restaurants:"restaurants","restaurants-cafes":"restaurants","real-estate":"real-estate","salons-spas":"salons-spas-fitness","fitness-coaching":"salons-spas-fitness",salons:"salons-spas-fitness"};
-   const sector = map[pack] ?? "clinics";
+   const map:Record<string,DemoSector>={clinics:"clinics","dental-aesthetics":"clinics",healthcare:"clinics",hotels:"hotels","hotels-experiences":"hotels",hospitality:"restaurants",restaurants:"restaurants","restaurants-cafes":"restaurants","real-estate":"real-estate","salons-spas":"salons-spas-fitness","fitness-coaching":"salons-spas-fitness",salons:"salons-spas-fitness"};
+   const sector = map[pack]; if(!sector) return {connected:true,provider:"unsplash",assets:[],detail:"Sector not confirmed — no sample photo guessed"};
    const count = Math.min(6, Math.max(1, Number(q.query.count)||3));
-   try { const {assets}=await searchSectorUnsplash(sector,count,config);
+   try { const {assets}=await searchSectorUnsplash(sector,count,config,undefined,clinicStockQueries(brand.name,fields));
      return {connected:true,provider:"unsplash",sector,assets:assets.map(x=>({id:x.providerId,url:x.url,attribution:x.attribution,photographer:x.photographer,photographerUrl:x.photographerUrl,attributionUrl:x.attributionUrl,label:x.label}))};
    } catch(e){ return r.status(502).send({connected:true,provider:"unsplash",assets:[],detail:e instanceof Error?e.message:"Unsplash search failed"}); }
  });
