@@ -25,6 +25,8 @@ describe("hunter caption", () => {
   it("clean title drops ellipsis and offer splice tails", () => {
     expect(cleanHunterTitle("Dental check-ups... what Our clinic is only... full equipped, need to know")).toBe("Dental check-ups");
     expect(cleanHunterTitle("Dental check-ups in Malta Our clinic is fully equipped, need to know")).toBe("Dental check-ups in Malta");
+    expect(cleanHunterTitle("Dental check-ups and hygiene in Malta: what In order to obtain such excellent results, on…")).toBe("Dental check-ups and hygiene in Malta");
+    expect(cleanHunterTitle("Dental check-ups and hygiene in Malta: what happens at your first visit")).toBe("Dental check-ups and hygiene in Malta: what happens at your first visit");
     expect(deterministicHunterCaption({ title: "Dental check-ups... full equipped, need to know" })).not.toMatch(/equipped|need to know/i);
   });
   it("provider unavailable detection", () => {

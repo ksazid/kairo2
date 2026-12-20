@@ -58,7 +58,7 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
     // Photo top ~62%, clean panel below (v2 standard). Photo composited
     // by adapter into photoRect; sample label drawn after compositing.
     const photoY = tpl.format === "reel" ? 420 : 0;
-    const photoH = Math.round(H * (tpl.format === "reel" ? 0.36 : 0.66));
+    const photoH = Math.round(H * (tpl.format === "reel" ? 0.36 : 0.56));
     const panelY = photoY + photoH + 44;
     const lines = (t2: string, w: number, fs: number) => Math.max(1, Math.ceil(t2.length / Math.max(8, w / (fs * 0.58))));
     shape({ shape: "rect", x: 0, y: photoY, width: W, height: photoH, fill: accent });
@@ -67,13 +67,21 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
     shape({ shape: "ellipse", x: M, y: panelY, width: 72, height: 72, fill: accent });
     text({ text: brandInitials(brand), x: M, y: panelY + 16, width: 72, fontSize: 30, bold: true, color: "#ffffff", align: "center" });
     heading({ text: brand, x: M + 92, y: panelY + 14, width: CW - 92, fontSize: 36, bold: true, color: fg });
-    heading({ text: headline, x: M, y: panelY + 104, width: CW, fontSize: 68, bold: true, color: fg });
-    if (body) text({ text: body, x: M, y: panelY + 104 + lines(headline, CW, 68) * 80 + 16, width: CW, fontSize: 38, color: fg });
+    const hfs = headline.length > 64 ? 52 : headline.length > 44 ? 60 : 68;
+    const headlineY = panelY + 104;
+    const headlineBottom = headlineY + lines(headline, CW, hfs) * Math.round(hfs * 1.18);
+    heading({ text: headline, x: M, y: headlineY, width: CW, fontSize: hfs, bold: true, color: fg });
+    const bodyY = headlineBottom + 16;
+    if (body) text({ text: clampText(body, 90), x: M, y: bodyY, width: CW, fontSize: 36, color: fg });
     const ctaW2 = Math.min(CW, 120 + cta.length * 22);
-    shape({ shape: "rect", x: M, y: tpl.format === "reel" ? 1384 : tpl.format === "post" ? H - 210 : H - 140, width: ctaW2, height: 72, fill: accent, cornerRadius: 36 });
-    text({ text: cta, x: M, y: tpl.format === "reel" ? 1400 : tpl.format === "post" ? H - 194 : H - 124, width: ctaW2, fontSize: 34, bold: true, color: "#ffffff", align: "center" });
+    // Pill always below headline/body, never fixed over it; attribution
+    // gets its own full-width line under the pill.
+    const contentBottom = body ? bodyY + lines(clampText(body, 90), CW, 36) * 44 : headlineBottom;
+    const ctaY = Math.max(contentBottom + 28, tpl.format === "reel" ? 1384 : H - 238);
+    shape({ shape: "rect", x: M, y: ctaY, width: ctaW2, height: 72, fill: accent, cornerRadius: 36 });
+    text({ text: cta, x: M, y: ctaY + 16, width: ctaW2, fontSize: 34, bold: true, color: "#ffffff", align: "center" });
     if (options.imageSource === "stock" || options.imageSource === "ai")
-      text({ text: "Sample imagery · Not official content", x: W - M - 520, y: H - 118, width: 520, fontSize: 26, color: fg, align: "right" });
+      text({ text: /photo by/i.test(variant.slots.photo) ? `${variant.slots.photo} · Not official content` : "Sample imagery · Not official content", x: M, y: ctaY + 92, width: CW, fontSize: 26, color: fg, align: "left" });
     return { name: `${brand} — ${tpl.name}`.slice(0, 80), width: W, height: H,
       background: { kind: "solid", color: bg }, photoRect: { x: 0, y: photoY, width: W, height: photoH }, steps };
   }

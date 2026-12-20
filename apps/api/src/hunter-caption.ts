@@ -8,7 +8,7 @@ export interface HunterCaptionInput { title: string; audience?: string; cta?: st
 const BRIEF_LABEL = /^(creative brief|concept brief|format|visual direction|audience|objective|angle|framing|reason|premise|source|input|supporting claims?|hook direction|channel|topic)\s*:/i;
 // Offer/premise splice fragments seen in provider captions, e.g.
 // "Dental check-ups... what Our clinic is only... full equipped, need to know".
-const GARBLE = /\bfull equipped\b|\bis only\s*(?:…|\.\.\.)|\bwhat\s+(?:Our|We)\b|,\s*need to know\b|\bneed to know\.?\s*$/i;
+const GARBLE = /\bfull equipped\b|\bis only\s*(?:…|\.\.\.)|\bwhat\s+(?:Our|We|In order)\b|\bin order to obtain\b|\bexcellent results\b|,\s*need to know\b|\bneed to know\.?\s*$/i;
 
 export function cleanHunterTitle(value: string): string {
   let title = clean(value)
@@ -21,6 +21,11 @@ export function cleanHunterTitle(value: string): string {
   if (head.split(/\s+/).filter(Boolean).length >= 2) title = head;
   // Mid-sentence capitalised offer splice: "...first visit Our clinic is..."
   title = title.replace(/(?<=[a-z])\s+(?:Our|We)\s+(?:clinic|team|practice|salon|hotel|restaurant)\b.*$/i, "");
+  // Website-copy splice after "what": "...in Malta: what In order to obtain
+  // such excellent results, on…" — keep only the clean head before ": what".
+  title = title.replace(/:\s*what\s+(?:In order|Our|We)\b.*$/i, "")
+    .replace(/\s+in order to obtain\b.*$/i, "")
+    .replace(/[,;:]?\s*(?:such\s+)?excellent results\b.*$/i, "");
   // Garbled trailing clauses.
   title = title
     .replace(/[,;:]\s*(?:full|fully) equipped\b.*$/i, "")

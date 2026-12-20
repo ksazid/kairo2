@@ -31,7 +31,12 @@ describe("pexels stock supply", () => {
       slots: { brand: "Savina Clinic", photo: "Sample imagery", headline: "Implants, planned first", body: "Assessment first.", price: "", cta: "Book a consultation", badge: "Sample concept" },
       caption: "x", truth: { pass: true, reasons: [] } } as FilledVariant;
     const plan = buildCanvixDesignPlan(variant, { palette: { bg: "#ffffff", fg: "#102a43", accent: "#b9975b" }, imageSource: "stock", hasPhoto: true });
-    expect(plan.photoRect).toEqual({ x: 0, y: 0, width: 1080, height: 891 });
+    expect(plan.photoRect).toEqual({ x: 0, y: 0, width: 1080, height: 756 });
     expect(plan.steps.some((s) => String(s.args.text ?? "").includes("Sample imagery"))).toBe(true);
+    const headlineStep = plan.steps.find((s) => s.args.text === "Implants, planned first")!;
+    const ctaStep = plan.steps.find((s) => s.args.text === "Book a consultation")!;
+    const attrStep = plan.steps.find((s) => String(s.args.text ?? "").includes("Not official content"))!;
+    expect(Number(ctaStep.args.y)).toBeGreaterThan(Number(headlineStep.args.y) + 68);
+    expect(Number(attrStep.args.y)).toBeGreaterThan(Number(ctaStep.args.y) + 72);
   });
 });
