@@ -329,6 +329,19 @@ describe("Create with Kairo generation v1", () => {
     expect(content).toContain("Sample imagery · Photo by Jane Doe on Unsplash");
   });
 
+  it.each(["reel","video","carousel"] as const)("attaches photo-hero cover to Hunter %s draft (all formats)", async (contentPreference) => {
+    const harness = createHarness({ critic: "passed", hunterPhoto: true });
+    harness.research.seedOpportunity({ accountId: "account-a", premise: "Hunter signal premise" });
+    const created = await harness.service.start("account-a", "workspace-a", "brand-a", {
+      goal: "Develop", contentPreference, ideaId: "idea-opportunity",
+    });
+    expect(await harness.service.runOnce("worker-a")).toBe(true);
+    expect(harness.hunterCalls).toEqual(["Hunter opportunity"]);
+    const row = harness.store.row(created.id)!;
+    const detail = await harness.campaigns.getCampaign("account-a", "brand-a", row.campaignId!);
+    expect(detail!.assets[0]!.versions.at(-1)?.libraryAssetRefs?.map((r) => r.libraryAssetId)).toEqual(["template-hunter-1"]);
+  });
+
   it("does not attach stock photo to a manual user idea", async () => {
     const harness = createHarness({ critic: "passed", hunterPhoto: true });
     const created = await harness.service.start("account-a", "workspace-a", "brand-a", {

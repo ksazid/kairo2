@@ -45,3 +45,11 @@ describe("hunter caption", () => {
     expect(deterministicHunterCaption({ title: "Implants explained" })).not.toContain("📍");
   });
 });
+
+describe("WebSite leak",()=>{
+ it("schema type never in headline/caption",()=>{
+  expect(cleanHunterTitle("Dental implants explained | WebSite")).not.toMatch(/WebSite/);
+  expect(deterministicHunterCaption({title:"WebSite Hair colour guide for salon clients in Malta this season"})).not.toMatch(/WebSite/);
+  expect(polishHunterCaption("WebSite\n\nHair colour guide with enough body text to pass the thin check easily today.",{title:"Hair colour guide"})).not.toMatch(/WebSite/);
+ });
+});

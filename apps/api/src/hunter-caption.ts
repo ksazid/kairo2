@@ -8,10 +8,10 @@ export interface HunterCaptionInput { title: string; audience?: string; cta?: st
 const BRIEF_LABEL = /^(creative brief|concept brief|format|visual direction|audience|objective|angle|framing|reason|premise|source|input|supporting claims?|hook direction|channel|topic)\s*:/i;
 // Offer/premise splice fragments seen in provider captions, e.g.
 // "Dental check-ups... what Our clinic is only... full equipped, need to know".
-const GARBLE = /\bfull equipped\b|\bis only\s*(?:…|\.\.\.)|\bwhat\s+(?:Our|We|In order)\b|\bin order to obtain\b|\bexcellent results\b|,\s*need to know\b|\bneed to know\.?\s*$/i;
+const GARBLE = /\b(?:WebSite|WebPage|LocalBusiness|schema\.org)\b|\bfull equipped\b|\bis only\s*(?:…|\.\.\.)|\bwhat\s+(?:Our|We|In order)\b|\bin order to obtain\b|\bexcellent results\b|,\s*need to know\b|\bneed to know\.?\s*$/i;
 
 export function cleanHunterTitle(value: string): string {
-  let title = clean(value)
+  let title = clean(value).replace(/\s*[|\u2013-]\s*(?:WebSite|WebPage|Organization|LocalBusiness)\b.*$/i,"").replace(/\b(?:WebSite|WebPage|Organization|LocalBusiness|schema\.org)\b/gi," ")
     .replace(/^#{1,6}\s+/, "")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/^(?:hook|title|caption)\s*:\s*/i, "")
@@ -37,7 +37,7 @@ export function cleanHunterTitle(value: string): string {
     .replace(/[,;:]+$/, "")
     .trim();
   const words = title.split(/\s+/).filter(Boolean);
-  if (words.length > 14) title = words.slice(0, 14).join(" ").replace(/[,;:]+$/, "");
+  if (words.length > 12) title = words.slice(0, 12).join(" ").replace(/[,;:]+$/, "");
   return title ? title[0]!.toUpperCase() + title.slice(1) : "";
 }
 

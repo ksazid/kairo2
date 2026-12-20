@@ -742,7 +742,10 @@ export function evergreenAnchoredCandidates(input: HunterRunInput): {
     .slice(0, 3);
   const brand = input.brand.brandName;
   const place = (profile?.geographies ?? []).some((g) => /malta|gozo/i.test(g))
-    || /\.mt$/i.test(base.hostname) || /\bmalta\b/i.test(brand) ? "Malta"
+    || /\.mt$/i.test(base.hostname) || /\bmalta\b/i.test(brand)
+    // Demo-sector brand, location unknown (bot-blocked): Malta anchor,
+    // never UK/Dubai evergreen or external relevance.
+    || (isDemoSectorPackId(packId) && !(profile?.geographies ?? []).length) ? "Malta"
     : cleanAnchoredValue(profile?.geographies?.[0]);
   const inPlace = place ? ` in ${place}` : "";
   // Title uses the pillar head (before the colon): the full pillar
@@ -916,6 +919,7 @@ interface FallbackAnchors {
   offer: Map<string, string>;
   offerIsProxy: boolean;
   geographies: string[];
+  packId?: string;
   hasProfile: boolean;
   sectorText: string;
 }
@@ -1010,6 +1014,7 @@ function fallbackAnchors(input: HunterRunInput): FallbackAnchors {
     offer,
     offerIsProxy,
     geographies: profile?.geographies ?? [],
+    packId: profile?.sectorPackId,
     hasProfile: Boolean(profile),
     strong,
     core,
@@ -1124,7 +1129,7 @@ function strictExternalMatch(
   // Malta brands: evidence must carry a Malta signal (strict
   // Malta+sector+offer). Other geographies keep sector+offer.
   const geos = anchors.geographies.map((g) => g.toLowerCase().trim()).filter(Boolean);
-  const maltaBrand = geos.some((g) => /malta|gozo/.test(g));
+  const maltaBrand = geos.some((g) => /malta|gozo/.test(g)) || (isDemoSectorPackId(anchors.packId) && !geos.length);
   if (maltaBrand) {
     const malta = /\b(?:malta|gozo|maltese)\b/.test(bodyText) || host.endsWith(".mt");
     if (!malta) return undefined;

@@ -806,10 +806,24 @@ export function extractHtmlPage(
     $("address, [itemprop='address'], [id*='contact' i], [class*='contact' i], [id*='address' i], [class*='address' i], [id*='location' i], [class*='location' i]").text(),
   ), 2_000);
   const structuredAddress = entities.find((entity) => entity.address)?.address;
+  // Bot-block metadata rung: challenge pages still carry head metadata
+  // (geo/contact locality, og title/description) — location must not
+  // come back empty when the head names it. .mt domain = Malta evidence.
+  const metaLocality = [meta["geo.placename"], meta["business:contact_data:locality"],
+    meta["place:location:latitude"] ? undefined : undefined,
+    meta["geo.region"]?.replace(/^MT-?/i, "")]
+    .map((v) => v?.trim()).filter(Boolean)[0];
+  const metaText = [title, description, openGraph.title, openGraph.description,
+    meta["business:contact_data:street_address"], meta["business:contact_data:postal_code"]]
+    .filter(Boolean).join(" ");
+  let host = ""; try { host = new URL(pageUrl).hostname.toLowerCase(); } catch { /* keep empty */ }
   const addressText = structuredAddress
     ?? extractAddressFromText(contactText)
     ?? extractAddressFromText(footerText)
-    ?? extractAddressFromText(cleanText($("body").text()));
+    ?? extractAddressFromText(metaText)
+    ?? (metaLocality ? `${metaLocality}${/malta/i.test(metaLocality) ? "" : ", Malta"}` : undefined)
+    ?? extractAddressFromText(cleanText($("body").text()))
+    ?? (host.endsWith(".mt") ? "Malta" : undefined);
 
   // Body text last: strip boilerplate, then force block boundaries to spaces
   // (Cheerio's .text() otherwise glues sibling blocks together).

@@ -483,3 +483,11 @@ describe("locality address rung", () => {
     expect(extractAddressFromText("Discover Malta holidays")).toBeUndefined();
   });
 });
+
+describe("bot-block metadata location",()=>{
+ it("head metadata + .mt domain give location when body blocked",()=>{
+  const html=`<html><head><title>Restaurant | Sliema, Malta</title><meta name="geo.placename" content="Sliema"></head><body>Checking your browser</body></html>`;
+  expect(extractHtmlPage(html,"https://example.com.mt/").addressText).toMatch(/Sliema/);
+  expect(extractHtmlPage("<html><head><title>Blocked</title></head><body>Access denied</body></html>","https://example.mt/").addressText).toBe("Malta");
+ });
+});

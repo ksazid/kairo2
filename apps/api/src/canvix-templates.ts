@@ -42,7 +42,7 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
   // Keep brand/headline/CTA inside the crop so the template reads in grid.
   const M = tpl.format === "carousel" ? 150 : 72, CW = W - M * 2;
   const brandY = tpl.format === "reel" ? 470 : tpl.format === "post" ? 150 : 64; // post grid crop y135..1215
-  const headline = clampText(variant.slots.headline.trim(), 90);
+  const headline = clampText(variant.slots.headline.trim().replace(/\b(?:WebSite|WebPage|LocalBusiness)\b/gi," ").replace(/\s+/g," "), 60);
   const body = variant.slots.body && variant.slots.body.trim().toLowerCase() !== variant.slots.brand.trim().toLowerCase()
     ? clampText(variant.slots.body.trim(), 160) : "";
   const brand = clampText(variant.slots.brand.trim(), 48);

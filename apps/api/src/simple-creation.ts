@@ -285,7 +285,7 @@ export class SimpleCreationService {
         // text-concept placeholder. Manual/user ideas are untouched.
         let hunterAttribution = "";
         if (!media.length && this.hunterPhoto && this.store.homeMedia
-            && bundle.idea.source.type === "opportunity" && format !== "reel" && format !== "video") {
+            && bundle.idea.source.type === "opportunity") { // all formats: reel/video get photo-hero cover asset
           const attached = await this.hunterPhoto.attach({
             accountId: job.accountId, workspaceId: job.workspaceId, brandId: job.brandId,
             title: bundle.idea.title, format, requestId: job.id,

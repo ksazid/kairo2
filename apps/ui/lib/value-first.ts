@@ -63,6 +63,10 @@ export interface FreePost{
  */
 type ServiceFraming={kind:"professional"|"education"|"services";noun:string;labels:[string,string,string]};
 function serviceFraming(confirmed:Array<BrainFieldLike>,products:string[]):ServiceFraming|undefined{
+ const pack=confirmed.find(f=>f.fieldKey==="identity.sector-pack-id")?.value.trim();
+ if(pack==="hotels-experiences"||pack==="hospitality"||pack==="real-estate"||pack==="fashion-retail")return undefined;
+ if(pack==="clinics")return {kind:"services",noun:"patients",labels:["Expert insight","Start here","Guide"]};
+ if(pack==="salons-spas"||pack==="fitness-coaching")return {kind:"services",noun:"clients",labels:["Expert insight","Start here","Guide"]};
  const core=confirmed.filter(f=>/identity\.(sector|category|subsector|sector-pack-id)/.test(f.fieldKey)).map(f=>f.value).join(" ");
  const offer=products.join(", ");
  const professionalTerms=[/\baudit/i,/\btax/i,/\badvisory/i,/\baccount(?:ing|ancy)/i,/\blegal\b/i,/\bbookkeeping/i,/\bpayroll/i]
@@ -155,7 +159,7 @@ export function changeDesignHref(brandId:string,post:FreePost,options?:{replaceI
 export function cleanSuggestionValue(value:string|undefined):string|undefined{
  if(!value)return undefined;
  const junk=/^(?:yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed|logo|site logo|brand logo|header|footer|navigation|nav|main menu|skip to content|back to top|follow us|subscribe|newsletter|share|print|download|brochure|view all|see all|show all|load more|our (?:story|team|services|products)|who we are|what we do|get in touch|find us|opening hours|identity\.[a-z-]+|audience\.[a-z-]+|voice\.[a-z-]+|[a-z]+(?:-[a-z]+)+)$/i;
- value=value.replace(/<[^>]+>/g," ").replace(/&(?:amp|#0?38);/gi,"&").replace(/&(?:quot|#0?34);/gi,'"').replace(/&(?:apos|#0?39);/gi,"'").replace(/&nbsp;/gi," ")
+ value=value.replace(/\b(?:WebSite|WebPage|Organization|LocalBusiness|schema\.org)\b/gi," ").replace(/<[^>]+>/g," ").replace(/&(?:amp|#0?38);/gi,"&").replace(/&(?:quot|#0?34);/gi,'"').replace(/&(?:apos|#0?39);/gi,"'").replace(/&nbsp;/gi," ")
   .replace(/\*+/g," ").replace(/[\u0000-\u001f\u007f\ufffd\u200b-\u200f\ufeff]/g," ")
   .replace(/\b(?:identity|audience|voice|boundaries|positioning|content|goals?)\.[a-z][a-z-]*\b/gi," ").replace(/\s+/g," ");
  // Garbled scraped values never become tappable options: nav pipe
@@ -269,6 +273,17 @@ export function isContaminatedOfferSuggestion(value:string,pack:string):boolean{
  const beauty=/\b(?:hair (?:removal|treatments?|styling|colour|color)|manicures?|pedicures?|nail (?:treatments?|salon|bar)|blow[- ]?dry|waxing|beauty treatments?)\b/i;
  if(!beauty.test(value))return false;
  return pack!=="salons-spas" && !(pack==="clinics" && /aesthetic|laser|skin/i.test(value));
+}
+/** Sector-locked audience: hair/salon audience never first tap for a
+ *  clinic/hotel/restaurant/real-estate brand (fresh-proof leak). */
+export function isContaminatedAudienceSuggestion(value:string,pack:string):boolean{
+ const salon=/\b(?:hair|salon|beauty|nails?|manicure|pedicure|barber|blow[- ]?dry|waxing)\b/i;
+ if(salon.test(value)&&pack!=="salons-spas"&&!(pack==="clinics"&&/aesthetic|laser|skin/i.test(value)))return true;
+ if(/\b(?:diners|foodies|restaurant guests?)\b/i.test(value)&&pack!=="hospitality")return true;
+ if(/\b(?:hotel guests?|travellers|tourists)\b/i.test(value)&&!["hotels-experiences","hospitality"].includes(pack))return true;
+ if(/\b(?:home ?buyers|tenants|landlords)\b/i.test(value)&&pack!=="real-estate")return true;
+ if(/\b(?:patients)\b/i.test(value)&&pack!=="clinics")return true;
+ return false;
 }
 export function audienceQuestionOptions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):string[]{
  const pack=suggestedSectorPack(fields,context);
@@ -408,7 +423,10 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>,context?:Sector
  // Demo-sector locks beat a wrong inferred pack (bot-blocked hotel
  // scraped as dining, clinic scraped as salon). Owner-confirmed
  // sector above always wins; these only correct inference.
- if(/\b(?:hotels?|resorts?|guest ?houses?|boutique hotel|accommodation)\b/i.test(core))return "hotels-experiences";
+ if(/\b(?:hotels?|resorts?|guest ?houses?|boutique hotel|accommodation|rooms? and suites?|suites? and rooms?)\b/i.test(core))return "hotels-experiences";
+ if(/\bboutique\b/i.test(core)&&/\b(?:stay|stays|rooms?|suites?|guests?|spa|pool|breakfast)\b/i.test(core))return "hotels-experiences";
+ if(/\b(?:restaurants?|caf[eé]s?|bistros?|trattoria|pizzeria|menus?|dining)\b/i.test(core)&&!/\b(?:hotels?|resorts?)\b/i.test(core))return "hospitality";
+ if(/\b(?:real estate|estate agency|property sales|lettings?)\b/i.test(core))return "real-estate";
  if(/\b(?:dental|dentist|orthodont\w*|medical clinic|aesthetic clinic|dermatolog\w*|physiotherapy|clinics?)\b/i.test(core))return "clinics";
  if(stored&&SECTOR_TAP_OPTIONS.some(o=>o.value===stored))return stored;
  const rules:Array<[string,RegExp]>=[
@@ -463,7 +481,15 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSu
   out.push({fieldKey:"identity.sector-pack-id",section:"identity",label:"Sector",question:"Which sector are you in?",
    options:ordered.map(o=>o.value),optionLabels:ordered.map(o=>o.label),...(stored?.version?{version:stored.version}:{})});
  }
- if(!confirmed("audience.primary"))out.push({fieldKey:"audience.primary",section:"audience",label:"Audience",question:"Who is this mainly for?",...withSuggestion("audience.primary",audienceQuestionOptions(fields,context))});
+ if(!confirmed("audience.primary")){
+  const pack=suggestedSectorPack(fields,context);
+  const clean=fields.map(f=>f.fieldKey==="audience.primary"&&isContaminatedAudienceSuggestion(f.value,pack)?{...f,value:""}:f);
+  const s=clean.find(f=>f.fieldKey==="audience.primary"&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value));
+  const suggestion=s?cleanSuggestionValue(s.value):undefined;
+  const fallback=audienceQuestionOptions(fields,context);
+  out.push({fieldKey:"audience.primary",section:"audience",label:"Audience",question:"Who is this mainly for?",
+   options:[...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())].slice(0,4),...(s?.version?{version:s.version}:{})});
+ }
  if(!confirmed("identity.products-services")&&!confirmed("identity.offers")){
   const pack=suggestedSectorPack(fields,context);
   const cleanFields=fields.map(f=>f.fieldKey==="identity.products-services"&&isContaminatedOfferSuggestion(f.value,pack)?{...f,value:""}:f);
