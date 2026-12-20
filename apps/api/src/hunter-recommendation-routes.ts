@@ -84,6 +84,8 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
     const threeTapsDone = confirmedValue(["identity.sector-pack-id", "identity.sector", "identity.category"])
       && confirmedValue(["audience.primary"])
       && confirmedValue(["identity.products-services", "identity.offers", "identity.offerings"]);
+    // Confirmed demo sector: worker evergreen bypasses model/evidence
+    // failure; low readiness runs evergreen-only here.
     const evergreenOnly = !snapshot.hunterReady && threeTapsDone;
     if (!snapshot.hunterReady && !evergreenOnly) {
       return { blocked: {

@@ -399,3 +399,23 @@ describe("hunter0 offer/sector regressions",()=>{
   expect(cleanSuggestionValue("Related products")).toBeUndefined();
  });
 });
+describe("salon contamination gate",()=>{
+ it("hotel/real-estate/car audience offer tone never salon taps",async()=>{
+  const {isContaminatedAudienceSuggestion,isContaminatedOfferSuggestion,isContaminatedToneSuggestion}=await import("./value-first");
+  expect(isContaminatedAudienceSuggestion("Hotel guests and holidaymakers","salons-spas")).toBe(true);
+  expect(isContaminatedAudienceSuggestion("Property buyers and landlords","salons-spas")).toBe(true);
+  expect(isContaminatedAudienceSuggestion("Car buyers and motorists","salons-spas")).toBe(true);
+  expect(isContaminatedOfferSuggestion("Car sales and test drives","salons-spas")).toBe(true);
+  expect(isContaminatedOfferSuggestion("Hotel stays and check-in","salons-spas")).toBe(true);
+  expect(isContaminatedToneSuggestion("Luxury hotel concierge tone","salons-spas")).toBe(true);
+  const q=askLaterQuestions([
+   {fieldKey:"identity.sector-pack-id",value:"salons-spas",state:"confirmed"},
+   {fieldKey:"audience.primary",value:"Hotel guests",state:"inferred"},
+   {fieldKey:"identity.products-services",value:"Car sales",state:"inferred"},
+   {fieldKey:"voice.tone",value:"Luxury hotel tone",state:"inferred"},
+  ] as never);
+  expect(q.find(x=>x.fieldKey==="audience.primary")?.options.join(" ")).not.toMatch(/hotel/i);
+  expect(q.find(x=>x.fieldKey==="identity.products-services")?.options.join(" ")).not.toMatch(/car/i);
+  expect(q.find(x=>x.fieldKey==="voice.tone")?.options.join(" ")).not.toMatch(/hotel/i);
+ });
+});
