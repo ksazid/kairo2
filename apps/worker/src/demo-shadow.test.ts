@@ -108,7 +108,7 @@ describe("demo adversarial onboarding+hunter", () => {
     chk("generic-3", evergreenAnchoredCandidates(mk("generic","Local services")).candidates.length===3);
     // no-website honest 0 (not fabricated)
     const noWeb=mk("clinics","Dental implants"); delete (noWeb.intelligenceProfile as any).websiteUrl;
-    chk("no-website-honest", evergreenAnchoredCandidates(noWeb).candidates.length===0);
+    chk("no-website-evergreen-3", evergreenAnchoredCandidates(noWeb).candidates.length===3);
     console.log(`SHADOW-ADVERSARIAL ${pass}/${total} ${(100*pass/total).toFixed(1)}% fails=${JSON.stringify(fails)}`);
     expect(pass/total).toBeGreaterThanOrEqual(0.85);
   });

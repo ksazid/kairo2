@@ -723,16 +723,29 @@ export function evergreenAnchoredCandidates(input: HunterRunInput, anchorUrl?: s
   const websiteUrl = rawWebsite && !/^https?:\/\//i.test(rawWebsite)
     && /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?$/i.test(rawWebsite)
     ? `https://${rawWebsite}` : rawWebsite;
-  if (!websiteUrl) return { candidates: [], evidence: [] };
+  // Sector+audience+offer confirmed (3 taps) guarantees evergreen
+  // regardless of evidence/website: bot-blocked brands with no stored
+  // website anchor to a clearly internal evergreen URL, never a
+  // fabricated external source (provider stays kairo-evergreen).
   let base: URL;
-  try { base = new URL(websiteUrl); } catch { return { candidates: [], evidence: [] }; }
-  if (!/^https?:$/.test(base.protocol)) return { candidates: [], evidence: [] };
+  try { base = new URL(websiteUrl ?? `https://evergreen.kairo.invalid/brands/${encodeURIComponent(input.brand.brandId)}`); }
+  catch { base = new URL(`https://evergreen.kairo.invalid/brands/${encodeURIComponent(input.brand.brandId)}`); }
+  if (!/^https?:$/.test(base.protocol)) base = new URL(`https://evergreen.kairo.invalid/brands/${encodeURIComponent(input.brand.brandId)}`);
   // Pack aliases from older/other paths still get demo pillars:
   // restaurant and real-estate evergreen is guaranteed, not alias-lucky.
   const rawPackId = profile?.sectorPackId as string | undefined;
+  const sectorSignalText = [profile?.sector, profile?.subsector, input.brand.brandName, ...facts].join(" ");
+  const inferredPackId = /\b(?:resorts?|hotels?|guest ?houses?)\b/i.test(sectorSignalText) ? "hotels-experiences" as const
+    : /\b(?:restaurants?|caf[eé]s?|bistros?|dining|menus?)\b/i.test(sectorSignalText) ? "hospitality" as const
+    : /\b(?:salons?|barbershops?|hair styling|nail studio|day spa)\b/i.test(sectorSignalText) ? "salons-spas" as const
+    : /\b(?:dental|dentist|clinics?|aesthetic|physiotherapy)\b/i.test(sectorSignalText) ? "clinics" as const
+    : /\b(?:real estate|estate agency|property sales|lettings?)\b/i.test(sectorSignalText) ? "real-estate" as const
+    : /\b(?:gym|fitness|pilates|yoga|personal training)\b/i.test(sectorSignalText) ? "fitness-coaching" as const
+    : undefined;
   const packId = rawPackId === "restaurants-cafes" || rawPackId === "restaurant"
     ? "hospitality" as const
     : rawPackId === "realestate" ? "real-estate" as const
+    : (!rawPackId || rawPackId === "generic") && inferredPackId ? inferredPackId
     : profile?.sectorPackId;
   const audienceGuard = (value: string) =>
     packId === "hospitality" && /\b(?:hotel guests?|travellers?|tourists?|visitors and tourists|guests staying)\b/i.test(value) ? undefined
@@ -746,6 +759,7 @@ export function evergreenAnchoredCandidates(input: HunterRunInput, anchorUrl?: s
   const excluded = new Set([input.brand.brandName, audience, pack?.sector ?? "", profile?.sector ?? "",
     ...(profile?.geographies ?? []), ...(profile?.languages ?? [])].map(normalizeFact));
   const offerGuard = (fact: string) =>
+    /\b(?:related products?|related services?|you may also like|customers also|recently viewed|best sellers?|featured products?|shop by category|product categories)\b/i.test(fact) ? false :
     // Bot-blocked hotel scraped dining / clinic scraped salon terms
     // never become the anchored offer for the demo sector.
     packId === "hotels-experiences" && /\b(?:dining|restaurant|menus?|chef|brunch)\b/i.test(fact)
@@ -825,7 +839,9 @@ export function evergreenAnchoredCandidates(input: HunterRunInput, anchorUrl?: s
   const evidence: DiscoveryEvidence[] = [];
   pillars.forEach((pillar, index) => {
     const slug = pillar.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-    const sourceUrl = `${base.origin}${base.pathname}#kairo-evergreen-${slug}`;
+    const sourceUrl = base.hostname.endsWith(".invalid")
+      ? `${base.origin}${base.pathname}/evergreen/${slug}`
+      : `${base.origin}${base.pathname}#kairo-evergreen-${slug}`;
     // Retry rotation is near-duplicate aware: a reworded title that
     // the domain materially-similar gate would reject rotates to the
     // next formula, so the guaranteed three survive repeat runs
@@ -875,7 +891,7 @@ export function cleanAnchoredValue(value: string | undefined): string | undefine
   if (!value) return undefined;
   value = sanitizeHunterTitle(value);
   if (!value) return undefined;
-  const junk = /^(?:yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed|logo|site logo|brand logo|header|footer|navigation|nav|main menu|skip to content|back to top|follow us|subscribe|newsletter|share|print|download|brochure|view all|see all|show all|load more|our (?:story|team|services|products)|who we are|what we do|get in touch|find us|opening hours|warm and welcoming|expert and clear|playful and lively|identity\.[a-z-]+|audience\.[a-z-]+|voice\.[a-z-]+|boundaries\.[a-z-]+|positioning\.[a-z-]+|[a-z]+(?:-[a-z]+)+)$/i;
+  const junk = /^(?:related (?:products?|services?|items?)|you may also like|customers also (?:bought|viewed)|recently viewed|best sellers?|featured products?|shop by category|product categories|yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed|logo|site logo|brand logo|header|footer|navigation|nav|main menu|skip to content|back to top|follow us|subscribe|newsletter|share|print|download|brochure|view all|see all|show all|load more|our (?:story|team|services|products)|who we are|what we do|get in touch|find us|opening hours|warm and welcoming|expert and clear|playful and lively|identity\.[a-z-]+|audience\.[a-z-]+|voice\.[a-z-]+|boundaries\.[a-z-]+|positioning\.[a-z-]+|[a-z]+(?:-[a-z]+)+)$/i;
   const kept = value.split(/[,;]/).map((part) => part.trim()).filter((part) => part && !junk.test(part));
   const cleaned = kept.join(", ").trim();
   return cleaned && !junk.test(cleaned) ? cleaned : undefined;

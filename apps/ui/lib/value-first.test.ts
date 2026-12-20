@@ -379,3 +379,23 @@ describe("GP clinic + offer fallback single path", () => {
     expect(askLaterQuestions(rest).find(q => q.fieldKey === "identity.products-services")?.options[0]).toBe("Restaurant dining and menus");
   });
 });
+
+describe("hunter0 offer/sector regressions",()=>{
+ it("resort spa hotel first, dental offer first over generic, related products junk",()=>{
+  expect(nameDomainSectorSignal([],{brandName:"Azure Resort and Spa",websiteUrl:"https://azureresortspa.com.mt"})).toBe("hotels-experiences");
+  expect(suggestedSectorPack([{fieldKey:"identity.category",value:"Resort and spa with rooms and suites",state:"inferred"}] as never)).toBe("hotels-experiences");
+  const dental=askLaterQuestions([
+   {fieldKey:"identity.sector-pack-id",value:"clinics",state:"confirmed"},
+   {fieldKey:"identity.category",value:"Dental clinic",state:"inferred"},
+   {fieldKey:"identity.products-services",value:"Clinic appointments and health checks",state:"inferred"},
+  ] as never,{brandName:"Smile Dental"}).find(x=>x.fieldKey==="identity.products-services");
+  expect(dental?.options[0]).toBe("Dental treatments");
+  const salon=askLaterQuestions([
+   {fieldKey:"identity.sector-pack-id",value:"salons-spas",state:"confirmed"},
+   {fieldKey:"identity.products-services",value:"Related products",state:"inferred"},
+  ] as never,{brandName:"Studio Hair Salon"}).find(x=>x.fieldKey==="identity.products-services");
+  expect(salon?.options[0]).toBe("Hair and beauty treatments");
+  expect(salon?.options.join(" ")).not.toMatch(/related products/i);
+  expect(cleanSuggestionValue("Related products")).toBeUndefined();
+ });
+});

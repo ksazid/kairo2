@@ -179,13 +179,17 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
   // Concrete fashion products in core fields keep ambiguity.
   if (matchedIds.has("hotels-experiences")) {
     const signalText = signals.map((field) => field.value).join(" ");
-    const hotelEvidence = /\b(?:boutique hotels?|hotels?|guest ?houses?)\b/i.test(signalText)
-      && /\b(?:suites?|guest ?rooms?|rooms?|check[- ]?in|guests?|stay|accommodation)\b/i.test(signalText);
+    const hotelEvidence = /\b(?:boutique hotels?|hotels?|resorts?|guest ?houses?)\b/i.test(signalText)
+      && /\b(?:suites?|guest ?rooms?|rooms?|check[- ]?in|guests?|stay|accommodation|spa|pool|breakfast|resorts?)\b/i.test(signalText);
     const coreText = signals.filter((f) => ["identity.category", "identity.products-services", "identity.sector"].includes(f.fieldKey))
       .map((f) => f.value).join(" ");
     if (hotelEvidence && matchedIds.has("fashion-retail")
       && !/\b(?:womenswear|menswear|resort wear|dresses|satchels?|handbags?|clothing)\b/i.test(coreText)) {
       absorbed.add("fashion-retail");
+    }
+    if (hotelEvidence && matchedIds.has("salons-spas")
+      && !/\b(?:hair salon|beauty salon|barbershop|hair styling|manicures?|pedicures?)\b/i.test(signalText)) {
+      absorbed.add("salons-spas");
     }
     if (hotelEvidence && matchedIds.has("hospitality")
       && !/\b(?:restaurants?|caf[eé]s?|baker(?:y|ies)|bistros?|cuisine|ftira)\b/i.test(coreText)) {

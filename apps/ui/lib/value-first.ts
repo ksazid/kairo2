@@ -158,7 +158,7 @@ export function changeDesignHref(brandId:string,post:FreePost,options?:{replaceI
  *  become a tappable offer/audience option: "Yes" is not an offer. */
 export function cleanSuggestionValue(value:string|undefined):string|undefined{
  if(!value)return undefined;
- const junk=/^(?:yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed|unknown|n\/a|not applicable|logo|site logo|brand logo|header|footer|navigation|nav|main menu|skip to content|back to top|follow us|subscribe|newsletter|share|print|download|brochure|view all|see all|show all|load more|our (?:story|team|services|products)|who we are|what we do|get in touch|find us|opening hours|identity\.[a-z-]+|audience\.[a-z-]+|voice\.[a-z-]+|[a-z]+(?:-[a-z]+)+)$/i;
+ const junk=/^(?:related (?:products?|services?|items?)|you may also like|customers also (?:bought|viewed)|recently viewed|best sellers?|featured products?|shop by category|product categories|yes|no|true|false|home|contact(?: us)?|about(?: us)?|menu|search|log ?in|sign ?in|book now|learn more|read more|faq|privacy(?: policy)?|terms(?: and conditions)?|cookies?|cart|checkout|wishlist|account|services people book|products people buy|experiences people (?:join|book)|not known yet|to be confirmed|unknown|n\/a|not applicable|logo|site logo|brand logo|header|footer|navigation|nav|main menu|skip to content|back to top|follow us|subscribe|newsletter|share|print|download|brochure|view all|see all|show all|load more|our (?:story|team|services|products)|who we are|what we do|get in touch|find us|opening hours|identity\.[a-z-]+|audience\.[a-z-]+|voice\.[a-z-]+|[a-z]+(?:-[a-z]+)+)$/i;
  value=value.replace(/\b(?:WebSite|WebPage|Organization|LocalBusiness|schema\.org)\b/gi," ").replace(/<[^>]+>/g," ").replace(/&(?:amp|#0?38);/gi,"&").replace(/&(?:quot|#0?34);/gi,'"').replace(/&(?:apos|#0?39);/gi,"'").replace(/&nbsp;/gi," ")
   .replace(/\*+/g," ").replace(/[\u0000-\u001f\u007f\ufffd\u200b-\u200f\ufeff]/g," ")
   .replace(/\b(?:identity|audience|voice|boundaries|positioning|content|goals?)\.[a-z][a-z-]*\b/gi," ").replace(/\s+/g," ");
@@ -278,7 +278,7 @@ export const OFFER_PACKS:Record<string,string[]> = {
  *  must never be first tap for hotel/restaurant/real-estate/clinic
  *  (PR354 proof 4/5). Salon/spa and aesthetic clinic may keep it. */
 export function isContaminatedOfferSuggestion(value:string,pack:string):boolean{
- if(/\b(?:website|webpage|schema|home page|read more|learn more|click here|book now|contact us|opening hours)\b/i.test(value))return true;
+ if(/\b(?:website|webpage|schema|home page|read more|learn more|click here|book now|contact us|opening hours|related products?|related services?|you may also like|recently viewed|featured products?)\b/i.test(value))return true;
  const cross:Array<[RegExp,string[]]>=[
   [/\b(?:hair (?:removal|treatments?|styling|colour|color)|manicures?|pedicures?|nail (?:treatments?|salon|bar)|blow[- ]?dry|waxing|beauty treatments?)\b/i,["salons-spas"]],
   [/\b(?:dental|dentist|implants?|teeth whitening|orthodont)\b/i,["clinics"]],
@@ -421,10 +421,10 @@ export function nameDomainSectorSignal(fields:Array<BrainFieldLike>,context?:Sec
  const squashed=raw.replace(/[^a-z]/g," ");
  const has=(re:RegExp)=>re.test(raw)||re.test(squashed);
  if(has(/\bdoctor\b|\bgp\b|general pract|family doctor|dental|dentist|clinic|medical|aesthetic/))return "clinics";
+ if(has(/hotel|resort|guesthouse/))return "hotels-experiences";
  if(has(/salon|barber|hairdress|beauty|nails|spa\b/))return "salons-spas";
  if(has(/gym|fitness|pilates|yoga/))return "fitness-coaching";
  if(has(/restaurant|trattoria|pizzeria|bistro/)&&has(/hotel/))return "hospitality";
- if(has(/hotel|resort|guesthouse/))return "hotels-experiences";
  if(has(/realestate|real estate|realty|estateagency|estate agency|properties/)&&!/estate wines|winery|vineyard/.test(raw))return "real-estate";
  if(has(/restaurant|trattoria|pizzeria|bistro|eatery|cafe|dining/))return "hospitality";
  return undefined;
@@ -445,6 +445,7 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>,context?:Sector
  if(/\b(?:doctors?|gp|general pract\w*|family doctor|dental|dentist|medical clinic|aesthetic clinic|dermatolog\w*|physiotherapy|clinics?)\b/i.test(core))return "clinics";
  if(/\b(?:restaurants?|caf[eé]s?|bistros?|trattoria|pizzeria|menus?|dining|chef)\b/i.test(core)&&!/\b(?:accommodation|rooms? and suites?|suites? and rooms?|check-in|stay with us)\b/i.test(core))return "hospitality";
  if(/\b(?:hotels?|resorts?|guest ?houses?|boutique hotel|accommodation|rooms? and suites?|suites? and rooms?)\b/i.test(core))return "hotels-experiences";
+ if(/\bresort\b/i.test(core)&&/\bspa\b/i.test(core))return "hotels-experiences";
  if(/\bboutique\b/i.test(core)&&/\b(?:stay|stays|rooms?|suites?|guests?|spa|pool|breakfast)\b/i.test(core))return "hotels-experiences";
  if(/\b(?:salons?|barbershops?|hairdressers?|hair styling|nail studio)\b/i.test(core))return "salons-spas";
  if(/\b(?:restaurants?|caf[eé]s?|bistros?|trattoria|pizzeria|menus?|dining)\b/i.test(core)&&!/\b(?:hotels?|resorts?|salons?|clinics?)\b/i.test(core))return "hospitality";
@@ -500,7 +501,22 @@ export function offerQuestionOptions(fields:Array<BrainFieldLike>,context?:Secto
    :/aesthetic|skin|laser|botox|filler/i.test(core)?["Aesthetic treatments","Clinic appointments and health checks","Dental treatments"]
    :fallback;
  }
- return [...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())].slice(0,3);
+ const options=[...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())];
+ // Subsector ranking: extracted generic offer never beats the
+ // subsector pack option (dental clinic generic first, salon
+ // related-products junk already filtered above).
+ const coreText=[context?.brandName??"",context?.websiteUrl??"",...fields.filter(f=>f.state!=="stale").map(f=>f.value)].join(" ");
+ const subsector:RegExp|undefined=/dental|dentist|implant|teeth/i.test(coreText)?/dental/i
+  :/aesthetic|skin|laser|botox|filler/i.test(coreText)?/aesthetic/i
+  :/resort|hotel|guest ?house/i.test(coreText)&&pack==="hotels-experiences"?/hotel stays|rooms/i
+  :/caf[eé]|bakery|brunch|coffee/i.test(coreText)&&pack==="hospitality"?/caf[eé]|brunch|bakery/i
+  :/hair|salon|barber/i.test(coreText)&&pack==="salons-spas"?/hair|beauty/i
+  :/spa|massage/i.test(coreText)&&pack==="salons-spas"?/spa|massage/i
+  :/letting|rental|tenant/i.test(coreText)&&pack==="real-estate"?/rentals|lettings/i
+  :/pilates|yoga/i.test(coreText)&&pack==="fitness-coaching"?/pilates|yoga/i:undefined;
+ const generic=/^(?:clinic appointments|services|products|experiences|general|healthcare services|medical services|beauty services|hospitality services)\b/i;
+ return options.map((o,i)=>({o,i,score:(subsector?.test(o)?4:0)-(generic.test(o)?2:0)-(o===suggestion&&generic.test(o)?1:0)}))
+  .sort((a,b)=>b.score-a.score||a.i-b.i).map(x=>x.o).slice(0,3);
 }
 export interface AskLaterQuestion{fieldKey:string;section:string;label:string;question:string;options:string[];optionLabels?:string[];version?:number}
 export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):AskLaterQuestion[]{
