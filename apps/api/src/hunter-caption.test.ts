@@ -73,3 +73,13 @@ describe("artwork headline sector-lock",()=>{
   expect(deterministicHunterHeadline({title:"Skin treatment guide",sector:"clinics"})).toMatch(/Skin care/);
  });
 });
+describe("batch2 brief echo",()=>{
+ it("imperative brief never caption; pending detector",async()=>{
+  const {isPendingOrBriefContent}=await import("./hunter-caption");
+  const out=polishHunterCaption("Turn the Hunter signal into a practical carousel for local diners, with a warm tone and a booking call to action at the end.",{title:"Seasonal menu",sector:"hospitality"});
+  expect(out).not.toMatch(/Hunter signal|carousel|call to action/i); expect(out).toMatch(/Good food/);
+  expect(isPendingOrBriefContent("Creative brief:\nTurn signal into post")).toBe(true);
+  expect(isPendingOrBriefContent("Draft generation pending.")).toBe(true);
+  expect(isPendingOrBriefContent("Good food, made to be shared.")).toBe(false);
+ });
+});

@@ -108,7 +108,7 @@ export async function renderCanvixTemplateJpeg(
   let jpeg: Buffer;
   if (options.photoBytes && plan.photoRect) {
     const photo = await sharp(Buffer.from(options.photoBytes))
-      .resize(plan.photoRect.width, plan.photoRect.height, { fit: "cover" }).png().toBuffer();
+      .resize(plan.photoRect.width, plan.photoRect.height, { fit: "cover", position: "top" }).png().toBuffer();
     const layers: object[] = [{ input: photo, left: plan.photoRect.x, top: plan.photoRect.y }];
     if (options.imageSource === "ai") {
       // AI imagery stays labelled on the artwork itself, never passed off as real.

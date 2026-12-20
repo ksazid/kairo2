@@ -181,6 +181,10 @@ export function isGarbledHunterTitle(value: string | undefined): boolean {
   if (words.some((w) => w.length > 28)) return true;
   const letters = (title.match(/[A-Za-zÀ-ÿ]/g) ?? []).length;
   if (letters / Math.max(1, title.length) < 0.55) return true;
+  if (words.length > 14) return true;
+  if (/^questions?\b.*\bask\b.*:/i.test(title)) return true;
+  if ((title.match(/:/g) ?? []).length >= 2) return true;
+  if (/\b(?:creative brief|visual direction|target audience|call to action|home page|welcome to)\b/i.test(title)) return true;
   const vowelless = words.filter((w) => w.length >= 5 && !/[aeiouyà-ÿ]/i.test(w)).length;
   if (words.length >= 4 && vowelless / words.length > 0.4) return true;
   return false;
@@ -432,6 +436,7 @@ export class HunterOrchestrator {
     fetchedCount: number,
     degradedSources: Set<string>,
     sourcesScanned: Set<string>,
+    evergreenRetry = true,
   ): Promise<HunterRunResult> {
     // Title sanitizer on ALL paths before quality/persist: internal
     // keys (audience.primary etc.) never reach a saved idea title.
@@ -569,6 +574,18 @@ export class HunterOrchestrator {
       domainRejectedCount: Math.max(0, qualified.length - opportunityCount),
     }));
 
+    if (opportunityCount === 0 && evergreenRetry) {
+      // Hunter 0 retry evergreen immediate: garble/quality/record
+      // filters must not end the run at 0 when a fresh evergreen
+      // rotation (excluding every attempted/existing title) can persist.
+      const attempted = [...candidates.map((c) => c.title), ...(input.existingOpportunityTitles ?? [])];
+      const retry = evergreenAnchoredCandidates({ ...input, existingOpportunityTitles: attempted });
+      if (retry.candidates.length) {
+        const retried = await this.persistCandidates(input, retry.candidates, retry.evidence,
+          new Map(), evidenceCount, fetchedCount, new Set([...degradedSources, "evergreen-retry"]), sourcesScanned, false);
+        if (retried.opportunityCount > 0) return retried;
+      }
+    }
     return withDegraded({
       evidenceCount: evidenceCount,
       candidateCount: candidates.length,
@@ -718,12 +735,13 @@ export function evergreenAnchoredCandidates(input: HunterRunInput, anchorUrl?: s
     : rawPackId === "realestate" ? "real-estate" as const
     : profile?.sectorPackId;
   const audienceGuard = (value: string) =>
-    packId === "hotels-experiences" && /\b(?:diners?|restaurant guests?|foodies?)\b/i.test(value) ? undefined
+    packId === "hospitality" && /\b(?:hotel guests?|travellers?|tourists?|visitors and tourists|guests staying)\b/i.test(value) ? undefined
+    : packId === "hotels-experiences" && /\b(?:diners?|restaurant guests?|foodies?)\b/i.test(value) ? undefined
     : packId === "clinics" && /\b(?:hair|nail|barber|salon) (?:clients?|customers?)\b/i.test(value) ? undefined
     : value;
   const audience = truncateTargetAudience([input.brand.audience, ...(profile?.audiences ?? [])]
     .map((value) => cleanAnchoredValue(value)).map((v) => v && audienceGuard(v)).find(Boolean))
-    ?? (packId === "hotels-experiences" ? "travellers" : packId === "clinics" ? "patients" : "customers");
+    ?? (packId === "hotels-experiences" ? "travellers" : packId === "hospitality" ? "local diners" : packId === "clinics" ? "patients" : "customers");
   const normalizeFact = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const excluded = new Set([input.brand.brandName, audience, pack?.sector ?? "", profile?.sector ?? "",
     ...(profile?.geographies ?? []), ...(profile?.languages ?? [])].map(normalizeFact));

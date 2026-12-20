@@ -260,3 +260,11 @@ describe("template pool geometry (all 41, grid-crop safe)", () => {
     }
   });
 });
+describe("batch2 headline geometry",()=>{
+ it("photo-hero long headline/body never pushes CTA/attribution off canvas",()=>{
+  const plan=buildCanvixDesignPlan({...variant,templateId:"photo-hero-post",layout:"photo-hero",slots:{...variant.slots,headline:"A very long headline that would wrap over three lines and collide with the visit pill below it",body:"Supporting body copy that is also long enough to wrap several lines and push everything down the panel",cta:"Visit us",photo:"Photo by Jane Doe on Unsplash"}},{palette,imageSource:"stock",hasPhoto:true});
+  const texts=plan.steps.filter(s=>s.tool==="add_text");
+  for(const t of texts) expect(Number(t.args.y)).toBeLessThan(plan.height-20);
+  const cta=texts.find(t=>t.args.text==="Visit us"); expect(Number(cta?.args.y)).toBeLessThanOrEqual(plan.height-238+16);
+ });
+});

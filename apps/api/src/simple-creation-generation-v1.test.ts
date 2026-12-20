@@ -17,7 +17,7 @@ import {
 const now = () => new Date("2026-09-05T12:00:00.000Z");
 
 describe("Create with Kairo generation v1", () => {
-  it("uses the persisted Opportunity Concept Mockup premise as the Drafter creative brief", async () => {
+  it("Hunter seed is a safe caption, never the creative brief", async () => {
     const harness = createHarness({ critic: "passed" });
     harness.research.seedOpportunity({
       accountId: "account-a",
@@ -40,9 +40,7 @@ describe("Create with Kairo generation v1", () => {
 
     expect(await harness.service.runOnce("worker-a")).toBe(true);
     expect(harness.generator.seeds).toHaveLength(1);
-    expect(harness.generator.seeds[0]).toContain("Creative brief:\nTurn the Hunter signal into a practical carousel.");
-    expect(harness.generator.seeds[0]).toContain("Hook: Three costly mistakes most teams still make");
-    expect(harness.generator.seeds[0]).toContain("Visual direction: clean comparison cards");
+    expect(harness.generator.seeds[0]).not.toMatch(/creative brief|concept brief|visual direction|Hunter signal/i);
     expect(harness.generator.seeds[0]).not.toContain("This UI summary must not replace");
     expect(harness.store.row(created.id)?.status).toBe("ready");
   });
