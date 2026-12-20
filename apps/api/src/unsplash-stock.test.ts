@@ -50,3 +50,13 @@ describe("unsplash stock supply", () => {
       .rejects.toThrow(/403/);
   });
 });
+
+describe("clinic photo relevance",()=>{
+ it("office/desk alt rejected for clinics",()=>{
+  const fixture={results:[
+   {id:"off1",alt_description:"Modern office interior with desks and laptops",urls:{regular:"https://images.unsplash.com/off"},links:{},user:{name:"A"}},
+   {id:"den1",alt_description:"Dentist consultation with patient",urls:{regular:"https://images.unsplash.com/den"},links:{},user:{name:"B"}},
+  ]};
+  expect(parseUnsplashPhotos(fixture,"clinics","dental").map(a=>a.providerId)).toEqual(["den1"]);
+ });
+});

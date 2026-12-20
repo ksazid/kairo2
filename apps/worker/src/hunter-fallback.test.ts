@@ -452,3 +452,22 @@ describe("demo Malta anchor, location unknown (bot-blocked)",()=>{
   expect(deterministicFallbackCandidates(input,[uk,dubai])).toEqual([]);
  });
 });
+
+describe("restaurant 0 / clinic mismatch regressions",()=>{
+ const mk=(pack:string,name:string,facts:string[],website?:string):HunterRunInput=>({accountId:"a",brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:name,audience:"Local customers"},
+  intelligenceProfile:{sectorPackId:pack as never,geographies:["Malta"],languages:["English"],audiences:["Local customers"],topics:[],excludedTopics:[],goals:[],...(website?{websiteUrl:website}:{}),confirmedFacts:facts}});
+ it("evergreen anchored to evidence when no website stored",()=>{
+  const input=mk("hospitality","Olive Restaurant",["Restaurant dining menus"]);
+  expect(evergreenAnchoredCandidates(input).candidates).toEqual([]);
+  const anchored=evergreenAnchoredCandidates(input,"https://example.mt/olive-guide");
+  expect(anchored.candidates).toHaveLength(3);
+  expect(anchored.evidence[0]?.sourceUrl).toContain("example.mt");
+ });
+ it("aesthetic clinic offer locks pillars despite dental fact",()=>{
+  const input=mk("clinics","Glow Clinic",["Dental implants competitor guide","Aesthetic skin treatments"],"https://example.mt/");
+  const {candidates}=evergreenAnchoredCandidates(input);
+  expect(candidates.map(c=>c.topic).join(" ")).toMatch(/aesthetic|skin/i);
+  expect(candidates.map(c=>c.topic).join(" ")).not.toMatch(/dental implants explained/i);
+  expect(JSON.stringify(candidates)).toContain("Aesthetic skin treatments");
+ });
+});
