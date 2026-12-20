@@ -3,7 +3,7 @@ import { DomainValidationError } from "./index";
 export type ReviewStatus = "review" | "revision-required" | "passed" | "archived";
 export type TruthFindingCode = "unsupported-factual-claim" | "fabricated-first-person" | "stale-evidence" | "missing-attribution" | "prohibited-brand-language";
 export interface ContentScope { workspaceId: string; brandId: string; campaignId: string; assetId: string; versionId: string; version: number }
-export interface ClaimUse { claimId: string; factual: boolean; supported: boolean; fresh: boolean; firstPerson: boolean; brandAuthorized: boolean; attributionRequired: boolean; attributionPresent: boolean }
+export interface ClaimUse { claimId: string; factual: boolean; supported: boolean; fresh: boolean; firstPerson: boolean; brandAuthorized: boolean; attributionRequired: boolean; attributionPresent: boolean; /** Brand-fact kind for quality-gated fields. */ kind?: "name" | "location" | "price" | "other"; /** Owner/quality-gate confirmed. Non-confirmed name/location/price never enters drafts. */ confirmed?: boolean }
 export interface ReviewClaimEvidence {
   text: string;
   freshness: "fresh" | "aging" | "stale" | "unknown";
@@ -25,6 +25,7 @@ export function evaluateTruthGate(input: ContentScope & { claimUses: ClaimUse[];
   for (const use of input.claimUses) {
     const claimId = text(use.claimId, "claimId", 200);
     if (use.factual && !use.supported) findings.push({ code: "unsupported-factual-claim", severity: "hard-fail", claimId, message: "Factual claim lacks approved evidence" });
+    if ((use.kind === "name" || use.kind === "location" || use.kind === "price") && use.confirmed === false) findings.push({ code: "unsupported-factual-claim", severity: "hard-fail", claimId, message: `Non-confirmed ${use.kind} cannot be used in drafts until quality-gated or owner-confirmed` });
     if (use.firstPerson && !use.brandAuthorized) findings.push({ code: "fabricated-first-person", severity: "hard-fail", claimId, message: "First-person experience is not Brand-authorized" });
     if (!use.fresh) findings.push({ code: "stale-evidence", severity: "hard-fail", claimId, message: "Claim evidence is outside freshness policy" });
     if (use.attributionRequired && !use.attributionPresent) findings.push({ code: "missing-attribution", severity: "hard-fail", claimId, message: "Required attribution is missing" });

@@ -14,6 +14,7 @@ export {
   isValidCoreAudienceValue, isValidCoreCategoryValue, isValidCoreOfferValue,
   isValidCoreProductsValue, looksTruncatedBrandValue, truncateAtWordBoundary,
 } from "./brand-grounding";
+import { checkSectorCategoryConsistency, fieldGarbleRatio, isQualityField } from "./extraction-quality-gate";
 
 
 const FIELD_KEYS = {
@@ -121,6 +122,7 @@ export function invalidCoreGroups(fields: readonly BrandBrainFieldDto[]): Set<Br
 export function evaluateBrandDnaReadiness(fields: readonly BrandBrainFieldDto[], options: BrandDnaReadinessOptions = {}): BrandDnaReadinessResponse {
   const usable = new Map<string, BrandBrainFieldDto>();
   for (const field of fields) {
+    if (field.state !== "confirmed" && !isQualityField(field.fieldKey, field.value)) continue;
     if (field.state === "stale" || !field.value.trim() || isPlaceholderBrandValue(field.value)) continue;
     if (!isUsableInferredField(field, fields)) continue;
     const current = usable.get(field.fieldKey);
@@ -142,6 +144,15 @@ export function evaluateBrandDnaReadiness(fields: readonly BrandBrainFieldDto[],
     }
     if (!FIELD_KEYS[gap].some((key) => usable.has(key)) || invalidCore.has(gap)) gaps.push(gap);
   }
+
+  // Sector/category consistency: education contamination on a demo-sector
+  // business (Bernards real estate → University/students) is a sector gap
+  // until the owner corrects category/audience.
+  const fieldValues: Record<string, string> = Object.fromEntries(
+    fields.filter((field) => field.state !== "stale").map((field) => [field.fieldKey, field.value]),
+  );
+  const consistency = checkSectorCategoryConsistency(fieldValues);
+  if (!consistency.consistent && !gaps.includes("sector")) gaps.push("sector");
 
   const total = options.geographyRequired ? 8 : 7;
   const cap = invalidCore.size >= 3 ? 39 : invalidCore.size === 2 ? 49 : invalidCore.size === 1 ? 59 : 100;
@@ -168,9 +179,13 @@ export function evaluateBrandDnaReadiness(fields: readonly BrandBrainFieldDto[],
   const rawIntelligenceScore = Math.round(score * 0.5 + evidenceCoverage * 0.2 + confidence * 0.1 + deepCoverage * 0.2);
   // Hunter blocked (sector unknown) with no valid audience is not
   // two-thirds ready, however many deep fields were scraped.
-  const brandIntelligenceScore = Math.min(cap,
+  const cappedIntelligenceScore = Math.min(cap,
     gaps.includes("sector") && gaps.includes("audience")
       ? Math.min(rawIntelligenceScore, 49) : rawIntelligenceScore);
+  const garbled = fields.filter((field) => field.state !== "confirmed" && field.state !== "stale"
+    && fieldGarbleRatio(field.fieldKey, field.value) >= 0.5).length;
+  const garblePenalty = Math.min(30, garbled * 10);
+  const brandIntelligenceScore = Math.max(0, cappedIntelligenceScore - garblePenalty);
   const nextAction = nextReadinessAction(gaps, usable);
   // Generation requires a different, stricter set than idea search (see
   // validateBrandDnaForGeneration). Report it separately so "ready" for

@@ -2,6 +2,13 @@ import { DomainValidationError } from "./index";
 import type { BrandBrainProposal } from "./brand-brain-bootstrap";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
 import { isNoiseText } from "./brand-field-cleanup";
+import {
+  checkSectorCategoryConsistency,
+  cleanServiceList,
+  normalizeFieldText,
+  reconcileAudience,
+  validateGeography,
+} from "./extraction-quality-gate";
 
 export interface BrandBrainWriteGateOptions {
   inspectedSourceIds: ReadonlySet<string>;
@@ -54,7 +61,7 @@ export function validateAndDeduplicateBrandBrainProposals(
 
     const evidenceQuote = raw.evidenceQuote && !isNoiseText(raw.evidenceQuote)
       ? sanitizeProposalValue(raw.evidenceQuote, 320) : undefined;
-    const proposal: BrandBrainProposal = { ...raw, fieldKey, value, sourceIds,
+    const proposal: BrandBrainProposal = { ...raw, fieldKey, value: normalizeFieldText(value), sourceIds,
       ...(evidenceQuote ? { evidenceQuote } : { evidenceQuote: undefined }) };
     const existing = byField.get(fieldKey);
     if (!existing) {
@@ -73,12 +80,62 @@ export function validateAndDeduplicateBrandBrainProposals(
   // Brand DNA. Keep the first field, drop later duplicates so onboarding
   // shows gaps to confirm instead of identical AI suggestions.
   const seenValues = new Set<string>();
-  return [...byField.values()].filter((proposal) => {
+  const distinct = [...byField.values()].filter((proposal) => {
     const key = proposal.value.trim().toLowerCase().replace(/\s+/g, " ");
     if (key.length >= 24 && seenValues.has(key)) return false;
     seenValues.add(key);
     return true;
   });
+  return applyExtractionQualityGate(distinct);
+}
+
+/**
+ * Quality gate (run4): junk never becomes a stored inferred fact.
+ * Services are cleaned (dropped when nothing clean survives → Unknown),
+ * locality-list/multi-city geography is dropped, wrong-city audience is
+ * genericised, education-contaminated category/audience for a demo-sector
+ * business is dropped. Owner confirmation can still add any field manually.
+ */
+function applyExtractionQualityGate(proposals: BrandBrainProposal[]): BrandBrainProposal[] {
+  const byKey = new Map(proposals.map((proposal) => [proposal.fieldKey, proposal]));
+  const fields: Record<string, string> = Object.fromEntries(proposals.map((p) => [p.fieldKey, p.value]));
+  const consistency = checkSectorCategoryConsistency(fields);
+  const geography = byKey.get("identity.geography");
+  const geographyOk = geography ? validateGeography(geography.value).ok : false;
+  const sectorEvidence = [fields["identity.sector"], fields["identity.category"], fields["identity.products-services"], fields["identity.description"]]
+    .filter(Boolean).join(" ");
+
+  const result: BrandBrainProposal[] = [];
+  for (const proposal of proposals) {
+    if (proposal.fieldKey === "identity.products-services" || proposal.fieldKey === "identity.offers") {
+      const cleaned = cleanServiceList(proposal.value);
+      if (cleaned.unknown) continue;
+      result.push(cleaned.rejected.length ? { ...proposal, value: cleaned.services.join(", ") } : proposal);
+      continue;
+    }
+    if (proposal.fieldKey === "identity.geography") {
+      if (!geographyOk) continue;
+      result.push(proposal);
+      continue;
+    }
+    if (proposal.fieldKey === "identity.category" && consistency.educationContamination) continue;
+    if (proposal.fieldKey === "audience.primary") {
+      const reconciled = reconcileAudience(
+        proposal.value,
+        geographyOk ? geography?.value : undefined,
+        sectorEvidence,
+      );
+      if (!reconciled.audience) continue;
+      result.push({ ...proposal, value: reconciled.audience });
+      continue;
+    }
+    if (proposal.fieldKey === "audience.pains" && /\b(?:kitchen panels?|scratches|jewellery|apartments?)\b/i.test(proposal.value)
+      && /\b(?:dental|clinic|hotel|restaurant|real estate|salon)\b/i.test(sectorEvidence)) {
+      continue;
+    }
+    result.push(proposal);
+  }
+  return result;
 }
 
 function sanitizeProposalValue(value: string, maxLength: number): string {

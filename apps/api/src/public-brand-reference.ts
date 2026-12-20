@@ -410,6 +410,7 @@ async function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: strin
     .replace(/<header\b[^>]*>[\s\S]*?<\/header>/gi, " ")
     .replace(/<footer\b[^>]*>[\s\S]*?<\/footer>/gi, " ")
     .replace(/<aside\b[^>]*>[\s\S]*?<\/aside>/gi, " ")
+    .replace(/<(?:div|section|ul|form)\b[^>]*(?:class|id)\s*=\s*["'][^"']*(?:testimonial|review|shop|product|cart|checkout|nav|menu|breadcrumb|cookie)[^"']*["'][^>]*>[\s\S]*?<\/(?:div|section|ul|form)>/gi, " ")
     .replace(/<(?:script|style|noscript|svg|template|nav|header|footer|aside)\b[^>]*>[\s\S]*$/gi, " ");
   const body = firstMatch(withoutNoise, /<main\b[^>]*>([\s\S]*?)<\/main>/i)
     || firstMatch(withoutNoise, /<body\b[^>]*>([\s\S]*?)<\/body>/i)
@@ -802,6 +803,13 @@ function decodeEntities(value: string): string {
     .replace(/&ndash;/gi, "–")
     .replace(/&mdash;/gi, "—")
     .replace(/&hellip;/gi, "…")
+    .replace(/&euro;/gi, "€")
+    .replace(/&pound;/gi, "£")
+    .replace(/&copy;/gi, "©")
+    .replace(/&reg;/gi, "®")
+    .replace(/&trade;/gi, "™")
+    .replace(/&middot;/gi, "·")
+    .replace(/&bull;/gi, "•")
     .replace(/&#(\d+);/g, (_match, code: string) => String.fromCodePoint(Number(code)))
     .replace(/&#x([0-9a-f]+);/gi, (_match, code: string) => String.fromCodePoint(Number.parseInt(code, 16)));
 }
