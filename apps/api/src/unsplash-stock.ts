@@ -41,6 +41,13 @@ const UTM = "utm_source=kairo&utm_medium=referral";
 const withUtm = (u: string) => (u ? `${u}${u.includes("?") ? "&" : "?"}${UTM}` : u);
 
 const REJECT_ALT = /before\s*(and|&|\/)?\s*after|weight loss result|transformation result/i;
+const ALT_SECTOR: Record<DemoSector, RegExp> = {
+  clinics: /restaurant|chef plating|hotel pool|hair salon|gym|apartment interior/i,
+  hotels: /dental|dentist|hair salon|chef plating|gym training/i,
+  restaurants: /dental|dentist|clinic|hair salon|hotel room|gym|spa massage/i,
+  "real-estate": /dental|dentist|restaurant table|hair salon|gym|spa massage/i,
+  "salons-spas-fitness": /dental|dentist|restaurant|chef|hotel pool|apartment/i,
+};
 export function parseUnsplashPhotos(json: unknown, sector: DemoSector, query: string): UnsplashStockAsset[] {
   const results = (json as { results?: unknown[] })?.results ?? [];
   const out: UnsplashStockAsset[] = [];
@@ -53,7 +60,7 @@ export function parseUnsplashPhotos(json: unknown, sector: DemoSector, query: st
     const url = typeof urls.regular === "string" ? urls.regular : typeof urls.full === "string" ? urls.full : "";
     const alt = typeof p.alt_description === "string" ? p.alt_description
       : typeof p.description === "string" ? p.description : "";
-    if (!url || typeof p.id !== "string" || REJECT_ALT.test(alt)) continue;
+    if (!url || typeof p.id !== "string" || REJECT_ALT.test(alt) || ALT_SECTOR[sector].test(alt)) continue;
     const photographer = typeof user.name === "string" && user.name ? user.name : "Unknown";
     out.push({
       provider: "unsplash", providerId: p.id, url,

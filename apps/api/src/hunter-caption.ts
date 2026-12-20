@@ -3,9 +3,9 @@
  * generic CTA and stock attribution. Audience/offer/premise text is never
  * spliced in, so garbled offer fragments cannot leak into the caption.
  * No prices, proof, results or offers invented. */
-export interface HunterCaptionInput { title: string; audience?: string; cta?: string; attribution?: string; locality?: string }
+export interface HunterCaptionInput { title: string; audience?: string; cta?: string; attribution?: string; locality?: string; sector?: string; brandName?: string }
 
-const BRIEF_LABEL = /^(creative brief|concept brief|format|visual direction|audience|objective|angle|framing|reason|premise|source|input|supporting claims?|hook direction|channel|topic)\s*:/i;
+const BRIEF_LABEL = /^(creative brief|concept brief|format|visual direction|audience|objective|angle|framing|reason|premise|source|input|supporting claims?|hook direction|channel|topic|evidence|reference|via|according to)\s*:/i;
 // Offer/premise splice fragments seen in provider captions, e.g.
 // "Dental check-ups... what Our clinic is only... full equipped, need to know".
 const GARBLE = /\b(?:WebSite|WebPage|LocalBusiness|schema\.org)\b|\bfull equipped\b|\bis only\s*(?:…|\.\.\.)|\bwhat\s+(?:Our|We|In order)\b|\bin order to obtain\b|\bexcellent results\b|,\s*need to know\b|\bneed to know\.?\s*$/i;
@@ -41,8 +41,21 @@ export function cleanHunterTitle(value: string): string {
   return title ? title[0]!.toUpperCase() + title.slice(1) : "";
 }
 
+const TOPICS: Array<[RegExp,string]> = [
+ [/dental|teeth|implant|whitening|hygiene|check-?up/i,"Your next dental check-up, explained simply"],
+ [/hair|salon|colour|color|blow/i,"Fresh hair, styled your way"],
+ [/spa|massage|facial|aesthetic|skin/i,"Time to relax and recharge"],
+ [/hotel|stay|room|suite|breakfast|pool/i,"A stay worth slowing down for"],
+ [/restaurant|menu|dining|chef|food|cafe|coffee|brunch/i,"Good food, made to be shared"],
+ [/property|home|apartment|letting|rental|estate/i,"Finding a home that fits your life"],
+ [/gym|fitness|pilates|yoga|training/i,"Stronger, one session at a time"],
+];
+export function captionTopic(input: HunterCaptionInput): string {
+  const hay = `${input.sector ?? ""} ${input.title}`;
+  return TOPICS.find(([re]) => re.test(hay))?.[1] ?? "A closer look at what we do";
+}
 export function deterministicHunterCaption(input: HunterCaptionInput): string {
-  const title = sentence(cleanHunterTitle(input.title) || "A note from our team");
+  const title = sentence(captionTopic(input));
   const cta = clean(input.cta ?? "");
   const closing = !cta || /^learn more$/i.test(cta) || GARBLE.test(cta)
     ? "Save this post, and message us if you have questions."
@@ -61,16 +74,23 @@ export function polishHunterCaption(content: string, input: HunterCaptionInput):
     if (attr) { attribution = attribution || attr[1]!; continue; }
     if (/^sample imagery\b/i.test(line)) continue;
     const hook = line.match(/^hook\s*:\s*(.+)$/i);
-    if (hook) { kept.push(sentence(cleanHunterTitle(hook[1]!))); continue; }
+    if (hook) { kept.push(sentence(captionTopic({ ...input, title: hook[1]! }))); continue; }
     const cta = line.match(/^cta\s*:\s*(.+)$/i);
     if (cta) { kept.push(sentence(clean(cta[1]!))); continue; }
     if (BRIEF_LABEL.test(line)) continue;
     if (/^(draft generation pending\.?|creative brief:?)$/i.test(line)) continue;
+    if (/https?:\/\//i.test(line) || /^according to\b/i.test(line)) continue;
     kept.push(line.replace(/^#{1,6}\s+/, "").replace(/\*\*([^*]+)\*\*/g, "$1"));
   }
   const body = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
   // Brief echo, too thin, or garbled offer splice: rebuild from clean title only.
-  if (body.length < 40 || GARBLE.test(body) || /(?:…|\.\.\.)/.test(body)) {
+  const titleWords = cleanHunterTitle(input.title).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+  const bodyLower = body.toLowerCase();
+  const overlap = titleWords.length ? titleWords.filter((w) => bodyLower.includes(w)).length / titleWords.length : 0;
+  const brandWords = new Set((input.brandName ?? "").toLowerCase().split(/[^a-z0-9]+/));
+  const properLeak = (cleanHunterTitle(input.title).match(/\b[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})+\b/g) ?? [])
+    .some((phrase) => !brandWords.has(phrase.split(" ")[0]!.toLowerCase()) && body.includes(phrase));
+  if (body.length < 40 || GARBLE.test(body) || /(?:…|\.\.\.)/.test(body) || overlap >= 0.6 || properLeak) {
     return deterministicHunterCaption({ ...input, attribution });
   }
   return withAttribution(withLocality(body, input.locality), attribution);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, askLaterQuestions, audienceQuestionOptions, AUDIENCE_PACKS, SECTOR_TAP_OPTIONS, stableRequestId, steerVariant, withConfirmedStepValues, withConfirmedSteps, yesRightSteps, cleanSuggestionValue } from "./value-first";
+import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, askLaterQuestions, audienceQuestionOptions, AUDIENCE_PACKS, SECTOR_TAP_OPTIONS, stableRequestId, steerVariant, withConfirmedStepValues, withConfirmedSteps, yesRightSteps, cleanSuggestionValue, nameDomainSectorSignal, suggestedSectorPack } from "./value-first";
 const fields=[
  {fieldKey:"audience.primary",value:"Diners in Malta",state:"suggested"},
  {fieldKey:"offerings.products",value:"Chicken biryani, kebab",state:"confirmed"},
@@ -340,5 +340,18 @@ describe("PR368 fresh-proof sector lock",()=>{
   ] as never);
   expect(posts[0]?.label).toBe("Hero product");
   expect(cleanSuggestionValue("WebSite Dental care")).not.toMatch(/WebSite/);
+ });
+});
+
+describe("salon sector + clinic offer junk",()=>{
+ it("name/domain salon wins, clinic offer junk not first",()=>{
+  expect(nameDomainSectorSignal([],{brandName:"Prim and Proper Salon",websiteUrl:"https://primandpropersalon.com.mt"})).toBe("salons-spas");
+  expect(suggestedSectorPack([{fieldKey:"identity.category",value:"Hair salon styling",state:"inferred"}] as never,{brandName:"Prim Salon"})).toBe("salons-spas");
+  const q=askLaterQuestions([
+   {fieldKey:"identity.sector-pack-id",value:"clinics",state:"confirmed"},
+   {fieldKey:"audience.primary",value:"Local dental patients",state:"confirmed"},
+   {fieldKey:"identity.products-services",value:"Hair styling and beauty treatments",state:"inferred"},
+  ] as never).find(x=>x.fieldKey==="identity.products-services");
+  expect(q?.options[0]).not.toMatch(/hair|beauty/i);
  });
 });

@@ -270,9 +270,16 @@ export const OFFER_PACKS:Record<string,string[]> = {
  *  must never be first tap for hotel/restaurant/real-estate/clinic
  *  (PR354 proof 4/5). Salon/spa and aesthetic clinic may keep it. */
 export function isContaminatedOfferSuggestion(value:string,pack:string):boolean{
- const beauty=/\b(?:hair (?:removal|treatments?|styling|colour|color)|manicures?|pedicures?|nail (?:treatments?|salon|bar)|blow[- ]?dry|waxing|beauty treatments?)\b/i;
- if(!beauty.test(value))return false;
- return pack!=="salons-spas" && !(pack==="clinics" && /aesthetic|laser|skin/i.test(value));
+ if(/\b(?:website|webpage|schema|home page|read more|learn more|click here|book now|contact us|opening hours)\b/i.test(value))return true;
+ const cross:Array<[RegExp,string[]]>=[
+  [/\b(?:hair (?:removal|treatments?|styling|colour|color)|manicures?|pedicures?|nail (?:treatments?|salon|bar)|blow[- ]?dry|waxing|beauty treatments?)\b/i,["salons-spas"]],
+  [/\b(?:dental|dentist|implants?|teeth whitening|orthodont)\b/i,["clinics"]],
+  [/\b(?:hotel stays?|rooms? and suites?|accommodation)\b/i,["hotels-experiences"]],
+  [/\b(?:restaurant dining|menus?|chef|brunch)\b/i,["hospitality","hotels-experiences"]],
+  [/\b(?:property sales|lettings?|valuations?)\b/i,["real-estate"]],
+  [/\b(?:gym membership|personal training|pilates|yoga classes)\b/i,["fitness-coaching","salons-spas"]],
+ ];
+ return cross.some(([re,ok])=>re.test(value)&&!ok.includes(pack)&&!(pack==="clinics"&&/aesthetic|laser|skin/i.test(value)));
 }
 /** Sector-locked audience: hair/salon audience never first tap for a
  *  clinic/hotel/restaurant/real-estate brand (fresh-proof leak). */
@@ -405,6 +412,9 @@ export function nameDomainSectorSignal(fields:Array<BrainFieldLike>,context?:Sec
  if(!raw.trim())return undefined;
  const squashed=raw.replace(/[^a-z]/g," ");
  const has=(re:RegExp)=>re.test(raw)||re.test(squashed);
+ if(has(/salon|barber|hairdress|beauty|nails|spa\b/))return "salons-spas";
+ if(has(/dental|dentist|clinic|medical|aesthetic/))return "clinics";
+ if(has(/gym|fitness|pilates|yoga/))return "fitness-coaching";
  if(has(/hotel|resort|guesthouse/))return "hotels-experiences";
  if(has(/realestate|real estate|realty|estateagency|estate agency|properties/)&&!/estate wines|winery|vineyard/.test(raw))return "real-estate";
  if(has(/restaurant|trattoria|pizzeria|bistro|eatery|cafe|dining/))return "hospitality";
@@ -425,7 +435,8 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>,context?:Sector
  // sector above always wins; these only correct inference.
  if(/\b(?:hotels?|resorts?|guest ?houses?|boutique hotel|accommodation|rooms? and suites?|suites? and rooms?)\b/i.test(core))return "hotels-experiences";
  if(/\bboutique\b/i.test(core)&&/\b(?:stay|stays|rooms?|suites?|guests?|spa|pool|breakfast)\b/i.test(core))return "hotels-experiences";
- if(/\b(?:restaurants?|caf[eé]s?|bistros?|trattoria|pizzeria|menus?|dining)\b/i.test(core)&&!/\b(?:hotels?|resorts?)\b/i.test(core))return "hospitality";
+ if(/\b(?:salons?|barbershops?|hairdressers?|hair styling|nail studio)\b/i.test(core))return "salons-spas";
+ if(/\b(?:restaurants?|caf[eé]s?|bistros?|trattoria|pizzeria|menus?|dining)\b/i.test(core)&&!/\b(?:hotels?|resorts?|salons?|clinics?)\b/i.test(core))return "hospitality";
  if(/\b(?:real estate|estate agency|property sales|lettings?)\b/i.test(core))return "real-estate";
  if(/\b(?:dental|dentist|orthodont\w*|medical clinic|aesthetic clinic|dermatolog\w*|physiotherapy|clinics?)\b/i.test(core))return "clinics";
  if(stored&&SECTOR_TAP_OPTIONS.some(o=>o.value===stored))return stored;
