@@ -14,6 +14,7 @@ import { BrandPresenterService, type BrandPresenterStore } from "./brand-present
 import { weeklyCarouselAction } from "./weekly-carousel-action";
 import { normalizeHomeMediaIds, type HomeMediaRepository } from "./home-media";
 import { deterministicHunterCaption, polishHunterCaption, providerUnavailable } from "./hunter-caption";
+import { deterministicHunterAngles, deterministicHunterDossier, hunterDevelopmentFallbackEligible } from "./hunter-deterministic-development";
 
 export type SimpleCreationStatus =
   | "queued"
@@ -108,7 +109,7 @@ export class SimpleCreationService {
 
   constructor(
     private store: SimpleCreationStore,
-    researchRepo: ResearchRepository,
+    private researchRepo: ResearchRepository,
     campaignRepo: CampaignRepository,
     private developer: IdeaDevelopmentPort,
     private now = () => new Date(),
@@ -232,10 +233,35 @@ export class SimpleCreationService {
       }
       let bundle = await this.research.getIdea(job.accountId, job.brandId, ideaId);
       if (!bundle) throw new Error("Created Idea was not found");
+      let hunterDeterministic = false;
       if (!bundle.research || bundle.angles.length < 2) {
         await this.store.advance(job.id, workerId, "researching", { ideaId });
-        await this.developer.develop({ accountId: job.accountId, workspaceId: job.workspaceId, brandId: job.brandId, brandContextVersion, idea: bundle.idea });
+        try {
+          await this.developer.develop({ accountId: job.accountId, workspaceId: job.workspaceId, brandId: job.brandId, brandContextVersion, idea: bundle.idea });
+        } catch (error) {
+          // Hunter suggestions only, never weekly (evidence-linked) or
+          // manual ideas: provider unavailable / insufficient sources at
+          // the researcher step must complete deterministically instead
+          // of retrying pending and never reaching the caption fallback.
+          if (bundle.idea.source.type !== "opportunity" || job.weeklyInstagram
+              || !hunterDevelopmentFallbackEligible(error)
+              || !this.researchRepo.saveResearchDossier || !this.researchRepo.saveCandidateAngles) throw error;
+          hunterDeterministic = true;
+        }
         bundle = await this.research.getIdea(job.accountId, job.brandId, ideaId);
+        if (hunterDeterministic && bundle && (!bundle.research || bundle.angles.length < 2)) {
+          if (!bundle.research) {
+            await this.researchRepo.saveResearchDossier!(job.accountId, deterministicHunterDossier({
+              workspaceId: job.workspaceId, brandId: job.brandId, idea: bundle.idea, createdAt: this.now().toISOString(),
+            }));
+          }
+          if (bundle.angles.length < 2) {
+            await this.researchRepo.saveCandidateAngles!(job.accountId, deterministicHunterAngles({
+              workspaceId: job.workspaceId, brandId: job.brandId, idea: bundle.idea, format: job.contentPreference,
+            }));
+          }
+          bundle = await this.research.getIdea(job.accountId, job.brandId, ideaId);
+        }
       }
       if (!bundle?.research || !bundle.angles.length) throw new Error("Research did not produce a recommendation");
       await this.store.advance(job.id, workerId, "choosing-angle", { ideaId });
@@ -279,7 +305,10 @@ export class SimpleCreationService {
           cta: editorial?.brief.callToAction ?? (job.weeklyInstagram && format === "carousel"
             ? weeklyCarouselAction(bundle.idea.title, bundle.research.claims, preferred.supportingClaimIds)
             : "Learn more"),
-          seedContent: editorial ? "Draft generation pending." : creationSeed(bundle.idea.premise) + (hunterAttribution ? `\n\nSample imagery · ${hunterAttribution}` : ""),
+          seedContent: editorial ? "Draft generation pending."
+            : hunterDeterministic
+              ? deterministicHunterCaption({ title: bundle.idea.title, attribution: hunterAttribution || undefined })
+              : creationSeed(bundle.idea.premise) + (hunterAttribution ? `\n\nSample imagery · ${hunterAttribution}` : ""),
           libraryAssetRefs: media.map((item): ContentLibraryAssetReference => ({
             libraryId: item.libraryId,
             libraryAssetId: item.id,
@@ -330,7 +359,8 @@ export class SimpleCreationService {
           } catch (error) {
             // Provider unavailable must not leave a Hunter draft as a creative
             // brief: deterministic polished caption, attribution preserved.
-            if (!isHunter || !providerUnavailable(error)) throw error;
+            if (!isHunter || !(providerUnavailable(error)
+              || (error instanceof Error && /not configured|not ready to generate/i.test(error.message)))) throw error;
             await this.campaigns.appendManualEdit(job.accountId, job.brandId, campaignId, assetId, {
               expectedVersion: 1, content: deterministicHunterCaption(captionInput),
             });

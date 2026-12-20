@@ -15,6 +15,9 @@ export interface ResearchRepository {
   getIdeaBundle(accountId: string, brandId: string, ideaId: string): Promise<IdeaBundle | null>;
   selectAngle(accountId: string, brandId: string, ideaId: string, angleId: string, expectedVersion: number): Promise<Angle[]>;
   editAngleFraming(accountId: string, brandId: string, ideaId: string, angleId: string, framing: string, expectedVersion: number): Promise<Angle>;
+  /** Optional persistence for deterministic Hunter development fallback. */
+  saveResearchDossier?(accountId: string, dossier: ResearchDossier): Promise<unknown>;
+  saveCandidateAngles?(accountId: string, angles: readonly Angle[]): Promise<unknown>;
 }
 
 export interface CreateUserIdeaInput { title: string; premise: string }
