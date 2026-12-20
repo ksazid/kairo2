@@ -113,7 +113,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
  const allSaved=posts.length>0&&posts.every(p=>saved[p.template]);
  return <section className="value-first" aria-label="Value first onboarding">
   <header><strong>Get 3 free posts</strong><small>No card. No connect yet. Confirm what we found, see posts, then connect.</small></header>
-  {askLaterQuestions(effectiveFields,{brandName:brand,websiteUrl}).filter(q=>["identity.sector-pack-id","audience.primary","identity.products-services"].includes(q.fieldKey)&&!(q.fieldKey==="audience.primary"&&steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet")))&&!skippedAsk.has(q.fieldKey)).map(q=><div key={q.fieldKey} className="value-first-audience-question">
+  {askLaterQuestions(effectiveFields,{brandName:brand,websiteUrl}).filter(q=>["identity.sector-pack-id","audience.primary","identity.products-services"].includes(q.fieldKey)&&!(q.fieldKey==="audience.primary"&&steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet")))&&!(q.fieldKey==="identity.products-services"&&!steps.some(s=>s.label==="Offer"))&&!skippedAsk.has(q.fieldKey)).map(q=><div key={q.fieldKey} className="value-first-audience-question">
    <strong>{q.question}</strong>
    <small>Kairo’s suggestion is first — tap only if it is right, or pick another. Nothing counts as fact until you tap.</small>
    <div className="value-first-chips">
@@ -126,7 +126,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
    {s.value.startsWith("Not known yet")?<b>Missing</b>:s.confirmed?<b>Yes, that’s right ✓</b>
     :<button type="button" disabled={confirming!==null} aria-busy={confirming===s.fieldKey}
       onClick={()=>void confirmStep(s)}>{confirming===s.fieldKey?"Confirming…":"Yes, that’s right"}</button>}</div>)}
-  {!steps.some(s=>s.fieldKey==="identity.products-services")?<div className="value-first-audience-question">
+  {!steps.some(s=>s.label==="Offer")?<div className="value-first-audience-question">
    <strong>Offer — Unknown</strong>
    <small>No evidenced offer found on your site, so Kairo will not invent one. Type your main offer — confirming it is your owner tap.</small>
    <div className="value-first-chips">

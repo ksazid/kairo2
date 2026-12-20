@@ -45,6 +45,9 @@ describe("empty-offer owner entry (guardrails dead end)", () => {
     expect(empty).toContain("Offer — Unknown");
     expect(empty).toContain("Type your main offer");
     expect(empty).toContain("Confirm offer");
+    // One offer question only: no generic sector-pack offer options
+    // alongside the manual owner entry.
+    expect(empty).not.toContain("What do you mainly offer?");
     const normal = renderToStaticMarkup(createElement(ValueFirstPanel, {
       brandId: "brand-1", brandName: "Elena Salon",
       fields: [
