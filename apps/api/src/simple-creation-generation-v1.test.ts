@@ -289,6 +289,23 @@ describe("Create with Kairo generation v1", () => {
     expect(versions.at(-1)?.content).toContain("Sample imagery · Photo by Jane Doe on Unsplash");
   });
 
+  it("provider unavailable: Hunter draft falls back to polished caption, not creative brief", async () => {
+    const harness = createHarness({ critic: "passed", hunterPhoto: true });
+    harness.research.seedOpportunity({ accountId: "account-a", premise: "Concept brief:\nHook: Evidence before hype" });
+    harness.generator.failures.push(Object.assign(new Error("Writing provider unavailable"), { providerCode: "model-unavailable" }));
+    const created = await harness.service.start("account-a", "workspace-a", "brand-a", {
+      goal: "Develop", contentPreference: "image", ideaId: "idea-opportunity",
+    });
+    expect(await harness.service.runOnce("worker-a")).toBe(true);
+    const row = harness.store.row(created.id)!;
+    expect(row.status).toBe("ready");
+    const detail = await harness.campaigns.getCampaign("account-a", "brand-a", row.campaignId!);
+    const content = detail!.assets[0]!.versions.at(-1)!.content;
+    expect(content).not.toMatch(/creative brief|concept brief/i);
+    expect(content).toContain("Hunter opportunity.");
+    expect(content).toContain("Sample imagery · Photo by Jane Doe on Unsplash");
+  });
+
   it("does not attach stock photo to a manual user idea", async () => {
     const harness = createHarness({ critic: "passed", hunterPhoto: true });
     const created = await harness.service.start("account-a", "workspace-a", "brand-a", {
