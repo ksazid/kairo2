@@ -83,7 +83,8 @@
     "./hunter-first-run": "./src/hunter-first-run.ts",
     "./sector-routing": "./src/sector-routing.ts",
     "./standard-extract": "./src/standard-extract.ts",
-    "./trust-labels": "./src/trust-labels.ts"
+    "./trust-labels": "./src/trust-labels.ts",
+    "./extraction-quality-gate": "./src/extraction-quality-gate.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

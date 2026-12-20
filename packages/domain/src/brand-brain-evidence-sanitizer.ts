@@ -107,6 +107,15 @@ const NAMED_ENTITIES: Record<string, string> = {
   ndash: "–",
   mdash: "—",
   hellip: "…",
+  euro: "€",
+  pound: "£",
+  copy: "©",
+  reg: "®",
+  trade: "™",
+  deg: "°",
+  middot: "·",
+  bull: "•",
+  eacute: "é",
 };
 
 export function sanitizeBrandEvidenceReference(

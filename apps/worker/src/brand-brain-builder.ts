@@ -94,6 +94,10 @@ export class BrandBrainBuilder implements BrandBrainProposalGenerator {
           "Every field value must be distinct: never repeat the page title, meta description or the same sentence across fields. If evidence only supports one field, propose only that field.",
           "For canonical fields (identity.sector, identity.category, audience.primary, identity.offers, identity.products-services, voice.tone, identity.geography, goals.objectives) include evidenceQuote (verbatim source sentence) and confidence (0..1) on the proposal; omit the field (honest unknown) rather than inventing evidence.",
           "Populate deep fields whenever evidence supports them: identity.language, identity.geography, identity.offers (only prices/offers literally in evidence, with channel/date if present), content.terminology (exact product/menu names), voice.vocabulary (signature phrases literally used), audience.pains, audience.motivations, positioning.differentiation, content.visual-direction, boundaries.claims-to-avoid. Owner confirms; do not leave supported deep fields empty.",
+          "Quality gate: products-services/offers must be real services only — never navigation, menu, shop-product listings, prices, sizes, testimonials, CTAs (Book Now, Saved Properties, Register Your Property) or generic duplicates. If no clean service is evidenced, omit the field.",
+          "Geography must be one address or one locality with country, evidenced on the homepage/contact evidence. Never list multiple localities, never guess a city. Audience city must match that geography or stay generic nearby.",
+          "Sector and category must agree: a dental/hotel/restaurant/real-estate/salon business is never a university, and its audience is never students/learners unless education is the evidenced business.",
+          "Brand name facts come from the homepage only; a subpage name (for example a hotel restaurant on /dining/) is not the Brand name.",
         ].join(" "),
         context: {
           brandName: input.brandName,

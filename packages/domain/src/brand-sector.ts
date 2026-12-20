@@ -3,6 +3,7 @@ import { SECTOR_INTELLIGENCE_PACKS } from "./sector-packs";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
 import { hasProfessionalServicesEvidence } from "./brand-field-cleanup";
 import { suggestSectorPackFromText } from "./sector-routing";
+import { checkSectorCategoryConsistency } from "./extraction-quality-gate";
 
 export const BRAND_SECTOR_FIELD_KEY = "identity.sector-pack-id";
 export type CanonicalSectorPackId = keyof typeof SECTOR_INTELLIGENCE_PACKS;
@@ -254,6 +255,12 @@ export function resolveBrandSectorClassification(fields: readonly BrandBrainFiel
   const stored = active.find((field) => field.fieldKey === BRAND_SECTOR_FIELD_KEY && field.section === "identity");
   const selected = stored && isCanonicalSectorPackId(stored.value) ? stored.value : undefined;
 
+  const consistency = checkSectorCategoryConsistency(
+    Object.fromEntries(active.map((field) => [field.fieldKey, field.value])),
+  );
+  if (!consistency.consistent && stored?.state !== "confirmed") {
+    return { ...base, status: "conflicting", reason: consistency.reason ?? "Brand sector conflicts with Category or Audience. Correct those fields and confirm the sector." };
+  }
   if (selected && stored) {
     if (stored.state === "confirmed") {
       // The explicit sector decision is authoritative and resolves any

@@ -1,0 +1,357 @@
+/**
+ * Extraction quality gate (2026-12-20, run4 + live Kairo comparison).
+ *
+ * Root cause it fixes: the readiness/score formula counted completeness,
+ * but junk fields (nav/shop/testimonial scraping, locality-list locations,
+ * wrong-city audiences, cross-sector category contamination) were stored
+ * as ordinary inferred/confirmed facts, so scores overstated truth.
+ *
+ * Rules, generic across the 5 demo sectors (clinics/dental/aesthetics,
+ * hotels/experiences, restaurants/cafés, real estate, salons/spas/fitness):
+ * - Services are services: nav, CTA, shop-product, price and testimonial
+ *   fragments never survive as products-services/offers.
+ * - Location is one address/locality or Unknown. Locality lists and
+ *   multi-city contradictions are rejected, never guessed.
+ * - Audience city must match confirmed geography, else generic.
+ * - Sector/category consistency: education/university signals cannot
+ *   coexist with a demo-sector business (Bernards real estate ≠ university).
+ * - A field is quality-Confirmed only after passing this gate with source
+ *   evidence; garbled fields do not count in readiness/evidence scores.
+ * - Brand name evidence must come from the homepage, not a subpage
+ *   (Hotel Juliani ≠ "Zest & Café Juliani" from /dining/).
+ * - Social links canonicalise to profile URLs only.
+ * - Photos: prefer distinct real photos; label reuse honestly.
+ */
+
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&", apos: "'", gt: ">", lt: "<", nbsp: " ", quot: '"',
+  lsquo: "'", rsquo: "'", ldquo: '"', rdquo: '"', ndash: "–", mdash: "—",
+  hellip: "…", euro: "€", pound: "£", copy: "©", reg: "®", trade: "™",
+  deg: "°", middot: "·", bull: "•", eacute: "é", egrave: "è", agrave: "à",
+  ccedil: "ç", ntilde: "ñ", ouml: "ö", uuml: "ü", auml: "ä",
+};
+
+export function decodeHtmlEntities(value: string): string {
+  return value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, entity: string) => {
+    const key = entity.toLowerCase();
+    if (key.startsWith("#x")) {
+      const code = Number.parseInt(key.slice(2), 16);
+      return validCodePoint(code) ? String.fromCodePoint(code) : "";
+    }
+    if (key.startsWith("#")) {
+      const code = Number.parseInt(key.slice(1), 10);
+      return validCodePoint(code) ? String.fromCodePoint(code) : "";
+    }
+    return NAMED_ENTITIES[key] ?? match;
+  });
+}
+
+function validCodePoint(value: number): boolean {
+  return Number.isInteger(value) && value >= 0 && value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff);
+}
+
+export function normalizeFieldText(value: string): string {
+  return decodeHtmlEntities(value).normalize("NFKC").replace(/\s+/g, " ").trim();
+}
+
+/* ------------------------------------------------------------------ */
+/* Services / offers                                                   */
+/* ------------------------------------------------------------------ */
+
+const NAV_CTA_JUNK = [
+  /^(?:home|about(?: us)?|contact(?: us)?|menu|menus|our menu|gallery|blog|news|faq|faqs|login|sign in|sign up|register|book now|book a consultation|reserve|reservations?|saved properties|register your property|next|previous|read more|learn more|view all|see all|room details|stay with us|facilities|dining|rooms|suites|offers|special offers|gift vouchers?|careers|privacy(?: policy)?|terms(?: and conditions)?|cookie policy|search|cart|checkout|my account|wishlist|shop|shop now|add to cart|quick view|our diary|testimonials?|reviews?|what (?:our )?(?:clients|patients|guests|customers) say|team|our team|meet the team|service[-\s]?bell)$/i,
+  /\b(?:book now|add to cart|saved properties|register your property|next\s*»|«\s*previous)/i,
+  /[?!]$/,
+  /\b(?:definitive guide|myths debunked|best name in|exclusive to|view our|now open|find us at|booking requests|welcome you)\b/i,
+  /^(?:welcome to|our story|latest news|news|blog|request an appointment|book an appointment|frequently asked questions|faqs?|contact us|location|property search|featured properties|popular searches|exclusive to|view our|our signature services|signature services|meet our|find us|now open|reservations?|daily specials|our daily specials)$/i,
+  /\b(?:latest news|request an appointment|frequently asked questions|property search|featured properties|popular searches)\b/i,
+];
+
+const PRICE_OR_PRODUCT = [
+  /(?:€|£|\$|eur|gbp|usd)\s?\d/i,
+  /\b\d+(?:[.,]\d+)?\s?(?:ml|g|kg|oz|fl oz)\b/i,
+  /\b(?:shampoo|conditioner|moisture|keratin|serum|hair oil|styling cream|product range)\b/i,
+];
+
+/** Cross-sector contamination tokens: never a demo-sector service. */
+const CONTAMINATION = /\b(?:jewellery|jewelry|apartments?|kitchen panels?|scratches|university|enrolments?|enrollments?|students? and learners?|campus)\b/i;
+
+const GENERIC_ONLY = /^(?:dental clinic|clinic|hotel|restaurant|salon|real estate|services|products|experiences|products or services|business|company)$/i;
+
+export interface CleanedServiceList {
+  services: string[];
+  rejected: string[];
+  /** True when nothing clean survived: caller must store Unknown, not junk. */
+  unknown: boolean;
+}
+
+export function cleanServiceList(value: string): CleanedServiceList {
+  const decoded = normalizeFieldText(value);
+  // Sentence-style offering ("Food, dining, menu and restaurant services
+  // for customers and guests") is prose, not a scraped list: keep whole
+  // unless it carries price/product/contamination junk.
+  if (decoded.length > 40 && (decoded.match(/,/g) ?? []).length <= 2 && /\bfor\b/i.test(decoded)
+    && !PRICE_OR_PRODUCT.some((pattern) => pattern.test(decoded))
+    && !CONTAMINATION.test(decoded)) {
+    return { services: [decoded], rejected: [], unknown: false };
+  }
+  const parts = decoded
+    .replace(/\([^)]*(?:\d{4}-\d{2}-\d{2}|source|accessed|retrieved)[^)]*\)/gi, " ")
+    .split(/[,;•·|/]+|\s+-\s+/)
+    .map((part) => part.replace(/^[-–—\s]+|[-–—\s.]+$/g, "").trim())
+    .filter(Boolean);
+  const services: string[] = [];
+  const rejected: string[] = [];
+  const seen = new Set<string>();
+  const navTokens = parts.filter((part) => /^(?:rooms|suites|dining|facilities|menu|menus|gallery|offers)$/i.test(part)).length;
+  for (const rawPart of parts) {
+    // Offers legitimately carry a price: strip the price token, keep the
+    // service name. A part that is only a price/product size drops out.
+    const part = rawPart
+      .replace(/(?:€|£|\$|eur|gbp|usd)\s?\d+(?:[.,]\d+)?/gi, " ")
+      .replace(/\bfrom\s*$/i, "")
+      .replace(/\s+/g, " ").replace(/^[-–—\s]+|[-–—\s.]+$/g, "").trim();
+    if (!part) { rejected.push(rawPart); continue; }
+    const key = part.toLowerCase();
+    if (seen.has(key)) { rejected.push(part); continue; }
+    seen.add(key);
+    if (
+      part.length < 3 || part.length > 80
+      || GENERIC_ONLY.test(part)
+      || /^\d{4}-\d{2}-\d{2}\)?$/.test(part)
+      || (navTokens >= 3 && /^(?:rooms|suites|dining|facilities|menu|menus|gallery|offers)$/i.test(part))
+      || NAV_CTA_JUNK.some((pattern) => pattern.test(part) && !(navTokens < 3 && /^(?:rooms|suites|dining)$/i.test(part)) && !(/^(?:news|blog)$/i.test(part) && parts.length >= 4))
+      || PRICE_OR_PRODUCT.some((pattern) => pattern.test(part))
+      || CONTAMINATION.test(part)
+      || /^(?:eur|usd|gbp)\s?\d/i.test(part)
+      || /\b(?:hairdryer|service[-\s]?bell)\b/i.test(part)
+    ) {
+      rejected.push(part);
+      continue;
+    }
+    services.push(part);
+  }
+  return { services, rejected, unknown: services.length === 0 };
+}
+
+/** Garble score for a stored field value: 0 clean … 1 fully garbled. */
+export function fieldGarbleRatio(fieldKey: string, value: string): number {
+  const text = normalizeFieldText(value);
+  if (!text) return 1;
+  if (fieldKey === "identity.products-services" || fieldKey === "identity.offers") {
+    const { services, rejected } = cleanServiceList(text);
+    const total = services.length + rejected.length;
+    return total ? rejected.length / total : 1;
+  }
+  if (fieldKey === "identity.geography") return validateGeography(text).ok ? 0 : 1;
+  if (CONTAMINATION.test(text) && !/\b(?:university|education|school|college)\b/i.test(text.split(CONTAMINATION)[0] ?? "")) {
+    // Contamination token present in a non-education field value.
+    if (fieldKey !== "identity.category" || !/^(?:university|education)/i.test(text)) return 0.8;
+  }
+  if (/&[a-z]+;/i.test(value)) return 0.6;
+  return 0;
+}
+
+export function isQualityField(fieldKey: string, value: string): boolean {
+  return fieldGarbleRatio(fieldKey, value) < 0.5;
+}
+
+/* ------------------------------------------------------------------ */
+/* Geography / audience                                                */
+/* ------------------------------------------------------------------ */
+
+const MALTA_LOCALITIES = [
+  "valletta", "sliema", "st julians", "st. julians", "saint julians", "san gwann",
+  "mellieha", "tarxien", "tigne point", "tas sellum", "xbiex", "ta xbiex",
+  "birgu", "mdina", "rabat", "mosta", "naxxar", "attard", "balzan", "lija",
+  "swieqi", "pembroke", "msida", "gzira", "hamrun", "marsaskala", "marsaxlokk",
+  "zabbar", "zejtun", "qormi", "birkirkara", "santa venera", "fleur de lys",
+  "gozo", "victoria", "xlendi", "marsalforn", "comino", "bugibba", "qawra",
+  "st pauls bay", "st. paul's bay", "birzebbuga", "dingli", "siggiewi",
+];
+
+export function localitiesIn(value: string): string[] {
+  const text = ` ${normalizeFieldText(value).toLowerCase().replace(/[^a-z0-9.' ]+/g, " ")} `;
+  const found: string[] = [];
+  for (const locality of MALTA_LOCALITIES) {
+    if (text.includes(` ${locality} `) || text.includes(` ${locality},`)) {
+      const canonical = locality.replace(/^st\.? /, "st ").replace(/^saint /, "st ");
+      if (!found.includes(canonical)) found.push(canonical);
+    }
+  }
+  return found;
+}
+
+export interface GeographyVerdict {
+  ok: boolean;
+  reason?: "locality-list" | "multi-city" | "empty";
+  localities: string[];
+}
+
+/**
+ * One address or one locality (plus country) is usable. A list of
+ * localities with no street/postcode, or two contradictory cities,
+ * is Unknown — never a guessed city.
+ */
+export function validateGeography(value: string): GeographyVerdict {
+  const text = normalizeFieldText(value);
+  if (!text) return { ok: false, reason: "empty", localities: [] };
+  const localities = localitiesIn(text);
+  const hasStreetOrPostcode = /\b(?:street|road|triq|avenue|lane|square|place|hill|bay road)\b/i.test(text)
+    || /\b[A-Z]{3}\s?\d{4}\b/.test(text)
+    || /^\d+\s/.test(text);
+  if (localities.length >= 3 && !hasStreetOrPostcode) {
+    return { ok: false, reason: "locality-list", localities };
+  }
+  // "Valletta and St Julians" / "San Gwann and Valletta": two cities, no
+  // single address anchor → contradictory, owner must confirm.
+  if (localities.length >= 2 && !hasStreetOrPostcode) {
+    return { ok: false, reason: "multi-city", localities };
+  }
+  return { ok: true, localities };
+}
+
+/**
+ * Audience city must be grounded in geography. Wrong-city audience
+ * (Hotel Juliani → "Guests in Valletta") is genericised, not kept.
+ * Education audience for a demo-sector business is rejected outright.
+ */
+export function reconcileAudience(
+  audience: string,
+  geography: string | undefined,
+  sectorEvidence: string,
+): { audience?: string; rejected?: string } {
+  const text = normalizeFieldText(audience);
+  if (!text) return { rejected: audience };
+  const demoSector = /\b(?:dental|clinic|hotel|restaurant|real estate|salon|spa|fitness|property|lettings|residential sales)\b/i.test(sectorEvidence);
+  if (demoSector && /\b(?:students?|learners?|enrolments?|enrollments?|university| campus)\b/i.test(text)) {
+    return { rejected: text };
+  }
+  const audienceCities = localitiesIn(text);
+  if (audienceCities.length) {
+    const geoCities = geography && validateGeography(geography).ok ? localitiesIn(geography) : [];
+    if (!audienceCities.some((city) => geoCities.includes(city))) {
+      const generic = text
+        .replace(/\b(?:in|to|from|near)\s+[A-Z][A-Za-z.' ]+?(?=$|[,.;])/g, "nearby")
+        .replace(/\s+/g, " ")
+        .trim();
+      return { audience: generic || text.replace(/\b(?:in|to|from)\s+.+$/i, "nearby") };
+    }
+  }
+  return { audience: text };
+}
+
+/* ------------------------------------------------------------------ */
+/* Sector / category consistency                                       */
+/* ------------------------------------------------------------------ */
+
+const DEMO_SECTOR_SIGNALS: Array<[string, RegExp]> = [
+  ["clinics", /\b(?:dental|dentist|clinic|aesthetics?|implants?|invisalign|physiotherapy)\b/i],
+  ["hotels", /\b(?:hotel|resort|suites?|guest rooms?|accommodation)\b/i],
+  ["restaurants", /\b(?:restaurant|caf[eé]|dining|cuisine|menu)\b/i],
+  ["real-estate", /\b(?:real estate|residential sales|lettings|property sales|estate agent)\b/i],
+  ["salons", /\b(?:salon|spa|beauty|hair styling|manicure|fitness|gym)\b/i],
+];
+
+const EDUCATION_SIGNAL = /\b(?:university|college|school|students?|learners?|enrolments?|enrollments?|campus|education)\b/i;
+
+export interface SectorConsistency {
+  consistent: boolean;
+  demoSectors: string[];
+  educationContamination: boolean;
+  reason?: string;
+}
+
+export function checkSectorCategoryConsistency(fields: Readonly<Record<string, string>>): SectorConsistency {
+  const category = fields["identity.category"] ?? "";
+  const sectorText = [fields["identity.sector"], fields["identity.subsector"], fields["identity.products-services"], fields["identity.offers"], fields["identity.description"]]
+    .filter(Boolean).join(" ");
+  const demoSectors = DEMO_SECTOR_SIGNALS.filter(([, pattern]) => pattern.test(sectorText)).map(([id]) => id);
+  const educationContamination = demoSectors.length > 0
+    && (EDUCATION_SIGNAL.test(category) || EDUCATION_SIGNAL.test(fields["audience.primary"] ?? ""));
+  if (educationContamination) {
+    return {
+      consistent: false,
+      demoSectors,
+      educationContamination: true,
+      reason: `Category/audience education signals conflict with ${demoSectors.join(", ")} business evidence.`,
+    };
+  }
+  return { consistent: true, demoSectors, educationContamination: false };
+}
+
+/* ------------------------------------------------------------------ */
+/* Name homepage-only, social canonical, photos                        */
+/* ------------------------------------------------------------------ */
+
+export function isHomepageUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.pathname === "/" || parsed.pathname === "";
+  } catch {
+    return false;
+  }
+}
+
+/** Name evidence from a subpage is Suggested only, never Confirmed. */
+export function nameEvidenceConfirmed(sourceUrl: string | undefined): boolean {
+  return Boolean(sourceUrl && isHomepageUrl(sourceUrl));
+}
+
+const SOCIAL_HOSTS = new Map([
+  ["facebook.com", "facebook.com"], ["www.facebook.com", "facebook.com"], ["m.facebook.com", "facebook.com"],
+  ["instagram.com", "instagram.com"], ["www.instagram.com", "instagram.com"],
+  ["linkedin.com", "linkedin.com"], ["www.linkedin.com", "linkedin.com"],
+  ["x.com", "x.com"], ["www.x.com", "x.com"], ["twitter.com", "x.com"], ["www.twitter.com", "x.com"],
+  ["tiktok.com", "tiktok.com"], ["www.tiktok.com", "tiktok.com"],
+  ["youtube.com", "youtube.com"], ["www.youtube.com", "youtube.com"],
+]);
+
+/** Profile URLs only; reviews/reels/posts/explore links are dropped. */
+export function canonicalSocialUrl(raw: string): string | undefined {
+  let url: URL;
+  try { url = new URL(raw.trim()); } catch { return undefined; }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  const host = SOCIAL_HOSTS.get(url.hostname.toLowerCase());
+  if (!host) return undefined;
+  const segments = url.pathname.split("/").filter(Boolean);
+  if (!segments.length) return undefined;
+  const first = segments[0]!.toLowerCase();
+  if (["explore", "reel", "reels", "p", "posts", "watch", "sharer", "share", "login", "pg"].includes(first)) return undefined;
+  if (segments.some((segment) => /^(?:reviews?|posts?|reels?|photos?|videos?)$/i.test(segment))) {
+    // Keep the profile part before the junk segment, e.g. /Brand/reviews.
+    const cut = segments.findIndex((segment) => /^(?:reviews?|posts?|reels?|photos?|videos?)$/i.test(segment));
+    if (cut <= 0) return undefined;
+    segments.length = cut;
+  }
+  const profile = host === "linkedin.com" && segments[0] === "company"
+    ? segments.slice(0, 2).join("/")
+    : segments[0];
+  return `https://${host}/${profile}`;
+}
+
+export function canonicalSocialUrls(values: readonly string[]): string[] {
+  return [...new Set(values.map(canonicalSocialUrl).filter((value): value is string => Boolean(value)))];
+}
+
+export interface PhotoSelection {
+  photos: string[];
+  distinctCount: number;
+  /** Honest label when fewer distinct photos than slots. */
+  reuseLabel?: string;
+}
+
+export function selectDistinctPhotos(photos: readonly string[], slots = 3): PhotoSelection {
+  const distinct = [...new Set(photos.filter(Boolean))];
+  const selected: string[] = [];
+  for (let index = 0; index < slots && distinct.length; index += 1) {
+    selected.push(distinct[index % distinct.length]!);
+  }
+  return {
+    photos: selected,
+    distinctCount: distinct.length,
+    ...(distinct.length && distinct.length < slots
+      ? { reuseLabel: `${distinct.length} real photo${distinct.length === 1 ? "" : "s"} reused across ${slots} drafts` }
+      : {}),
+  };
+}
