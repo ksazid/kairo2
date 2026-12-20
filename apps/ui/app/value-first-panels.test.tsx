@@ -34,3 +34,25 @@ describe("value-first card text truncation", () => {
     expect(html).toContain(`title="${audience}"`);
   });
 });
+
+describe("empty-offer owner entry (guardrails dead end)", () => {
+  it("junk-only brand with no offer field gets type-your-offer, normal brand does not", () => {
+    const empty = renderToStaticMarkup(createElement(ValueFirstPanel, {
+      brandId: "brand-1", brandName: "Thin Salon",
+      fields: [{ fieldKey: "audience.primary", section: "audience", value: "Clients in Valletta", state: "suggested" }],
+      cleanCount: 0, onConfirmAll: () => {},
+    }));
+    expect(empty).toContain("Offer — Unknown");
+    expect(empty).toContain("Type your main offer");
+    expect(empty).toContain("Confirm offer");
+    const normal = renderToStaticMarkup(createElement(ValueFirstPanel, {
+      brandId: "brand-1", brandName: "Elena Salon",
+      fields: [
+        { fieldKey: "audience.primary", section: "audience", value: audience, state: "suggested" },
+        { fieldKey: "identity.products-services", section: "identity", value: offer, state: "suggested" },
+      ],
+      cleanCount: 0, onConfirmAll: () => {},
+    }));
+    expect(normal).not.toContain("Type your main offer");
+  });
+});

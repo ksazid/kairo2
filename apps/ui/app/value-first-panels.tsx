@@ -50,7 +50,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
  const [confirmedValues,setConfirmedValues]=useState<ReadonlyMap<string,string>>(new Map());
  const [audienceSkipped,setAudienceSkipped]=useState(false);const [skippedAsk,setSkippedAsk]=useState<ReadonlySet<string>>(new Set());
  const [confirming,setConfirming]=useState<string|null>(null);
- const [confirmError,setConfirmError]=useState("");
+ const [confirmError,setConfirmError]=useState("");const [manualOffer,setManualOffer]=useState("");
  // Apply locally-confirmed Yes steps on top of the parent snapshot so the
  // cards and gate reflect the Yes immediately, not after a refetch.
  const effectiveFields=withConfirmedStepValues(withConfirmedSteps(fields,confirmedKeys),confirmedValues);
@@ -126,6 +126,15 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
    {s.value.startsWith("Not known yet")?<b>Missing</b>:s.confirmed?<b>Yes, that’s right ✓</b>
     :<button type="button" disabled={confirming!==null} aria-busy={confirming===s.fieldKey}
       onClick={()=>void confirmStep(s)}>{confirming===s.fieldKey?"Confirming…":"Yes, that’s right"}</button>}</div>)}
+  {!steps.some(s=>s.fieldKey==="identity.products-services")?<div className="value-first-audience-question">
+   <strong>Offer — Unknown</strong>
+   <small>No evidenced offer found on your site, so Kairo will not invent one. Type your main offer — confirming it is your owner tap.</small>
+   <div className="value-first-chips">
+    <input aria-label="Type your main offer" placeholder="Type your main offer" value={manualOffer} onChange={e=>setManualOffer(e.target.value)} style={{minHeight:44,flex:"1 1 220px"}} />
+    <button type="button" disabled={confirming!==null||!manualOffer.trim()}
+     onClick={()=>void confirmStep({label:"Offer",value:manualOffer.trim(),confirmed:false,fieldKey:"identity.products-services",section:"identity"})}>Confirm offer</button>
+   </div>
+  </div>:null}
   {steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet"))&&!audienceSkipped?<div className="value-first-audience-question">
    <strong>Who is this mainly for?</strong>
    <small>Kairo could not find this on your site, so it will not guess. Tap one only if it is right — that confirms it.</small>
