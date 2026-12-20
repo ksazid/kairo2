@@ -652,6 +652,12 @@ export function extractAddressFromText(text: string): string | undefined {
     /\b\d{1,4}[A-Za-z]?\s+(?:[A-Z][\p{L}'-]+\s+){0,3}?(?:Street|Road|Avenue|Lane|Drive|Square|Place|Triq|Sqaq|Vjal)\b(?:\s+[A-Z][\p{L}'-]+){0,2}(?:,\s*[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+){0,2})?(?:,?\s*[A-Z]{3}\s?\d{4})?/u,
   )?.[0];
   if (street) return street.replace(/\s+/g, " ").trim();
+  // Named street without a house number, anchored by locality/postcode:
+  // "Paceville Avenue, St Julian's STJ 3103, Malta" (The George footer).
+  const namedStreet = clean.match(
+    /\b[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+){0,2}\s+(?:Street|Road|Avenue|Lane|Drive|Square|Place)\b,\s*[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+){0,2}(?:,?\s+[A-Z]{3}\s?\d{2,4}(?:,?\s*Malta)?|,\s*Malta)/u,
+  )?.[0];
+  if (namedStreet) return namedStreet.replace(/\s+/g, " ").trim();
   const triq = clean.match(
     /\b(?:Triq|Sqaq|Vjal)\s+(?:[\p{L}'-]+\s+){0,3}[\p{L}'-]+(?:,\s*[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+){0,2})?(?:,?\s*[A-Z]{3}\s?\d{4})?/u,
   )?.[0];

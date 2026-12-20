@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canonicalSocialUrls,
   checkSectorCategoryConsistency,
-  cleanServiceList,
+  cleanServiceList, crossSectorTemplateLeak, isReviewSnippet,
   decodeHtmlEntities,
   isQualityField,
   nameEvidenceConfirmed,
@@ -133,5 +133,40 @@ describe("extraction quality gate — run4 failures", () => {
       { ...base, claimId: "name", kind: "name", confirmed: true },
     ] });
     expect(allowed.passed).toBe(true);
+  });
+
+  it("completeness: review snippet never an offer (George)", () => {
+    expect(isReviewSnippet("…8.3 … Blood on sheets, tiny crowded roof top pool")).toBe(true);
+    expect(cleanServiceList("…8.3 … Blood on sheets, tiny crowded roof top pool").unknown).toBe(true);
+    expect(cleanServiceList("Hotel stays, Rooms, Spa").services).toContain("Hotel stays");
+  });
+
+  it("completeness: cross-sector template isolation", () => {
+    expect(crossSectorTemplateLeak("is an university in Malta offering courses", "dental clinic implants")).toBe("education");
+    expect(crossSectorTemplateLeak("students and teachers", "dental clinic")).toBe("education");
+    expect(crossSectorTemplateLeak("fragile pieces, caring for the material", "hotel guest rooms")).toBe("fashion");
+    expect(crossSectorTemplateLeak("Caring for the material and avoiding marks", "salon hair styling")).toBe("fashion");
+    expect(crossSectorTemplateLeak("university courses for students", "education university", "university courses for students")).toBeUndefined();
+  });
+
+  it("completeness: service-area geography is honest, not missing", () => {
+    expect(validateGeography("Malta and Gozo").ok).toBe(true);
+    expect(validateGeography("Malta (multiple locations: Sliema, Valletta, Gzira, Naxxar)").ok).toBe(true);
+    expect(validateGeography("Valletta and St Julians").ok).toBe(false);
+  });
+
+  it("completeness: generation-ready requires core fields (Ta Kris)", () => {
+    const field = (fieldKey: string, value: string, section = "identity") => ({
+      fieldKey, section, value, state: "confirmed", sourceIds: ["source-1"],
+      version: 1, updatedAt: "2026-12-20T00:00:00.000Z",
+    }) as never;
+    const readiness = evaluateBrandDnaReadiness([
+      field("voice.tone", "Warm and welcoming", "voice"),
+      field("content.pillars", "Food, Community", "content-strategy"),
+      field("content.preferred-topics", "Maltese food", "content-strategy"),
+      field("audience.primary", "Diners, food lovers and local regulars", "audience"),
+    ]);
+    expect(readiness.generationReady).toBe(false);
+    expect(readiness.generationGaps.join(" ")).toMatch(/Core/);
   });
 });

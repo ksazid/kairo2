@@ -371,6 +371,7 @@ async function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: strin
       page.title, page.description,
       extraction?.categories?.length ? `Categories: ${extraction.categories.join(", ")}.` : undefined,
       extraction?.products?.length ? `Products: ${extraction.products.map((product) => product.name).join("; ")}.` : undefined,
+      page.headings.length ? `Headings: ${page.headings.slice(0, 20).map((h) => h.text).join("; ")}.` : undefined,
       extraction?.location ? `Location: ${extraction.location}.` : undefined,
       extraction?.language ? `Language: ${extraction.language}.` : undefined,
       ...(extraction?.offers ?? []).map((offer) =>
@@ -457,11 +458,11 @@ function buildExtraction(page: OssPage, pageUrl: URL, retrievedAt: string): Publ
   // no address (a structured address in another country always wins) and
   // Malta itself is evidenced (.mt host or Malta/Gozo in text) — a passing
   // "Rabat"/"Victoria" elsewhere must not become Malta.
-  const localities = findLocalitiesSync(page.text);
+  const localities = findLocalitiesSync(`${page.text} ${page.footerText ?? ""} ${page.addressText ?? ""}`);
   const maltaEvidence = /\.mt$/i.test(pageUrl.hostname) || /\b(?:Malta|Gozo)\b/i.test(page.text);
   const location = structuredAddress
     ?? (!maltaEvidence ? undefined
-      : localities.length >= 3 ? `Malta (multiple locations: ${localities.slice(0, 4).join(", ")})`
+      : localities.length >= 4 ? `Malta (multiple locations: ${localities.slice(0, 4).join(", ")})`
       : localities.length ? `${localities[0]}, Malta` : undefined);
   // A Malta brand declaring en-US is English (Malta), not US English.
   const language = page.language && maltaEvidence && localities.length && /^en(?:-|$)/i.test(page.language)
