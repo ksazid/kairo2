@@ -94,7 +94,7 @@ import{KairoInstagramPublisher}from"@kairo/domain/instagram-publisher";
 import{RepositoryInstagramPublishingOperations,StoredInstagramInsightsReader}from"./instagram-mcp-adapters";
 import{MetaMcpToolHandler}from"./meta-mcp-tools";
 import{registerMetaMcpRoutes}from"./meta-mcp-routes";
-import{SimpleCreationService,type HunterPhotoPort}from"./simple-creation";import{renderTemplateMedia}from"./template-media";import{KairoService}from"@kairo/domain";import{PgSimpleCreationStore}from"./simple-creation-postgres";import{registerSimpleCreationRoutes}from"./simple-creation-routes";
+import{SimpleCreationService,type HunterPhotoPort}from"./simple-creation";import{renderTemplateMedia}from"./template-media";import{cleanHunterTitle}from"./hunter-caption";import{KairoService}from"@kairo/domain";import{PgSimpleCreationStore}from"./simple-creation-postgres";import{registerSimpleCreationRoutes}from"./simple-creation-routes";
 import{homeMediaServiceFromEnv}from"./home-media-factory";
 import{imageGeneratorFromEnv}from"./image-generator";
 import{registerContentImageGenerationRoutes}from"./content-image-generation-routes";
@@ -243,7 +243,7 @@ const hunterPhoto:HunterPhotoPort|undefined=homeMediaService?{async attach({acco
  const template=(headline:string)=>({id:format==="carousel"?"photo-hero-carousel":"photo-hero-post",brandName:brand?.name??"Your brand",headline,body:"",cta:"Visit us"});
  // Hunter title first; truth-gate rejection falls back to brand headline
  // so the photo still attaches instead of a text-concept draft.
- const rendered=await renderTemplateMedia(homeMediaService,accountId,workspaceId,brandId,template(title.slice(0,120)),`hunter-${requestId}`,undefined,fields)
+ const rendered=await renderTemplateMedia(homeMediaService,accountId,workspaceId,brandId,template(cleanHunterTitle(title)||brand?.name||"Your brand"),`hunter-${requestId}`,undefined,fields)
   .catch(()=>renderTemplateMedia(homeMediaService,accountId,workspaceId,brandId,template(brand?.name??"Your brand"),`hunter-${requestId}`,undefined,fields));
  if(!rendered.mediaAssetIds.length||!rendered.stockAttribution)return null;
  return{mediaAssetIds:rendered.mediaAssetIds,attribution:rendered.stockAttribution};

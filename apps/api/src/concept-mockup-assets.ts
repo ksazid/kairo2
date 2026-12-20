@@ -9,6 +9,7 @@ import { searchSectorUnsplash, trackUnsplashDownload, unsplashConfigFromEnv } fr
 import type { DemoSector } from "./pexels-stock";
 import { renderTemplateJpeg } from "./template-render";
 import { loadPoppinsFonts } from "./template-media";
+import { cleanHunterTitle } from "./hunter-caption";
 import type { FilledVariant } from "@kairo/domain/restaurant-templates";
 
 const PROMPT_VERSION = "concept-svg-v1";
@@ -116,8 +117,9 @@ export class ConceptMockupAssetService {
     const res = await fetch(asset.url); if (!res.ok) return null;
     const hero = Buffer.from(await res.arrayBuffer());
     await trackUnsplashDownload(asset, config).catch(()=>undefined);
-    const headline = (mockup.format==="carousel" ? mockup.carousel?.cover.headline : mockup.format==="reel" ? mockup.reel?.openingFrame : mockup.image?.headline) ?? mockup.hook ?? title;
-    const body = mockup.copyPreview ?? mockup.cta ?? title;
+    const rawHeadline = (mockup.format==="carousel" ? mockup.carousel?.cover.headline : mockup.format==="reel" ? mockup.reel?.openingFrame : mockup.image?.headline) ?? mockup.hook ?? title;
+    const headline = cleanHunterTitle(rawHeadline) || cleanHunterTitle(title) || brand;
+    const body = "";
     const label = `Sample imagery · ${asset.attribution}`;
     const variant = { templateId:"photo-hero-post", format:"post", variant:1, layout:"photo-hero",
       media:{source:"stock",label}, slots:{brand,photo:label,headline,body,price:"",cta:mockup.cta??"Visit us",badge:"Sample concept"},

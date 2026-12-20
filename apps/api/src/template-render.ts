@@ -91,12 +91,12 @@ export function buildTemplateElement(variant: FilledVariant, fontFamily = "Barlo
         el({ flexDirection: "column", flexGrow: 1, paddingTop: 44, paddingBottom: tpl.format === "post" ? 48 : 56, paddingLeft: padX, paddingRight: padX, gap: 24, justifyContent: "space-between" }, [
           el({ flexDirection: "column", gap: 20 }, [
             brandRow,
-            txt({ fontSize: headline.length > 64 ? 52 : headline.length > 44 ? 60 : Math.min(hs, 68), fontWeight: 800, lineHeight: 1.08, color: fg }, headline),
-            ...(body ? [txt({ fontSize: 36, lineHeight: 1.25, opacity: 0.88, color: fg }, clampCopy(body, 90))] : []),
+            txt({ fontSize: headline.length > 64 ? 48 : headline.length > 44 ? 56 : Math.min(hs, 64), fontWeight: 800, lineHeight: 1.08, color: fg }, clampCopy(headline, 84)),
+            ...(body ? [txt({ fontSize: 34, lineHeight: 1.25, opacity: 0.88, color: fg }, clampCopy(body, 70))] : []),
           ]),
           el({ flexDirection: "column", alignItems: "flex-start", gap: 18 }, [
             cta,
-            ...(sample ? [txt({ fontSize: 24, opacity: 0.75, color: fg }, /photo by/i.test(options.photoLabel ?? "") ? `${options.photoLabel} · Not official content` : "Sample imagery · Not official content")] : footer ? [footer] : []),
+            ...(sample ? [txt({ fontSize: 26, opacity: 0.9, color: fg }, /photo by/i.test(options.photoLabel ?? "") ? `${options.photoLabel} · Not official content` : "Sample imagery · Not official content")] : footer ? [footer] : []),
           ]),
         ]),
       ]);
