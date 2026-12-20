@@ -29,6 +29,10 @@ describe("hunter caption", () => {
     expect(cleanHunterTitle("Dental check-ups and hygiene in Malta: what happens at your first visit")).toBe("Dental check-ups and hygiene in Malta: what happens at your first visit");
     expect(deterministicHunterCaption({ title: "Dental check-ups... full equipped, need to know" })).not.toMatch(/equipped|need to know/i);
   });
+  it("strips source-section suffix from title and caption", () => {
+    expect(cleanHunterTitle("The Mobile Dental Unit - On the Road to Better Oral Health | Research")).toBe("The Mobile Dental Unit - On the Road to Better Oral Health");
+    expect(deterministicHunterCaption({ title: "Check-ups explained | Blog" })).not.toMatch(/Research|Blog/);
+  });
   it("provider unavailable detection", () => {
     expect(providerUnavailable(Object.assign(new Error("x"), { providerCode: "model-unavailable" }))).toBe(true);
     expect(providerUnavailable(new Error("Writing provider unavailable"))).toBe(true);

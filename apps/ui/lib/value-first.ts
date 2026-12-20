@@ -162,6 +162,15 @@ export function cleanSuggestionValue(value:string|undefined):string|undefined{
  // dumps, mojibake, entity remnants, long concatenated tokens.
  if((value.match(/\|/g)??[]).length>=2||/[Ãâ][\u0080-\u00bf€]/.test(value)||/&[a-z]+;|&#\d+;/.test(value))return undefined;
  if(value.split(/\s+/).some(w=>w.length>28))return undefined;
+ // Sentence-like / spliced / caps-dump suggestions are not tappable options:
+ // owner taps a clean pack option instead (run-21 garbled first offers).
+ const words=value.split(/\s+/).filter(Boolean);
+ if(words.length>14)return undefined;
+ if(/\bwhat\s+(?:Our|We|In order)\b|\bfull equipped\b|\bin order to obtain\b/i.test(value))return undefined;
+ if(words.length>=4&&words.filter(w=>/^[A-Z]{3,}$/.test(w)).length/words.length>0.6)return undefined;
+ if(/(?:^|\s)[-*\u2022]\s/.test(value))return undefined;
+ const parts=value.split(/[,;]/).map(x=>x.trim()).filter(Boolean);
+ if(parts.length>5)return undefined;
  const kept=value.split(/[,;]/).map(part=>part.trim()).filter(part=>part&&!junk.test(part));
  const cleaned=kept.join(", ").trim();
  return cleaned&&!junk.test(cleaned)?cleaned:undefined;
