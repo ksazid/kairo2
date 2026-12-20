@@ -1,3 +1,4 @@
+import { straightMediaAllowed } from "@kairo/domain/straight-path";
 /**
  * Phase 1 image supply: Pexels first (free key, no card).
  * Env: KAIRO_PEXELS_API_KEY. Missing key = adapter disabled, honest
@@ -31,13 +32,17 @@ type FetchImpl = (url: string, init?: { headers?: Record<string, string> }) =>
 
 const REJECT_ALT = /before\s*(and|&|\/)?\s*after|weight loss result|transformation result/i;
 /** Sector-locked sample media (shadow-core): dental never on restaurant/salon. */
-const ALT_SECTOR: Record<DemoSector, RegExp> = {
+/* OLD PATH DISABLED 2026-12-20 — reason: shadow straight path.
+   Forbidden-only alt lock preserved recoverable, do not delete.
+const ALT_SECTOR_OLD_DISABLED: Record<DemoSector, RegExp> = {
   clinics: /restaurant|chef plating|hotel pool|hair salon|gym|apartment interior|office|desk|laptop/i,
   hotels: /dental|dentist|hair salon|chef plating|gym training/i,
   restaurants: /dental|dentist|clinic|hair salon|hotel room|gym|spa massage/i,
   "real-estate": /dental|dentist|restaurant table|hair salon|gym|spa massage/i,
   "salons-spas-fitness": /dental|dentist|clinic|restaurant|chef|hotel pool|apartment/i,
 };
+*/
+const SECTOR_PACK: Record<DemoSector,string> = { clinics:"clinics", hotels:"hotels-experiences", restaurants:"hospitality", "real-estate":"real-estate", "salons-spas-fitness":"salons-spas" };
 export function parsePexelsPhotos(json: unknown, sector: DemoSector, query: string): StockAsset[] {
   const photos = (json as { photos?: unknown[] })?.photos ?? [];
   const out: StockAsset[] = [];
@@ -46,7 +51,7 @@ export function parsePexelsPhotos(json: unknown, sector: DemoSector, query: stri
     const src = (p.src ?? {}) as Record<string, unknown>;
     const url = typeof src.portrait === "string" ? src.portrait : typeof src.large2x === "string" ? src.large2x : "";
     const alt = typeof p.alt === "string" ? p.alt : "";
-    if (!url || typeof p.id !== "number" || REJECT_ALT.test(alt) || ALT_SECTOR[sector].test(alt)) continue;
+    if (!url || typeof p.id !== "number" || REJECT_ALT.test(alt) || !straightMediaAllowed(SECTOR_PACK[sector], alt)) continue; // straight path: positive alt lock, unknown alt rejected
     out.push({
       provider: "pexels", providerId: p.id, url,
       pageUrl: typeof p.url === "string" ? p.url : "",
@@ -89,6 +94,6 @@ export const PEXELS_FIXTURE = {
   photos: [
     { id: 101, width: 1200, height: 1600, url: "https://www.pexels.com/photo/101/", photographer: "Fixture Photographer", alt: "Woman smiling at dental clinic", src: { portrait: "https://images.pexels.com/photos/101/portrait.jpg", large2x: "https://images.pexels.com/photos/101/large.jpg" } },
     { id: 102, width: 1200, height: 1600, url: "https://www.pexels.com/photo/102/", photographer: "Fixture Photographer", alt: "Before and after teeth transformation result", src: { portrait: "https://images.pexels.com/photos/102/portrait.jpg" } },
-    { id: 101, width: 1200, height: 1600, url: "https://www.pexels.com/photo/101/", photographer: "Fixture Photographer", alt: "Duplicate", src: { portrait: "https://images.pexels.com/photos/101/portrait.jpg" } },
+    { id: 101, width: 1200, height: 1600, url: "https://www.pexels.com/photo/101/", photographer: "Fixture Photographer", alt: "Woman smiling at dental clinic duplicate", src: { portrait: "https://images.pexels.com/photos/101/portrait.jpg" } },
   ],
 };

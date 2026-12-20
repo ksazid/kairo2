@@ -1,3 +1,4 @@
+import { straightMediaAllowed } from "@kairo/domain/straight-path";
 /**
  * Phase 1 image supply: Unsplash (free Demo app, 50 req/hour; Pexels
  * key issuance paused 2026-12-19). Env: KAIRO_UNSPLASH_ACCESS_KEY.
@@ -41,13 +42,16 @@ const UTM = "utm_source=kairo&utm_medium=referral";
 const withUtm = (u: string) => (u ? `${u}${u.includes("?") ? "&" : "?"}${UTM}` : u);
 
 const REJECT_ALT = /before\s*(and|&|\/)?\s*after|weight loss result|transformation result/i;
-const ALT_SECTOR: Record<DemoSector, RegExp> = {
+/* OLD PATH DISABLED 2026-12-20 — reason: shadow straight path.
+   Forbidden-only alt lock preserved recoverable, do not delete.
+const ALT_SECTOR_OLD_DISABLED: Record<DemoSector, RegExp> = {
   clinics: /restaurant|chef plating|hotel pool|hair salon|gym|apartment interior|office|desk|laptop|meeting room|workspace|business people|conference/i,
   hotels: /dental|dentist|hair salon|chef plating|gym training/i,
   restaurants: /dental|dentist|clinic|hair salon|hotel room|gym|spa massage/i,
   "real-estate": /dental|dentist|restaurant table|hair salon|gym|spa massage/i,
   "salons-spas-fitness": /dental|dentist|restaurant|chef|hotel pool|apartment/i,
 };
+*/
 /** Clinic subsector queries: GP/general never dental-first. */
 export function clinicStockQueries(brandName:string,fields:Array<{fieldKey:string;value:string;state:string}>):string[]|undefined{
  const core=[brandName,...fields.filter(f=>f.state==="confirmed"&&/identity\.(category|subsector|products-services|offers)/.test(f.fieldKey)).map(f=>f.value)].join(" ");
@@ -56,6 +60,7 @@ export function clinicStockQueries(brandName:string,fields:Array<{fieldKey:strin
  if(/physio|rehab/i.test(core))return ["physiotherapy treatment clinic","physical therapy exercise patient"];
  return ["doctor consultation patient clinic","general practitioner appointment","medical clinic consultation bright"];
 }
+const SECTOR_PACK: Record<DemoSector,string> = { clinics:"clinics", hotels:"hotels-experiences", restaurants:"hospitality", "real-estate":"real-estate", "salons-spas-fitness":"salons-spas" };
 export function parseUnsplashPhotos(json: unknown, sector: DemoSector, query: string): UnsplashStockAsset[] {
   const results = (json as { results?: unknown[] })?.results ?? [];
   const out: UnsplashStockAsset[] = [];
@@ -68,7 +73,7 @@ export function parseUnsplashPhotos(json: unknown, sector: DemoSector, query: st
     const url = typeof urls.regular === "string" ? urls.regular : typeof urls.full === "string" ? urls.full : "";
     const alt = typeof p.alt_description === "string" ? p.alt_description
       : typeof p.description === "string" ? p.description : "";
-    if (!url || typeof p.id !== "string" || REJECT_ALT.test(alt) || ALT_SECTOR[sector].test(alt)) continue;
+    if (!url || typeof p.id !== "string" || REJECT_ALT.test(alt) || !straightMediaAllowed(SECTOR_PACK[sector], alt)) continue; // straight path: positive alt lock, unknown alt rejected
     const photographer = typeof user.name === "string" && user.name ? user.name : "Unknown";
     out.push({
       provider: "unsplash", providerId: p.id, url,
@@ -135,7 +140,7 @@ export const UNSPLASH_FIXTURE = {
       urls: { regular: "https://images.unsplash.com/photo-def?ixid=fixture" },
       links: { html: "https://unsplash.com/photos/def456", download_location: "https://api.unsplash.com/photos/def456/download" },
       user: { name: "Fixture Photographer", links: { html: "https://unsplash.com/@fixture" } } },
-    { id: "abc123", width: 1200, height: 1600, alt_description: "Duplicate",
+    { id: "abc123", width: 1200, height: 1600, alt_description: "Woman smiling at dental clinic duplicate",
       urls: { regular: "https://images.unsplash.com/photo-abc?ixid=fixture&w=1080" },
       links: { html: "https://unsplash.com/photos/abc123", download_location: "https://api.unsplash.com/photos/abc123/download?ixid=fixture" },
       user: { name: "Fixture Photographer", links: { html: "https://unsplash.com/@fixture" } } },

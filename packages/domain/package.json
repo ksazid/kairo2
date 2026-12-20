@@ -86,7 +86,8 @@
     "./trust-labels": "./src/trust-labels.ts",
     "./extraction-quality-gate": "./src/extraction-quality-gate.ts",
     "./extraction-guardrails": "./src/extraction-guardrails.ts",
-    "./shadow-core": "./src/shadow-core.ts"
+    "./shadow-core": "./src/shadow-core.ts",
+    "./straight-path": "./src/straight-path.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

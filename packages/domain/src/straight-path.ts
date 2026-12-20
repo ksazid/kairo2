@@ -1,0 +1,111 @@
+/**
+ * Straight shadow path (2026-12-20, Sazid directive). One deterministic
+ * path: homepage-first identity -> literal-evidence lexicon services ->
+ * suggestions only -> G1-G12 gate at suggestion generation -> owner tap
+ * confirms. Old multi-path suggestion code is preserved commented in
+ * callers (OLD PATH DISABLED 2026-12-20), not deleted.
+ */
+import { cleanOfferSuggestion, parseLocation, sectorMediaAllowed } from "./shadow-core";
+export { cleanOfferSuggestion, parseLocation };
+
+export type DemoPack = "clinics" | "hotels-experiences" | "hospitality" | "real-estate" | "salons-spas" | "fitness-coaching" | "generic";
+
+/** Weighted sector lexicon. Strong identity terms (aesthetic/botox/laser,
+ *  salon in name) outweigh incidental mentions (Westin in address,
+ *  spa inside hotel). */
+const SECTOR_LEXICON: Record<Exclude<DemoPack, "generic">, Array<[RegExp, number]>> = {
+  clinics: [[/\b(aesthetic|botox|filler|laser hair removal|dermal|skin clinic|cosmetic clinic)\b/i, 5],
+    [/\b(dental|dentist|implants?|orthodont\w*|teeth whitening)\b/i, 5],
+    [/\b(clinic|medical|healthcare|hospital|physiotherapy|dermatolog\w*|treatments?)\b/i, 3]],
+  "hotels-experiences": [[/\b(hotel|resort|guest ?house|boutique stay)\b/i, 5],
+    [/\b(rooms? and suites?|accommodation|check-in|stay with us)\b/i, 3]],
+  hospitality: [[/\b(restaurant|trattoria|pizzeria|bistro|eatery)\b/i, 5],
+    [/\b(caf[eé]|bakery|brunch|menus?|dining|chef|kitchen)\b/i, 3]],
+  "real-estate": [[/\b(real estate|estate agency|realty)\b/i, 5],
+    [/\b(property sales|lettings?|properties for sale|valuations?|property management)\b/i, 3]],
+  "salons-spas": [[/\b(salon|barbershop|hairdresser|hair studio|nail studio)\b/i, 5],
+    [/\b(hair styling|hair colour|hair color|manicure|pedicure|barbering|beauty treatments?)\b/i, 3],
+    [/\b(spa|massage|beauty)\b/i, 1]],
+  "fitness-coaching": [[/\b(gym|fitness|personal training|pilates|yoga studio)\b/i, 5]],
+};
+
+export function straightSectorScores(text: string): Record<string, number> {
+  const scores: Record<string, number> = {};
+  for (const [pack, rules] of Object.entries(SECTOR_LEXICON))
+    scores[pack] = rules.reduce((n, [re, w]) => n + (re.test(text) ? w : 0), 0);
+  return scores;
+}
+
+/** Sector suggestion only; owner tap confirms. Name/domain identity text
+ *  is weighted double (homepage-first), body mentions single. */
+export function straightSectorPack(identityText: string, bodyText = ""): DemoPack {
+  const a = straightSectorScores(identityText), b = straightSectorScores(bodyText);
+  const ranked = Object.keys(a).map((k) => [k, (a[k] ?? 0) * 2 + (b[k] ?? 0)] as const)
+    .sort((x, y) => y[1] - x[1]);
+  const [top, second] = ranked;
+  if (!top || top[1] < 3 || top[1] === (second?.[1] ?? 0)) return "generic";
+  return top[0] as DemoPack;
+}
+
+/** Sector lexicon services: only phrases literally in evidence. */
+export const SECTOR_SERVICE_LEXICON: Record<string, string[]> = {
+  clinics: ["aesthetic treatments", "laser hair removal", "botox", "dermal fillers", "dental treatments", "implants", "teeth whitening", "orthodontics", "physiotherapy", "skin treatments", "healthcare services", "medical", "surgical"],
+  "hotels-experiences": ["accommodation", "rooms and suites", "sea view suites", "boutique hotel", "rooftop pool", "dining options", "breakfast", "spa", "concierge"],
+  hospitality: ["fine dining", "private dining", "tasting experiences", "premium seafood", "fresh pasta", "brunch", "lunch", "dinner", "cocktails", "coffee", "restaurant dining"],
+  "real-estate": ["residential sales", "commercial sales", "property for sale", "property to let", "luxury properties", "property management", "lettings", "valuations"],
+  "salons-spas": ["hair styling", "hair colour", "hair color", "hair extensions", "extensions", "bridal hair", "manicure", "facial", "facials", "waxing", "massage", "barber"],
+  "fitness-coaching": ["personal training", "yoga classes", "pilates", "gym membership"],
+  generic: [],
+};
+
+const OFFER_JUNK = /\b(unknown|no evidenced offer|wait at least|our mission|address:|back|vouchers?|festive menus?|events|online booking|get directions|opening hours|closed on|register|book now|gift cards?|shop|checkout|what they say|owner login|saved properties)\b|\(\s*\d+\.\d+\s*,|\+?\d{3}[\s-]?\d{4}/i;
+
+/** Offer suggestion generation gate: lexicon phrases literally present,
+ *  junk segments dropped. No lexicon hit => undefined (owner pack/typed),
+ *  never raw concatenated card text. */
+export function straightOfferSuggestion(value: string | undefined, pack: string): string | undefined {
+  if (!value) return undefined;
+  const low = value.toLowerCase();
+  const hits = (SECTOR_SERVICE_LEXICON[pack] ?? []).filter((p) => low.includes(p));
+  if (hits.length) return hits.slice(0, 4).map((p) => p.replace(/\b\w/g, (c) => c.toUpperCase())).join(", ");
+  if (OFFER_JUNK.test(value)) return undefined;
+  return cleanOfferSuggestion(value);
+}
+
+/** Clean location suggestion: locality+country or country-only or
+ *  undefined (Unknown). Coordinates/postcode/address noise stripped. */
+export function straightLocationSuggestion(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const cleaned = value.replace(/\(\s*[\d.,\s-]+\)/g, " ").replace(/\b[A-Z]{3}\s?\d{4}\b/g, " ")
+    .replace(/\b(address|our mission|westin dragonara resort)\b:?/gi, " ");
+  const loc = parseLocation(cleaned);
+  // Malta locality without explicit country word still evidences Malta.
+  return loc && !loc.includes(",") && loc !== "Malta" ? `${loc}, Malta` : loc;
+}
+
+export const OWNER_TAP_DEFAULTS: Record<string, { audience: string; tone: string }> = {
+  clinics: { audience: "Local patients", tone: "Calm, clear and reassuring" },
+  "hotels-experiences": { audience: "Couples and leisure travellers", tone: "Warm, welcoming and helpful" },
+  hospitality: { audience: "Local diners", tone: "Warm, appetising and local" },
+  "real-estate": { audience: "Buyers and sellers", tone: "Confident, clear and trustworthy" },
+  "salons-spas": { audience: "Local clients", tone: "Friendly, fresh and confident" },
+  "fitness-coaching": { audience: "Local clients", tone: "Friendly, fresh and confident" },
+  generic: { audience: "People nearby", tone: "Clear, friendly and helpful" },
+};
+
+/** Sector-locked media pool: alt must positively match sector AND pass
+ *  forbidden lock. Empty/unknown alt is rejected for demo sectors —
+ *  no dental default across sectors. */
+const MEDIA_POSITIVE: Record<string, RegExp> = {
+  clinics: /dental|dentist|clinic|aesthetic|facial|medical|patient/i,
+  "hotels-experiences": /hotel|resort|pool|room|suite|breakfast terrace|sea view/i,
+  hospitality: /restaurant|cafe|café|food|dish|chef|coffee|table/i,
+  "real-estate": /apartment|house|home|interior|living room|property/i,
+  "salons-spas": /hair|salon|spa|massage|beauty|barber|nails/i,
+  "fitness-coaching": /gym|fitness|training|yoga|pilates|workout/i,
+};
+export function straightMediaAllowed(pack: string, altText: string): boolean {
+  const positive = MEDIA_POSITIVE[pack];
+  if (!positive) return sectorMediaAllowed(pack, altText);
+  return positive.test(altText) && sectorMediaAllowed(pack, altText);
+}

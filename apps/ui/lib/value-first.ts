@@ -1,3 +1,4 @@
+import { straightLocationSuggestion, straightOfferSuggestion, straightSectorPack } from "@kairo/domain/straight-path";
 export const STYLE_PRESETS=[
  {id:"clean",label:"Morning paper",palette:{bg:"#faf7f2",fg:"#1c1a17",accent:"#c2410c"}},
  {id:"bold",label:"Night market",palette:{bg:"#1c1a17",fg:"#faf7f2",accent:"#ea580c"}},
@@ -429,8 +430,74 @@ export function nameDomainSectorSignal(fields:Array<BrainFieldLike>,context?:Sec
  if(has(/restaurant|trattoria|pizzeria|bistro|eatery|cafe|dining/))return "hospitality";
  return undefined;
 }
+/* OLD PATH DISABLED 2026-12-20 — reason: shadow straight path.
+   Old multi-lock sector suggester preserved recoverable, do not delete.
+// export function suggestedSectorPack(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):string{
+//  const storedField=fields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale");
+//  const stored=storedField?.value.trim();
+//  if(stored&&storedField?.state==="confirmed"&&SECTOR_TAP_OPTIONS.some(o=>o.value===stored))return stored;
+//  const core=fields.filter(f=>/identity\.(category|sector|subsector|description|products-services|offers)/.test(f.fieldKey)&&f.state!=="stale").map(f=>f.value).join(" ");
+//  // Bot-blocked site: name/domain signal beats an inferred stored
+//  // pack and scraped leakage, unless the readable core hard-signals
+//  // a different demo sector (clinic/salon/fitness).
+//  const nameDomain=nameDomainSectorSignal(fields,context);
+//  if(nameDomain&&!/\b(?:dental|dentist|clinics?|salons?|barbershop|gym|pilates|physiotherapy)\b/i.test(core))return nameDomain;
+//  // Demo-sector locks beat a wrong inferred pack (bot-blocked hotel
+//  // scraped as dining, clinic scraped as salon). Owner-confirmed
+//  // sector above always wins; these only correct inference.
+//  if(/\b(?:restaurants?|caf[eé]s?|bistros?|trattoria|pizzeria|menus?|dining|chef)\b/i.test(core)&&!/\b(?:accommodation|rooms? and suites?|suites? and rooms?|check-in|stay with us)\b/i.test(core))return "hospitality";
+//  if(/\b(?:hotels?|resorts?|guest ?houses?|boutique hotel|accommodation|rooms? and suites?|suites? and rooms?)\b/i.test(core))return "hotels-experiences";
+//  if(/\bboutique\b/i.test(core)&&/\b(?:stay|stays|rooms?|suites?|guests?|spa|pool|breakfast)\b/i.test(core))return "hotels-experiences";
+//  if(/\b(?:salons?|barbershops?|hairdressers?|hair styling|nail studio)\b/i.test(core))return "salons-spas";
+//  if(/\b(?:restaurants?|caf[eé]s?|bistros?|trattoria|pizzeria|menus?|dining)\b/i.test(core)&&!/\b(?:hotels?|resorts?|salons?|clinics?)\b/i.test(core))return "hospitality";
+//  if(/\b(?:real estate|estate agency|property sales|lettings?)\b/i.test(core))return "real-estate";
+//  if(/\b(?:dental|dentist|orthodont\w*|medical clinic|aesthetic clinic|dermatolog\w*|physiotherapy|clinics?)\b/i.test(core))return "clinics";
+//  if(stored&&SECTOR_TAP_OPTIONS.some(o=>o.value===stored))return stored;
+//  const rules:Array<[string,RegExp]>=[
+//   ["planning-authority",/\b(?:planning authority|development applications?|planning permits?|development planning)\b/i],
+//   ["central-bank",/\b(?:central bank|monetary policy)\b/i],
+//   ["hospice-care",/\b(?:hospice|palliative care|bereavement support)\b/i],
+//   ["taxi-cab",/\b(?:taxi|cab service|private hire|airport transfers?)\b/i],
+//   ["science-research",/\b(?:science council|research funding|innovation agency|research institute|scientific research)\b/i],
+//   ["government-public-service",/\b(?:government (?:agency|department|ministry|services?)|public service|civil service|local council|ministry of)\b/i],
+//   ["capital-markets",/\b(?:stock exchange|capital markets?|listed (?:companies|securities|bonds|equities))\b/i],
+//   ["development-bank",/\b(?:development bank|promotional bank|sme (?:finance|financing)|guarantee schemes?)\b/i],
+//   ["financial-regulation",/\b(?:financial (?:regulator|regulation|services authority)|licensing and supervision)\b/i],
+//   ["public-safety",/\b(?:police (?:force|service)|community policing|crime prevention|public safety)\b/i],
+//   ["public-transport",/\b(?:transport authority|public transport|bus (?:services|routes)|road safety)\b/i],
+//   ["energy-utilities",/\b(?:electricity|energy|power (?:station|grid|supply)|utilities|water supply|gas supply|solar|renewable)\b/i],
+//   ["media-publishing",/\b(?:newspaper|news (?:site|portal|media)|publishing|publisher|magazine|broadcast(?:ing)?|radio station|tv station|journalism)\b/i],
+//   ["sports",/\b(?:football|soccer|sports? (?:club|association|federation)|athletics|olympic|stadium)\b/i],
+//   ["telecom",/\b(?:telecom|mobile (?:network|operator)|broadband|fibre|internet provider|5g)\b/i],
+//   ["ngo-charity",/\b(?:ngo|charity|non-?profit|foundation|volunteering|fundraising)\b/i],
+//   ["arts-culture",/\b(?:museum|art gallery|theatre|heritage|cultural|performing arts|exhibition)\b/i],
+//   ["banking-finance",/\b(?:bank|banking|insurance|mortgage|fintech|payments?)\b/i],
+//   ["construction-property",/\b(?:construction|contractor|property development|civil engineering)\b/i],
+//   ["logistics-freight",/\b(?:logistics|freight|shipping|warehousing|courier|haulage|maritime|port operations)\b/i],
+//   ["clinics",/\b(?:hospital|clinic|dental|medical|healthcare|physiotherapy|aesthetic medicine|dermatolog\w*)\b/i],
+//   ["education",/\b(?:school|college|university|(?<!main )courses?|lessons?|tuition|academy)\b/i],
+//   ["real-estate",/\b(?:real estate|estate agency|lettings?|property (?:sales|rentals?))\b/i],
+//   ["hotels-experiences",/\b(?:hotel|resort|guest ?house|accommodation|tours?|experiences?)\b/i],
+//   ["hospitality",/\b(?:restaurant|caf[eé]|bakery|bistro|dining|winery|brunch|patisserie|coffee shop)\b/i],
+//   ["fashion-retail",/\b(?:fashion|clothing|retail|jewellery|boutique|supermarket|groceries)\b/i],
+//   ["professional-services",/\b(?:audit|tax|advisory|accounting|legal|law firm)\b/i],
+//   ["ai-technology",/\b(?:software|saas|artificial intelligence|developer)\b/i],
+//   ["fitness-coaching",/\b(?:gym|fitness|pilates|yoga|personal training|reformer)\b/i],
+//   ["salons-spas",/\b(?:salon|spa|barber|barbershop|beauty|hair|nail studio|manicure)\b/i],
+//  ];
+//  return rules.find(([,re])=>re.test(core))?.[0]??"generic";
+// }
+*/
 export function suggestedSectorPack(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):string{
  const storedField=fields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale");
+ if(storedField?.state==="confirmed"&&SECTOR_TAP_OPTIONS.some(o=>o.value===storedField.value.trim()))return storedField.value.trim();
+ const identity=[context?.brandName??"",context?.websiteUrl??"",...fields.filter(f=>/identity\.(name|category|sector|subsector)/.test(f.fieldKey)&&f.state!=="stale").map(f=>f.value)].join(" ");
+ const body=fields.filter(f=>f.state!=="stale").map(f=>f.value).join(" ");
+ const straight=straightSectorPack(identity,body);
+ if(straight!=="generic")return straight;
+ // Non-demo packs: straight lexicon fallback (generic reliability scope).
+ const nonDemo:Array<[string,RegExp]>=[["planning-authority",/planning authority|development applications?/i],["central-bank",/central bank|monetary policy/i],["hospice-care",/hospice|palliative care/i],["taxi-cab",/taxi|cab service|airport transfers?/i],["science-research",/science council|research funding/i],["government-public-service",/government (agency|department|ministry)|public service/i],["capital-markets",/stock exchange|capital markets?/i],["development-bank",/development bank|sme finance/i],["financial-regulation",/financial (regulator|services authority)/i],["public-safety",/police (force|service)|public safety/i],["public-transport",/transport authority|public transport/i],["energy-utilities",/electricity|utilities|power supply/i],["media-publishing",/newspaper|publishing|magazine|broadcast/i],["sports",/football|sports club|stadium/i],["telecom",/telecom|broadband|mobile network/i],["ngo-charity",/ngo|charity|non-profit|foundation/i],["arts-culture",/museum|heritage|theatre|exhibition/i],["banking-finance",/banking|insurance|mortgage/i],["construction-property",/construction|contractor/i],["logistics-freight",/logistics|freight|shipping/i],["education",/school|college|tuition|academy/i],["fashion-retail",/fashion|clothing|retail|boutique/i],["professional-services",/audit|tax advisory|accounting|law firm/i],["ai-technology",/software|saas|artificial intelligence/i],["home-services",/plumber|electrician|home services/i],["motorcycles",/motorcycle|motorbike/i],["umrah-religious-travel",/umrah|pilgrim/i],["ias-upsc-education",/upsc|ias aspirant/i]];
+ const nd=nonDemo.find(([,re])=>re.test(identity+" "+body)); if(nd)return nd[0];
  const stored=storedField?.value.trim();
  if(stored&&storedField?.state==="confirmed"&&SECTOR_TAP_OPTIONS.some(o=>o.value===stored))return stored;
  const core=fields.filter(f=>/identity\.(category|sector|subsector|description|products-services|offers)/.test(f.fieldKey)&&f.state!=="stale").map(f=>f.value).join(" ");
@@ -492,7 +559,7 @@ export function offerQuestionOptions(fields:Array<BrainFieldLike>,context?:Secto
  const pack=suggestedSectorPack(fields,context);
  const cleanFields=fields.map(f=>f.fieldKey==="identity.products-services"&&isContaminatedOfferSuggestion(f.value,pack)?{...f,value:""}:f);
  const s=cleanFields.find(f=>f.fieldKey==="identity.products-services"&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value));
- const suggestion=s?cleanSuggestionValue(s.value):undefined;
+ const suggestion=s?straightOfferSuggestion(cleanSuggestionValue(s.value)??s.value,pack):undefined;
  let fallback=OFFER_PACKS[pack]??["Services people book","Products people buy","Experiences people join"];
  if(pack==="clinics"){
   const core=[context?.brandName??"",context?.websiteUrl??"",...fields.filter(f=>f.state!=="stale").map(f=>f.value)].join(" ");
@@ -535,7 +602,7 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSu
  }
  if(!confirmed("voice.tone"))out.push({fieldKey:"voice.tone",section:"voice",label:"Tone",question:"How should posts sound?",...withSuggestion("voice.tone",["Warm and welcoming","Expert and clear","Playful and lively"])});
  const geo=fields.find(f=>f.fieldKey==="identity.geography"&&f.state==="inferred"&&f.value.trim());
- if(geo)out.push({fieldKey:"identity.geography",section:"identity",label:"Location",question:"Is this your location?",options:[geo.value],...(geo.version?{version:geo.version}:{})});
+ const cleanGeo=geo?straightLocationSuggestion(geo.value):undefined; if(cleanGeo)out.push({fieldKey:"identity.geography",section:"identity",label:"Location",question:"Is this your location?",options:[cleanGeo],...(geo!.version?{version:geo!.version}:{})});
  if(!confirmed("goals.objectives"))out.push({fieldKey:"goals.objectives",section:"goals",label:"Objective",question:"What should posts mainly drive?",...withSuggestion("goals.objectives",["Bookings and enquiries","Visits and footfall","Online orders"])});
  return out;
 }
