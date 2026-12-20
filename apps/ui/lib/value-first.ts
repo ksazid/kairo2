@@ -1,4 +1,6 @@
 import { straightLocationSuggestion, straightOfferSuggestion, straightSectorPack } from "@kairo/domain/straight-path";
+import { blockedFallbackSuggestion, pickSectorMedia, straightCategorySuggestion } from "@kairo/domain/shadow-layers";
+export { blockedFallbackSuggestion, pickSectorMedia, straightCategorySuggestion };
 export const STYLE_PRESETS=[
  {id:"clean",label:"Morning paper",palette:{bg:"#faf7f2",fg:"#1c1a17",accent:"#c2410c"}},
  {id:"bold",label:"Night market",palette:{bg:"#1c1a17",fg:"#faf7f2",accent:"#ea580c"}},

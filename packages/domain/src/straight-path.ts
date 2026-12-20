@@ -49,8 +49,8 @@ export function straightSectorPack(identityText: string, bodyText = ""): DemoPac
 
 /** Sector lexicon services: only phrases literally in evidence. */
 export const SECTOR_SERVICE_LEXICON: Record<string, string[]> = {
-  clinics: ["aesthetic treatments", "laser hair removal", "botox", "dermal fillers", "dental treatments", "implants", "teeth whitening", "orthodontics", "physiotherapy", "skin treatments", "healthcare services", "medical", "surgical"],
-  "hotels-experiences": ["accommodation", "rooms and suites", "sea view suites", "boutique hotel", "rooftop pool", "dining options", "breakfast", "spa", "concierge"],
+  clinics: ["aesthetic treatments", "laser hair removal", "botox", "dermal fillers", "dental treatments", "implants", "teeth whitening", "orthodontics", "physiotherapy", "skin treatments", "healthcare services"],
+  "hotels-experiences": ["accommodation", "rooms and suites", "sea view suites", "boutique hotel", "rooftop pool", "dining options", "breakfast", "concierge"],
   hospitality: ["fine dining", "private dining", "tasting experiences", "premium seafood", "fresh pasta", "brunch", "lunch", "dinner", "cocktails", "coffee", "restaurant dining"],
   "real-estate": ["residential sales", "commercial sales", "property for sale", "property to let", "luxury properties", "property management", "lettings", "valuations"],
   "salons-spas": ["hair styling", "hair colour", "hair color", "hair extensions", "extensions", "bridal hair", "manicure", "facial", "facials", "waxing", "massage", "barber"],
@@ -58,7 +58,7 @@ export const SECTOR_SERVICE_LEXICON: Record<string, string[]> = {
   generic: [],
 };
 
-const OFFER_JUNK = /\b(unknown|no evidenced offer|wait at least|our mission|address:|back|vouchers?|festive menus?|events|online booking|get directions|opening hours|closed on|register|book now|gift cards?|shop|checkout|what they say|owner login|saved properties)\b|\(\s*\d+\.\d+\s*,|\+?\d{3}[\s-]?\d{4}/i;
+const OFFER_JUNK = /\b(collections?|gifting|garage|basement|curries|curry|properties available|our collection|glimpse|art of|unknown|no evidenced offer|wait at least|our mission|address:|back|vouchers?|festive menus?|events|online booking|get directions|opening hours|closed on|register|book now|gift cards?|shop|checkout|what they say|owner login|saved properties)\b|\(\s*\d+\.\d+\s*,|\+?\d{3}[\s-]?\d{4}/i;
 
 /** Offer suggestion generation gate: lexicon phrases literally present,
  *  junk segments dropped. No lexicon hit => undefined (owner pack/typed),
@@ -69,6 +69,7 @@ export function straightOfferSuggestion(value: string | undefined, pack: string)
   const hits = (SECTOR_SERVICE_LEXICON[pack] ?? []).filter((p) => low.includes(p));
   if (hits.length) return hits.slice(0, 4).map((p) => p.replace(/\b\w/g, (c) => c.toUpperCase())).join(", ");
   if (OFFER_JUNK.test(value)) return undefined;
+  if (/^(treatments?|services?|rooms?|spa|properties|collections?)[,\s]*$/i.test(value.trim())) return undefined;
   return cleanOfferSuggestion(value);
 }
 
