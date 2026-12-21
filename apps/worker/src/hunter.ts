@@ -733,10 +733,17 @@ export function evergreenAnchoredCandidates(input: HunterRunInput, anchorUrl?: s
   // regardless of evidence/website: bot-blocked brands with no stored
   // website anchor to a clearly internal evergreen URL, never a
   // fabricated external source (provider stays kairo-evergreen).
-  const aliasPack = ({ "salons-spas-fitness": "salons-spas", salons: "salons-spas", salon: "salons-spas", hotels: "hotels-experiences", restaurants: "hospitality", "restaurants-cafes": "hospitality", healthcare: "clinics", "dental-aesthetics": "clinics" } as Record<string,string>)[String(profile?.sectorPackId ?? "")];
-  const demoSignal = isDemoSectorPackId(profile?.sectorPackId) || Boolean(aliasPack)
-    || (facts.length > 0 && /\b(?:restaurants?|caf[eé]s?|bistros?|salons?|barbershops?|dental|clinics?|hotels?|resorts?|real estate|gym|pilates)\b/i
-      .test([profile?.sector, profile?.subsector, input.brand.brandName, input.brand.audience ?? "", ...facts].join(" ")));
+  const aliasPack = ({ "salons-spas-fitness": "salons-spas", salons: "salons-spas", salon: "salons-spas", hotels: "hotels-experiences", restaurants: "hospitality", "restaurants-cafes": "hospitality", healthcare: "clinics", "dental-aesthetics": "clinics", realestate: "real-estate" } as Record<string,string>)[String(profile?.sectorPackId ?? "")];
+  // Confirmed demo text in ANY confirmed field (sector, audience,
+  // offer facts, topics) counts — real-estate brands confirmed as
+  // "Property sales" / "Buyers and sellers" with a non-demo pack id
+  // previously missed the signal and returned Hunter 0. Owner 3 taps
+  // (evergreenOnly) guarantee evergreen outright, never 0.
+  const confirmedText = [profile?.sector, profile?.subsector, input.brand.brandName,
+    input.brand.audience ?? "", ...(profile?.audiences ?? []), ...(profile?.topics ?? []), ...facts].join(" ");
+  const demoSignal = Boolean(input.evergreenOnly) || isDemoSectorPackId(profile?.sectorPackId) || Boolean(aliasPack)
+    || (facts.length > 0 && /\b(?:restaurants?|caf[eé]s?|bistros?|salons?|barbershops?|dental|dentists?|clinics?|hotels?|resorts?|real[ -]?estate|estate agency|realty|property (?:sales|lettings?|management|viewings?)|lettings?|landlords?|tenants?|home ?buyers?|gym|pilates|hair (?:styling|treatments?|colour|color))\b/i
+      .test(confirmedText));
   if (!websiteUrl && !demoSignal) return { candidates: [], evidence: [] };
   let base: URL;
   try { base = new URL(websiteUrl ?? `https://evergreen.kairo.invalid/brands/${encodeURIComponent(input.brand.brandId)}`); }
@@ -745,19 +752,19 @@ export function evergreenAnchoredCandidates(input: HunterRunInput, anchorUrl?: s
   // Pack aliases from older/other paths still get demo pillars:
   // restaurant and real-estate evergreen is guaranteed, not alias-lucky.
   const rawPackId = profile?.sectorPackId as string | undefined;
-  const sectorSignalText = [profile?.sector, profile?.subsector, input.brand.brandName, ...facts].join(" ");
+  const sectorSignalText = confirmedText;
   const inferredPackId = /\b(?:resorts?|hotels?|guest ?houses?)\b/i.test(sectorSignalText) ? "hotels-experiences" as const
     : /\b(?:restaurants?|caf[eé]s?|bistros?|dining|menus?)\b/i.test(sectorSignalText) ? "hospitality" as const
     : /\b(?:salons?|barbershops?|hair styling|nail studio|day spa)\b/i.test(sectorSignalText) ? "salons-spas" as const
     : /\b(?:dental|dentist|clinics?|aesthetic|physiotherapy)\b/i.test(sectorSignalText) ? "clinics" as const
-    : /\b(?:real estate|estate agency|property sales|lettings?)\b/i.test(sectorSignalText) ? "real-estate" as const
+    : /\b(?:real[ -]?estate|estate agency|realty|property (?:sales|lettings?|management|viewings?)|lettings?|landlords?|tenants?|home ?buyers?|buyers and sellers)\b/i.test(sectorSignalText) ? "real-estate" as const
     : /\b(?:gym|fitness|pilates|yoga|personal training)\b/i.test(sectorSignalText) ? "fitness-coaching" as const
     : undefined;
-  const packId = aliasPack ? aliasPack as NonNullable<typeof profile>["sectorPackId"]
-    : rawPackId === "restaurants-cafes" || rawPackId === "restaurant"
-    ? "hospitality" as const
-    : rawPackId === "realestate" ? "real-estate" as const
-    : (!rawPackId || rawPackId === "generic") && inferredPackId ? inferredPackId
+  // A confirmed demo pack wins; a non-demo/generic pack id must not
+  // block demo pillars when confirmed text is demo (real-estate 0).
+  const packId = isDemoSectorPackId(rawPackId) ? rawPackId
+    : aliasPack ? aliasPack as NonNullable<typeof profile>["sectorPackId"]
+    : inferredPackId ? inferredPackId
     : profile?.sectorPackId;
   const audienceGuard = (value: string) => {
     const clusters: Array<[RegExp,string[]]> = [

@@ -17,6 +17,8 @@ import type {
 } from "./index";
 import {
   BrandBrainBootstrapService,
+  gateBootstrapProposals,
+  withBootstrapTimeout,
   deepExtractionProposals,
   isSignaturePhrase,
   type BrandBrainProposalGenerator,
@@ -681,5 +683,50 @@ describe("BrandBrainBootstrapService", () => {
     }
     expect(isSignaturePhrase("Made in England")).toBe(true);
     expect(isSignaturePhrase("No two pieces alike")).toBe(true);
+  });
+});
+
+describe("bootstrap contamination gate + guard", () => {
+  const proposal = (fieldKey: string, value: string) => ({
+    section: (fieldKey.startsWith("audience") ? "audience" : fieldKey.startsWith("voice") ? "voice" : "identity") as never,
+    fieldKey, value, sourceIds: ["s1"],
+  });
+  it("hotel identity drops dining audience/offer/tone, keeps hotel terms", () => {
+    const out = gateBootstrapProposals([
+      proposal("identity.sector", "Restaurants and dining"),
+      proposal("audience.primary", "Local diners and foodies"),
+      proposal("identity.products-services", "Seasonal menus and chef picks"),
+      proposal("voice.tone", "Culinary, chef-led and appetising"),
+      proposal("identity.offers", "Hotel stays and rooms"),
+    ], "Hotel Juliani", ["https://hoteljuliani.com/"]);
+    expect(out.map((p) => p.value)).toEqual(["Hotel stays and rooms"]);
+  });
+  it("restaurant identity drops stay/check-in/traveller suggestions", () => {
+    const out = gateBootstrapProposals([
+      proposal("identity.sector", "Hotels and accommodation"),
+      proposal("audience.primary", "Hotel guests staying with us"),
+      proposal("identity.products-services", "Rooms and suites, concierge"),
+      proposal("identity.offers", "Restaurant dining and menus"),
+    ], "Rubino Restaurant", ["https://rubinorestaurant.com/"]);
+    expect(out.map((p) => p.value)).toEqual(["Restaurant dining and menus"]);
+  });
+  it("timeout rejects instead of hanging", async () => {
+    await expect(withBootstrapTimeout(new Promise(() => {}), 10, "test")).rejects.toThrow(/timed out/);
+  });
+  it("concurrent duplicate bootstrap shares one run", async () => {
+    const repo = new FakeRepository();
+    repo.brand = { ...repo.brand, name: "Hotel Juliani", publicSourceUrl: "https://hoteljuliani.com/", publicProfileUrl: undefined };
+    let reads = 0;
+    const reader: PublicBrandReferenceReader = {
+      read: async (url: string) => { reads += 1; await new Promise((r) => setTimeout(r, 30));
+        return { url, title: "Hotel Juliani", excerpt: "Hotel Juliani rooms and suites in St Julian's, Malta. Book your stay.", retrievedAt: NOW }; },
+    };
+    const service = new BrandBrainBootstrapService(repo, undefined, reader);
+    const [a, b] = await Promise.all([
+      service.build("account-1", "brand-1", {}),
+      service.build("account-1", "brand-1", {}),
+    ]);
+    expect(a).toBe(b);
+    expect(reads).toBe(1);
   });
 });

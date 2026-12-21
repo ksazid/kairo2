@@ -488,3 +488,17 @@ describe("salon evergreen bypass",()=>{
   expect(candidates.map(c=>c.title).join(" ")).not.toMatch(/\bcar\b|hotel guests/i);
  });
 });
+describe("real-estate evergreen guarantee",()=>{
+ it("non-demo pack + property-sales confirmed text, no website => 3 real-estate pillars",()=>{
+  const input:HunterRunInput={accountId:"a",brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:"Chestertons Malta",audience:"Buyers and sellers"},
+   intelligenceProfile:{sector:"Property",sectorPackId:"construction-property" as never,geographies:[],languages:[],audiences:["Buyers and sellers"],topics:[],excludedTopics:[],goals:[],confirmedFacts:["Property sales"]}};
+  const {candidates}=evergreenAnchoredCandidates(input);
+  expect(candidates).toHaveLength(3);
+  expect(candidates.map(c=>c.topic).join(" ")).toMatch(/buying|selling|neighbourhood/i);
+ });
+ it("evergreenOnly 3-tap confirmed never returns 0",()=>{
+  const input:HunterRunInput={accountId:"a",brand:{workspaceId:"w",brandId:"b",contextVersion:"v",brandName:"Mystery Brand",audience:"Local customers"},evergreenOnly:true,
+   intelligenceProfile:{geographies:[],languages:[],audiences:["Local customers"],topics:[],excludedTopics:[],goals:[],confirmedFacts:["Local services"]}};
+  expect(evergreenAnchoredCandidates(input).candidates).toHaveLength(3);
+ });
+});
