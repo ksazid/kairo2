@@ -101,7 +101,8 @@ describe("Ta' Nenu traditional Maltese restaurant extraction", () => {
 
     // Audience is a people segment, not the scraped Nevertheless sentence
     // and not the verb-phrase junk.
-    expect(byKey("audience.primary")).toMatch(/locals/i);
+    // Identity-tokenless straight path: sector-locked "Local diners".
+    expect(byKey("audience.primary")).toMatch(/local/i);
     expect(byKey("audience.primary")).toMatch(/tourists|diners|guests/i);
     expect(byKey("audience.primary")).not.toMatch(/nevertheless|whether|visit|reason|cooking for/i);
 
@@ -182,7 +183,8 @@ describe("Ta' Nenu traditional Maltese restaurant extraction", () => {
     expect(byKey("identity.products-services")).toBeUndefined();
     expect(byKey("identity.offers")).toBeUndefined();
     // The people segment is salvaged, the scraped sentence is not kept.
-    expect(byKey("audience.primary")).toMatch(/locals/i);
+    // Identity-tokenless straight path: sector-locked "Local diners".
+    expect(byKey("audience.primary")).toMatch(/local/i);
     expect(byKey("audience.primary")).not.toMatch(/nevertheless|whether|reason/i);
     expect(byKey("voice.tone") ?? "").not.toMatch(/centred on baker/i);
     for (const key of ["content.pillars", "content.preferred-topics", "positioning.value-proposition"]) {

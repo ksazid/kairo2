@@ -1,3 +1,4 @@
+import { parsePriceProvenance } from "./price-provenance";
 /**
  * Sector Brand Brain templates (2026-12-21, Sazid approved; shadow
  * 8/8 first in ~/workspace/sector-brand-brain-shadow). Deterministic
@@ -94,7 +95,12 @@ export function evaluateSectorBrandBrain(input: SectorBrandBrainInput): SectorBr
     if (!sug?.value) return base;
     if (!sug.receipt?.source || !sug.receipt?.evidence || !sug.receipt?.date)
       return { ...base, reason: "No literal evidence receipt — no suggestion" };
-    if (PRICE_SLOTS.has(key) && !(sug.channel && sug.receipt.date))
+    // Channel may ride inside the value provenance (either format);
+    // receipt date alone never invents a channel.
+    // OLD PATH DISABLED: sug.channel field only, deep-format values
+    // were Blocked claim and residual options came back empty.
+    const provChannel = sug.channel ?? parsePriceProvenance(sug.value)?.channel;
+    if (PRICE_SLOTS.has(key) && !(provChannel && sug.receipt.date))
       return { ...base, status: "Blocked claim", value: sug.value, receipt: sug.receipt, reason: "Price without channel+date" };
     // Café/brunch/bakery needs literal café evidence in the receipt;
     // a Maltese/fine-dining restaurant with none never gets it first.

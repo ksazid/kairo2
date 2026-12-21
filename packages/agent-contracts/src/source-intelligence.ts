@@ -15,7 +15,18 @@ export interface SourceImage { url: string; alt?: string; width?: number; height
 export interface SourceVideoMetadata { url?: string; durationSeconds?: number; width?: number; height?: number; format?: string }
 export interface RepresentativeFrame { timestampSeconds?: number; imageUrl?: string; ocrText?: string }
 
+/** Typed brand extraction carried through normalization (permanent
+ *  regression fix): offers/images/products must never be dropped to
+ *  excerpt-only text between reader and Brand Brain bootstrap. */
+export interface NormalizedBrandExtraction {
+  language?: string; location?: string; categories?: string[];
+  products?: Array<{ name: string; category?: string; description?: string; url?: string }>;
+  offers?: Array<{ name?: string; amount: number; currency: string; url?: string; channel: string; observedAt: string }>;
+  images?: Array<{ url: string; alt?: string }>;
+}
+
 export interface NormalizedSourceDocument {
+  brandExtraction?: NormalizedBrandExtraction;
   canonicalUrl: string;
   platform: SourcePlatform;
   sourceType: string;
@@ -168,6 +179,10 @@ export function prepareNormalizedSourceDocument(input: Omit<NormalizedSourceDocu
   const captions = boundedOptionalText(input.captions, 200_000, "captions");
   const transcript = boundedOptionalText(input.transcript, 500_000, "transcript");
   const tags = input.tags ? boundedStrings(input.tags, 200, 200, "tags") : undefined;
+  const brandExtraction = input.brandExtraction ? boundedBrandExtraction(input.brandExtraction) : undefined;
+  const images = input.images?.slice(0, 24).flatMap((image) => {
+    try { return [{ ...image, url: normalizeCanonicalUrl(image.url) }]; } catch { return []; }
+  });
   const externalLinks = input.externalLinks?.slice(0, 500).map(normalizeCanonicalUrl);
   return structuredClone({
     ...input,
@@ -180,12 +195,47 @@ export function prepareNormalizedSourceDocument(input: Omit<NormalizedSourceDocu
     ...(captions ? { captions } : {}),
     ...(transcript ? { transcript } : {}),
     ...(tags ? { tags } : {}),
+    ...(brandExtraction ? { brandExtraction } : {}),
+    ...(images?.length ? { images } : {}),
     ...(externalLinks ? { externalLinks } : {}),
     confidence,
     extractionWarnings: warnings,
     provenance,
     trust: "untrusted-evidence",
   });
+}
+
+function boundedBrandExtraction(input: NormalizedBrandExtraction): NormalizedBrandExtraction {
+  const text = (v: unknown, max: number) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined;
+  const url = (v: unknown) => { try { return typeof v === "string" ? normalizeCanonicalUrl(v) : undefined; } catch { return undefined; } };
+  const offers = (input.offers ?? []).slice(0, 30).flatMap((o) => {
+    const channel = text(o?.channel, 40); const observedAt = text(o?.observedAt, 40);
+    return Number.isFinite(o?.amount) && o.amount > 0 && /^[A-Z]{3}$/.test(o.currency ?? "")
+      && channel && observedAt && !Number.isNaN(Date.parse(observedAt))
+      ? [{ ...(text(o.name, 160) ? { name: text(o.name, 160)! } : {}), amount: o.amount,
+          currency: o.currency, ...(url(o.url) ? { url: url(o.url)! } : {}),
+          channel: channel.toLowerCase(), observedAt: new Date(observedAt).toISOString() }] : [];
+  });
+  const images = (input.images ?? []).slice(0, 12).flatMap((i) => {
+    const u = url(i?.url);
+    return u && !/logo|icon|sprite|pixel|favicon/i.test(u)
+      ? [{ url: u, ...(text(i.alt, 200) ? { alt: text(i.alt, 200)! } : {}) }] : [];
+  });
+  const products = (input.products ?? []).slice(0, 30).flatMap((pr) => {
+    const name = text(pr?.name, 160);
+    return name ? [{ name, ...(text(pr.category, 80) ? { category: text(pr.category, 80)! } : {}),
+      ...(text(pr.description, 400) ? { description: text(pr.description, 400)! } : {}),
+      ...(url(pr.url) ? { url: url(pr.url)! } : {}) }] : [];
+  });
+  const categories = [...new Set((input.categories ?? []).flatMap((c) => text(c, 80) ? [text(c, 80)!] : []))].slice(0, 40);
+  return {
+    ...(text(input.language, 35) ? { language: text(input.language, 35)! } : {}),
+    ...(text(input.location, 200) ? { location: text(input.location, 200)! } : {}),
+    ...(categories.length ? { categories } : {}),
+    ...(products.length ? { products } : {}),
+    ...(offers.length ? { offers } : {}),
+    ...(images.length ? { images } : {}),
+  };
 }
 
 export function normalizeCanonicalUrl(input: string): string {

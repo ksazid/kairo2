@@ -344,7 +344,7 @@ describe("PublicBrandReferenceHttpReader", () => {
     expect(result.excerpt).toContain("Products: The Mini Satchel.");
     expect(result.excerpt).toContain("Location: Cambridge, England.");
     expect(result.excerpt).toContain("Language: en-GB.");
-    expect(result.excerpt).toContain("Offer: The Mini Satchel — GBP 185.00 (source channel: website; observed 2026-12-12; https://www.cambridgesatchel.example/products/mini-satchel).");
+    expect(result.excerpt).toContain("Offer: The Mini Satchel — GBP 185.00 (website · 2026-12-12)."); // canonical provenance
     expect(result.excerpt).not.toMatch(/utm_|fbclid/);
     expect(result.excerpt).not.toMatch(/"type"|"root"|"children"|className/);
     expect(result.links?.join(" ")).not.toMatch(/utm_|fbclid/);
@@ -394,7 +394,7 @@ describe("PublicBrandReferenceHttpReader", () => {
       categories: ["Vases", "Lighting"],
       offers: [expect.objectContaining({ name: "Bubble Vase", amount: 45, currency: "EUR", channel: "website" })],
     });
-    expect(mdina.excerpt).toContain("Offer: Bubble Vase — EUR 45.00 (source channel: website; observed 2026-12-12;");
+    expect(mdina.excerpt).toContain("Offer: Bubble Vase — EUR 45.00 (website · 2026-12-12).");
     expect(mdina.excerpt).not.toMatch(/gclid/);
   });
 });
@@ -460,7 +460,7 @@ describe("gaps3 subpage price/media enrichment", () => {
     expect(reference.extraction?.offers).toEqual(expect.arrayContaining([
       expect.objectContaining({ amount: 50, currency: "EUR", channel: "website", observedAt: "2026-12-21T10:00:00.000Z" }),
     ]));
-    expect(reference.excerpt).toContain("EUR 50.00 (source channel: website; observed 2026-12-21;");
+    expect(reference.excerpt).toContain("EUR 50.00 (website · 2026-12-21).");
     const imageUrls = (reference.extraction?.images ?? []).map((i) => i.url);
     expect(imageUrls[0]).toContain("hero.webp");
     expect(imageUrls.some((u) => u.includes("gallery/room.jpg"))).toBe(true);

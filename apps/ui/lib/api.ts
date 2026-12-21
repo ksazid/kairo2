@@ -171,6 +171,9 @@ export type CreatedBrand = {
   name: string;
   workspaceId: string;
   enrichmentIncomplete?: true;
+  analysis?: "analyzed" | "unavailable";
+  analysisRetry?: boolean;
+  analysisMessage?: string;
 };
 
 const apiBase = () => (process.env.KAIRO_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
@@ -333,12 +336,21 @@ export async function createBrand(input: { brandName: string; publicSourceUrl: s
       method: "POST",
       body: JSON.stringify({ publicReferenceUrl: input.publicSourceUrl }),
     });
-    if (!bootstrapResponse.ok) return { ...brand, enrichmentIncomplete: true };
-    const result = await bootstrapResponse.json() as { generatorStatus?: string; sourceIds?: string[] };
-    return result.generatorStatus === "generated" && Array.isArray(result.sourceIds) && result.sourceIds.length > 0
-      ? brand : { ...brand, enrichmentIncomplete: true };
+    const unavailable = { ...brand, enrichmentIncomplete: true as const,
+      analysis: "unavailable" as const, analysisRetry: true,
+      analysisMessage: "We could not read your website. Retry analysis or add details manually — nothing was guessed." };
+    if (!bootstrapResponse.ok) return unavailable;
+    const result = await bootstrapResponse.json() as { generatorStatus?: string; sourceIds?: string[];
+      analysis?: "analyzed" | "unavailable"; analysisRetry?: boolean; analysisMessage?: string };
+    /* Explicit analysis state, never a silent orphan brand.
+       OLD PATH DISABLED: bootstrap failure swallowed to a flag only. */
+    return result.analysis === "analyzed"
+      || (result.generatorStatus === "generated" && Array.isArray(result.sourceIds) && result.sourceIds.length > 0)
+      ? { ...brand, analysis: "analyzed" as const, analysisRetry: false }
+      : { ...unavailable, ...(result.analysisMessage ? { analysisMessage: result.analysisMessage } : {}) };
   } catch {
-    return { ...brand, enrichmentIncomplete: true };
+    return { ...brand, enrichmentIncomplete: true, analysis: "unavailable", analysisRetry: true,
+      analysisMessage: "We could not read your website. Retry analysis or add details manually — nothing was guessed." };
   }
 }
 

@@ -148,6 +148,9 @@ export interface SourceAnalysisResult {
   source?: KnowledgeSourceDto;
   runtime?: BrandBrainRuntimeData;
   analysis: "analyzed" | "unavailable";
+  /** Explicit retry state: blocked analysis is surfaced, never silent. */
+  analysisRetry?: boolean;
+  analysisMessage?: string;
   /** Places branch options (Suggested, owner pick only), when the
    *  blocked-site fallback returned them. Mock/shadow without a key. */
   placesFallback?: BrandBrainBuildResponse["placesFallback"];
@@ -157,22 +160,34 @@ async function analyzeSavedSource(
   token: string, brand: string, sourceId: string,
 ): Promise<Omit<SourceAnalysisResult, "source">> {
   let analysis: SourceAnalysisResult["analysis"] = "unavailable";
+  let analysisRetry = true;
+  let analysisMessage: string | undefined =
+    "We could not read that page. Retry analysis or add details manually — nothing was guessed.";
   let placesFallback: SourceAnalysisResult["placesFallback"];
   try {
     const result = await bodyOrError<BrandBrainBuildResponse>(await api(token, `/api/v1/brands/${brand}/brain/bootstrap`, {
       method: "POST",
       body: JSON.stringify({ publicReferenceSourceId: sourceId }),
     }), "The public page could not be analyzed.");
-    if (result.sourceIds.includes(sourceId) && result.generatorStatus === "generated") analysis = "analyzed";
+    /* Blocked scoped analysis falls through server-side to Places;
+       its explicit unavailable/retry state is surfaced verbatim.
+       OLD PATH DISABLED 2026-12-21: failure swallowed, orphan brand
+       with no analysis state. */
+    if (result.analysis === "analyzed"
+      || (result.sourceIds.includes(sourceId) && result.generatorStatus === "generated")) {
+      analysis = "analyzed"; analysisRetry = false; analysisMessage = undefined;
+    } else if (result.analysisMessage) analysisMessage = result.analysisMessage;
     placesFallback = result.placesFallback;
   } catch {
-    // Saving a source and being able to inspect it are separate outcomes.
+    // Saving a source and being able to inspect it are separate
+    // outcomes — but the failure state above is returned, not hidden.
   }
+  const state = { analysis, analysisRetry, ...(analysisMessage ? { analysisMessage } : {}) };
   try {
     const runtime = enrichActivation(await bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand voice & facts."));
-    return { runtime, analysis, ...(placesFallback ? { placesFallback } : {}) };
+    return { runtime, ...state, ...(placesFallback ? { placesFallback } : {}) };
   } catch {
-    return { analysis, ...(placesFallback ? { placesFallback } : {}) };
+    return { ...state, ...(placesFallback ? { placesFallback } : {}) };
   }
 }
 

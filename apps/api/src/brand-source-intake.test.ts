@@ -70,7 +70,11 @@ describe("Brand source intake", () => {
       expect(unreachable.statusCode).toBe(201);
       const failed = await analyze(a, unreachable.json().id);
       expect(failed.statusCode).toBe(200);
-      expect(failed.json()).toMatchObject({ generatorStatus: "unavailable", sourceIds: [], proposedCount: 0 });
+      // Blocked scoped analyze falls through to Places/identity
+      // Suggested proposals with explicit unavailable/retry state —
+      // never a silent orphan (permanent regression).
+      expect(failed.json()).toMatchObject({ analysis: "unavailable", analysisRetry: true, sourceIds: [] });
+      expect(failed.json().analysisMessage).toMatch(/could not read/i);
       expect(read).toEqual(["https://example.com/extra", "https://example.com/unavailable"]);
     } finally { await app.close(); }
   });

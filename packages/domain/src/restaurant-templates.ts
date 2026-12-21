@@ -137,7 +137,11 @@ export function truthGate(text: string, facts: ConfirmedFacts): { pass: boolean;
     reasons.push("discount without channel+date provenance");
   const priceMatch = text.match(/(?:€|\$|£|EUR|USD|GBP)\s?\d/);
   if (priceMatch) {
-    const norm = (v: string) => v.replace(/\s/g, "").replace(/^EUR/i, "€").replace(/^USD/i, "$").replace(/^GBP/i, "£");
+    /* Currency-code/symbol equivalence anywhere in copy (permanent
+       regression: "EUR 50.00" in a headline never matched the confirmed
+       "€50.00" offer because only a leading code was normalised).
+       OLD PATH DISABLED: ^EUR/^USD/^GBP anchored replace. */
+    const norm = (v: string) => v.replace(/\s/g, "").replace(/EUR/gi, "€").replace(/USD/gi, "$").replace(/GBP/gi, "£");
     const ok = (facts.offers ?? []).some((o) => o.channel && o.observedDate && norm(text).includes(norm(o.price)));
     if (!ok) reasons.push("price without channel+date provenance");
   }

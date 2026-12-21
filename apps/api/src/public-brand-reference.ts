@@ -83,6 +83,7 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
   }
 
   async read(input: string): Promise<PublicBrandReference> {
+    const startedAt = Date.now();
     try {
       const ref = await this.readUrl(normalizeUrl(input), 0);
       // Thin JS shell (Flutter/SPA): homepage excerpt is not brand
@@ -110,7 +111,10 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
         && ["timeout", "unavailable", "blocked-site"].includes(error.kind)) {
         const alt = await this.readAlternate(input).catch(() => undefined);
         if (alt) return alt;
-        if (error.kind !== "blocked-site") {
+        /* No full re-read after a slow failure (permanent regression
+           timeout stack): retry only a fast transient failure.
+           OLD PATH DISABLED: unconditional 400ms + full re-read. */
+        if (error.kind === "unavailable" && Date.now() - startedAt < 3_000) {
           await new Promise((r) => setTimeout(r, 400));
           return this.readUrl(normalizeUrl(input), 0);
         }
@@ -134,20 +138,15 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
         sitemapUrls = [...sm.excerpt.matchAll(/https?:\/\/[^\s<]+/g)].map((m) => m[0]);
       } catch { /* sitemap optional */ }
     }
-    const usable: PublicBrandReference[] = [];
-    let attempts = 0;
-    for (const path of blockedAlternatePaths(input, sitemapUrls)) {
-      if (usable.length >= 3 || attempts >= 8) break;
-      attempts++;
-      let pathname = path;
-      try { pathname = new URL(path).pathname; } catch { continue; }
-      if (!allowed(pathname)) continue;
-      try {
-        const ref = await this.readUrl(new URL(path), 0);
-        if (isBotShell(ref.excerpt) || ref.excerpt.trim().length < 120) continue;
-        usable.push(ref);
-      } catch { /* try next alternate path */ }
-    }
+    /* Parallel alternate attempts, partial return (timeout stack fix).
+       OLD PATH DISABLED: sequential attempts stacking 7s each. */
+    const alternatePaths = blockedAlternatePaths(input, sitemapUrls)
+      .filter((path) => { try { return allowed(new URL(path).pathname); } catch { return false; } })
+      .slice(0, 8);
+    const alternateSettled = await Promise.allSettled(alternatePaths.map((path) => this.readUrl(new URL(path), 0)));
+    const usable = alternateSettled.flatMap((result) =>
+      result.status === "fulfilled" && !isBotShell(result.value.excerpt)
+        && result.value.excerpt.trim().length >= 120 ? [result.value] : []).slice(0, 3);
     if (!usable.length) return undefined;
     const loc = locationFromDomain(input);
     // Merge typed extraction too (offers/images/products), not just
@@ -183,26 +182,21 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
     if (!paths.length || (!linked && base.pathname !== "/")) return ref;
     const allowed = await this.robotsAllowed(base);
     if (!allowed) return ref;
-    const usable: PublicBrandReference[] = [];
-    let attempts = 0;
-    for (const path of paths) {
-      if (usable.length >= 3 || attempts >= 5) break;
-      let pathname = path;
-      try { pathname = new URL(path).pathname; } catch { continue; }
-      if (pathname === base.pathname || !allowed(pathname)) continue;
-      attempts++;
-      try {
-        const sub = await this.readUrl(new URL(path), 0);
-        if (isBotShell(sub.excerpt) || sub.excerpt.trim().length < 80) continue;
-        // Keep only subpages that add price/media evidence.
-        if (!(sub.extraction?.offers?.length || sub.extraction?.images?.length
-          || /(?:€|EUR|£|GBP)\s?[\d]/.test(sub.excerpt))) continue;
-        usable.push(sub);
-        const mergedOffers = (mergeReferenceExtraction(ref, usable).extraction?.offers ?? []).length;
-        const mergedImages = (mergeReferenceExtraction(ref, usable).extraction?.images ?? []).length;
-        if (mergedOffers && mergedImages >= 2) break;
-      } catch { /* try next bounded subpage */ }
-    }
+    /* Parallel subpage enrichment, partial return (timeout stack fix).
+       OLD PATH DISABLED: sequential subpage reads stacking 7s each. */
+    const enrichPaths = paths.filter((path) => {
+      try { const pathname = new URL(path).pathname; return pathname !== base.pathname && allowed(pathname); }
+      catch { return false; }
+    }).slice(0, 5);
+    const enrichSettled = await Promise.allSettled(enrichPaths.map((path) => this.readUrl(new URL(path), 0)));
+    const usable = enrichSettled.flatMap((result) => {
+      if (result.status !== "fulfilled") return [];
+      const sub = result.value;
+      if (isBotShell(sub.excerpt) || sub.excerpt.trim().length < 80) return [];
+      // Keep only subpages that add price/media evidence.
+      return sub.extraction?.offers?.length || sub.extraction?.images?.length
+        || /(?:€|EUR|£|GBP)\s?[\d]/.test(sub.excerpt) ? [sub] : [];
+    }).slice(0, 3);
     return usable.length ? mergeReferenceExtraction(ref, usable) : ref;
   }
 
@@ -537,7 +531,7 @@ async function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: strin
       extraction?.location ? `Location: ${extraction.location}.` : undefined,
       extraction?.language ? `Language: ${extraction.language}.` : undefined,
       ...(extraction?.offers ?? []).map((offer) =>
-        `Offer: ${offer.name ? `${offer.name} — ` : ""}${offer.currency} ${offer.amount.toFixed(2)} (source channel: ${offer.channel}; observed ${offer.observedAt.slice(0, 10)}; ${offer.url ?? cleanUrl(pageUrl.toString())}).`),
+        `Offer: ${offer.name ? `${offer.name} — ` : ""}${offer.currency} ${offer.amount.toFixed(2)} (${offer.channel} · ${offer.observedAt.slice(0, 10)}).`),
       extraction?.images?.length ? `Brand photos: ${extraction.images.map((image) => image.url).join(" ")}` : undefined,
       structured || undefined,
       page.socialLinks.length ? `Social: ${page.socialLinks.map((x) => cleanUrl(x.url)).join(", ")}` : undefined,
@@ -725,7 +719,7 @@ export function mergeReferenceExtraction(
     ...(images.length ? { images } : {}),
   };
   const offerLines = extras.flatMap((r) => (r.extraction?.offers ?? []).map((offer) =>
-    `Offer: ${offer.name ? `${offer.name} — ` : ""}${offer.currency} ${offer.amount.toFixed(2)} (source channel: ${offer.channel}; observed ${offer.observedAt.slice(0, 10)}; ${offer.url ?? r.url}).`));
+    `Offer: ${offer.name ? `${offer.name} — ` : ""}${offer.currency} ${offer.amount.toFixed(2)} (${offer.channel} · ${offer.observedAt.slice(0, 10)}).`));
   const photoLine = images.length ? `Brand photos: ${images.map((i) => i.url).join(" ")}` : undefined;
   const subExcerpts = extras.map((r) =>
     `Subpage evidence (${r.url}; owner must confirm): ${r.excerpt.slice(0, 2_500)}`);

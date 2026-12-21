@@ -72,18 +72,23 @@ export class WebsiteAdapter implements SourceAdapter {
     }
     const pages = [root];
     const warnings: string[] = [];
-    for (const link of selected) {
-      try { pages.push(await read(link)); }
-      catch { warnings.push(`Could not extract linked Brand page: ${link}`); }
-    }
+    /* Parallel enrichment inside the deadline, partial return: a slow
+       subpage never stacks serially past the bootstrap timeout, and
+       finished pages are kept when others time out.
+       OLD PATH DISABLED 2026-12-21: sequential ladder+recent reads. */
+    const readMany = async (links: string[], label: string) => {
+      const settled = await Promise.allSettled(links.map((link) => read(link)));
+      settled.forEach((result, index) => {
+        if (result.status === "fulfilled") pages.push(result.value);
+        else warnings.push(`Could not extract ${label}: ${links[index]}`);
+      });
+    };
+    await readMany(selected, "linked Brand page");
     const remaining = this.maxPages - pages.length;
-    if (remaining > 0 && this.maxRecentPages > 0) {
+    if (remaining > 0 && this.maxRecentPages > 0 && Date.now() < deadline - 500) {
       const recent = rankRecentLinks(pages.flatMap((page) => page.links ?? []), new URL(root.url), new Set(pages.map((page) => page.url)))
         .slice(0, Math.min(remaining, this.maxRecentPages));
-      for (const link of recent) {
-        try { pages.push(await read(link)); }
-        catch { warnings.push(`Could not extract recent Brand content: ${link}`); }
-      }
+      await readMany(recent, "recent Brand content");
     }
     return raw(root.url, pages[0]!.retrievedAt, { pages: pages.map(compactReference) }, warnings);
   }
@@ -93,6 +98,11 @@ export class WebsiteAdapter implements SourceAdapter {
     const root = pages[0];
     const body = uniqueText(pages.map((page) => page.excerpt)).join("\n\n").slice(0, 200_000);
     const externalLinks = [...new Set(pages.flatMap((page) => page.links ?? []).map(safeCanonicalUrl).filter((url): url is string => Boolean(url)))].slice(0, 500);
+    /* Typed extraction through normalize (permanent regression):
+       OLD PATH DISABLED: excerpt/title/summary/links only, so typed
+       offers/images never reached straight-path proposals. */
+    const brandExtraction = mergeTypedExtraction(pages);
+    const images = brandExtraction?.images;
     return prepareNormalizedSourceDocument({
       canonicalUrl: value.canonicalUrl, platform: identity.platform, sourceType: identity.sourceType,
       retrievedAt: value.retrievedAt, contentHash: value.contentHash, provider: this.id,
@@ -103,6 +113,8 @@ export class WebsiteAdapter implements SourceAdapter {
       ...(root?.summary ? { description: root.summary } : {}),
       ...(body ? { body } : {}),
       ...(externalLinks.length ? { externalLinks } : {}),
+      ...(brandExtraction ? { brandExtraction } : {}),
+      ...(images?.length ? { images } : {}),
       confidence: pages.length > 1 ? 0.95 : 0.8,
     });
   }
@@ -365,3 +377,30 @@ function safeCanonicalUrl(value: string | undefined) { if (!value) return undefi
 function boundedInteger(value: number, min: number, max: number, name: string) { if (!Number.isInteger(value) || value < min || value > max) throw new Error(`${name} must be from ${min} to ${max}`); return value; }
 async function readText(response: Response, maxBytes: number) { const declared = Number(response.headers.get("content-length") ?? 0); if (declared > maxBytes) throw new SourceProviderError("invalid-response", "Source response exceeded size limit"); const value = await response.text(); if (Buffer.byteLength(value) > maxBytes) throw new SourceProviderError("invalid-response", "Source response exceeded size limit"); return value; }
 async function readJson(response: Response, maxBytes: number): Promise<JsonValue> { try { return JSON.parse(await readText(response, maxBytes)) as JsonValue; } catch (error) { if (error instanceof SourceProviderError) throw error; throw new SourceProviderError("invalid-response", "Source returned invalid JSON"); } }
+
+/** Merge typed extraction across ladder pages: offers/images/products
+ *  deduped, homepage location/language/categories lead. */
+export function mergeTypedExtraction(pages: PublicBrandReference[]) {
+  const extractions = pages.flatMap((page) => page.extraction ? [page.extraction] : []);
+  if (!extractions.length) return undefined;
+  const dedupe = <T,>(items: T[], key: (item: T) => string) => {
+    const seen = new Set<string>(); const out: T[] = [];
+    for (const item of items) { const k = key(item).toLowerCase(); if (!seen.has(k)) { seen.add(k); out.push(item); } }
+    return out;
+  };
+  const offers = dedupe(extractions.flatMap((e) => e.offers ?? []),
+    (o) => `${o.name ?? ""}|${o.amount}|${o.currency}|${o.channel}|${o.url ?? ""}`).slice(0, 30);
+  const images = dedupe(extractions.flatMap((e) => e.images ?? []), (i) => i.url).slice(0, 12);
+  const products = dedupe(extractions.flatMap((e) => e.products ?? []), (pr) => pr.name).slice(0, 30);
+  const categories = [...new Set(extractions.flatMap((e) => e.categories ?? []))].slice(0, 40);
+  const first = extractions[0]!;
+  const merged = {
+    ...(first.language ? { language: first.language } : {}),
+    ...(extractions.find((e) => e.location)?.location ? { location: extractions.find((e) => e.location)!.location } : {}),
+    ...(categories.length ? { categories } : {}),
+    ...(products.length ? { products } : {}),
+    ...(offers.length ? { offers } : {}),
+    ...(images.length ? { images } : {}),
+  };
+  return Object.keys(merged).length ? merged : undefined;
+}

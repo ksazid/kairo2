@@ -59,6 +59,8 @@ describe("createBrand first-workspace onboarding", () => {
       id: "brand-1",
       workspaceId: "workspace-1",
       name: "Calle Bistro E2E",
+      analysis: "analyzed",
+      analysisRetry: false,
     });
 
     expect(fetcher).toHaveBeenCalledTimes(3);
@@ -90,6 +92,10 @@ describe("createBrand first-workspace onboarding", () => {
       workspaceId: "workspace-1",
       name: "Dukeman",
       enrichmentIncomplete: true,
+      // Explicit unavailable/retry state, never a silent orphan brand.
+      analysis: "unavailable",
+      analysisRetry: true,
+      analysisMessage: "We could not read your website. Retry analysis or add details manually — nothing was guessed.",
     });
     expect(fetcher).toHaveBeenCalledTimes(3);
   });

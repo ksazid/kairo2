@@ -669,7 +669,9 @@ describe("BrandBrainBootstrapService", () => {
     const byKey = (key: string) => proposals.find((proposal) => proposal.fieldKey === key);
     expect(byKey("identity.products-services")?.value).toContain("Bubble Vase");
     expect(byKey("identity.geography")?.value).toBe("Mdina, Malta");
-    expect(byKey("identity.offers")?.value).toContain("Bubble Vase — EUR 45.00 (source channel: website; observed 2026-08-15; https://www.mdinaglass.example/products/bubble-vase)");
+    // One canonical provenance format (permanent regression); source URL
+    // lives in evidence/sourceIds, parsers still accept the deep form.
+    expect(byKey("identity.offers")?.value).toContain("Bubble Vase — EUR 45.00 (website · 2026-08-15)");
     expect(byKey("identity.offers")?.value).toContain("EUR 25.50");
     expect(byKey("identity.offers")?.value).toContain("EUR 10.50");
     expect(byKey("identity.offers")?.value).not.toMatch(/utm_|gclid/);

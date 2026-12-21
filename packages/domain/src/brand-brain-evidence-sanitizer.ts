@@ -282,7 +282,24 @@ function normalizeWhitespace(value: string): string {
 function clip(value: string, max: number, field: EvidenceSanitizationIssue["field"], issues: EvidenceSanitizationIssue[]): string {
   if (value.length <= max) return value;
   issues.push({ reason: "field_too_long", field, count: 1 });
-  if (value.length<=max) return value.trimEnd(); const cut=value.slice(0,max); const i=cut.lastIndexOf(' '); return (i>max*0.6?cut.slice(0,i):cut).trimEnd();
+  /* Excerpt priority (permanent regression): typed Offer/Brand
+     photos/Products/Categories/Location segments survive clipping
+     even when they sat at the tail of a long excerpt.
+     OLD PATH DISABLED: head-only clip cut price/photos off. */
+  let prioritized = value;
+  if (field === "excerpt") {
+    const typed = [
+      ...[...value.matchAll(/Offer:\s*[^()]{0,300}?\([^()]*\d{4}-\d{2}-\d{2}\)\.?/g)].map((m) => m[0].trim()),
+      ...[...value.matchAll(/Brand photos:\s*(?:https?:\/\/\S+\s*)+/g)].map((m) => m[0].trim()),
+      ...[...value.matchAll(/(?:Products:|Categories:|Location:)\s*[^.]{0,300}\./g)].map((m) => m[0].trim()),
+    ].filter(Boolean);
+    if (typed.length) {
+      const rest = typed.reduce((acc, segment) => acc.replace(segment, " "), value).replace(/\s+/g, " ").trim();
+      prioritized = `${typed.join(" ")} ${rest}`;
+    }
+  }
+  const cut = prioritized.slice(0, max); const i = cut.lastIndexOf(" ");
+  return (i > max * 0.6 ? cut.slice(0, i) : cut).trimEnd();
 }
 
 export function canonicalizeHttpUrl(value: unknown): string | undefined {
