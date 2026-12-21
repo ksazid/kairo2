@@ -240,7 +240,7 @@ export function straightPathProposals(
   const s = inferSuggestions(scrape, brandName);
   // Identity must name the demo sector; body-only incidental terms
   // (fashion "beauty") must not override layered classification.
-  if (s.pack === "generic" || straightSectorPack(`${brandName} ${real[0]!.url}`, "") !== s.pack) return [];
+  if (straightSectorPack(`${brandName} ${real[0]!.url}`, "") !== s.pack) return [];
   const sourceIds = real.map((r) => r.sourceId);
   const out: StraightPathProposal[] = [];
   const add = (section: string, fieldKey: string, sug: Suggestion) => {
