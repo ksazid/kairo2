@@ -411,3 +411,4 @@ export { evaluateBrandDnaReadiness, type BrandDnaReadinessOptions } from "./bran
 export * from "./reel-render-job";
 export * from "./competitor-analysis";
 export * from "./sector-brand-brain";
+export * from "./brand-brain-wiring";

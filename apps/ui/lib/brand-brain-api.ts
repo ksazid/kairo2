@@ -4,6 +4,27 @@ import { getHomeData } from "./api";
 import type { BrandBrainRuntimeData } from "./brand-brain-runtime";
 import { instagramConnectionStatus, type InstagramChannelLike, type InstagramConnectionStatus } from "./instagram-connection-status";
 import type { InstagramAnalysisSummary } from "./instagram-refresh";
+import { brandBrainFromFields, residualQuestionsFromFields } from "@kairo/domain/brand-brain-wiring";
+import { suggestedSectorPack } from "./value-first";
+
+/** Specificity wiring API consumer: every activation response carries
+ *  the sector Brand Brain + named residual questions (max 3) derived
+ *  from live fields. Suggested stays Suggested; owner answer via
+ *  edit-field confirms geography/offers/services for draft regen. */
+export function enrichActivation(data: BrandBrainRuntimeData): BrandBrainRuntimeData {
+  const fields = (data.brain ?? []).map((f) => ({
+    fieldKey: f.fieldKey, value: f.value, state: f.state,
+    ...(f.section ? { section: f.section } : {}),
+    ...(f.version ? { version: f.version } : {}),
+  }));
+  const pack = data.sectorClassification?.sectorPackId ?? suggestedSectorPack(fields);
+  const date = new Date().toISOString().slice(0, 10);
+  return {
+    ...data,
+    brandBrain: brandBrainFromFields(fields, pack, date),
+    residualQuestions: residualQuestionsFromFields(fields, pack, date),
+  };
+}
 
 const apiBase = () => (process.env.KAIRO_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
 
@@ -90,10 +111,10 @@ export async function readBrandDiscoveryActivation(authenticated: boolean, brand
 export async function getBrandBrainActivation(brandId: string): Promise<BrandBrainRuntimeData> {
   const token = await accessToken();
   if (!token) throw new Error("Sign in to refresh Brand voice & facts.");
-  return bodyOrError<BrandBrainRuntimeData>(
+  return enrichActivation(await bodyOrError<BrandBrainRuntimeData>(
     await api(token, `/api/v1/brands/${encodeURIComponent(brandId)}/brain/activation`),
     "Kairo could not refresh Brand voice & facts.",
-  );
+  ));
 }
 
 export interface SaveBrandBrainFieldInput {
@@ -143,7 +164,7 @@ async function analyzeSavedSource(
     // Saving a source and being able to inspect it are separate outcomes.
   }
   try {
-    const runtime = await bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand voice & facts.");
+    const runtime = enrichActivation(await bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand voice & facts."));
     return { runtime, analysis };
   } catch {
     return { analysis };
@@ -174,7 +195,7 @@ export async function setBrandBrainSourceStatus(input: { brandId: string; source
   const source = encodeURIComponent(input.sourceId);
   const action = input.status === "active" ? "enable" : "disable";
   await bodyOrError(await api(token, `/api/v1/brands/${brand}/sources/${source}/${action}`, { method: "POST" }), "Kairo could not update this source.");
-  return bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand voice & facts.");
+  return enrichActivation(await bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand voice & facts."));
 }
 
 export async function saveBrandDiscoveryTopic(input: {
@@ -193,5 +214,5 @@ export async function saveBrandDiscoveryTopic(input: {
     method: "PATCH",
     body: JSON.stringify({ expectedRevision: input.expectedRevision, name: input.name, audience: input.audience, entities: input.entities }),
   }), "Kairo could not save this search topic.");
-  return bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Idea search.");
+  return enrichActivation(await bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Idea search."));
 }

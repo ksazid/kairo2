@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
-  askLaterQuestions, audienceQuestionOptions, offerQuestionOptions, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
+  askLaterQuestions, audienceQuestionOptions, displayBrandName, offerQuestionOptions, residualQuestions, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
   type BrainFieldLike, type FreePost, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
@@ -45,7 +45,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
  onConfirmStep?:(step:YesRightStep)=>Promise<boolean>;
  cleanCount:number;
 }){
- const brand=brandName??"Your brand";
+ const brand=displayBrandName(brandName??"Your brand");
  const [confirmedKeys,setConfirmedKeys]=useState<ReadonlySet<string>>(new Set());
  // Refetch stock after each confirm tap: sector is usually confirmed
  // after mount, and the first fetch (sector unconfirmed) returns [].
@@ -54,6 +54,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
  const [audienceSkipped,setAudienceSkipped]=useState(false);const [skippedAsk,setSkippedAsk]=useState<ReadonlySet<string>>(new Set());
  const [confirming,setConfirming]=useState<string|null>(null);
  const [confirmError,setConfirmError]=useState("");const [manualOffer,setManualOffer]=useState("");
+ const [residualDrafts,setResidualDrafts]=useState<Record<string,string>>({});const [skippedResidual,setSkippedResidual]=useState<ReadonlySet<string>>(new Set());
  // Apply locally-confirmed Yes steps on top of the parent snapshot so the
  // cards and gate reflect the Yes immediately, not after a refetch.
  const effectiveFields=withConfirmedStepValues(withConfirmedSteps(fields,confirmedKeys),confirmedValues);
@@ -155,6 +156,25 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
     <button type="button" disabled={confirming!==null} onClick={()=>void confirmStep({label:"Audience",value:"Everyone in our community",confirmed:false,fieldKey:"audience.primary",section:"audience"})}>Everyone — general audience</button>
    </div>
   </div>:null}
+  {/* Specificity wiring: named residual questions (max 3) from sector
+      Brand Brain slots. Answering confirms geography/offers/services
+      and the drafts below regenerate immediately with the specifics.
+      OLD PATH DISABLED 2026-12-21: unnamed residual count only. */}
+  {residualQuestions(effectiveFields,{brandName:brand,websiteUrl}).filter(q=>!skippedResidual.has(q.slot)).map(q=><div key={q.slot} className="value-first-audience-question">
+   <strong>{q.question}</strong>
+   <small title={q.receipt}>{q.receipt?`Found: ${cardDisplayText(q.receipt,180)}. Tap only if it is right — that confirms it and updates your posts.`:"Kairo could not find this on your site, so it will not guess. Your answer confirms it and updates your posts."}</small>
+   <div className="value-first-chips">
+    {q.options.map(option=><button key={option} type="button" disabled={confirming!==null} title={option}
+      onClick={()=>void confirmStep({label:q.slot,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>{cardDisplayText(option,240)}</button>)}
+    {!q.options.length?<>
+     <input aria-label={q.question} placeholder={q.fieldKey==="identity.offers"?"e.g. Set menu — EUR 32.00 (owner · 2026-12-21)":q.fieldKey==="identity.geography"?"e.g. Marsaskala, Malta":"Type your answer"}
+      value={residualDrafts[q.slot]??""} onChange={e=>setResidualDrafts(d=>({...d,[q.slot]:e.target.value}))} style={{minHeight:44,flex:"1 1 220px"}} />
+     <button type="button" disabled={confirming!==null||!(residualDrafts[q.slot]??"").trim()}
+      onClick={()=>void confirmStep({label:q.slot,value:(residualDrafts[q.slot]??"").trim(),confirmed:false,fieldKey:q.fieldKey,section:q.section})}>Confirm</button>
+    </>:null}
+    <button type="button" disabled={confirming!==null} onClick={()=>setSkippedResidual(prev=>new Set(prev).add(q.slot))}>Skip for now</button>
+   </div>
+  </div>)}
   {confirmError?<p role="alert">{confirmError}</p>:null}
   {posts.length?<>
    <div className="value-first-posts">{posts.map(p=><article key={p.template} className="value-first-post">
