@@ -84,7 +84,7 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
       // Thin JS shell (Flutter/SPA): homepage excerpt is not brand
       // evidence. Try robots-allowed alternates and merge; keep the
       // shell only if nothing better reads.
-      if (ref.excerpt.trim().length < 120) {
+      if (ref.excerpt.trim().length < 120 && !ref.summary) {
         const alt = await this.readAlternate(input).catch(() => undefined);
         if (alt && alt.excerpt.length > ref.excerpt.length) return alt;
       }
@@ -130,8 +130,10 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
       } catch { /* sitemap optional */ }
     }
     const usable: PublicBrandReference[] = [];
+    let attempts = 0;
     for (const path of blockedAlternatePaths(input, sitemapUrls)) {
-      if (usable.length >= 3) break;
+      if (usable.length >= 3 || attempts >= 8) break;
+      attempts++;
       let pathname = path;
       try { pathname = new URL(path).pathname; } catch { continue; }
       if (!allowed(pathname)) continue;
