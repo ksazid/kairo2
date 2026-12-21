@@ -32,7 +32,10 @@ export function bestTimes(now=new Date()){
 export const APPROVAL_DEFAULT="approve-each" as const;
 export function doDont(fields:Array<{fieldKey:string;value:string;state:string}>){
  const get=(k:string)=>fields.find(f=>f.fieldKey===k&&f.state!=="stale")?.value??"";
- return {do:[get("voice.tone"),get("voice.signature-phrases")].filter(Boolean),
+ // Contaminated tone (another sector's voice) never shows as Do.
+ const tone=get("voice.tone");
+ const cleanTone=tone&&!isContaminatedToneSuggestion(tone,suggestedSectorPack(fields))?tone:"";
+ return {do:[cleanTone,get("voice.signature-phrases")].filter(Boolean),
   dont:[get("voice.prohibited-wording"),get("boundaries.excluded-topics")].filter(v=>v&&!/no excluded/i.test(v)),
   claims:get("boundaries.claims-to-avoid")};
 }
@@ -98,10 +101,23 @@ function serviceFraming(confirmed:Array<BrainFieldLike>,products:string[]):Servi
   return {kind:"services",noun:/\b(?:clinics?|healthcare|dental|dermatolog|medical|patients?)\b/i.test(`${core} ${confirmed.find(f=>f.fieldKey==="audience.primary")?.value??""}`)?"patients":"clients",labels:["Expert insight","Start here","Guide"]};
  return undefined;
 }
+const SECTOR_HEADLINES:Record<string,string>={hospitality:"Good food, made to be shared",clinics:"Your clinic appointment, explained simply","hotels-experiences":"A stay worth slowing down for","real-estate":"Find a home that fits your life","salons-spas":"Fresh hair, styled your way","fitness-coaching":"Start strong, stay consistent"};
+/** Headline clamp: a long offer list/phrase never becomes the artwork
+ *  headline — sector phrase instead, max 60 chars. */
+export function clampHeadline(headline:string,fields:Array<BrainFieldLike>,brand:string):string{
+ const pack=suggestedSectorPack(fields);
+ const phrase=SECTOR_HEADLINES[pack];
+ if(phrase&&headline.startsWith(phrase))return phrase;
+ if(headline.length<=60)return headline;
+ return phrase??`Start with ${brand}`.slice(0,60);
+}
 export function freePosts(brand:string,fields:Array<BrainFieldLike>):FreePost[]{
  const confirmed=fields.filter(f=>f.state==="confirmed");
- const products=(confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value??"").split(/[,;]/).map(v=>v.trim()).filter(Boolean);
- const product=products[0];
+ const products=(confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value??"").split(/[,;]/).map(v=>v.trim()).filter(v=>v&&!isJunkOfferSuggestion(v));
+ const rawProduct=products[0];
+ // Long offer phrase/list: headline uses sector phrase, caption keeps fact.
+ const product=rawProduct&&(rawProduct.length>42||rawProduct.split(/\s+/).length>6)
+  ?(SECTOR_HEADLINES[suggestedSectorPack(fields)]??rawProduct.split(/\s+/).slice(0,5).join(" ")):rawProduct;
  const audience=confirmed.find(f=>/audience/.test(f.fieldKey))?.value;
  if(!product)return[];
  const preset=(id:StylePresetId)=>STYLE_PRESETS.find(s=>s.id===id)!;
@@ -110,17 +126,17 @@ export function freePosts(brand:string,fields:Array<BrainFieldLike>):FreePost[]{
   const lower=/^[A-Z][a-z]/.test(product)?product[0]!.toLowerCase()+product.slice(1):product;
   return [
    {template:"tip-of-day",label:service.labels[0],format:"post",day:"Day 1 · Post",
-    headline:`${product}: what ${service.noun} need to know`,
+    headline:clampHeadline(`${product}: what ${service.noun} need to know`,fields,brand),
     caption:`Practical guidance on ${lower} from ${brand}.`,
     why:`Leads with your confirmed expertise in ${lower}${audience?` for ${audience}`:""} — useful insight first, no invented claims.`,
     cta:"Talk to our team",styleId:"clean",palette:preset("clean").palette},
    {template:"question-hook",label:service.labels[1],format:"post",day:"Day 3 · Post",
-    headline:`New to ${brand}? Start here`,
+    headline:clampHeadline(`New to ${brand}? Start here`,fields,brand),
     caption:`Start with ${product} at ${brand} — what it covers and who it helps.`,
     why:`Welcomes newcomers${audience?` (${audience})`:""} with the clearest first step: ${product}.`,
     cta:"Start here",styleId:"playful",palette:preset("playful").palette},
    {template:"checklist-carousel",label:service.labels[2],format:"carousel",day:"Day 5 · Carousel",
-    headline:`Your guide to ${lower}`,
+    headline:clampHeadline(`Your guide to ${lower}`,fields,brand),
     caption:products.length>=3?`A swipeable guide from ${brand}: ${products.slice(0,3).join(", ")}.`:`A swipeable guide to ${lower} from ${brand}.`,
     why:`A save-worthy guide built only on what you confirmed (${products.slice(0,3).join(", ")}) — easy to share with ${service.noun}.`,
     cta:"Save this guide",styleId:"bold",palette:preset("bold").palette},
@@ -128,17 +144,17 @@ export function freePosts(brand:string,fields:Array<BrainFieldLike>):FreePost[]{
  }
  return [
   {template:"hero-dish",label:"Hero product",format:"post",day:"Day 1 · Post",
-   headline:`${product} at ${brand}`,
+   headline:clampHeadline(`${product} at ${brand}`,fields,brand),
    caption:`${product} at ${brand}.${audience?` For ${audience}.`:""}`,
    why:`Leads with your confirmed offer${audience?` for ${audience}`:""} — one clear reason to visit, no invented claims.`,
    cta:"Plan your visit",styleId:"clean",palette:preset("clean").palette},
   {template:"first-time",label:"First time here",format:"post",day:"Day 3 · Post",
-   headline:`First time at ${brand}?`,
+   headline:clampHeadline(`First time at ${brand}?`,fields,brand),
    caption:`Start with ${product} at ${brand}.`,
    why:`Welcomes first-timers${audience?` (${audience})`:""} with the easiest first choice: ${product}.`,
    cta:"Start here",styleId:"playful",palette:preset("playful").palette},
   {template:"menu-tour",label:"Tour",format:"carousel",day:"Day 5 · Carousel",
-   headline:`A tour of ${brand}`,
+   headline:clampHeadline(`A tour of ${brand}`,fields,brand),
    caption:products.length>=3?`Three picks at ${brand}: ${products.slice(0,3).join(", ")}.`:`A first look at ${brand}, starting with ${product}.`,
    why:products.length>=3
      ?`A swipeable tour of your confirmed range (${products.slice(0,3).join(", ")}) — save-worthy and easy to share.`
@@ -206,7 +222,9 @@ export function yesRightSteps(fields:Array<BrainFieldLike>):YesRightStep[]{
  // be relabelled Audience when audience.primary is missing (Vallettina).
  const placeholder=/\b(?:to be confirmed|not yet confirmed|not known yet|primary audience to be confirmed)\b/i;
  const pick=(keys:string[],label:string,section:string)=>{
-  const f=keys.map(k=>fields.find(x=>x.fieldKey===k&&cleanSuggestionValue(x.value)&&x.state!=="stale"&&!placeholder.test(x.value))).find(Boolean);
+  const pack=suggestedSectorPack(fields);
+  const f=keys.map(k=>fields.find(x=>x.fieldKey===k&&cleanSuggestionValue(x.value)&&x.state!=="stale"&&!placeholder.test(x.value)
+   &&!(label==="Offer"&&x.state!=="confirmed"&&isContaminatedOfferSuggestion(x.value,pack)))).find(Boolean);
   return f?{label,value:cleanSuggestionValue(f.value)!,confirmed:f.state==="confirmed",fieldKey:f.fieldKey,section:f.section??section,...(f.version?{version:f.version}:{})}:null;
  };
  const audience=pick(["audience.primary"],"Audience","audience")
@@ -285,7 +303,15 @@ export const OFFER_PACKS:Record<string,string[]> = {
 /** Hair/beauty offer leakage: extracted offer from a salon template
  *  must never be first tap for hotel/restaurant/real-estate/clinic
  *  (PR354 proof 4/5). Salon/spa and aesthetic clinic may keep it. */
+/** Scraped nav/shop/address junk is never an offer (restaurant fresh
+ *  proof: collections/gifting/hours/address fragments as Offer). */
+export function isJunkOfferSuggestion(value:string):boolean{
+ return /\b(?:collections?|gifting|gift cards?|vouchers?|our collection|shop now|checkout|cart|wishlist|opening hours|closed on|get directions|online booking|book a table online|reserve online|what they say|testimonials?|reviews?|follow us|newsletter|subscribe|privacy|terms|cookies?|login|sign in|register|address:|find us|where to find|contact info|headings?:|festive menus?|christmas|new year|valentine)\b/i.test(value)
+  || /(?:\+\d{3}[\s-]?\d{4}[\s-]?\d{4}|\b\d{1,4}\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s+(?:Street|Road|Avenue|Triq)\b)/.test(value)
+  ;
+}
 export function isContaminatedOfferSuggestion(value:string,pack:string):boolean{
+ if(isJunkOfferSuggestion(value))return true;
  if(/\b(?:website|webpage|schema|home page|read more|learn more|click here|book now|contact us|opening hours|related products?|related services?|you may also like|recently viewed|featured products?)\b/i.test(value))return true;
  const cross:Array<[RegExp,string[]]>=[
   [/\b(?:hair (?:removal|treatments?|styling|colour|color)|manicures?|pedicures?|nail (?:treatments?|salon|bar)|blow[- ]?dry|waxing|beauty treatments?)\b/i,["salons-spas"]],
@@ -319,7 +345,7 @@ export function isContaminatedAudienceSuggestion(value:string,pack:string):boole
  *  another demo sector (luxury-hotel tone on a salon, clinical tone
  *  on a restaurant) never becomes first tap. Generic tones pass. */
 export function isContaminatedToneSuggestion(value:string,pack:string):boolean{
- const clusters:Array<[RegExp,string[]]>=[[/\b(?:luxury hotel|resort|concierge|five-star stay)\b/i,["hotels-experiences"]],[/\b(?:clinical|medical|dental)\b/i,["clinics"]],[/\b(?:property|estate agency|home-buying)\b/i,["real-estate"]],[/\b(?:salon|hair|beauty)\b/i,["salons-spas"]],[/\b(?:chef|culinary|dining)\b/i,["hospitality"]],[/\b(?:car|automotive|motorcycle)\b/i,[]]];
+ const clusters:Array<[RegExp,string[]]>=[[/\b(?:luxury hotel|hotel|resort|concierge|five-star|stay with us)\b/i,["hotels-experiences"]],[/\b(?:clinical|medical|dental|patient)\b/i,["clinics"]],[/\b(?:property|estate agency|home-buying|lettings?)\b/i,["real-estate"]],[/\b(?:salon|hair|beauty|barber|nails?)\b/i,["salons-spas"]],[/\b(?:chef|culinary|dining|appetising|foodie)\b/i,["hospitality","hotels-experiences"]],[/\b(?:car|automotive|motorcycle|test drive)\b/i,[]],[/\b(?:gym|fitness|workout|athletic)\b/i,["fitness-coaching","salons-spas"]]];
  return clusters.some(([re,ok])=>re.test(value)&&!ok.includes(pack));
 }
 export function audienceQuestionOptions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):string[]{
@@ -638,7 +664,8 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSu
   const s=fields.find(f=>f.fieldKey==="identity.products-services"&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value));
   out.push({fieldKey:"identity.products-services",section:"identity",label:"Offer",question:"What do you mainly offer?",options:offerQuestionOptions(fields,context),...(s?.version?{version:s.version}:{})});
  }
- if(!confirmed("voice.tone")){const pack=suggestedSectorPack(fields,context);const cleanTone=fields.map(f=>f.fieldKey==="voice.tone"&&isContaminatedToneSuggestion(f.value,pack)?{...f,value:""}:f);const s=cleanTone.find(f=>f.fieldKey==="voice.tone"&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value));const suggestion=s?cleanSuggestionValue(s.value):undefined;const fallback=["Warm and welcoming","Expert and clear","Playful and lively"];out.push({fieldKey:"voice.tone",section:"voice",label:"Tone",question:"How should posts sound?",options:[...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())].slice(0,3),...(s?.version?{version:s.version}:{})});}
+ if(!confirmed("voice.tone")){const pack=suggestedSectorPack(fields,context);const cleanTone=fields.map(f=>f.fieldKey==="voice.tone"&&isContaminatedToneSuggestion(f.value,pack)?{...f,value:""}:f);const s=cleanTone.find(f=>f.fieldKey==="voice.tone"&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value));const suggestion=s?cleanSuggestionValue(s.value):undefined;const tonePack:Record<string,string>={hospitality:"Warm, appetising and local",clinics:"Calm, clear and reassuring","hotels-experiences":"Warm, welcoming and helpful","real-estate":"Confident, clear and trustworthy","salons-spas":"Friendly, fresh and confident","fitness-coaching":"Friendly, fresh and confident"};
+const fallback=[tonePack[pack]??"Warm and welcoming","Expert and clear","Playful and lively"].filter((v,i,a)=>a.indexOf(v)===i);out.push({fieldKey:"voice.tone",section:"voice",label:"Tone",question:"How should posts sound?",options:[...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())].slice(0,3),...(s?.version?{version:s.version}:{})});}
  const geo=fields.find(f=>f.fieldKey==="identity.geography"&&f.state==="inferred"&&f.value.trim());
  const cleanGeo=geo?straightLocationSuggestion(geo.value):undefined; if(cleanGeo)out.push({fieldKey:"identity.geography",section:"identity",label:"Location",question:"Is this your location?",options:[cleanGeo],...(geo!.version?{version:geo!.version}:{})});
  if(!confirmed("goals.objectives"))out.push({fieldKey:"goals.objectives",section:"goals",label:"Objective",question:"What should posts mainly drive?",...withSuggestion("goals.objectives",["Bookings and enquiries","Visits and footfall","Online orders"])});
