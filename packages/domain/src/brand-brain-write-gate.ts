@@ -60,7 +60,14 @@ export function validateAndDeduplicateBrandBrainProposals(
       const blockedIdentitySector = fieldKey === "identity.sector"
         && raw.evidence === "inferred"
         && /Blocked-site identity inference/.test(raw.evidenceQuote ?? "");
-      if (options.sourceRequiredFields.has(fieldKey) && !blockedIdentitySector) continue;
+      // Stage 2: cited Google Places (mock/shadow or live) sector may
+      // be Suggested on synthetic fallback; quote carries placeId +
+      // attribution + owner-must-confirm, sourceIds stripped below.
+      const placesSector = fieldKey === "identity.sector"
+        && raw.evidence === "inferred"
+        && /Google Places/.test(raw.evidenceQuote ?? "")
+        && /owner must confirm/.test(raw.evidenceQuote ?? "");
+      if (options.sourceRequiredFields.has(fieldKey) && !blockedIdentitySector && !placesSector) continue;
       sourceIds = [];
     }
     const requireSource = !options.syntheticFallback && raw.evidence !== "template" && !isPlaceholderBrandValue(value);
