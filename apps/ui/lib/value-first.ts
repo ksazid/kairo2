@@ -127,7 +127,8 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost
  const confirmed=fields.filter(f=>f.state==="confirmed");
  const products=(confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value??"").split(/[,;]/).map(v=>v.trim()).filter(v=>v&&!isJunkOfferSuggestion(v));
  const specific=specificServiceNames(products.join(", "));
- const rawProduct=specific[0]??products[0];
+ const rawProduct=/property sales/i.test(products.join(" "))&&/rentals?/i.test(products.join(" "))
+  ?"Property sales and rentals":specific[0]??products[0];
  // Long offer phrase/list: headline uses sector phrase, caption keeps fact.
  const product=rawProduct&&(rawProduct.length>42||rawProduct.split(/\s+/).length>6)
   ?(SECTOR_HEADLINES[suggestedSectorPack(fields)]??rawProduct.split(/\s+/).slice(0,5).join(" ")):rawProduct;
@@ -143,11 +144,11 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost
  // price only channel+date provenance, listing isolated. OLD PATH
  // DISABLED 2026-12-21: price-token-only regex dropped typed residual
  // offers ("initial consultation €50") with no parenthetical.
- const offerCopy=confirmedOfferCopy(confirmed.find(f=>f.fieldKey==="identity.offers")?.value??"");
+ const offerCopy=confirmedOfferCopy(confirmed.find(f=>f.fieldKey==="identity.offers")?.value??"",{allowListing:suggestedSectorPack(fields)==="real-estate"});
  const offerPhrase=offerCopy.phrase&&offerCopy.phrase.toLowerCase()!==String(rawProduct).toLowerCase()
   ?` ${offerCopy.phrase.charAt(0).toUpperCase()+offerCopy.phrase.slice(1)}.`:"";
  const price="";
- const offerReceipt=offerCopy.receipt?` Receipt: identity.offers [${offerCopy.receipt}].`:"";
+ const offerReceipt=offerCopy.receipt?` Receipt: confirmed offer (${offerCopy.receipt}).`:"";
  const specificCta=(()=>{const pack=confirmed.find(f=>f.fieldKey==="identity.sector-pack-id")?.value;
   return pack==="clinics"||pack==="salons-spas"?"Book an appointment":pack==="hotels-experiences"?"Check availability":pack==="real-estate"?"Book a viewing":pack==="fitness-coaching"?"Start training":pack==="hospitality"?"Book a table":undefined;})();
  const preset=(id:StylePresetId)=>STYLE_PRESETS.find(s=>s.id===id)!;

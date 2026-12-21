@@ -51,9 +51,9 @@ const SECTOR_MAP: Record<string, DemoSector> = {
 
 export type BrandField = { fieldKey: string; value: string; state: string };
 
-const CHANNELS = ["instagram", "facebook", "bolt", "wolt", "website", "in-store", "in store", "menu", "whatsapp"];
+const CHANNELS = ["owner", "instagram", "facebook", "bolt", "wolt", "website", "in-store", "in store", "menu", "whatsapp"];
 const DATE_RE = /\b(\d{4}-\d{2}-\d{2}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4})\b/i;
-const PRICE_RE = /[€$£]\s?\d+(?:[.,]\d{2})?/g;
+const PRICE_RE = /(?:€|\$|£|EUR|USD|GBP)\s?\d[\d,]*(?:[.,]\d{2})?/g;
 
 /** Confirmed facts only — unconfirmed/suggested fields never fill a slot. */
 export function confirmedFactsFromBrandFields(brand: string, brandFields: BrandField[]): ConfirmedFacts {

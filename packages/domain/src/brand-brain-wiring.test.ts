@@ -40,7 +40,7 @@ describe("specificity wiring (shadow 25/25 first)", () => {
     expect(qs.length).toBeLessThanOrEqual(3);
     expect(qs[0]).toMatchObject({ slot: "location", question: "Which town are you in?",
       options: ["Marsaskala, Malta"], fieldKey: "identity.geography" });
-    expect(qs[0]!.receipt).toContain("identity.geography [suggested-field:identity.geography");
+    expect(qs[0]!.receipt).toBe("Suggested value · 2026-12-21"); expect(qs[0]!.label).toBe("Location");
     expect(qs[1]).toMatchObject({ slot: "setMenuPrice", fieldKey: "identity.offers" });
     expect(qs[1]!.options[0]).toContain("EUR 34.90 (website · 2026-12-21)");
   });
@@ -66,6 +66,7 @@ describe("specificity wiring (shadow 25/25 first)", () => {
     expect(displayBrandName("TEST Clinic — 69f6ff9 The Dental Practice")).toBe("The Dental Practice");
     expect(displayBrandName("TEST Real Estate — 69f6ff9 ERA Malta")).toBe("ERA Malta");
     expect(displayBrandName("Tal-Familja")).toBe("Tal-Familja");
+    expect(displayBrandName("TEST — Fresco's Malta")).toBe("Fresco's Malta");
   });
 
   it("draft writer: owner-stamped typed price enters copy with receipt", () => {
@@ -80,6 +81,8 @@ describe("specificity wiring (shadow 25/25 first)", () => {
     expect(confirmedOfferCopy("Featured Marsascala penthouse — €450,000 (owner · 2026-12-21)"))
       .toMatchObject({ phrase: "", blocked: "listing-price-isolated" });
     expect(confirmedOfferCopy("Direct booking: spa access included").phrase).toContain("spa access");
+    // Owner-confirmed featured listing enters real-estate copy only.
+    expect(confirmedOfferCopy("Penthouse in Paceville — EUR 549,000 (website · 2026-12-21)", { allowListing: true }).phrase).toContain("549,000");
   });
   it("town confirmed duplicate clears residual despite inferred duplicate", () => {
     const fields = [
@@ -93,5 +96,11 @@ describe("specificity wiring (shadow 25/25 first)", () => {
     expect(qs.map((q) => q.slot)).not.toContain("location");
     expect(specificServiceNames("Dental treatments")).toEqual([]);
     expect(specificServiceNames("Implants, orthodontics")).toEqual(["Implants", "orthodontics"]);
+  });
+  it("residual service answer merges behind confirmed offer header", () => {
+    const fields = [F("identity.products-services", "Restaurant dining and menus")];
+    const q = { slot: "cuisine", label: "Services", fieldKey: "identity.products-services", section: "identity", question: "Known for?", options: [] };
+    const out = applyResidualAnswer(fields, q, "seafront dining, fresh fish");
+    expect(out[0]?.value).toBe("Restaurant dining and menus, seafront dining, fresh fish");
   });
 });
