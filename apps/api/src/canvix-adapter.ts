@@ -30,8 +30,12 @@ export function canvixConfigFromEnv(env: Record<string, string | undefined> = pr
   let url: URL;
   try { url = new URL(baseUrl); } catch { return null; }
   if (url.protocol !== "https:" && url.hostname !== "127.0.0.1" && url.hostname !== "localhost") return null;
-  const timeoutMs = Number(env.KAIRO_CANVIX_TIMEOUT_MS ?? 12000);
-  return { baseUrl, token, timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 12000 };
+  // Default budget capped at 8s (gaps2 latency): a cold/sleeping
+  // Canvix host falls back to honest Satori sooner instead of
+  // holding every parallel draft save for the full 12s.
+  // OLD PATH DISABLED 2026-12-21: 12000ms default.
+  const timeoutMs = Number(env.KAIRO_CANVIX_TIMEOUT_MS ?? 8000);
+  return { baseUrl, token, timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 8000 };
 }
 
 interface McpContent { type: string; text?: string; data?: string; mimeType?: string; }

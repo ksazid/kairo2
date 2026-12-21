@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { renderTemplateMedia } from "./template-media";
+import { brandPhotoUrlsFromFields, isSafeBrandPhotoUrl, renderTemplateMedia } from "./template-media";
 
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
 function saver() {
@@ -55,5 +55,32 @@ describe("setup draft stock attach",()=>{
   expect(out.stockAttribution).toContain("Unsplash");
   expect(render.mock.calls[0][0].media.source).toBe("stock");
   expect(render.mock.calls[0][2].photoDataUri).toMatch(/^data:image\/jpeg;base64,/);
+ });
+});
+
+describe("gaps2: real brand photo before sample stock", () => {
+ it("brand photo URLs filtered; private/logo URLs rejected", () => {
+  expect(isSafeBrandPhotoUrl("https://gululu.example/food/rabbit.jpg")).toBe(true);
+  expect(isSafeBrandPhotoUrl("https://gululu.example/logo.png")).toBe(false);
+  expect(isSafeBrandPhotoUrl("https://127.0.0.1/admin.jpg")).toBe(false);
+  expect(isSafeBrandPhotoUrl("http://gululu.example/food.jpg")).toBe(false);
+  expect(brandPhotoUrlsFromFields([
+   { fieldKey: "content.brand-photos", value: "https://gululu.example/food/rabbit.jpg https://gululu.example/logo.png", state: "inferred" },
+  ])).toEqual(["https://gululu.example/food/rabbit.jpg"]);
+ });
+ it("render uses real brand photo, no stock search, no sample attribution", async () => {
+  const render = vi.fn(async () => jpeg) as any;
+  let stockSearches = 0;
+  const out = await renderTemplateMedia(saver(), "a", "w", "b",
+   { id: "hero-dish", brandName: "Gululu", headline: "Maltese rabbit at Gululu", imageSource: "stock" },
+   "req-brand-photo", render,
+   [{ fieldKey: "identity.sector-pack-id", value: "hospitality", state: "confirmed" },
+    { fieldKey: "content.brand-photos", value: "https://gululu.example/food/rabbit.jpg", state: "inferred" }],
+   { canvixConfig: null, stockConfig: { accessKey: "test" } as any,
+     searchStock: (async () => { stockSearches++; return { assets: [] }; }) as any,
+     fetchAsset: (async () => ({ ok: true, headers: { get: () => "image/jpeg" }, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer })) as any });
+  expect(stockSearches).toBe(0);
+  expect(out.stockAttribution).toBeUndefined();
+  expect(render.mock.calls[0][0].media).toMatchObject({ source: "owner", label: "Your photo" });
  });
 });

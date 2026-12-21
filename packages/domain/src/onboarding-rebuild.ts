@@ -38,12 +38,35 @@ export function scrapeStandard(html: string, sourceUrl: string, observedDate: st
       ?? strip(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").split(/[|–—-]/)[0]?.trim()) || undefined;
   const headings = blocked ? [] : [...html.matchAll(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/gi)]
     .map((m) => strip(m[1]!)).filter((v) => v.length > 2 && v.length < 80);
-  const photos = blocked ? [] : [
-    ...(meta(html, "og:image") ? [{ url: meta(html, "og:image")!, alt: meta(html, "og:image:alt") ?? name ?? "" }] : []),
-    ...[...html.matchAll(/<img[^>]+src=["']([^"']+)["'][^>]*(?:alt=["']([^"']*)["'])?/gi)]
-      .map((m) => ({ url: m[1]!, alt: m[2] ?? "" }))
-      .filter((p) => !/logo|icon|sprite|pixel/i.test(p.url)),
-  ].slice(0, 12);
+  // Real brand images only: og:image + <img> (src/data-src/srcset,
+  // alt either side), resolved absolute, logo/icon/sprite/pixel out.
+  // OLD PATH DISABLED 2026-12-21: og:image kept even when a logo,
+  // relative URLs unresolved, alt-before-src and lazy images missed.
+  const resolvePhoto = (raw: string | undefined): string | undefined => {
+    if (!raw || /logo|icon|sprite|pixel|favicon/i.test(raw)) return undefined;
+    try {
+      const url = new URL(raw, sourceUrl);
+      return ["http:", "https:"].includes(url.protocol) ? url.toString() : undefined;
+    } catch { return undefined; }
+  };
+  const photoCandidates = blocked ? [] : [
+    { url: meta(html, "og:image"), alt: meta(html, "og:image:alt") ?? name ?? "" },
+    ...[...html.matchAll(/<img\b[^>]*>/gi)].map((m) => {
+      const tag = m[0];
+      const attr = (key: string) => tag.match(new RegExp(`${key}=["']([^"']+)["']`, "i"))?.[1];
+      return {
+        url: attr("src") ?? attr("data-src") ?? attr("srcset")?.split(",")[0]?.trim().split(/\s+/)[0],
+        alt: attr("alt") ?? "",
+      };
+    }),
+  ];
+  const seenPhotos = new Set<string>();
+  const photos = photoCandidates.flatMap((p) => {
+    const url = resolvePhoto(p.url);
+    if (!url || seenPhotos.has(url)) return [];
+    seenPhotos.add(url);
+    return [{ url, alt: p.alt }];
+  }).slice(0, 12);
   return {
     name, blocked, sourceUrl, evidenceText: text,
     location: blocked ? undefined : (ld[0] ? `${ld[0]}, Malta` : straightLocationSuggestion(text)),
@@ -238,7 +261,8 @@ const PACK_LABEL: Record<string, string> = {
   "salons-spas": "Salons, spas & barbers", "fitness-coaching": "Fitness & wellness",
 };
 export function straightPathProposals(
-  references: Array<{ url: string; title?: string; excerpt: string; sourceId: string }>,
+  references: Array<{ url: string; title?: string; excerpt: string; sourceId: string;
+    extraction?: { images?: Array<{ url: string; alt?: string }> } }>,
   brandName: string, observedDate: string,
 ): StraightPathProposal[] {
   const real = references.filter((r) => r.sourceId && r.sourceId !== "synthetic-fallback");
@@ -268,13 +292,29 @@ export function straightPathProposals(
   // provenance (never a bare number); listing prices already excluded
   // in scrapeStandard. No price evidence => offer only, price Unknown.
   const price = scrape.prices[0];
-  if (s.offer.status === "Suggested" && price) out.push({
+  if (price) out.push({
     section: "identity", fieldKey: "identity.offers",
-    value: `${s.offer.value} — ${price.currency} ${price.amount} (${price.channel} · ${price.observedDate})`,
+    // Real explicit price flows even when no lexicon offer matched;
+    // provenance channel+date always rides with it.
+    // OLD PATH DISABLED 2026-12-21: price dropped unless offer Suggested.
+    value: `${s.offer.status === "Suggested" ? s.offer.value : "Website price"} — ${price.currency} ${price.amount.toFixed(2)} (${price.channel} · ${price.observedDate})`,
     sourceIds, evidence: "inferred",
-    evidenceQuote: `Lexicon service + explicit price in evidence (${price.channel} · ${price.observedDate})`,
+    evidenceQuote: `Explicit price in evidence (${price.channel} · ${price.observedDate})`,
     confidence: "medium",
   }); else add("identity", "identity.offers", s.offer);
+  // Real brand photos flow to media (sample stock is fallback only):
+  // typed extraction images, else "Brand photos:" URLs in excerpt.
+  const brandPhotos = [...new Set([
+    ...real.flatMap((r) => (r.extraction?.images ?? []).map((i) => i.url)),
+    ...real.flatMap((r) => [...r.excerpt.matchAll(/Brand photos:\s*([^\n]+)/gi)]
+      .flatMap((m) => m[1]!.match(/https?:\/\/[^\s"']+/g) ?? [])),
+  ])].filter((url) => !/logo|icon|sprite|pixel|favicon/i.test(url)).slice(0, 6);
+  if (brandPhotos.length) out.push({
+    section: "content-strategy", fieldKey: "content.brand-photos",
+    value: brandPhotos.join("\n"), sourceIds, evidence: "inferred",
+    evidenceQuote: "Real brand images extracted from the brand website (not logo/icon)",
+    confidence: "medium",
+  });
   add("voice", "voice.tone", s.tone);
   add("identity", "identity.geography", s.location);
   if (s.services.length) out.push({
@@ -310,8 +350,12 @@ export function mergeStraightPathProposals<T extends { fieldKey: string }>(
   const wrongOffer = (v: string) =>
     /caf[eé]|brunch|bakery/i.test(v) && /fine dining|tasting|fresh pasta|set menu|wine cellar/i.test(straightOffer)
     || /food-led|chef-led|culinary/i.test(v) && /hospitality-led/i.test((straight.find((p) => p.fieldKey === "voice.tone") as { value?: string } | undefined)?.value ?? "");
+  // A priced straight offer (channel+date) is never overridden by a
+  // longer unpriced layered offer — the real price would be lost.
+  const straightPriced = /(?:EUR|€|GBP|£|USD|\$)\s?[\d,].*\(\w[\w -]*\s*·\s*\d{4}-\d{2}-\d{2}\)/.test(straightOffer);
   const richer = new Set(proposals.filter((p) =>
-    ["audience.primary", "identity.offers", "identity.geography", "identity.products-services",
+    !(straightPriced && p.fieldKey === "identity.offers" && p !== priced)
+    && ["audience.primary", "identity.offers", "identity.geography", "identity.products-services",
      // Generic straight tone (non-demo pack) may be enriched; demo
      // sector-locked tone (-led) may not.
      ...(/-led/i.test((straight.find((q) => q.fieldKey === "voice.tone") as { value?: string } | undefined)?.value ?? "") ? [] : ["voice.tone"])].includes(p.fieldKey)

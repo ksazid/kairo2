@@ -454,6 +454,7 @@ async function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: strin
       extraction?.language ? `Language: ${extraction.language}.` : undefined,
       ...(extraction?.offers ?? []).map((offer) =>
         `Offer: ${offer.name ? `${offer.name} — ` : ""}${offer.currency} ${offer.amount.toFixed(2)} (source channel: ${offer.channel}; observed ${offer.observedAt.slice(0, 10)}; ${offer.url ?? cleanUrl(pageUrl.toString())}).`),
+      extraction?.images?.length ? `Brand photos: ${extraction.images.map((image) => image.url).join(" ")}` : undefined,
       structured || undefined,
       page.socialLinks.length ? `Social: ${page.socialLinks.map((x) => cleanUrl(x.url)).join(", ")}` : undefined,
       stripJunkSegments(ensembleText !== page.text ? ensembleText : cleanOssText(html, page.text)),
@@ -545,12 +546,27 @@ function buildExtraction(page: OssPage, pageUrl: URL, retrievedAt: string): Publ
   // A Malta brand declaring en-US is English (Malta), not US English.
   const language = page.language && maltaEvidence && localities.length && /^en(?:-|$)/i.test(page.language)
     ? "en-MT" : page.language;
+  // Real brand images flow to media; sample stock is fallback only.
+  // Hero (og:image) first, logo/icon/sprite/pixel excluded.
+  // OLD PATH DISABLED 2026-12-21: page.images extracted then dropped.
+  const imageCandidates = [
+    ...(page.heroImage ? [{ url: page.heroImage }] : []),
+    ...page.images,
+  ];
+  const seenImageUrls = new Set<string>();
+  const images = imageCandidates.flatMap((image) => {
+    const url = cleanUrl(image.url);
+    if (!url || seenImageUrls.has(url) || /logo|icon|sprite|pixel|favicon/i.test(url)) return [];
+    seenImageUrls.add(url);
+    return [{ url, ...("alt" in image && image.alt ? { alt: image.alt } : {}) }];
+  }).slice(0, 12);
   const extraction: NonNullable<PublicBrandReference["extraction"]> = {
     ...(language ? { language } : {}),
     ...(location ? { location } : {}),
     ...(page.categories.length ? { categories: page.categories } : {}),
     ...(products.length ? { products } : {}),
     ...(validateOffers(offers).length ? { offers: validateOffers(offers) } : {}),
+    ...(images.length ? { images } : {}),
   };
   return Object.keys(extraction).length ? extraction : undefined;
 }

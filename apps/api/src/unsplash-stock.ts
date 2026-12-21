@@ -35,8 +35,18 @@ export function unsplashConfigFromEnv(env: Record<string, string | undefined> = 
   const accessKey = env.KAIRO_UNSPLASH_ACCESS_KEY?.trim();
   return accessKey ? { accessKey } : null;
 }
-type FetchImpl = (url: string, init?: { headers?: Record<string, string> }) =>
+type FetchImpl = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) =>
   Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+/** Save-all latency guard (gaps2): the 3 parallel draft renders used
+ *  to repeat the same sequential stock search 3x with no timeout.
+ *  Identical searches now share one in-flight request and a 10-minute
+ *  cache; each query fetch is capped at 4s.
+ *  OLD PATH DISABLED 2026-12-21: uncached, unbounded search per draft. */
+export const STOCK_SEARCH_TIMEOUT_MS = 4_000;
+const STOCK_CACHE_TTL_MS = 10 * 60_000;
+const stockCache = new Map<string, { at: number; assets: UnsplashStockAsset[] }>();
+const stockInFlight = new Map<string, Promise<{ assets: UnsplashStockAsset[]; disabled?: string }>>();
+export function clearStockSearchCache(): void { stockCache.clear(); stockInFlight.clear(); }
 const headers = (c: UnsplashConfig) => ({ Authorization: `Client-ID ${c.accessKey}`, "Accept-Version": "v1" });
 const UTM = "utm_source=kairo&utm_medium=referral";
 const withUtm = (u: string) => (u ? `${u}${u.includes("?") ? "&" : "?"}${UTM}` : u);
@@ -107,11 +117,31 @@ export async function searchSectorUnsplash(
   queries?: string[],
 ): Promise<{ assets: UnsplashStockAsset[]; disabled?: string }> {
   if (!config) return { assets: [], disabled: "KAIRO_UNSPLASH_ACCESS_KEY not set — stock supply disabled, use owner photo or labelled AI sample" };
+  const cacheKey = `${sector}:${count}:${(queries ?? []).join("|")}`;
+  const cached = stockCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < STOCK_CACHE_TTL_MS) return { assets: cached.assets };
+  const inFlight = stockInFlight.get(cacheKey);
+  if (inFlight) return inFlight;
+  const run = searchSectorUnsplashUncached(sector, count, config, fetchImpl, queries)
+    .then((result) => {
+      if (result.assets.length) stockCache.set(cacheKey, { at: Date.now(), assets: result.assets });
+      return result;
+    })
+    .finally(() => { if (stockInFlight.get(cacheKey) === run) stockInFlight.delete(cacheKey); });
+  stockInFlight.set(cacheKey, run);
+  return run;
+}
+async function searchSectorUnsplashUncached(
+  sector: DemoSector, count: number,
+  config: UnsplashConfig,
+  fetchImpl: FetchImpl,
+  queries?: string[],
+): Promise<{ assets: UnsplashStockAsset[]; disabled?: string }> {
   const assets: UnsplashStockAsset[] = [];
   for (const query of (sector==="clinics"&&queries?.length?queries:SECTOR_STOCK_QUERIES[sector])) {
     if (assets.length >= count) break;
     const url = `https://api.unsplash.com/search/photos?query=${encodeURIComponent(query)}&per_page=10&orientation=portrait&content_filter=high`;
-    const res = await fetchImpl(url, { headers: headers(config) });
+    const res = await fetchImpl(url, { headers: headers(config), signal: AbortSignal.timeout(STOCK_SEARCH_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`Unsplash search failed (${res.status}) for "${query}"`);
     assets.push(...pickDistinctUnsplash(parseUnsplashPhotos(await res.json(), sector, query), count - assets.length, new Set(assets.map((a) => a.providerId))));
   }
@@ -125,7 +155,7 @@ export async function trackUnsplashDownload(
 ): Promise<{ tracked: boolean; reason?: string }> {
   if (!config) return { tracked: false, reason: "KAIRO_UNSPLASH_ACCESS_KEY not set" };
   if (!asset.downloadLocation) return { tracked: false, reason: "asset has no download_location" };
-  const res = await fetchImpl(asset.downloadLocation, { headers: headers(config) });
+  const res = await fetchImpl(asset.downloadLocation, { headers: headers(config), signal: AbortSignal.timeout(STOCK_SEARCH_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`Unsplash download tracking failed (${res.status}) for ${asset.providerId}`);
   return { tracked: true };
 }

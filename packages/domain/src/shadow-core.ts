@@ -30,10 +30,14 @@ export function cleanOfferSuggestion(value: string | undefined): string | undefi
 
 /** Location as a clean field: one locality (+country), multi-location
  *  collapses to country, never guessed, never buried in offer text. */
+const LOCALITY_DISPLAY: Record<string, string> = {
+  "st julians": "St Julian's", "st pauls bay": "St Paul's Bay",
+};
 export function parseLocation(text: string | undefined): string | undefined {
   if (!text) return undefined;
   const value = normalizeFieldText(text);
-  const localities = localitiesIn(value).map((l) => l.replace(/\b\w/g, (c) => c.toUpperCase()));
+  const localities = localitiesIn(value).map((l) =>
+    LOCALITY_DISPLAY[l] ?? l.replace(/\b\w/g, (c) => c.toUpperCase()));
   const country = /\bmalta\b/i.test(value) ? "Malta" : /\bgozo\b/i.test(value) ? "Gozo, Malta" : undefined;
   if (localities.length === 1) return country ? `${localities[0]}, ${country}` : localities[0];
   if (localities.length > 1) return country; // multi-location: country only
@@ -47,7 +51,17 @@ export interface ShadowField { fieldKey: string; value: string; state?: string; 
  *  residual; location is recovered as its own clean field. */
 export function projectBrainFields<T extends ShadowField>(fields: readonly T[]): T[] {
   const out: T[] = [];
-  let geography = fields.find((f) => f.fieldKey === "identity.geography" && parseLocation(f.value));
+  // Owner-confirmed geography is truth, never re-parsed: typed
+  // "St Julian's, Malta" (curly apostrophe normalised) and
+  // multi-location "Across Malta" persist verbatim after reload and
+  // beat any Suggested/inferred "Malta" duplicate.
+  // OLD PATH DISABLED 2026-12-21: parseLocation() ran on confirmed
+  // geography too, collapsing typed towns/multi-location to "Malta"
+  // on every read (listBrandBrain), so the residual re-asked.
+  const confirmedGeography = fields.find((f) =>
+    f.fieldKey === "identity.geography" && f.state === "confirmed" && f.value.trim());
+  let geography = confirmedGeography
+    ?? fields.find((f) => f.fieldKey === "identity.geography" && parseLocation(f.value));
   for (const field of fields) {
     if (/products-services|identity\.offers|offerings/.test(field.fieldKey) && field.state !== "confirmed") {
       const clean = cleanOfferSuggestion(field.value);
@@ -60,6 +74,14 @@ export function projectBrainFields<T extends ShadowField>(fields: readonly T[]):
       continue;
     }
     if (field.fieldKey === "identity.geography") {
+      if (confirmedGeography) {
+        // Confirmed copy wins; inferred duplicate is dropped, never
+        // shown as a second Suggested location beside the typed town.
+        if (field !== confirmedGeography) continue;
+        const value = field.value.replace(/[’‘]/g, "'").trim();
+        out.push(value === field.value ? field : { ...field, value });
+        continue;
+      }
       const loc = parseLocation(field.value);
       if (!loc) continue;
       out.push(loc === field.value ? field : { ...field, value: loc });

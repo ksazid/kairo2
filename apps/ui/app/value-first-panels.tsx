@@ -26,12 +26,12 @@ async function saveManualDraft(input:{brandId:string;title:string;caption:string
  *  labelled photo placeholder (never a stock/fake photo). */
 function PostArtwork({brandName,post,stock}:{brandName:string;post:FreePost;stock?:StockPhoto}){
  return <div className="value-first-artwork" role="img"
-   aria-label={`Artwork preview: ${post.headline}${stock?` — sample imagery, ${stock.attribution}`:" — photo placeholder, add your photo"}`}
+   aria-label={`Artwork preview: ${post.headline}${stock?stock.attribution==="Your photo"?" — your photo":` — sample imagery, ${stock.attribution}`:" — photo placeholder, add your photo"}`}
    style={{background:post.palette.bg,color:post.palette.fg,borderColor:post.palette.accent}}>
   <span className="value-first-artwork-brand">
    <i style={{background:post.palette.accent,color:post.palette.bg}}>{monogram(brandName)}</i><span title={brandName}>{cardDisplayText(brandName,60)}</span>
   </span>
-  {stock?<span className="value-first-artwork-photo"><img src={stock.url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/><small>Sample imagery · {stock.attribution}</small></span>:<span className="value-first-artwork-photo">Add your photo</span>}
+  {stock?<span className="value-first-artwork-photo"><img src={stock.url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/><small>{stock.attribution==="Your photo"?"Your photo":`Sample imagery · ${stock.attribution}`}</small></span>:<span className="value-first-artwork-photo">Add your photo</span>}
   <strong title={post.headline}>{cardDisplayText(post.headline,96)}</strong>
   <span className="value-first-artwork-cta" title={post.cta} style={{background:post.palette.fg,color:post.palette.bg}}>{cardDisplayText(post.cta,48)}</span>
  </div>;
@@ -60,6 +60,13 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
  const effectiveFields=withConfirmedStepValues(withConfirmedSteps(fields,confirmedKeys),confirmedValues);
  const steps=yesRightSteps(effectiveFields);
  const posts=freePosts(brand,effectiveFields);
+ // Real brand images extracted from the brand site beat labelled
+ // sample stock; stock remains fallback only.
+ const brandPhotoUrls=(effectiveFields.find(f=>f.fieldKey==="content.brand-photos"&&f.state!=="stale")?.value??"")
+  .split(/\s+/).filter(u=>/^https?:\/\//.test(u)&&!/logo|icon|sprite|pixel|favicon/i.test(u));
+ const previewPhoto=(index:number):StockPhoto|undefined=>brandPhotoUrls.length
+  ?{id:`brand-photo-${index}`,url:brandPhotoUrls[index%brandPhotoUrls.length]!,attribution:"Your photo"}
+  :stock.assets[index%Math.max(1,stock.assets.length)];
  const dd=doDont(effectiveFields);
  const [saving,setSaving]=useState<ReadonlySet<string>>(new Set());
  const [saved,setSaved]=useState<Record<string,string>>({});
@@ -76,6 +83,8 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
   const step=prior&&stamped.fieldKey!=="identity.geography"&&!prior.value.toLowerCase().includes(stamped.value.toLowerCase())
    ?{...stamped,value:`${prior.value.trim()}, ${stamped.value}`}:stamped;
   // OLD PATH DISABLED 2026-12-21: residual answer replaced Offer header.
+  // Typed residual answers also carry the field version (gaps2):
+  // OLD PATH DISABLED 2026-12-21: typed Confirm omitted q.version.
   if(step.confirmed||confirming)return;
   setConfirming(step.fieldKey);setConfirmError("");
   try{
@@ -96,9 +105,9 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
   setSaving(s=>new Set(s).add(p.template));
   setErrors(e=>{const next={...e};delete next[p.template];return next;});
   try{
-   const previewStock=stock.assets[posts.indexOf(p)%Math.max(1,stock.assets.length)];
+   const previewStock=previewPhoto(posts.indexOf(p));
    const {destination,engine}=await saveManualDraft({brandId,title:p.headline,
-    caption:previewStock&&!p.caption.includes(previewStock.attribution)?`${p.caption}\n\nSample imagery · ${previewStock.attribution}`:p.caption,
+    caption:previewStock&&previewStock.attribution!=="Your photo"&&!p.caption.includes(previewStock.attribution)?`${p.caption}\n\nSample imagery · ${previewStock.attribution}`:p.caption,
     format:p.format,
     intent:`Free post preview · ${p.template} · Why: ${p.why}`,
     // Setup drafts always request sector stock server-side, so the
@@ -177,7 +186,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
      <input aria-label={q.question} placeholder={q.fieldKey==="identity.offers"?"e.g. Set menu — EUR 32.00 (owner · 2026-12-21)":q.fieldKey==="identity.geography"?"e.g. Marsaskala, Malta":"Type your answer"}
       value={residualDrafts[q.slot]??""} onChange={e=>setResidualDrafts(d=>({...d,[q.slot]:e.target.value}))} style={{minHeight:44,flex:"1 1 220px"}} />
      <button type="button" disabled={confirming!==null||!(residualDrafts[q.slot]??"").trim()}
-      onClick={()=>void confirmStep({label:q.label,value:(residualDrafts[q.slot]??"").trim(),confirmed:false,fieldKey:q.fieldKey,section:q.section})}>Confirm</button>
+      onClick={()=>void confirmStep({label:q.label,value:(residualDrafts[q.slot]??"").trim(),confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>Confirm</button>
     </>}
     <button type="button" disabled={confirming!==null} onClick={()=>setSkippedResidual(prev=>new Set(prev).add(q.slot))}>Skip for now</button>
    </div>
@@ -185,7 +194,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
   {confirmError?<p role="alert">{confirmError}</p>:null}
   {posts.length?<>
    <div className="value-first-posts">{posts.map(p=><article key={p.template} className="value-first-post">
-    <PostArtwork brandName={brand} post={p} stock={stock.assets[posts.indexOf(p)%Math.max(1,stock.assets.length)]} />
+    <PostArtwork brandName={brand} post={p} stock={previewPhoto(posts.indexOf(p))} />
     <small>{p.day} · {p.label}</small>
     <strong title={p.headline}>{cardDisplayText(p.headline,96)}</strong>
     <p title={p.caption}>{cardDisplayText(p.caption,240)}</p>

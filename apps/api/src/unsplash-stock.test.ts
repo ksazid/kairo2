@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseUnsplashPhotos, pickDistinctUnsplash, unsplashConfigFromEnv, searchSectorUnsplash, trackUnsplashDownload, UNSPLASH_FIXTURE, SECTOR_STOCK_QUERIES } from "./unsplash-stock";
+import { parseUnsplashPhotos, pickDistinctUnsplash, unsplashConfigFromEnv, searchSectorUnsplash, trackUnsplashDownload, clearStockSearchCache, UNSPLASH_FIXTURE, SECTOR_STOCK_QUERIES } from "./unsplash-stock";
 
 describe("unsplash stock supply", () => {
   it("missing key disables honestly", async () => {
@@ -59,4 +59,27 @@ describe("clinic photo relevance",()=>{
   ]};
   expect(parseUnsplashPhotos(fixture,"clinics","dental").map(a=>a.providerId)).toEqual(["den1"]);
  });
+});
+
+describe("gaps2: save-all stock search sharing (latency)", () => {
+  it("3 parallel draft renders share one stock search; repeat hits cache", async () => {
+    clearStockSearchCache();
+    let fetches = 0;
+    const fetchImpl = async () => {
+      fetches++;
+      await new Promise((r) => setTimeout(r, 30));
+      return { ok: true, status: 200, json: async () => UNSPLASH_FIXTURE };
+    };
+    const started = Date.now();
+    const results = await Promise.all([1, 2, 3].map(() =>
+      searchSectorUnsplash("clinics", 1, { accessKey: "k" }, fetchImpl as never,
+        ["doctor consultation patient clinic"])));
+    expect(results.every((r) => r.assets.length === 1)).toBe(true);
+    expect(fetches).toBe(1);
+    expect(Date.now() - started).toBeLessThan(120);
+    await searchSectorUnsplash("clinics", 1, { accessKey: "k" }, fetchImpl as never,
+      ["doctor consultation patient clinic"]);
+    expect(fetches).toBe(1);
+    clearStockSearchCache();
+  });
 });

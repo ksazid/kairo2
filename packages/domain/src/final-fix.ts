@@ -60,17 +60,29 @@ export interface ParsedPrice {
  *  €365 truncation of 365000 rejected). */
 export function parseOfferPrices(text: string, channel = "website", observedDate = ""): ParsedPrice[] {
   const out: ParsedPrice[] = [];
-  const re = /(€|EUR|£|GBP|\$|USD)\s?([\d][\d,]*(?:\.\d{2})?)/g;
+  const seen = new Set<string>();
+  // Explicit €/EUR prices in either order, decimal comma or point:
+  // "€65", "EUR 34.90", "€32,50", "65 EUR", "1,250.00 EUR".
+  // OLD PATH DISABLED 2026-12-21: prefix-only, "€32,50" read as 3250.
+  const re = /(€|EUR|£|GBP|\$|USD)\s?([\d][\d.,]*)|([\d][\d.,]*)\s?(€|EUR|£|GBP|\$|USD)\b/g;
   for (const m of text.matchAll(re)) {
-    const amount = Number((m[2] ?? "").replace(/,/g, ""));
+    const symbol = m[1] ?? m[4]!;
+    const rawAmount = (m[2] ?? m[3] ?? "").replace(/[.,]$/, "");
+    const amount = Number(
+      /^\d{1,3}(?:,\d{3})+(?:\.\d{2})?$/.test(rawAmount) ? rawAmount.replace(/,/g, "")
+      : /^\d+,\d{2}$/.test(rawAmount) ? rawAmount.replace(",", ".")
+      : rawAmount.replace(/,/g, ""));
     if (!amount || amount <= 0) continue;
     const ctx = text.slice(Math.max(0, (m.index ?? 0) - 90), (m.index ?? 0) + 90);
     const listing = /\b(house|apartment|villa|penthouse|maisonette|garage|property for sale|bedroom|sqm|m²)\b/i.test(ctx)
       || amount >= 20000;
     // Truncation guard: €365 next to 365000 in same context is junk.
     if (amount < 1000 && new RegExp(`\\b${amount}000\\b`).test(ctx)) continue;
+    const dedupeKey = `${symbol}:${amount}:${listing}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
     out.push({
-      amount, currency: m[1] === "€" ? "EUR" : m[1] === "£" ? "GBP" : m[1] === "$" ? "USD" : m[1]!,
+      amount, currency: symbol === "€" ? "EUR" : symbol === "£" ? "GBP" : symbol === "$" ? "USD" : symbol,
       channel, observedDate, listing,
     });
   }
@@ -139,7 +151,11 @@ export function straightAudienceSuggestion(pack: string, evidence: string): stri
   return "People nearby";
 }
 export function isScrapedAudienceJunk(value: string): boolean {
-  return /only travelers|booked a stay|submit a review|review(s)? (say|from)/i.test(value);
+  // Scraped verb-phrases are not a people segment: "People cooking
+  // for property…" / "locals cooking for baker demonstrations".
+  return /only travelers|booked a stay|submit a review|review(s)? (say|from)/i.test(value)
+    || /\b(?:cooking|baking) for\b/i.test(value)
+    || /^people \w+ing for (?:property|sale|rent|baker)/i.test(value.trim());
 }
 
 /** Reduce 17 manual: evidenced standard fields auto-clean (still

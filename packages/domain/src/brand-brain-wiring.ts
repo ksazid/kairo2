@@ -76,6 +76,33 @@ export function stampOwnerProvenance(value: string, date: string): string {
   const v = value.trim();
   return PRICE_RE.test(v) && !PROV_RE.test(v) ? `${v} (owner · ${date})` : v;
 }
+/** Honest-unknown price/offer wording ("price not stated on website",
+ *  "no current dated offer", "no priced set menu") is receipt/Unknown
+ *  state, never draft copy and never a Yes-confirmable suggestion. */
+export const NOT_STATED_RE = /\b(?:not stated|no\b[^.;]*\bstated\b|price not|offer not|none stated|not shown on (?:the )?website|no current dated|no priced|no (?:set menu |menu )?price (?:is )?(?:shown|listed|published)|price (?:is )?not (?:shown|listed|published))\b/i;
+export function isNotStatedPhrase(value = ""): boolean {
+  return NOT_STATED_RE.test(value);
+}
+
+/** Suggestion quality gate (gaps2 shadow): generic nav labels,
+ *  unevidenced café/brunch/bakery, scraped audience verb-phrases and
+ *  not-stated wording must never be the first/Yes-confirmable option.
+ *  `evidence` is text OUTSIDE the suggestion itself (brand name,
+ *  category, description) — a café suggestion cannot evidence itself. */
+export function isJunkSuggestion(value = "", opts: { pack?: string; evidence?: string } = {}): boolean {
+  const t = value.trim().toLowerCase();
+  if (!t) return true;
+  if (isNotStatedPhrase(t)) return true;
+  if (/^(?:restaurant menu|menu|menus|our menu|main menu|food menu|drink menu)$/.test(t)) return true;
+  if (/^restaurant dining(?: and menus?)?$/.test(t) && opts.pack && opts.pack !== "hospitality") return true;
+  if (/caf[eé][^.;]*brunch[^.;]*bakery|brunch[^.;]*bakery/.test(t)
+    && !/caf[eé]|brunch|bakery|coffee|pastry|pastries|croissant/i.test(opts.evidence ?? "")) return true;
+  if (/\b(?:cooking|baking) for\b/.test(t)) return true;
+  if (/^people \w+ing for (?:property|sale|rent|baker)/.test(t)) return true;
+  if (/^(?:follow us|christmas wishes|home|about(?: us)?|contact(?: us)?)\b/.test(t)) return true;
+  return false;
+}
+
 export interface ConfirmedOfferCopy { phrase: string; price: string; receipt: string; blocked?: string }
 /** Confirmed identity.offers -> draft copy. Offer phrase enters
  *  headline/caption; price only with channel+date provenance
@@ -83,7 +110,18 @@ export interface ConfirmedOfferCopy { phrase: string; price: string; receipt: st
  *  offer copy; unprovenanced price stripped, phrase kept. */
 export function confirmedOfferCopy(value = "", opts: { allowListing?: boolean } = {}): ConfirmedOfferCopy {
   const prov = value.match(PROV_RE);
-  const clean = value.replace(PROV_RE, "").replace(/\s+/g, " ").trim()
+  // Suppress not-stated clauses from copy (receipt/Unknown stays in
+  // Brand Brain, not in drafts). A provenanced price clause beside
+  // one survives; without a price the whole phrase is suppressed
+  // ("Paid consultation — price not stated" never reaches a caption).
+  // OLD PATH DISABLED 2026-12-21: not-stated wording copied verbatim.
+  let raw = value;
+  if (isNotStatedPhrase(raw)) {
+    const kept = raw.split(/\s*[—–;]\s*|\s+-\s+/).filter((clause) => !isNotStatedPhrase(clause));
+    raw = prov && PRICE_RE.test(kept.join(" ")) ? kept.join(" — ") : "";
+    if (!raw.trim()) return { phrase: "", price: "", receipt: "", blocked: "not-stated-suppressed" };
+  }
+  const clean = raw.replace(PROV_RE, "").replace(/\s+/g, " ").trim()
     .replace(/^(?:paid|offer)\s*[—-]\s*/i, "");
   const price = clean.match(PRICE_RE)?.[0] ?? "";
   const listing = /\b(?:penthouse|apartment|house|villa|maisonette|listing|for sale)\b/i.test(clean)
@@ -160,8 +198,16 @@ export function residualQuestionsFromFields(
     const isServiceSlot = SERVICE_SLOT[pack] === slot;
     if (f?.state === "confirmed"
       && (!isServiceSlot || specificServiceNames(f.value).length)) continue;
-    const suggested = brainSlot.status === "Suggested" && brainSlot.value
+    // Quality gate at source: junk suggestions (generic nav,
+    // unevidenced café/brunch/bakery, not-stated) are never the
+    // Yes-confirmable option — the question falls back to typed.
+    // Evidence excludes the suggested field itself.
+    const evidence = fields.filter((x) => x.fieldKey !== mapped.fieldKey && x.state !== "stale")
+      .map((x) => x.value).join(" ");
+    const suggestedRaw = brainSlot.status === "Suggested" && brainSlot.value
       ? brainSlot.value : undefined;
+    const suggested = suggestedRaw && !isJunkSuggestion(suggestedRaw, { pack, evidence })
+      ? suggestedRaw : undefined;
     out.push({
       slot, label: slot === "location" ? "Location" : mapped.fieldKey === "identity.offers" ? "Offer" : "Services",
       fieldKey: mapped.fieldKey, section: mapped.section,
@@ -185,7 +231,12 @@ export function applyResidualAnswer<T extends WiringField>(
   const rest = fields.filter((f) => f.fieldKey !== question.fieldKey);
   const prior = live(fields, question.fieldKey);
   const answer = question.fieldKey === "identity.offers"
-    ? stampOwnerProvenance(value, date) : value.trim();
+    ? stampOwnerProvenance(value, date)
+    : question.fieldKey === "identity.geography"
+      // Typed town wins verbatim (curly apostrophe normalised);
+      // multi-location "Across Malta" is preserved, never collapsed.
+      ? value.replace(/[’‘]/g, "'").trim()
+      : value.trim();
   // Service/offer residual merges behind the confirmed hero offer so
   // the Offer header is never overwritten by the last answer.
   // OLD PATH DISABLED 2026-12-21: replace field with residual answer.
