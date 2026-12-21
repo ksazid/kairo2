@@ -66,7 +66,8 @@ export function inferSuggestions(scrape: StandardScrape, brandName = ""): Onboar
   const identity = `${brandName} ${scrape.name ?? ""} ${scrape.sourceUrl}`;
   const pack = straightSectorPack(identity, scrape.evidenceText);
   const low = ` ${scrape.evidenceText.toLowerCase()} `;
-  const services = (SECTOR_SERVICE_LEXICON[pack] ?? []).filter((p) => low.includes(p));
+  const services = (SECTOR_SERVICE_LEXICON[pack] ?? []).filter((p) => low.includes(p))
+    .filter((p, i, all) => !all.some((q, j) => j !== i && q.includes(p) && q.length > p.length));
   const headingServices = scrape.serviceHeadings.filter((h) =>
     (SECTOR_SERVICE_LEXICON[pack] ?? []).some((p) => h.toLowerCase().includes(p)));
   const offerValue = services.length
@@ -162,7 +163,7 @@ const SECTOR_CTA: Record<string, string> = {
 export function specificDrafts(brand: string, facts: CitedFact[], mediaLabel: string) {
   const confirmed = queryCitedFacts(facts);
   const get = (p: string) => confirmed.find((f) => f.predicate === p)?.value;
-  const sector = get("sector") ?? "generic", offer = get("offer"), audience = get("audience"), location = get("location");
+  const sector = get("sector") ?? "generic", offer = get("offer"), audience = get("audience"), location = get("location"), price = get("price");
   if (!offer) return [];
   const cta = SECTOR_CTA[sector] ?? SECTOR_CTA.generic!;
   const where = location ? ` in ${location.replace(/, Malta$/, "")}` : "";
@@ -172,7 +173,7 @@ export function specificDrafts(brand: string, facts: CitedFact[], mediaLabel: st
   });
   return [
     mk(`${offer}${where} at ${brand}`,
-      `${offer} at ${brand}${where}.${audience ? ` For ${audience.toLowerCase()}.` : ""} ${cta}.`),
+      `${offer} at ${brand}${where}${price ? ` from ${price}` : ""}.${audience ? ` For ${audience.toLowerCase()}.` : ""} ${cta}.`),
     mk(`New to ${brand}? Start with ${offer.split(",")[0]}`,
       `Start with ${offer.split(",")[0]!.toLowerCase()} at ${brand}${where} — confirmed by the owner, no invented claims. ${cta}.`),
     mk(`Your guide to ${offer.split(",")[0]!.toLowerCase()}${where}`,
@@ -254,7 +255,17 @@ export function straightPathProposals(
     sourceIds, evidence: "inferred", evidenceQuote: s.sector.reason, confidence: "medium",
   });
   add("audience", "audience.primary", s.audience);
-  add("identity", "identity.offers", s.offer);
+  // Specificity: evidenced price rides the offer with channel+date
+  // provenance (never a bare number); listing prices already excluded
+  // in scrapeStandard. No price evidence => offer only, price Unknown.
+  const price = scrape.prices[0];
+  if (s.offer.status === "Suggested" && price) out.push({
+    section: "identity", fieldKey: "identity.offers",
+    value: `${s.offer.value} — ${price.currency} ${price.amount} (${price.channel} · ${price.observedDate})`,
+    sourceIds, evidence: "inferred",
+    evidenceQuote: `Lexicon service + explicit price in evidence (${price.channel} · ${price.observedDate})`,
+    confidence: "medium",
+  }); else add("identity", "identity.offers", s.offer);
   add("voice", "voice.tone", s.tone);
   add("identity", "identity.geography", s.location);
   if (s.services.length) out.push({
@@ -279,8 +290,23 @@ export function mergeStraightPathProposals<T extends { fieldKey: string }>(
   // Richer layered audience/offer specifics beat generic straight
   // defaults; straight fills missing/junk only for those two fields.
   const junk = /hospitality|guest stays|receive exclusive|our journal|join (?:our|the) team|cookie|newsletter/i;
+  /* Specificity wrong-offer / tone gates (2026-12-21 shadow):
+     - voice.tone is sector-locked: straight tone always wins, a
+       longer food-led tone never overrides hospitality (Excelsior).
+       OLD PATH DISABLED: "voice.tone" was in the richer-override list.
+     - identity.offers richer override rejected when it contradicts
+       evidenced specific services (café/brunch/bakery over fine
+       dining/tasting/fresh pasta — Rebekah's wrong first offer). */
+  const straightOffer = (straight.find((p) => p.fieldKey === "identity.offers") as { value?: string } | undefined)?.value ?? "";
+  const wrongOffer = (v: string) =>
+    /caf[eé]|brunch|bakery/i.test(v) && /fine dining|tasting|fresh pasta|set menu|wine cellar/i.test(straightOffer)
+    || /food-led|chef-led|culinary/i.test(v) && /hospitality-led/i.test((straight.find((p) => p.fieldKey === "voice.tone") as { value?: string } | undefined)?.value ?? "");
   const richer = new Set(proposals.filter((p) =>
-    ["audience.primary", "identity.offers", "voice.tone", "identity.geography", "identity.products-services"].includes(p.fieldKey)
+    ["audience.primary", "identity.offers", "identity.geography", "identity.products-services",
+     // Generic straight tone (non-demo pack) may be enriched; demo
+     // sector-locked tone (-led) may not.
+     ...(/-led/i.test((straight.find((q) => q.fieldKey === "voice.tone") as { value?: string } | undefined)?.value ?? "") ? [] : ["voice.tone"])].includes(p.fieldKey)
+    && !wrongOffer((p as { value?: string }).value ?? "")
     && ((p as { value?: string }).value ?? "").length > (p.fieldKey === "voice.tone" ? 15 : p.fieldKey === "identity.geography" ? 6 : 25)
     && !junk.test((p as { value?: string }).value ?? "")).map((p) => p.fieldKey));
   const kept = proposals.filter((p) => !authoritative.has(p.fieldKey) || p === priced || richer.has(p.fieldKey));
