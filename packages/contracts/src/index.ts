@@ -107,6 +107,17 @@ export interface BrandBrainBuildResponse {
   proposedCount: number;
   skippedConfirmedCount: number;
   sourceIds: string[];
+  /** Stage 2 blocked-only Google Places fallback summary (additive;
+   *  absent when disabled/readable). Suggested only, never confirmed. */
+  placesFallback?: {
+    status: "no-match" | "branch-pick" | "suggested" | "cap-exceeded";
+    mode: "mock-shadow" | "live";
+    query: string;
+    attribution: string;
+    branchOptions: Array<{ placeId: string; name: string; address: string; locality?: string; category: string; score: number }>;
+    autoConfirmed: [];
+    manualContinues: true;
+  };
 }
 
 export type BrandDnaReadinessStatus = "ready" | "needs-enrichment";

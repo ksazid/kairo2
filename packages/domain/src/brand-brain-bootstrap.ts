@@ -16,6 +16,7 @@ import { isContaminatedTopic } from "./brand-discovery-plan";
 import { straightSectorPack } from "./straight-path";
 import { mergeStraightPathProposals, straightPathProposals } from "./onboarding-rebuild";
 import { blockedIdentityProposals } from "./blocked-crawler";
+import { placesFallbackFromEnv, type PlacesFallbackResult, type PlacesFallbackService } from "./places-fallback";
 import {
   CLEANING_OBJECTIVE, CLEANING_PILLARS, CLEANING_SECTOR_LABEL, CLEANING_TOPICS,
   EDUCATION_OBJECTIVE, EDUCATION_PILLARS, EDUCATION_SECTOR_LABEL, EDUCATION_TOPICS,
@@ -224,6 +225,11 @@ export class BrandBrainBootstrapService {
     private readonly repository: KairoRepository,
     private readonly generator: BrandBrainProposalGenerator | undefined,
     private readonly referenceReader: PublicBrandReferenceReader,
+    // Stage 2 places fallback: env-gated (PLACES_FALLBACK_ENABLED,
+    // no GOOGLE_PLACES_API_KEY => mock/shadow, no spend). Callers:
+    // apps/api guided-brand-brain-routes passes placesFallbackFromEnv
+    // explicitly; other callers get the same env-gated default.
+    private readonly placesFallback: PlacesFallbackService = placesFallbackFromEnv(),
   ) {}
 
   build(accountId: string, brandId: string, input: BuildBrandBrainRequest): Promise<BrandBrainBuildResponse> {
@@ -312,8 +318,30 @@ export class BrandBrainBootstrapService {
       }
     }
 
+    /* OLD PATH DISABLED 2026-12-21 (stage 2): blocked brands got
+       identity-only proposals at every merge site below:
+       syntheticFallback ? blockedIdentityProposals(brand.name, fallbackUrl ?? "") : this.straight(...)
+       Preserved recoverable; places proposals now lead, identity fills gaps. */
+    let placesResult: PlacesFallbackResult | undefined;
+    if (syntheticFallback) {
+      // Blocked-only: readable brands never trigger a places lookup.
+      try {
+        placesResult = await this.placesFallback.lookup({ brandName: brand.name, websiteUrl: fallbackUrl ?? "" });
+      } catch { placesResult = undefined; /* manual continues */ }
+    }
+    const placesSummary = placesResult && placesResult.status !== "disabled" ? {
+      status: placesResult.status, mode: placesResult.mode as "mock-shadow" | "live", query: placesResult.query, // disabled excluded above
+      attribution: placesResult.attribution, branchOptions: placesResult.branchOptions,
+      autoConfirmed: placesResult.autoConfirmed, manualContinues: placesResult.manualContinues,
+    } : undefined;
+    const blockedProposals: BrandBrainProposal[] = syntheticFallback ? [
+      ...(placesResult?.proposals ?? []),
+      ...blockedIdentityProposals(brand.name, fallbackUrl ?? "")
+        .filter((p) => !(placesResult?.proposals ?? []).some((q) => q.fieldKey === p.fieldKey)),
+    ] as BrandBrainProposal[] : [];
+
     if (!this.generator) {
-      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? blockedIdentityProposals(brand.name, fallbackUrl ?? "") as BrandBrainProposal[] : this.straight(successfulReferences, brand.name));
+      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? blockedProposals : this.straight(successfulReferences, brand.name));
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
@@ -321,6 +349,7 @@ export class BrandBrainBootstrapService {
         proposedCount: fallback.length,
         skippedConfirmedCount: 0,
         sourceIds: syntheticFallback ? [] : successfulReferences.map((item) => item.sourceId).filter(Boolean),
+        ...(placesSummary ? { placesFallback: placesSummary } : {}),
       };
     }
 
@@ -337,7 +366,7 @@ export class BrandBrainBootstrapService {
         references: successfulReferences,
       }), BOOTSTRAP_GENERATOR_TIMEOUT_MS, "Brand Brain generator");
     } catch {
-      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? blockedIdentityProposals(brand.name, fallbackUrl ?? "") as BrandBrainProposal[] : this.straight(successfulReferences, brand.name));
+      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? blockedProposals : this.straight(successfulReferences, brand.name));
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
@@ -345,6 +374,7 @@ export class BrandBrainBootstrapService {
         proposedCount: fallback.length,
         skippedConfirmedCount: 0,
         sourceIds: syntheticFallback ? [] : successfulReferences.map((item) => item.sourceId).filter(Boolean),
+        ...(placesSummary ? { placesFallback: placesSummary } : {}),
       };
     }
     const evidenced = syntheticFallback ? [] : highSignalWebsiteFallback(successfulReferences, proposals);
@@ -352,9 +382,9 @@ export class BrandBrainBootstrapService {
       const authoritative = new Set(evidenced.map((proposal) => proposal.fieldKey));
       proposals = [...proposals.filter((proposal) => !authoritative.has(proposal.fieldKey)), ...evidenced];
     }
-    proposals = mergeStraightPathProposals(proposals, syntheticFallback ? blockedIdentityProposals(brand.name, fallbackUrl ?? "") as BrandBrainProposal[] : this.straight(successfulReferences, brand.name));
+    proposals = mergeStraightPathProposals(proposals, syntheticFallback ? blockedProposals : this.straight(successfulReferences, brand.name));
     if (!proposals.length) {
-      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? blockedIdentityProposals(brand.name, fallbackUrl ?? "") as BrandBrainProposal[] : this.straight(successfulReferences, brand.name));
+      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? blockedProposals : this.straight(successfulReferences, brand.name));
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
@@ -362,6 +392,7 @@ export class BrandBrainBootstrapService {
         proposedCount: fallback.length,
         skippedConfirmedCount: 0,
         sourceIds: syntheticFallback ? [] : successfulReferences.map((item) => item.sourceId).filter(Boolean),
+        ...(placesSummary ? { placesFallback: placesSummary } : {}),
       };
     }
 
@@ -381,7 +412,7 @@ export class BrandBrainBootstrapService {
         throw new DomainValidationError("Brand Brain proposal provenance is invalid");
       }
     }
-    proposals = mergeStraightPathProposals(mergeDeepProposals(proposals, successfulReferences, brand.name), syntheticFallback ? blockedIdentityProposals(brand.name, fallbackUrl ?? "") as BrandBrainProposal[] : this.straight(successfulReferences, brand.name));
+    proposals = mergeStraightPathProposals(mergeDeepProposals(proposals, successfulReferences, brand.name), syntheticFallback ? blockedProposals : this.straight(successfulReferences, brand.name));
     const gatedProposals = validateAndDeduplicateBrandBrainProposals(proposals, {
       inspectedSourceIds: inspectedSources,
       syntheticFallback,
@@ -417,6 +448,7 @@ export class BrandBrainBootstrapService {
       proposedCount,
       skippedConfirmedCount,
       sourceIds: syntheticFallback ? [] : inspectedSourceIds.filter(Boolean),
+      ...(placesSummary ? { placesFallback: placesSummary } : {}),
     };
   }
 

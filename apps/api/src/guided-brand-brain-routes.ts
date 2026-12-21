@@ -7,6 +7,7 @@ import {
   type PublicBrandReferenceReader,
 } from "@kairo/domain/brand-brain-bootstrap";
 import { SanitizingPublicBrandReferenceReader } from "@kairo/domain/brand-brain-sanitizing-reader";
+import { placesFallbackFromEnv } from "@kairo/domain/places-fallback";
 import type { IdentityVerifier } from "./auth";
 import { SourceIntelligenceBrandReferenceReader } from "./source-intelligence";
 import { withAgentReachOnboardingResearch } from "./onboarding-agent-reach";
@@ -24,6 +25,9 @@ export function registerGuidedBrandBrainRoutes(app: FastifyInstance, options: {
     new SanitizingPublicBrandReferenceReader(
       options.referenceReader ?? withAgentReachOnboardingResearch(new SourceIntelligenceBrandReferenceReader()),
     ),
+    // Stage 2: blocked-only places fallback, env-gated; without
+    // GOOGLE_PLACES_API_KEY this is the mock/shadow provider.
+    placesFallbackFromEnv(process.env),
   );
 
   app.post<{ Params: { brandId: string }; Body: BuildBrandBrainRequest }>(
