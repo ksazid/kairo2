@@ -67,6 +67,10 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
   private readonly maxBytes: number;
   private readonly maxRedirects: number;
   private readonly includePublicPageMetadata: boolean;
+  private readonly robotsCache = new Map<string, {
+    expiresAt: number;
+    allowed: Promise<((path: string) => boolean) | null>;
+  }>();
 
   constructor(options: PublicBrandReferenceHttpReaderOptions = {}) {
     this.resolveHost = options.resolveHost ?? resolvePublicHost;
@@ -161,6 +165,9 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
    *  keeps channel+date; listing prices stay isolated downstream;
    *  real og/hero/gallery media merges before sample/placeholder. */
   private async enrichSubpages(input: string, ref: PublicBrandReference): Promise<PublicBrandReference> {
+    // Thin shells already went through alternate crawling above;
+    // enrichment is for readable homepages missing price/media.
+    if (ref.excerpt.trim().length < 120) return ref;
     const offers = ref.extraction?.offers ?? [];
     const images = ref.extraction?.images ?? [];
     if (offers.length && images.length >= 2) return ref;
@@ -203,16 +210,27 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
    *  /robots.txt is unreadable robots (null) — alternate/subpage
    *  crawling is never guessed-allowed from a homepage body. */
   private async robotsAllowed(base: URL): Promise<((path: string) => boolean) | null> {
-    try {
-      const robots = await this.readUrl(new URL("/robots.txt", base), 0);
-      if (!/user-agent|disallow|allow|sitemap/i.test(robots.excerpt)) return null;
-      return robotsAllowedPaths(robots.excerpt);
-    } catch (error) {
-      // No robots.txt (404/unavailable) = no restrictions; a blocked
-      // robots fetch is unreadable and never guessed-allowed.
-      return error instanceof PublicBrandReferenceError && error.kind === "unavailable"
-        ? () => true : null;
-    }
+    // One robots fetch per origin per 10 minutes: alternate and
+    // subpage enrichment in the same read share the gate instead
+    // of refetching /robots.txt (PR #393 CI call-count failure).
+    const nowMs = this.now().getTime();
+    const cached = this.robotsCache.get(base.origin);
+    if (cached && cached.expiresAt > nowMs) return cached.allowed;
+    const allowed = (async (): Promise<((path: string) => boolean) | null> => {
+      try {
+        const robots = await this.readUrl(new URL("/robots.txt", base), 0);
+        if (!/user-agent|disallow|allow|sitemap/i.test(robots.excerpt)) return null;
+        return robotsAllowedPaths(robots.excerpt);
+      } catch (error) {
+        // No robots.txt (404/unavailable) = no restrictions; a blocked
+        // robots fetch is unreadable and never guessed-allowed.
+        return error instanceof PublicBrandReferenceError && error.kind === "unavailable"
+          ? () => true : null;
+      }
+    })();
+    if (this.robotsCache.size >= 100) this.robotsCache.clear();
+    this.robotsCache.set(base.origin, { expiresAt: nowMs + 10 * 60_000, allowed });
+    return allowed;
   }
 
   private async readUrl(url: URL, redirects: number): Promise<PublicBrandReference> {
