@@ -58,8 +58,49 @@ export function displayBrandName(name = ""): string {
   return cleaned || name;
 }
 
+/** Confirmed duplicate wins over an inferred duplicate of the same
+ *  field (cf87cff proof: town answered + in drafts, yet "still to
+ *  confirm: Which town" persisted from the inferred copy). */
 const live = (fields: readonly WiringField[], fieldKey: string) =>
-  fields.find((f) => f.fieldKey === fieldKey && f.state !== "stale" && f.value?.trim());
+  fields.find((f) => f.fieldKey === fieldKey && f.state === "confirmed" && f.value?.trim())
+  ?? fields.find((f) => f.fieldKey === fieldKey && f.state !== "stale" && f.value?.trim());
+  // OLD PATH DISABLED 2026-12-21: first non-stale copy, inferred could shadow confirmed.
+
+/** Draft-writer specificity (shadow 9/9, ~/workspace/draft-writer-shadow).
+ *  Owner residual answer is price provenance: stamp channel+date so
+ *  the writer guard passes deterministically. */
+const PRICE_RE = /(?:EUR|€|GBP|£|USD|\$)\s?[\d,]+(?:\.\d{2})?/;
+const PROV_RE = /\((\w[\w -]*)\s*·\s*(\d{4}-\d{2}-\d{2})\)/;
+export function stampOwnerProvenance(value: string, date: string): string {
+  const v = value.trim();
+  return PRICE_RE.test(v) && !PROV_RE.test(v) ? `${v} (owner · ${date})` : v;
+}
+export interface ConfirmedOfferCopy { phrase: string; price: string; receipt: string; blocked?: string }
+/** Confirmed identity.offers -> draft copy. Offer phrase enters
+ *  headline/caption; price only with channel+date provenance
+ *  (website tap or owner stamp); listing prices isolated, never
+ *  offer copy; unprovenanced price stripped, phrase kept. */
+export function confirmedOfferCopy(value = ""): ConfirmedOfferCopy {
+  const prov = value.match(PROV_RE);
+  const clean = value.replace(PROV_RE, "").replace(/\s+/g, " ").trim()
+    .replace(/^(?:paid|offer)\s*[—-]\s*/i, "");
+  const price = clean.match(PRICE_RE)?.[0] ?? "";
+  const listing = /\b(?:penthouse|apartment|house|villa|maisonette|listing|for sale)\b/i.test(clean)
+    && price && Number(price.replace(/[^\d.]/g, "")) >= 10000;
+  if (listing) return { phrase: "", price: "", receipt: "", blocked: "listing-price-isolated" };
+  if (price && !prov) return {
+    phrase: clean.replace(PRICE_RE, "").replace(/\s*[—,-]\s*$/, "").trim(),
+    price: "", receipt: "", blocked: "price-no-provenance",
+  };
+  return { phrase: clean, price, receipt: prov ? `${prov[1]!.trim()} · ${prov[2]}` : "" };
+}
+const GENERIC_SERVICE = /^(?:dental treatments?|hotel stays?(?: and rooms)?|restaurant dining(?: and menus)?|property sales|hair and beauty treatments?|aesthetic treatments?|gym memberships?(?: and classes)?)$/i;
+/** Named services only: a generic confirmed hero ("Dental
+ *  treatments") never fills the specialties/treatments slot. */
+export function specificServiceNames(value = ""): string[] {
+  return value.split(/[,;]/).map((v) => v.trim())
+    .filter((v) => v && !GENERIC_SERVICE.test(v));
+}
 
 /** Sector Brand Brain evaluated from live fields: confirmed taps are
  *  Confirmed slots; suggested fields carry a suggested-field receipt
@@ -72,7 +113,11 @@ export function brandBrainFromFields(
   for (const [slot, { fieldKey }] of Object.entries(SLOT_FIELD_MAP)) {
     const f = live(fields, fieldKey);
     if (!f) continue;
-    if (f.state === "confirmed") confirmed[slot] ??= f.value;
+    if (f.state === "confirmed") {
+      const isServiceSlot = Object.values(SERVICE_SLOT).includes(slot);
+      if (!isServiceSlot || specificServiceNames(f.value).length) confirmed[slot] ??= f.value;
+      // else: generic hero confirmed, named-service slot stays Unknown -> residual asks.
+    }
     else if (!suggested[slot]) {
       const channel = f.value.match(/\((\w[\w -]*)\s*·\s*\d{4}-\d{2}-\d{2}\)/)?.[1];
       suggested[slot] = {
@@ -111,7 +156,9 @@ export function residualQuestionsFromFields(
     if (!mapped || !brainSlot || brainSlot.status === "Confirmed"
       || brainSlot.status === "Not applicable") continue;
     const f = live(fields, mapped.fieldKey);
-    if (f?.state === "confirmed") continue;
+    const isServiceSlot = SERVICE_SLOT[pack] === slot;
+    if (f?.state === "confirmed"
+      && (!isServiceSlot || specificServiceNames(f.value).length)) continue;
     const suggested = brainSlot.status === "Suggested" && brainSlot.value
       ? brainSlot.value : undefined;
     out.push({
@@ -131,10 +178,13 @@ export function residualQuestionsFromFields(
  *  freePosts then regenerates with confirmed geography/offers. */
 export function applyResidualAnswer<T extends WiringField>(
   fields: readonly T[], question: ResidualQuestion, value: string,
+  date = new Date().toISOString().slice(0, 10),
 ): T[] {
   const rest = fields.filter((f) => f.fieldKey !== question.fieldKey);
   return [...rest, {
     fieldKey: question.fieldKey, section: question.section,
-    value: value.trim(), state: "confirmed",
+    value: question.fieldKey === "identity.offers"
+      ? stampOwnerProvenance(value, date) : value.trim(),
+    state: "confirmed",
   } as T];
 }
