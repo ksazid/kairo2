@@ -90,7 +90,8 @@
     "./straight-path": "./src/straight-path.ts",
     "./shadow-layers": "./src/shadow-layers.ts",
     "./final-fix": "./src/final-fix.ts",
-    "./cited-facts": "./src/cited-facts.ts"
+    "./cited-facts": "./src/cited-facts.ts",
+    "./onboarding-rebuild": "./src/onboarding-rebuild.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

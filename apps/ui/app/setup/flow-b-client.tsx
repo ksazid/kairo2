@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { flowBBlockedReason, flowBSteps, type FlowBField } from "../../lib/flow-b";
-import { cleanConfirmableFields } from "../../lib/brand-to-100";
+import { cleanConfirmableFields, onboardingResidualFields } from "../../lib/brand-to-100";
 import { ValueFirstPanel } from "../value-first-panels";
 import { withConfirmedSteps, type YesRightStep } from "../../lib/value-first";
 import { INSTAGRAM_PROFESSIONAL_GUIDANCE, type InstagramConnectionStatus } from "../../lib/instagram-connection-status";
@@ -74,6 +74,7 @@ export function FlowBClient({ brandId, brandName, fields: initial, instagram }: 
         <ValueFirstPanel brandId={brandId} brandName={brandName} fields={fields}
           cleanCount={cleanConfirmableFields(fields).length} onConfirmAll={confirmAll} onConfirmStep={confirmStep}/>
         {reason ? <p className="flow-b-reason" role="note">{reason}</p> : null}
+        <p role="note">Straight path: {onboardingResidualFields(fields).length} thing{onboardingResidualFields(fields).length === 1 ? "" : "s"} left to confirm (max 3).{fields.filter((f) => f.state === "confirmed").length ? ` Receipts: ${fields.filter((f) => f.state === "confirmed").slice(0, 4).map((f) => `${f.fieldKey}: ${f.value}`).join(" · ")}` : ""}</p>
       </section>
       <section className="k-card" aria-label="Connect last">
         <h2>Step 4 — connect only to publish</h2>
