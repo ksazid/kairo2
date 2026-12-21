@@ -93,7 +93,8 @@
     "./cited-facts": "./src/cited-facts.ts",
     "./onboarding-rebuild": "./src/onboarding-rebuild.ts",
     "./blocked-crawler": "./src/blocked-crawler.ts",
-    "./places-fallback": "./src/places-fallback.ts"
+    "./places-fallback": "./src/places-fallback.ts",
+    "./sector-brand-brain": "./src/sector-brand-brain.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

@@ -10,6 +10,7 @@
 import { isBotShell, parseOfferPrices, straightAudienceSuggestion, type ParsedPrice } from "./final-fix";
 import { OWNER_TAP_DEFAULTS, SECTOR_SERVICE_LEXICON, straightLocationSuggestion, straightMediaAllowed, straightSectorPack, type DemoPack } from "./straight-path";
 import { claimReceipt, queryCitedFacts, type CitedFact } from "./cited-facts";
+import { sectorBrandBrainFromStraightPath } from "./sector-brand-brain";
 
 export interface StandardScrape {
   name?: string; location?: string; address?: string; contact?: string;
@@ -205,7 +206,15 @@ export async function runOnboardingStraightPath(input: {
   const facts = await store.all(input.brand);
   const media = pickOnboardingMedia(suggestions.pack, scrape.photos, input.stock ?? []);
   return {
-    scrape, suggestions, residual: residualQuestions(scrape, suggestions),
+    scrape, suggestions,
+    // OLD PATH preserved: residualQuestions() kept for compatibility;
+    // sector Brand Brain residual (max 3, ranked, exact slot) is the
+    // question surface from 2026-12-21. Nothing auto-confirms.
+    residual: residualQuestions(scrape, suggestions),
+    brandBrain: sectorBrandBrainFromStraightPath({
+      pack: suggestions.pack, sourceUrl: input.url, observedDate: input.observedDate,
+      scrape, suggestions, taps,
+    }),
     retrievedBeforeTaps: beforeTaps.length,
     confirmed: queryCitedFacts(facts),
     receiptsVisible: queryCitedFacts(facts).map((f) => `${f.predicate}: ${f.value} [${f.source}]`),
