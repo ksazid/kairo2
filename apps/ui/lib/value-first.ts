@@ -120,23 +120,33 @@ export function freePosts(brand:string,fields:Array<BrainFieldLike>):FreePost[]{
   ?(SECTOR_HEADLINES[suggestedSectorPack(fields)]??rawProduct.split(/\s+/).slice(0,5).join(" ")):rawProduct;
  const audience=confirmed.find(f=>/audience/.test(f.fieldKey))?.value;
  if(!product)return[];
+ /* Specificity (2026-12-21 shadow): confirmed location + evidenced
+    price (channel+date in identity.offers) enter drafts; Suggested/
+    unconfirmed never does. OLD PATH DISABLED: generic copy with no
+    location/price/service specifics. */
+ const geography=confirmed.find(f=>f.fieldKey==="identity.geography")?.value?.replace(/, Malta$/,"");
+ const where=geography?` in ${geography}`:"";
+ const priceMatch=(confirmed.find(f=>f.fieldKey==="identity.offers")?.value??"").match(/(?:EUR|€|GBP|£|USD|\$)\s?[\d,]+(?:\.\d{2})?\s?\(\w[\w -]*·\s*\d{4}-\d{2}-\d{2}\)/);
+ const price=priceMatch?` from ${priceMatch[0]}`:"";
+ const specificCta=(()=>{const pack=confirmed.find(f=>f.fieldKey==="identity.sector-pack-id")?.value;
+  return pack==="clinics"||pack==="salons-spas"?"Book an appointment":pack==="hotels-experiences"?"Check availability":pack==="real-estate"?"Book a viewing":pack==="fitness-coaching"?"Start training":pack==="hospitality"?"Book a table":undefined;})();
  const preset=(id:StylePresetId)=>STYLE_PRESETS.find(s=>s.id===id)!;
  const service=serviceFraming(confirmed,products);
  if(service){
   const lower=/^[A-Z][a-z]/.test(product)?product[0]!.toLowerCase()+product.slice(1):product;
   return [
    {template:"tip-of-day",label:service.labels[0],format:"post",day:"Day 1 · Post",
-    headline:clampHeadline(`${product}: what ${service.noun} need to know`,fields,brand),
-    caption:`Practical guidance on ${lower} from ${brand}.`,
+    headline:clampHeadline(`${product}${where}: what ${service.noun} need to know`,fields,brand),
+    caption:`${product} at ${brand}${where}${price}. Practical guidance for ${service.noun}.`,
     why:`Leads with your confirmed expertise in ${lower}${audience?` for ${audience}`:""} — useful insight first, no invented claims.`,
-    cta:"Talk to our team",styleId:"clean",palette:preset("clean").palette},
+    cta:specificCta??"Talk to our team",styleId:"clean",palette:preset("clean").palette},
    {template:"question-hook",label:service.labels[1],format:"post",day:"Day 3 · Post",
     headline:clampHeadline(`New to ${brand}? Start here`,fields,brand),
-    caption:`Start with ${product} at ${brand} — what it covers and who it helps.`,
+    caption:`Start with ${product} at ${brand}${where}${price} — what it covers and who it helps.`,
     why:`Welcomes newcomers${audience?` (${audience})`:""} with the clearest first step: ${product}.`,
     cta:"Start here",styleId:"playful",palette:preset("playful").palette},
    {template:"checklist-carousel",label:service.labels[2],format:"carousel",day:"Day 5 · Carousel",
-    headline:clampHeadline(`Your guide to ${lower}`,fields,brand),
+    headline:clampHeadline(`Your guide to ${lower}${where}`,fields,brand),
     caption:products.length>=3?`A swipeable guide from ${brand}: ${products.slice(0,3).join(", ")}.`:`A swipeable guide to ${lower} from ${brand}.`,
     why:`A save-worthy guide built only on what you confirmed (${products.slice(0,3).join(", ")}) — easy to share with ${service.noun}.`,
     cta:"Save this guide",styleId:"bold",palette:preset("bold").palette},
@@ -144,13 +154,13 @@ export function freePosts(brand:string,fields:Array<BrainFieldLike>):FreePost[]{
  }
  return [
   {template:"hero-dish",label:"Hero product",format:"post",day:"Day 1 · Post",
-   headline:clampHeadline(`${product} at ${brand}`,fields,brand),
-   caption:`${product} at ${brand}.${audience?` For ${audience}.`:""}`,
+   headline:clampHeadline(`${product}${where} at ${brand}`,fields,brand),
+   caption:`${product} at ${brand}${where}${price}.${audience?` For ${audience}.`:""}`,
    why:`Leads with your confirmed offer${audience?` for ${audience}`:""} — one clear reason to visit, no invented claims.`,
-   cta:(confirmed.find(f=>f.fieldKey==="identity.sector-pack-id")?.value==="real-estate"?"Book a viewing":confirmed.find(f=>f.fieldKey==="identity.sector-pack-id")?.value==="hotels-experiences"?"Check availability":"Book a table"),styleId:"clean",palette:preset("clean").palette},
+   cta:specificCta??"Book a table",styleId:"clean",palette:preset("clean").palette},
   {template:"first-time",label:"First time here",format:"post",day:"Day 3 · Post",
    headline:clampHeadline(`First time at ${brand}?`,fields,brand),
-   caption:`Start with ${product} at ${brand}.`,
+   caption:`Start with ${product} at ${brand}${where}${price}.`,
    why:`Welcomes first-timers${audience?` (${audience})`:""} with the easiest first choice: ${product}.`,
    cta:"Start here",styleId:"playful",palette:preset("playful").palette},
   {template:"menu-tour",label:"Tour",format:"carousel",day:"Day 5 · Carousel",

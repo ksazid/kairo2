@@ -60,12 +60,15 @@ export function straightSectorPack(identityText: string, bodyText = ""): DemoPac
 
 /** Sector lexicon services: only phrases literally in evidence. */
 export const SECTOR_SERVICE_LEXICON: Record<string, string[]> = {
-  clinics: ["aesthetic treatments", "laser hair removal", "botox", "dermal fillers", "dental treatments", "implants", "teeth whitening", "orthodontics", "physiotherapy", "skin treatments", "healthcare services"],
-  "hotels-experiences": ["accommodation", "rooms and suites", "sea view suites", "boutique hotel", "rooftop pool", "dining options", "breakfast", "concierge"],
-  hospitality: ["fine dining", "private dining", "tasting experiences", "premium seafood", "fresh pasta", "brunch", "lunch", "dinner", "cocktails", "coffee", "restaurant dining"],
-  "real-estate": ["residential sales", "commercial sales", "property for sale", "property to let", "luxury properties", "property management", "lettings", "valuations"],
-  "salons-spas": ["hair styling", "hair colour", "hair color", "hair extensions", "extensions", "bridal hair", "manicure", "facial", "facials", "waxing", "massage", "barber"],
-  "fitness-coaching": ["personal training", "yoga classes", "pilates", "gym membership"],
+  // Specificity shadow (2026-12-21): specific services first, generic
+  // sector words last — drafts lead with evidenced specifics, never
+  // "dental treatments" when implants/prices are in evidence.
+  clinics: ["dental implants", "implants", "invisalign", "orthodontics", "teeth whitening", "scaling", "dental exam", "aesthetic treatments", "laser hair removal", "botox", "dermal fillers", "facials", "laser", "physiotherapy", "skin treatments", "dental treatments", "healthcare services"],
+  "hotels-experiences": ["rooms and suites", "sea view suites", "roof terrace", "rooftop pool", "spa", "concierge", "breakfast", "pool", "boutique hotel", "dining options", "accommodation"],
+  hospitality: ["fine dining", "tasting menu", "set menu", "wine cellar", "private dining", "tasting experiences", "premium seafood", "fresh pasta", "restaurant dining", "brunch", "lunch", "dinner", "cocktails", "coffee"],
+  "real-estate": ["property sales", "residential sales", "commercial sales", "property management", "lettings", "rentals", "valuations", "property for sale", "property to let", "luxury properties"],
+  "salons-spas": ["hair styling", "hair colour", "hair color", "nails", "manicure", "pedicure", "facials", "facial", "waxing", "massage", "blow-dry", "hair extensions", "extensions", "bridal hair", "barber"],
+  "fitness-coaching": ["personal training", "pilates", "yoga classes", "classes", "gym membership"],
   generic: [],
 };
 
@@ -91,16 +94,23 @@ export function straightLocationSuggestion(value: string | undefined): string | 
   const cleaned = value.replace(/\(\s*[\d.,\s-]+\)/g, " ").replace(/\b[A-Z]{3}\s?\d{4}\b/g, " ")
     .replace(/\b(address|our mission|westin dragonara resort)\b:?/gi, " ");
   const loc = parseLocation(cleaned);
-  // Malta locality without explicit country word still evidences Malta.
-  return loc && !loc.includes(",") && loc !== "Malta" ? `${loc}, Malta` : loc;
+  if (loc) return !loc.includes(",") && loc !== "Malta" ? `${loc}, Malta` : loc;
+  /* Specificity (2026-12-21 shadow): single known Malta locality in
+     evidence is a Suggested location (owner confirms); multiple
+     localities stay country-only/Unknown — never guessed branch. */
+  const known = ["San Gwann","Siggiewi","Valletta","Floriana","Mellieha","Sliema","St Julian's","St Julians","Gzira","Ta Xbiex","Victoria","Xaghra","Attard","Qawra","Birkirkara","Mosta","Naxxar","Gozo"];
+  const found = known.filter((l) => new RegExp(`\\b${l.replace("'", "['’]?")}\\b`, "i").test(cleaned));
+  if (found.length === 1) return found[0] === "Gozo" ? "Gozo, Malta" : `${found[0]}, Malta`;
+  if (found.length > 1) return "Malta";
+  return undefined;
 }
 
 export const OWNER_TAP_DEFAULTS: Record<string, { audience: string; tone: string }> = {
-  clinics: { audience: "Local patients", tone: "Calm, clear and reassuring" },
-  "hotels-experiences": { audience: "Couples and leisure travellers", tone: "Warm, welcoming and helpful" },
-  hospitality: { audience: "Local diners", tone: "Warm, appetising and local" },
-  "real-estate": { audience: "Buyers and sellers", tone: "Confident, clear and trustworthy" },
-  "salons-spas": { audience: "Local clients", tone: "Friendly, fresh and confident" },
+  clinics: { audience: "Local patients", tone: "Warm and clear, clinical expertise-led" },
+  "hotels-experiences": { audience: "Couples and leisure travellers", tone: "Warm, welcoming, hospitality-led" },
+  hospitality: { audience: "Local diners", tone: "Warm, appetite-led" },
+  "real-estate": { audience: "Buyers and sellers", tone: "Trusted, local, property-led" },
+  "salons-spas": { audience: "Local clients", tone: "Warm, polished, style-led" },
   "fitness-coaching": { audience: "Local clients", tone: "Friendly, fresh and confident" },
   generic: { audience: "People nearby", tone: "Clear, friendly and helpful" },
 };

@@ -452,4 +452,17 @@ describe("setup photo/offer/tone/headline round",()=>{
   for(const p of posts)expect(p.headline.length).toBeLessThanOrEqual(60);
   expect(posts[0]?.headline).toBe("Good food, made to be shared");
  });
+ it("specificity: confirmed location+price+CTA in drafts, suggested excluded",()=>{
+  const f=[
+   {fieldKey:"identity.sector-pack-id",value:"clinics",state:"confirmed"},
+   {fieldKey:"identity.products-services",value:"Dental Implants, Orthodontics",state:"confirmed"},
+   {fieldKey:"identity.geography",value:"Sliema, Malta",state:"confirmed"},
+   {fieldKey:"identity.offers",value:"Dental Implants — EUR 30 (website · 2026-12-21)",state:"confirmed"},
+   {fieldKey:"audience.primary",value:"Local patients",state:"confirmed"},
+  ] as never;
+  const posts=freePosts("ForteDent",f);
+  expect(posts[0]?.headline).toMatch(/Sliema/);
+  expect(posts[0]?.caption).toMatch(/EUR 30 \(website · 2026-12-21\)/);
+  expect(posts[0]?.cta).toBe("Book an appointment");
+ });
 });
