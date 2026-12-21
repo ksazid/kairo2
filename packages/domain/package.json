@@ -88,7 +88,9 @@
     "./extraction-guardrails": "./src/extraction-guardrails.ts",
     "./shadow-core": "./src/shadow-core.ts",
     "./straight-path": "./src/straight-path.ts",
-    "./shadow-layers": "./src/shadow-layers.ts"
+    "./shadow-layers": "./src/shadow-layers.ts",
+    "./final-fix": "./src/final-fix.ts",
+    "./cited-facts": "./src/cited-facts.ts"
   },
   "types": "./src/index.ts",
   "scripts": {
