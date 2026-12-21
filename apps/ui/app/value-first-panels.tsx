@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
-  askLaterQuestions, audienceQuestionOptions, branchPickOptions, displayBrandName, offerQuestionOptions, residualQuestions, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
+  askLaterQuestions, audienceQuestionOptions, branchPickOptions, displayBrandName, offerQuestionOptions, pricedOfferCompanion, residualQuestions, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
   type BrainFieldLike, type FreePost, type PlacesBranchFallback, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
@@ -11,7 +11,7 @@ import { TemplateStudio, type StudioInitial, type StudioPhoto, type StudioSavePa
 import { WhatsAppIntake } from "./whatsapp-intake";
 import { useStockPhotos, type StockPhoto } from "../lib/stock-photos";
 
-async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;cta?:string;price?:string;imageSource?:string;photoMediaId?:string;palette?:{bg:string;fg:string;accent:string}}}){
+async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;cta?:string;price?:string;imageSource?:string;brandPhotoUrl?:string;photoMediaId?:string;palette?:{bg:string;fg:string;accent:string}}}){
  const format=manualDraftFormat(input.format);
  const signature=JSON.stringify([input.brandId,input.title,input.caption,format,input.intent??"",input.template??null]);
  const response=await fetch("/api/content/manual-draft",{method:"POST",headers:{"content-type":"application/json"},
@@ -77,7 +77,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
  const [saveAllMs,setSaveAllMs]=useState<number|null>(null);
  const inFlight=useRef<Set<string>>(new Set());
 
- async function confirmStep(rawStep:YesRightStep){
+ async function confirmStep(rawStep:YesRightStep,opts?:{skipPricedCompanion?:boolean}){
   // Owner answer = price provenance (channel+date) for draft writer.
   const stamped=rawStep.fieldKey==="identity.offers"
    ?{...rawStep,value:stampOwnerProvenance(rawStep.value,new Date().toISOString().slice(0,10))}:rawStep;
@@ -92,8 +92,19 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
   try{
    const ok=onConfirmStep?await onConfirmStep(step):true;
    if(!ok)throw new Error("Could not confirm. Try again.");
-   const next=new Set(confirmedKeys);next.add(step.fieldKey);setConfirmedKeys(next);
-   setConfirmedValues(prev=>new Map(prev).set(step.fieldKey,step.value));
+   const next=new Set(confirmedKeys);next.add(step.fieldKey);
+   const values=new Map(confirmedValues).set(step.fieldKey,step.value);
+   /* Offer tap also confirms the priced Suggested offer (same tap,
+      no extra question) so price reaches the drafts in 3 taps.
+      OLD PATH DISABLED: products-services only. */
+   const companion=!opts?.skipPricedCompanion
+    &&["identity.products-services","offerings.products","identity.offerings"].includes(step.fieldKey)
+    ?pricedOfferCompanion(effectiveFields):undefined;
+   if(companion){
+    const companionOk=onConfirmStep?await onConfirmStep(companion):true;
+    if(companionOk){next.add(companion.fieldKey);values.set(companion.fieldKey,companion.value);}
+   }
+   setConfirmedKeys(next);setConfirmedValues(values);
    // Legacy bulk path only when no per-step handler is wired.
    if(!onConfirmStep&&cleanCount)onConfirmAll();
   }catch(failure){
@@ -108,14 +119,19 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
   setErrors(e=>{const next={...e};delete next[p.template];return next;});
   try{
    const previewStock=previewPhoto(posts.indexOf(p));
+   /* Saved draft = preview (permanent regression): brand photo URL
+      and confirmed price ride the save payload; stock only when the
+      preview itself is sample stock. OLD PATH DISABLED: hardcoded
+      imageSource:"stock", no price — preview brand photo/price lost. */
+   const brandPhotoUrl=previewStock?.attribution==="Your photo"?previewStock.url:undefined;
+   const priceMatch=p.caption.match(/(?:EUR|€|GBP|£|USD|\$)\s?[\d,]+(?:\.\d{2})?/)?.[0];
    const {destination,engine}=await saveManualDraft({brandId,title:p.headline,
     caption:previewStock&&previewStock.attribution!=="Your photo"&&!p.caption.includes(previewStock.attribution)?`${p.caption}\n\nSample imagery · ${previewStock.attribution}`:p.caption,
     format:p.format,
     intent:`Free post preview · ${p.template} · Why: ${p.why}`,
-    // Setup drafts always request sector stock server-side, so the
-    // saved draft never renders the Add-your-photo placeholder when
-    // licensed stock is configured (preview may not have loaded yet).
-    template:{id:p.template,brandName:brand,headline:p.headline,body:p.caption,cta:p.cta,palette:p.palette,imageSource:"stock"}});
+    template:{id:p.template,brandName:brand,headline:p.headline,body:p.caption,cta:p.cta,palette:p.palette,
+     ...(priceMatch?{price:priceMatch}:{}),
+     ...(brandPhotoUrl?{imageSource:"owner",brandPhotoUrl}:{imageSource:"stock"})}});
    setSaved(s=>({...s,[p.template]:engine?`${destination}&engine=${engine}`:destination}));
   }catch(failure){
    setErrors(e=>({...e,[p.template]:failure instanceof Error?failure.message:"The draft could not be saved."}));
@@ -168,7 +184,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
    <div className="value-first-chips">
     <input aria-label="Type your main offer" placeholder="Type your main offer" value={manualOffer} onChange={e=>setManualOffer(e.target.value)} style={{minHeight:44,flex:"1 1 220px"}} />
     <button type="button" disabled={confirming!==null||!manualOffer.trim()}
-     onClick={()=>void confirmStep({label:"Offer",value:manualOffer.trim(),confirmed:false,fieldKey:"identity.products-services",section:"identity"})}>Confirm offer</button>
+     onClick={()=>void confirmStep({label:"Offer",value:manualOffer.trim(),confirmed:false,fieldKey:"identity.products-services",section:"identity"},{skipPricedCompanion:true})}>Confirm offer</button>
    </div>
   </div>:null}
   {steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet"))&&!audienceSkipped?<div className="value-first-audience-question">

@@ -95,7 +95,8 @@
     "./blocked-crawler": "./src/blocked-crawler.ts",
     "./places-fallback": "./src/places-fallback.ts",
     "./sector-brand-brain": "./src/sector-brand-brain.ts",
-    "./brand-brain-wiring": "./src/brand-brain-wiring.ts"
+    "./brand-brain-wiring": "./src/brand-brain-wiring.ts",
+    "./price-provenance": "./src/price-provenance.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

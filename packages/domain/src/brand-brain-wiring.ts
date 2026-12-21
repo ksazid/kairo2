@@ -10,6 +10,8 @@
  */
 import { evaluateSectorBrandBrain, type SectorBrandBrain } from "./sector-brand-brain";
 import { isUnevidencedClusterOffer } from "./straight-path";
+import { formatPriceProvenance, normalizePriceProvenance, parsePriceProvenance, stripPriceProvenance } from "./price-provenance";
+export { formatPriceProvenance, hasProvenancedPrice, normalizePriceProvenance, parsePriceProvenance } from "./price-provenance";
 export { categoryExpertiseLabel, identityFirstOfferOptions, primaryOfferCluster } from "./straight-path";
 
 export interface WiringField {
@@ -73,10 +75,14 @@ const live = (fields: readonly WiringField[], fieldKey: string) =>
  *  Owner residual answer is price provenance: stamp channel+date so
  *  the writer guard passes deterministically. */
 const PRICE_RE = /(?:EUR|€|GBP|£|USD|\$)\s?[\d,]+(?:\.\d{2})?/;
+/* OLD PATH DISABLED 2026-12-21 (permanent regression): canonical-only
+   PROV_RE rejected deep "(source channel: website; observed date)"
+   provenance. One format now: parse both, emit canonical only.
 const PROV_RE = /\((\w[\w -]*)\s*·\s*(\d{4}-\d{2}-\d{2})\)/;
+*/
 export function stampOwnerProvenance(value: string, date: string): string {
-  const v = value.trim();
-  return PRICE_RE.test(v) && !PROV_RE.test(v) ? `${v} (owner · ${date})` : v;
+  const v = normalizePriceProvenance(value.trim());
+  return PRICE_RE.test(v) && !parsePriceProvenance(v) ? `${v} ${formatPriceProvenance("owner", date)}` : v;
 }
 /** Honest-unknown price/offer wording ("price not stated on website",
  *  "no current dated offer", "no priced set menu") is receipt/Unknown
@@ -118,7 +124,7 @@ export interface ConfirmedOfferCopy { phrase: string; price: string; receipt: st
  *  (website tap or owner stamp); listing prices isolated, never
  *  offer copy; unprovenanced price stripped, phrase kept. */
 export function confirmedOfferCopy(value = "", opts: { allowListing?: boolean } = {}): ConfirmedOfferCopy {
-  const prov = value.match(PROV_RE);
+  const prov = parsePriceProvenance(value);
   // Suppress not-stated clauses from copy (receipt/Unknown stays in
   // Brand Brain, not in drafts). A provenanced price clause beside
   // one survives; without a price the whole phrase is suppressed
@@ -130,7 +136,7 @@ export function confirmedOfferCopy(value = "", opts: { allowListing?: boolean } 
     raw = prov && PRICE_RE.test(kept.join(" ")) ? kept.join(" — ") : "";
     if (!raw.trim()) return { phrase: "", price: "", receipt: "", blocked: "not-stated-suppressed" };
   }
-  const clean = raw.replace(PROV_RE, "").replace(/\s+/g, " ").trim()
+  const clean = stripPriceProvenance(raw).replace(/\s+/g, " ").trim()
     .replace(/^(?:paid|offer)\s*[—-]\s*/i, "");
   const price = clean.match(PRICE_RE)?.[0] ?? "";
   const listing = /\b(?:penthouse|apartment|house|villa|maisonette|listing|for sale)\b/i.test(clean)
@@ -140,7 +146,7 @@ export function confirmedOfferCopy(value = "", opts: { allowListing?: boolean } 
     phrase: clean.replace(PRICE_RE, "").replace(/\s*[—,-]\s*$/, "").trim(),
     price: "", receipt: "", blocked: "price-no-provenance",
   };
-  return { phrase: clean, price, receipt: prov ? `${prov[1]!.trim()} · ${prov[2]}` : "" };
+  return { phrase: clean, price, receipt: prov ? `${prov.channel} · ${prov.date}` : "" };
 }
 const GENERIC_SERVICE = /^(?:dental treatments?|hotel stays?(?: and rooms)?|restaurant dining(?: and menus)?|property sales|hair and beauty treatments?|aesthetic treatments?|gym memberships?(?: and classes)?|physiotherapy and rehabilitation|barbering and grooming|nails and manicures|spa and massage treatments?|caf[eé], brunch and bakery|clinic appointments and health checks)$/i;
 
@@ -187,7 +193,7 @@ export function brandBrainFromFields(
       // else: generic hero confirmed, named-service slot stays Unknown -> residual asks.
     }
     else if (!suggested[slot]) {
-      const channel = f.value.match(/\((\w[\w -]*)\s*·\s*\d{4}-\d{2}-\d{2}\)/)?.[1];
+      const channel = parsePriceProvenance(f.value)?.channel;
       suggested[slot] = {
         value: f.value,
         receipt: { source: `suggested-field:${fieldKey}`, evidence: f.value, date: observedDate },

@@ -11,6 +11,7 @@ import { isBotShell, parseOfferPrices, straightAudienceSuggestion, type ParsedPr
 import { categoryExpertiseLabel, OWNER_TAP_DEFAULTS, SECTOR_SERVICE_LEXICON, straightLocationSuggestion, straightMediaAllowed, straightSectorPack, type DemoPack } from "./straight-path";
 import { claimReceipt, queryCitedFacts, type CitedFact } from "./cited-facts";
 import { sectorBrandBrainFromStraightPath } from "./sector-brand-brain";
+import { formatPriceProvenance, hasProvenancedPrice } from "./price-provenance";
 
 export interface StandardScrape {
   name?: string; location?: string; address?: string; contact?: string;
@@ -290,12 +291,30 @@ export function straightPathProposals(
   if (!real.length) return [];
   const html = real.map((r) =>
     `<title>${r.title ?? brandName}</title><p>${r.excerpt}</p>`).join("\n");
-  const scrape = scrapeStandard(html, real[0]!.url, observedDate);
-  if (scrape.blocked) return [];
+  const rawScrape = scrapeStandard(html, real[0]!.url, observedDate);
+  /* Typed extraction rescues a thin excerpt: evidenced offers/images
+     are real evidence even when visible text is short.
+     OLD PATH DISABLED: blocked/thin excerpt returned [] and typed
+     price/photos were lost. True bot shells have no typed extraction. */
+  const hasTyped = real.some((r) => r.extraction?.offers?.length || r.extraction?.images?.length);
+  if (rawScrape.blocked && !hasTyped) return [];
+  const scrape = rawScrape.blocked ? {
+    ...rawScrape, blocked: false,
+    evidenceText: real.map((r) => `${r.excerpt} ${(r.extraction?.offers ?? []).map((o) => o.name ?? "").join(" ")}`).join(" "),
+    prices: [],
+  } : rawScrape;
   const s = inferSuggestions(scrape, brandName);
-  // Identity must name the demo sector; body-only incidental terms
-  // (fashion "beauty") must not override layered classification.
-  if (straightSectorPack(`${brandName} ${real[0]!.url}`, "") !== s.pack) return [];
+  /* Identity-tokenless brands (Apex, Century 21: name/domain carry no
+     sector token) must not lose evidenced price/photos.
+     OLD PATH DISABLED 2026-12-21 (permanent regression):
+     if (straightSectorPack(`${brandName} ${real[0]!.url}`, "") !== s.pack) return [];
+     Now: identity naming a DIFFERENT demo sector still blocks sector
+     inference (fashion "beauty" never overrides), but price/photo
+     proposals survive; identity naming NO sector with >=2 evidenced
+     lexicon services allows the full straight path (Suggested only). */
+  const identityPack = straightSectorPack(`${brandName} ${real[0]!.url}`, "");
+  const identityMismatch = identityPack !== s.pack
+    && !(identityPack === "generic" && s.pack !== "generic" && s.services.length >= 2);
   const sourceIds = real.map((r) => r.sourceId);
   const out: StraightPathProposal[] = [];
   const add = (section: string, fieldKey: string, sug: Suggestion) => {
@@ -304,11 +323,11 @@ export function straightPathProposals(
       evidence: "inferred", evidenceQuote: sug.reason, confidence: "medium",
     });
   };
-  if (s.pack !== "generic") out.push({
+  if (!identityMismatch && s.pack !== "generic") out.push({
     section: "identity", fieldKey: "identity.sector", value: PACK_LABEL[s.pack]!,
     sourceIds, evidence: "inferred", evidenceQuote: s.sector.reason, confidence: "medium",
   });
-  add("audience", "audience.primary", s.audience);
+  if (!identityMismatch) add("audience", "audience.primary", s.audience);
   // Specificity: evidenced price rides the offer with channel+date
   // provenance (never a bare number); listing prices already excluded
   // in scrapeStandard. No price evidence => offer only, price Unknown.
@@ -322,7 +341,7 @@ export function straightPathProposals(
   const price = scrape.prices[0];
   if (typedOffer) out.push({
     section: "identity", fieldKey: "identity.offers",
-    value: `${typedOffer.name ?? (s.offer.status === "Suggested" ? s.offer.value : "Website price")} — ${typedOffer.currency} ${typedOffer.amount.toFixed(2)} (${typedOffer.channel} · ${typedOffer.observedAt.slice(0, 10)})`,
+    value: `${typedOffer.name ?? (s.offer.status === "Suggested" ? s.offer.value : "Website price")} — ${typedOffer.currency} ${typedOffer.amount.toFixed(2)} ${formatPriceProvenance(typedOffer.channel, typedOffer.observedAt)}`,
     sourceIds, evidence: "inferred",
     evidenceQuote: `Explicit price in evidence (${typedOffer.channel} · ${typedOffer.observedAt.slice(0, 10)}${typedOffer.url ? `; ${typedOffer.url}` : ""})`,
     confidence: "medium",
@@ -332,11 +351,11 @@ export function straightPathProposals(
     // Real explicit price flows even when no lexicon offer matched;
     // provenance channel+date always rides with it.
     // OLD PATH DISABLED 2026-12-21: price dropped unless offer Suggested.
-    value: `${s.offer.status === "Suggested" ? s.offer.value : "Website price"} — ${price.currency} ${price.amount.toFixed(2)} (${price.channel} · ${price.observedDate})`,
+    value: `${s.offer.status === "Suggested" ? s.offer.value : "Website price"} — ${price.currency} ${price.amount.toFixed(2)} ${formatPriceProvenance(price.channel, price.observedDate)}`,
     sourceIds, evidence: "inferred",
     evidenceQuote: `Explicit price in evidence (${price.channel} · ${price.observedDate})`,
     confidence: "medium",
-  }); else add("identity", "identity.offers", s.offer);
+  }); else if (!identityMismatch) add("identity", "identity.offers", s.offer);
   // Real brand photos flow to media (sample stock is fallback only):
   // typed extraction images, else "Brand photos:" URLs in excerpt.
   const brandPhotos = [...new Set([
@@ -352,9 +371,11 @@ export function straightPathProposals(
     evidenceQuote: "Real brand images extracted from the brand website (not logo/icon)",
     confidence: "medium",
   });
-  add("voice", "voice.tone", s.tone);
-  add("identity", "identity.geography", s.location);
-  if (s.services.length) out.push({
+  if (!identityMismatch) {
+    add("voice", "voice.tone", s.tone);
+    add("identity", "identity.geography", s.location);
+  }
+  if (!identityMismatch && s.services.length) out.push({
     section: "identity", fieldKey: "identity.products-services",
     value: s.services.map((v) => v.replace(/\b\w/g, (c) => c.toUpperCase())).join(", "),
     sourceIds, evidence: "inferred",
@@ -372,7 +393,7 @@ export function mergeStraightPathProposals<T extends { fieldKey: string }>(
   const authoritative = new Set(straight.map((p) => p.fieldKey));
   // Priced offer with channel+date evidence beats lexicon offer.
   const priced = proposals.find((p) => p.fieldKey === "identity.offers"
-    && /(?:EUR|€|GBP|£|USD|\$)\s?[\d,].*\(\w[\w -]*\s*·\s*\d{4}-\d{2}-\d{2}\)/.test((p as { value?: string }).value ?? ""));
+    && hasProvenancedPrice((p as { value?: string }).value ?? ""));
   // Richer layered audience/offer specifics beat generic straight
   // defaults; straight fills missing/junk only for those two fields.
   const junk = /hospitality|guest stays|receive exclusive|our journal|join (?:our|the) team|cookie|newsletter/i;
@@ -389,7 +410,7 @@ export function mergeStraightPathProposals<T extends { fieldKey: string }>(
     || /food-led|chef-led|culinary/i.test(v) && /hospitality-led/i.test((straight.find((p) => p.fieldKey === "voice.tone") as { value?: string } | undefined)?.value ?? "");
   // A priced straight offer (channel+date) is never overridden by a
   // longer unpriced layered offer — the real price would be lost.
-  const straightPriced = /(?:EUR|€|GBP|£|USD|\$)\s?[\d,].*\(\w[\w -]*\s*·\s*\d{4}-\d{2}-\d{2}\)/.test(straightOffer);
+  const straightPriced = hasProvenancedPrice(straightOffer);
   const richer = new Set(proposals.filter((p) =>
     !(straightPriced && p.fieldKey === "identity.offers" && p !== priced)
     && ["audience.primary", "identity.offers", "identity.geography", "identity.products-services",

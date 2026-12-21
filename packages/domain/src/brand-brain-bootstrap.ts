@@ -16,6 +16,7 @@ import { isContaminatedTopic } from "./brand-discovery-plan";
 import { straightSectorPack } from "./straight-path";
 import { mergeStraightPathProposals, straightPathProposals } from "./onboarding-rebuild";
 import { blockedIdentityProposals } from "./blocked-crawler";
+import { formatPriceProvenance } from "./price-provenance";
 import { placesFallbackFromEnv, type PlacesFallbackResult, type PlacesFallbackService } from "./places-fallback";
 import {
   CLEANING_OBJECTIVE, CLEANING_PILLARS, CLEANING_SECTOR_LABEL, CLEANING_TOPICS,
@@ -290,15 +291,22 @@ export class BrandBrainBootstrapService {
         brand.publicProfileUrl,
         optionalUrl(input.publicReferenceUrl),
       ]);
-    if (scopedSourceId && !successfulReferences.length) {
-      return { brain: before, generatorStatus: "unavailable", proposedCount: 0, skippedConfirmedCount: 0, sourceIds: [] };
-    }
+    /* Blocked scoped analyze falls through to Places + blocked-identity
+       proposals below (synthetic fallback), with an explicit
+       analysis-unavailable/retry state — never a silent orphan brand.
+       OLD PATH DISABLED 2026-12-21 (permanent regression): early return
+       before Places, generatorStatus unavailable, no retry state. */
+    const scopedReadFailed = Boolean(scopedSourceId && !successfulReferences.length);
     if (!scopedSourceId) {
       const privateExtracts = await this.readActiveKnowledgeExtracts(accountId, brandId, new Set(successfulReferences.map((item) => item.sourceId)));
       successfulReferences.push(...privateExtracts);
     }
     let syntheticFallback = false;
-    const fallbackUrl = brand.publicProfileUrl || brand.publicSourceUrl;
+    const scopedSourceUrl = scopedReadFailed
+      ? (await this.repository.listKnowledgeSources(accountId, brandId))
+        .find((source) => source.id === scopedSourceId)?.sourceUrl
+      : undefined;
+    const fallbackUrl = brand.publicProfileUrl || brand.publicSourceUrl || scopedSourceUrl;
     const fallbackHost = publicHostname(fallbackUrl);
     const isSocialFallback = fallbackHost === "instagram.com" || fallbackHost === "www.instagram.com"
       || fallbackHost === "facebook.com" || fallbackHost === "www.facebook.com";
@@ -340,6 +348,13 @@ export class BrandBrainBootstrapService {
       attribution: placesResult.attribution, branchOptions: placesResult.branchOptions,
       autoConfirmed: placesResult.autoConfirmed, manualContinues: placesResult.manualContinues,
     } : undefined;
+    const analysisState = scopedReadFailed
+      ? { analysis: "unavailable" as const, analysisRetry: true as const,
+          analysisMessage: "We could not read that page. Suggested details below need your confirmation — retry analysis or add details manually." }
+      : syntheticFallback
+        ? { analysis: "unavailable" as const, analysisRetry: true as const,
+            analysisMessage: "We could not read your website. Suggested details below need your confirmation — retry analysis or add details manually." }
+        : { analysis: "analyzed" as const, analysisRetry: false as const };
     const blockedProposals: BrandBrainProposal[] = syntheticFallback ? [
       ...(placesResult?.proposals ?? []),
       // Branch-pick: persist Suggested branch options so the existing
@@ -367,7 +382,7 @@ export class BrandBrainBootstrapService {
         proposedCount: fallback.length,
         skippedConfirmedCount: 0,
         sourceIds: syntheticFallback ? [] : successfulReferences.map((item) => item.sourceId).filter(Boolean),
-        ...(placesSummary ? { placesFallback: placesSummary } : {}),
+        ...analysisState, ...(placesSummary ? { placesFallback: placesSummary } : {}),
       };
     }
 
@@ -392,7 +407,7 @@ export class BrandBrainBootstrapService {
         proposedCount: fallback.length,
         skippedConfirmedCount: 0,
         sourceIds: syntheticFallback ? [] : successfulReferences.map((item) => item.sourceId).filter(Boolean),
-        ...(placesSummary ? { placesFallback: placesSummary } : {}),
+        ...analysisState, ...(placesSummary ? { placesFallback: placesSummary } : {}),
       };
     }
     const evidenced = syntheticFallback ? [] : highSignalWebsiteFallback(successfulReferences, proposals);
@@ -410,7 +425,7 @@ export class BrandBrainBootstrapService {
         proposedCount: fallback.length,
         skippedConfirmedCount: 0,
         sourceIds: syntheticFallback ? [] : successfulReferences.map((item) => item.sourceId).filter(Boolean),
-        ...(placesSummary ? { placesFallback: placesSummary } : {}),
+        ...analysisState, ...(placesSummary ? { placesFallback: placesSummary } : {}),
       };
     }
 
@@ -466,7 +481,7 @@ export class BrandBrainBootstrapService {
       proposedCount,
       skippedConfirmedCount,
       sourceIds: syntheticFallback ? [] : inspectedSourceIds.filter(Boolean),
-      ...(placesSummary ? { placesFallback: placesSummary } : {}),
+      ...analysisState, ...(placesSummary ? { placesFallback: placesSummary } : {}),
     };
   }
 
@@ -1374,9 +1389,12 @@ function formatOffer(
   observedAt: string,
   url: string,
 ): string {
-  const cleanUrl = canonicalizeHttpUrl(url) ?? url;
-  const date = observedAt.slice(0, 10);
-  return `${name ? `${name} — ` : ""}${currency.toUpperCase()} ${amount.toFixed(2)} (source channel: ${channel}; observed ${date}; ${cleanUrl})`;
+  void url; // source URL lives in evidenceQuote/sourceIds, not field copy
+  /* OLD PATH DISABLED 2026-12-21 (permanent regression): deep format
+     "(source channel: website; observed date; url)" was unrecognised
+     by wiring/residual. One canonical format everywhere now; parsers
+     still accept the deep form for already-stored values. */
+  return `${name ? `${name} — ` : ""}${currency.toUpperCase()} ${amount.toFixed(2)} ${formatPriceProvenance(channel, observedAt)}`;
 }
 
 const CURRENCY_BY_SYMBOL: Record<string, string> = { "€": "EUR", "£": "GBP", "$": "USD", "₹": "INR" };
@@ -1412,7 +1430,7 @@ function textOffers(
     }
     const discount = sentence.match(/\b\d{1,2}%\s?off\b[^.!?]*/i);
     if (discount) {
-      offers.push(`${cleanUrlsInText(stripOfferNamePrefix(sentence))} (source channel: ${channel}; observed ${date}; ${canonicalizeHttpUrl(reference.url) ?? reference.url})`);
+      offers.push(`${cleanUrlsInText(stripOfferNamePrefix(sentence))} ${formatPriceProvenance(channel, date)}`);
     }
     if (offers.length >= 4) break;
   }

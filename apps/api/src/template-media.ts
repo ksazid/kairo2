@@ -98,13 +98,29 @@ export interface TemplateRenderDeps {
 export interface TemplateMediaResult {
   mediaAssetIds: string[]; coverMediaId: string; format: string;
   engine: "canvix" | "satori"; designId?: string; fallbackReason?: string; stockAttribution?: string;
+  /** True when the saved artwork used the brand's own photo (preview = saved). */
+  brandPhotoUsed?: boolean;
 }
 
 /** Real brand photo URLs extracted from the brand site. Sample stock
  *  is fallback only when none exist / none fetch cleanly. */
 export function brandPhotoUrlsFromFields(brandFields: BrandField[]): string[] {
   const value = brandFields.find((f) => f.fieldKey === "content.brand-photos" && f.state !== "stale")?.value ?? "";
-  return value.split(/\s+/).filter((url) => isSafeBrandPhotoUrl(url));
+  return value.split(/\s+/).flatMap((url) => {
+    const upgraded = upgradeBrandPhotoUrl(url);
+    return upgraded ? [upgraded] : [];
+  });
+}
+/** http brand photos upgrade to https instead of being dropped
+ *  (permanent regression: https-only guard lost real photos).
+ *  OLD PATH DISABLED: http URLs filtered out entirely. */
+export function upgradeBrandPhotoUrl(raw: string): string | undefined {
+  try {
+    const url = new URL(raw);
+    if (url.protocol === "http:") url.protocol = "https:";
+    const upgraded = url.toString();
+    return isSafeBrandPhotoUrl(upgraded) ? upgraded : undefined;
+  } catch { return undefined; }
 }
 /** SSRF guard for server-side brand-photo fetch: https only, no
  *  localhost/private/link-local hosts, no logo/icon assets. */
@@ -124,7 +140,41 @@ export function isSafeBrandPhotoUrl(raw: string): boolean {
     return true;
   } catch { return false; }
 }
-export const ASSET_FETCH_TIMEOUT_MS = 5_000;
+export const ASSET_FETCH_TIMEOUT_MS = 4_000;
+export const ASSET_FETCH_HEADERS = { "user-agent": "Mozilla/5.0 (compatible; KairoBrandMedia/1.0; +https://phanira.com)", accept: "image/*" } as const;
+/* Shared fetch/stock cache across the 3 draft saves (permanent
+   regression save latency): one brand-photo fetch and one stock
+   search serve all drafts inside a short TTL, in-flight deduped.
+   OLD PATH DISABLED: sequential photo/stock/Canvix per draft. */
+const assetCache = new Map<string, { expiresAt: number; promise: Promise<{ bytes: Uint8Array; contentType: string } | undefined> }>();
+export function sharedAssetFetch(url: string, fetchImpl: typeof fetch, timeoutMs = ASSET_FETCH_TIMEOUT_MS) {
+  const now = Date.now();
+  const cached = assetCache.get(url);
+  if (cached && cached.expiresAt > now) return cached.promise;
+  const promise = (async () => {
+    try {
+      const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), headers: { ...ASSET_FETCH_HEADERS } });
+      const contentType = res.headers?.get?.("content-type") ?? "";
+      if (!res.ok || (contentType && !contentType.startsWith("image/"))) return undefined;
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      return bytes.length && bytes.length <= 12_000_000
+        ? { bytes, contentType: contentType || "image/jpeg" } : undefined;
+    } catch { return undefined; }
+  })();
+  if (assetCache.size >= 64) assetCache.clear();
+  assetCache.set(url, { expiresAt: now + 5 * 60_000, promise });
+  return promise;
+}
+const stockCache = new Map<string, { expiresAt: number; promise: Promise<unknown> }>();
+export function sharedStockSearch<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const now = Date.now();
+  const cached = stockCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.promise as Promise<T>;
+  const promise = run();
+  if (stockCache.size >= 32) stockCache.clear();
+  stockCache.set(key, { expiresAt: now + 5 * 60_000, promise });
+  return promise;
+}
 
 /**
  * Render template JPEG into Brand library; returns media id to attach
@@ -209,18 +259,22 @@ export async function renderTemplateMedia(
   // OLD PATH DISABLED 2026-12-21: stock searched/rendered even when
   // the brand site had real photos.
   if (!photoDataUri) {
-    for (const url of brandPhotoUrlsFromFields(brandFields).slice(0, 3)) {
-      try {
-        const res = await (deps.fetchAsset ?? fetch)(url, { signal: AbortSignal.timeout(ASSET_FETCH_TIMEOUT_MS) });
-        const contentType = res.headers?.get?.("content-type") ?? "";
-        if (!res.ok || (contentType && !contentType.startsWith("image/"))) continue;
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        if (!bytes.length || bytes.length > 12_000_000) continue;
-        photoBytes = bytes;
-        photoDataUri = `data:${contentType || "image/jpeg"};base64,${Buffer.from(bytes).toString("base64")}`;
-        brandPhotoUsed = true;
-        break;
-      } catch { /* try next real photo, then labelled stock */ }
+    /* Preview photo first (payload brandPhotoUrl), then field photos;
+       parallel shared fetch with UA inside one deadline, first
+       success in preview order wins. OLD PATH DISABLED: sequential
+       https-only no-UA 5s fetches, preview photo ignored. */
+    const payloadPhoto = typeof t.brandPhotoUrl === "string" ? upgradeBrandPhotoUrl(t.brandPhotoUrl) : undefined;
+    const candidates = [...new Set([
+      ...(payloadPhoto ? [payloadPhoto] : []),
+      ...brandPhotoUrlsFromFields(brandFields),
+    ])].slice(0, 3);
+    const settled = await Promise.all(candidates.map((url) =>
+      sharedAssetFetch(url, deps.fetchAsset ?? fetch)));
+    const hit = settled.find((result) => result);
+    if (hit) {
+      photoBytes = hit.bytes;
+      photoDataUri = `data:${hit.contentType};base64,${Buffer.from(hit.bytes).toString("base64")}`;
+      brandPhotoUsed = true;
     }
   }
   // Final fix: sector pool wired into every draft preview render —
@@ -234,20 +288,22 @@ export async function renderTemplateMedia(
     const sector = SECTOR_MAP[pack];
     try { if (!sector) throw new Error("unknown sector: no stock photo");
       const queries = clinicStockQueries(brand, brandFields) ?? sectorMediaQueries(pack);
-      const { assets } = stockConfig
-        ? await (deps.searchStock ?? searchSectorUnsplash)(sector, 3, stockConfig, undefined, queries)
-        : await searchSectorStock(sector, 3, pexelsConfig);
+      const { assets } = await sharedStockSearch<{ assets: Array<{ url: string; attribution?: string; photographer?: string; downloadLocation?: string }> }>(
+        `${sector}|${stockConfig ? "unsplash" : "pexels"}|${(queries ?? []).join(",")}`,
+        () => stockConfig
+          ? (deps.searchStock ?? searchSectorUnsplash)(sector, 3, stockConfig, undefined, queries)
+          : searchSectorStock(sector, 3, pexelsConfig));
       const asset = assets[hashIndex(brandId + headline, assets.length)];
       if (asset) {
-        const res = await (deps.fetchAsset ?? fetch)(asset.url, { signal: AbortSignal.timeout(ASSET_FETCH_TIMEOUT_MS) });
-        if (res.ok) {
-          photoBytes = new Uint8Array(await res.arrayBuffer());
+        const fetched = await sharedAssetFetch(asset.url, deps.fetchAsset ?? fetch);
+        if (fetched) {
+          photoBytes = fetched.bytes;
           photoDataUri = `data:image/jpeg;base64,${Buffer.from(photoBytes).toString("base64")}`;
-          stockAttribution = "attribution" in asset ? asset.attribution : `Licensed stock · ${asset.photographer}`;
+          stockAttribution = asset.attribution ?? `Licensed stock · ${asset.photographer ?? "stock"}`;
           // Download tracking must not block the save (latency guard);
           // it still fires for every used stock photo.
           // OLD PATH DISABLED 2026-12-21: awaited tracking per draft.
-          if (stockConfig && "downloadLocation" in asset) void trackUnsplashDownload(asset as never, stockConfig).catch(() => undefined);
+          if (stockConfig && asset.downloadLocation) void trackUnsplashDownload(asset as never, stockConfig).catch(() => undefined);
         }
       }
     } catch { /* honest placeholder below, never fake */ }
@@ -289,6 +345,6 @@ export async function renderTemplateMedia(
   return {
     mediaAssetIds: template.format === "reel" ? [] : [saved.id], coverMediaId: saved.id,
     format: template.format, engine, ...(designId ? { designId } : {}),
-    ...(fallbackReason ? { fallbackReason } : {}), ...(stockAttribution ? { stockAttribution } : {}),
+    ...(fallbackReason ? { fallbackReason } : {}), ...(stockAttribution ? { stockAttribution } : {}), brandPhotoUsed,
   };
 }

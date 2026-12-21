@@ -2,12 +2,13 @@ import { createHash } from "node:crypto";
 import { InMemoryNormalizedSourceCache, SourceRouter, prepareNormalizedSourceDocument, type JsonValue, type NormalizedSourceCache, type RawSourceDocument, type SourceAdapter, type SourceIdentity } from "@kairo/agent-contracts";
 import type { PublicBrandReference, PublicBrandReferenceReader } from "@kairo/domain/brand-brain-bootstrap";
 import { PublicBrandReferenceHttpReader } from "./public-brand-reference";
-import { GitHubAdapter, HackerNewsAdapter, RssSubstackAdapter, WebsiteAdapter } from "./source-adapters";
+import { GitHubAdapter, HackerNewsAdapter, mergeTypedExtraction, RssSubstackAdapter, WebsiteAdapter } from "./source-adapters";
 import { FacebookAdapter, InstagramAdapter, ProfessionalNetworkAdapter, YouTubeAdapter } from "./social-source-adapters";
 import { MediaAnalyzer, selectOnboardingEvidence, type OnboardingEvidenceCandidate } from "./media-intelligence";
 
 const ADAPTER_VERSION = "secure-http-v2";
 const PARSER_VERSION = "public-brand-reference-v2";
+export const READER_DEADLINE_MS = 12_000;
 const DEDICATED_SOCIAL_PLATFORMS = new Set(["instagram", "facebook", "linkedin", "youtube"]);
 
 export class SecureHttpSourceAdapter implements SourceAdapter {
@@ -17,7 +18,13 @@ export class SecureHttpSourceAdapter implements SourceAdapter {
   identify(url: URL) { return SourceRouter.identify(url); }
   async health() { return { status: "available" as const }; }
   async fetch(request: { url: string }) { const reference = await this.reader.read(request.url); const stableContent = JSON.stringify({ title: reference.title ?? "", summary: reference.summary ?? "", excerpt: reference.excerpt, contentType: reference.contentType ?? "" }); return { canonicalUrl: reference.url, retrievedAt: reference.retrievedAt, contentHash: `sha256:${createHash("sha256").update(stableContent).digest("hex")}`, payload: compactReference(reference) } satisfies RawSourceDocument; }
-  async normalize(raw: RawSourceDocument, identity: SourceIdentity) { const value = raw.payload as Record<string, unknown>; const title = typeof value.title === "string" ? value.title : undefined; const summary = typeof value.summary === "string" ? value.summary : undefined; const body = typeof value.excerpt === "string" ? value.excerpt : undefined; return prepareNormalizedSourceDocument({ canonicalUrl: raw.canonicalUrl, platform: identity.platform, sourceType: identity.sourceType, ...(title ? { title } : {}), ...(summary ? { description: summary } : {}), ...(body ? { body } : {}), retrievedAt: raw.retrievedAt, contentHash: raw.contentHash, provider: this.id, providerVersion: this.version, parserVersion: PARSER_VERSION, provenance: [{ provider: this.id, providerVersion: this.version, sourceUrl: raw.canonicalUrl, retrievedAt: raw.retrievedAt }], confidence: body ? 1 : 0.5, extractionWarnings: raw.warnings ?? [] }); }
+  async normalize(raw: RawSourceDocument, identity: SourceIdentity) { const value = raw.payload as Record<string, unknown>; const title = typeof value.title === "string" ? value.title : undefined; const summary = typeof value.summary === "string" ? value.summary : undefined; const body = typeof value.excerpt === "string" ? value.excerpt : undefined;
+    /* Typed extraction through normalize (permanent regression).
+       OLD PATH DISABLED: excerpt-only normalize dropped offers/images. */
+    const extraction = value.extraction && typeof value.extraction === "object"
+      ? value.extraction as PublicBrandReference["extraction"] : undefined;
+    const brandExtraction = extraction ? mergeTypedExtraction([{ url: raw.canonicalUrl, excerpt: body ?? "", retrievedAt: raw.retrievedAt, extraction }]) : undefined;
+    return prepareNormalizedSourceDocument({ canonicalUrl: raw.canonicalUrl, platform: identity.platform, sourceType: identity.sourceType, ...(title ? { title } : {}), ...(summary ? { description: summary } : {}), ...(body ? { body } : {}), ...(brandExtraction ? { brandExtraction } : {}), ...(brandExtraction?.images?.length ? { images: brandExtraction.images } : {}), retrievedAt: raw.retrievedAt, contentHash: raw.contentHash, provider: this.id, providerVersion: this.version, parserVersion: PARSER_VERSION, provenance: [{ provider: this.id, providerVersion: this.version, sourceUrl: raw.canonicalUrl, retrievedAt: raw.retrievedAt }], confidence: body ? 1 : 0.5, extractionWarnings: raw.warnings ?? [] }); }
 }
 
 export interface SourceIntelligenceRouterOptions { reader?: PublicBrandReferenceReader; cache?: NormalizedSourceCache; youtubeApiKey?: string; linkedinPublicEnabled?: boolean; }
@@ -33,7 +40,15 @@ export class SourceIntelligenceBrandReferenceReader implements PublicBrandRefere
   private readonly limits = onboardingLimitsFromEnv();
   constructor(private readonly router = createSourceIntelligenceRouter()) {}
   async read(url: string): Promise<PublicBrandReference> {
-    const initial = (await this.router.fetch({ url, scope: { visibility: "global-public" }, timeoutMs: 10_000 })).document;
+    /* One deadline for the whole read (permanent regression): initial
+       fetch capped, enrichment parallel inside the remaining budget,
+       partial return — never router10 + ladder + enrichment + retry
+       stacked serially past the 15s bootstrap timeout, and never a
+       full re-read when enrichment is slow.
+       OLD PATH DISABLED: 10s initial + sequential 8s enrichment reads. */
+    const deadline = Date.now() + READER_DEADLINE_MS;
+    const remaining = () => deadline - Date.now();
+    const initial = (await this.router.fetch({ url, scope: { visibility: "global-public" }, timeoutMs: Math.min(8_000, Math.max(1_000, remaining())) })).document;
     const candidates: OnboardingEvidenceCandidate[] = [
       { url: initial.canonicalUrl, contentHash: initial.contentHash, kind: "initial" },
       ...(initial.externalLinks ?? []).flatMap((link): OnboardingEvidenceCandidate[] => {
@@ -42,22 +57,45 @@ export class SourceIntelligenceBrandReferenceReader implements PublicBrandRefere
       }),
     ];
     const selected = selectOnboardingEvidence(candidates, { recent: this.limits.recent, deep: this.limits.deep, total: this.limits.total });
-    const documents = [initial]; let usedBytes = Buffer.byteLength(initial.body ?? initial.description ?? initial.title ?? "");
-    for (const candidate of selected.slice(1)) {
-      if (usedBytes >= this.limits.maxBytes) break;
-      try {
-        const document = (await this.router.fetch({ url: candidate.url, scope: { visibility: "global-public" }, timeoutMs: 8_000 })).document;
-        if (document.video?.durationSeconds && document.video.durationSeconds > this.limits.maxVideoDuration) continue;
-        const bytes = Buffer.byteLength(document.body ?? document.transcript ?? document.description ?? "");
+    const documents = [initial];
+    if (remaining() > 1_500 && selected.length > 1) {
+      const settled = await Promise.allSettled(selected.slice(1).map(async (candidate) => {
+        const document = (await this.router.fetch({ url: candidate.url, scope: { visibility: "global-public" },
+          timeoutMs: Math.max(500, remaining() - 500) })).document;
+        if (document.video?.durationSeconds && document.video.durationSeconds > this.limits.maxVideoDuration) return undefined;
+        return document;
+      }));
+      let usedBytes = Buffer.byteLength(initial.body ?? initial.description ?? initial.title ?? "");
+      for (const result of settled) {
+        if (result.status !== "fulfilled" || !result.value) continue;
+        const bytes = Buffer.byteLength(result.value.body ?? result.value.transcript ?? result.value.description ?? "");
         if (usedBytes + bytes > this.limits.maxBytes) continue;
-        documents.push(document); usedBytes += bytes;
-      } catch { /* one unavailable source does not block onboarding */ }
+        documents.push(result.value); usedBytes += bytes;
+      }
     }
     const analyses = await Promise.all(documents.slice(0, this.limits.deep + 1).map((document) => this.analyzer.analyze(document)));
-    const excerpt = [...documents.map((document) => document.body ?? document.transcript ?? document.description ?? document.title), ...analyses.flatMap((analysis) => [analysis.thesis, ...analysis.claims, ...analysis.visualStyle])]
+    /* Typed extraction merged across documents and returned typed;
+       excerpt leads with typed lines so sanitizer clipping can never
+       cut price/photos off the tail. OLD PATH DISABLED: excerpt only. */
+    const extraction = mergeTypedExtraction(documents.map((document) => ({
+      url: document.canonicalUrl, excerpt: document.body ?? "", retrievedAt: document.retrievedAt,
+      ...(document.brandExtraction ? { extraction: document.brandExtraction } : {}),
+    })));
+    const typedLines = [
+      ...(extraction?.offers ?? []).map((offer) =>
+        `Offer: ${offer.name ?? "Website price"} — ${offer.currency} ${offer.amount.toFixed(2)} (${offer.channel} · ${offer.observedAt.slice(0, 10)})`),
+      ...(extraction?.images?.length ? [`Brand photos: ${extraction.images.map((image) => image.url).join(" ")}`] : []),
+      ...(extraction?.products?.length ? [`Products: ${extraction.products.map((product) => product.name).join("; ")}.`] : []),
+      ...(extraction?.categories?.length ? [`Categories: ${extraction.categories.join(", ")}.`] : []),
+      ...(extraction?.location ? [`Location: ${extraction.location}.`] : []),
+    ];
+    const excerpt = [...typedLines,
+      ...documents.map((document) => document.body ?? document.transcript ?? document.description ?? document.title),
+      ...analyses.flatMap((analysis) => [analysis.thesis, ...analysis.claims, ...analysis.visualStyle])]
       .filter((value): value is string => Boolean(value?.trim())).join("\n\n").slice(0, this.limits.maxBytes);
     if (!excerpt) throw new Error("Public Brand reference contained no usable text");
     return { url: initial.canonicalUrl, ...(initial.title ? { title: initial.title } : {}), ...(initial.description ? { summary: initial.description } : {}), excerpt, retrievedAt: initial.retrievedAt,
+      ...(extraction ? { extraction } : {}),
       links: documents.flatMap((document) => document.externalLinks ?? []).filter(isHttpUrl).slice(0, 100) };
   }
 }

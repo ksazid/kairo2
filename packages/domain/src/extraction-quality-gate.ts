@@ -23,6 +23,8 @@
  * - Photos: prefer distinct real photos; label reuse honestly.
  */
 
+import { hasProvenancedPrice, normalizePriceProvenance } from "./price-provenance";
+
 const NAMED_ENTITIES: Record<string, string> = {
   amp: "&", apos: "'", gt: ">", lt: "<", nbsp: " ", quot: '"',
   lsquo: "'", rsquo: "'", ldquo: '"', rdquo: '"', ndash: "–", mdash: "—",
@@ -110,6 +112,14 @@ export interface CleanedServiceList {
 
 export function cleanServiceList(value: string): CleanedServiceList {
   const decoded = normalizeFieldText(value);
+  /* Priced offer with channel+date provenance (either format) is one
+     legitimate offer, never split into service+price fragments.
+     OLD PATH DISABLED 2026-12-21 (permanent regression): price token
+     stripped, provenance parenthesis removed, priced offer destroyed
+     by the write gate. Unprovenanced prices still clean as before. */
+  if (hasProvenancedPrice(decoded) && !isReviewSnippet(decoded)) {
+    return { services: [normalizePriceProvenance(decoded)], rejected: [], unknown: false };
+  }
   // Sentence-style offering ("Food, dining, menu and restaurant services
   // for customers and guests") is prose, not a scraped list: keep whole
   // unless it carries price/product/contamination junk.

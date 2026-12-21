@@ -46,7 +46,7 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
      body.mediaAssetIds=rendered.mediaAssetIds; delete body.template;
      if(rendered.stockAttribution&&typeof body.caption==="string"&&!body.caption.includes(rendered.stockAttribution))body.caption=`${body.caption.trim()}\n\nSample imagery · ${rendered.stockAttribution}`;
      const saved=await d.manualDraft.save(a.id,brand.workspaceId,brand.id,body);
-     return r.status(201).send({...saved,templateMedia:{coverMediaId:rendered.coverMediaId,attached:rendered.mediaAssetIds.length>0,format:rendered.format,engine:rendered.engine,...(rendered.designId?{designId:rendered.designId}:{}),...(rendered.fallbackReason?{fallbackReason:rendered.fallbackReason}:{})}});
+     return r.status(201).send({...saved,templateMedia:{coverMediaId:rendered.coverMediaId,attached:rendered.mediaAssetIds.length>0,format:rendered.format,engine:rendered.engine,...(rendered.designId?{designId:rendered.designId}:{}),...(rendered.fallbackReason?{fallbackReason:rendered.fallbackReason}:{}),brandPhotoUsed:rendered.brandPhotoUsed??false}});
    }
    return r.status(201).send(await d.manualDraft.save(a.id, brand.workspaceId, brand.id, body));
  });

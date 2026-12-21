@@ -104,6 +104,11 @@ export interface BuildBrandBrainRequest {
 export interface BrandBrainBuildResponse {
   brain: BrandBrainFieldDto[];
   generatorStatus: "generated" | "unavailable";
+  /** Explicit analysis state (additive): blocked/unreadable analysis is
+   *  "unavailable" with analysisRetry true — never a silent orphan. */
+  analysis?: "analyzed" | "unavailable";
+  analysisRetry?: boolean;
+  analysisMessage?: string;
   proposedCount: number;
   skippedConfirmedCount: number;
   sourceIds: string[];

@@ -1,0 +1,179 @@
+import { describe, expect, it } from "vitest";
+import { straightPathProposals } from "./onboarding-rebuild";
+import { confirmedOfferCopy, residualQuestionsFromFields, stampOwnerProvenance } from "./brand-brain-wiring";
+import { hasProvenancedPrice, normalizePriceProvenance, parsePriceProvenance } from "./price-provenance";
+import { validateAndDeduplicateBrandBrainProposals } from "./brand-brain-write-gate";
+import { cleanServiceList } from "./extraction-quality-gate";
+import { sanitizeBrandEvidenceReference } from "./brand-brain-evidence-sanitizer";
+import { BrandBrainBootstrapService } from "./brand-brain-bootstrap";
+import { evaluateSectorBrandBrain } from "./sector-brand-brain";
+
+/** Golden corpus: prior proof brands as fixtures (labelled, not live).
+ *  Apex/Century 21 = identity-tokenless; ForteDent/Hotel Juliani/
+ *  Caviar & Bull/Dhalia/Bernards/Monada = unstable run4 set. */
+const GOLDEN = [
+  { brand: "Apex", url: "https://apex.example.mt/", excerpt: "Apex dental implants teeth whitening orthodontics in Sliema. Initial consultation EUR 50.00.",
+    extraction: { offers: [{ name: "Initial consultation", amount: 50, currency: "EUR", channel: "website", observedAt: "2026-12-21T00:00:00.000Z", url: "https://apex.example.mt/pricing" }],
+      images: [{ url: "https://apex.example.mt/gallery/clinic.jpg", alt: "Clinic" }] } },
+  { brand: "Century 21", url: "https://century21.example.mt/", excerpt: "Century 21 property sales lettings valuations in Malta. Valuation EUR 150.00.",
+    extraction: { offers: [{ name: "Valuation", amount: 150, currency: "EUR", channel: "website", observedAt: "2026-12-21T00:00:00.000Z" }],
+      images: [{ url: "https://century21.example.mt/hero/office.jpg", alt: "Office" }] } },
+  { brand: "ForteDent", url: "https://fortedent.example.mt/", excerpt: "ForteDent dental clinic implants in Malta." },
+  { brand: "Hotel Juliani", url: "https://hoteljuliani.example.mt/", excerpt: "Hotel Juliani rooms suites spa in St Julians." },
+  { brand: "Caviar & Bull", url: "https://caviarbull.example.mt/", excerpt: "Caviar and Bull restaurant fine dining tasting menu in St Julians." },
+  { brand: "Dhalia Real Estate", url: "https://dhaliarealestate.example.mt/", excerpt: "Dhalia real estate property sales lettings in Malta." },
+  { brand: "Bernards", url: "https://bernards.example.mt/", excerpt: "Bernards property sales lettings valuations in Malta." },
+  { brand: "Monada", url: "https://monada.example.mt/", excerpt: "Monada salon hair styling manicures in Malta." },
+];
+
+describe("permanent regression: identity-tokenless straight path", () => {
+  it("Apex/Century 21 keep priced offer + brand photos (never [])", () => {
+    for (const fixture of GOLDEN.slice(0, 2)) {
+      const proposals = straightPathProposals(
+        [{ url: fixture.url, title: fixture.brand, excerpt: fixture.excerpt, sourceId: "s1",
+           extraction: fixture.extraction as never }], fixture.brand, "2026-12-21");
+      const offers = proposals.find((p) => p.fieldKey === "identity.offers");
+      const photos = proposals.find((p) => p.fieldKey === "content.brand-photos");
+      expect(offers?.value, fixture.brand).toMatch(/EUR (50|150)\.00 \(website · 2026-12-21\)/);
+      expect(photos?.value, fixture.brand).toContain(".jpg");
+    }
+  });
+  it("golden corpus never returns empty for readable evidence", () => {
+    for (const fixture of GOLDEN) {
+      const proposals = straightPathProposals(
+        [{ url: fixture.url, title: fixture.brand,
+           excerpt: `${fixture.excerpt} ${"Real brand content for customers in Malta with services, opening details and contact information. ".repeat(4)}`,
+           sourceId: "s1",
+           ...("extraction" in fixture ? { extraction: fixture.extraction as never } : {}) }],
+        fixture.brand, "2026-12-21");
+      expect(proposals.length, fixture.brand).toBeGreaterThan(0);
+    }
+  });
+  it("identity naming a different sector still blocks sector inference but keeps price/photo", () => {
+    const proposals = straightPathProposals([{
+      url: "https://fashion.example.mt/", title: "Fashion House", sourceId: "s1",
+      excerpt: "Fashion House beauty dental implants salon hair styling.",
+      extraction: { offers: [{ name: "Styling session", amount: 40, currency: "EUR", channel: "website", observedAt: "2026-12-21T00:00:00.000Z" }],
+        images: [{ url: "https://fashion.example.mt/gallery/shop.jpg" }] },
+    }], "Fashion House", "2026-12-21");
+    expect(proposals.some((p) => p.fieldKey === "identity.sector")).toBe(false);
+    expect(proposals.find((p) => p.fieldKey === "identity.offers")?.value).toContain("EUR 40.00");
+    expect(proposals.find((p) => p.fieldKey === "content.brand-photos")?.value).toContain("shop.jpg");
+  });
+});
+
+describe("permanent regression: one provenance format, both accepted", () => {
+  const canonical = "Initial consultation — EUR 50.00 (website · 2026-12-21)";
+  const deep = "Initial consultation — EUR 50.00 (source channel: website; observed 2026-12-21; https://apex.example.mt/pricing)";
+  it("parses and normalizes both", () => {
+    expect(parsePriceProvenance(canonical)).toMatchObject({ channel: "website", date: "2026-12-21" });
+    expect(parsePriceProvenance(deep)).toMatchObject({ channel: "website", date: "2026-12-21" });
+    expect(normalizePriceProvenance(deep)).toBe(canonical);
+    expect(hasProvenancedPrice(deep)).toBe(true);
+    expect(stampOwnerProvenance(deep, "2026-12-22")).toBe(canonical);
+  });
+  it("confirmedOfferCopy keeps price for both formats", () => {
+    for (const value of [canonical, deep]) {
+      const copy = confirmedOfferCopy(value);
+      expect(copy.price).toContain("50");
+      expect(copy.receipt).toBe("website · 2026-12-21");
+      expect(copy.blocked).toBeUndefined();
+    }
+  });
+  it("residual options are non-empty for deep-format suggested price", () => {
+    const fields = [
+      { fieldKey: "identity.sector-pack-id", value: "clinics", state: "confirmed" },
+      { fieldKey: "identity.geography", value: "Sliema, Malta", state: "confirmed" },
+      { fieldKey: "identity.products-services", value: "Dental implants, Teeth whitening", state: "confirmed" },
+      { fieldKey: "identity.offers", value: deep, state: "inferred", version: 3 },
+    ];
+    const questions = residualQuestionsFromFields(fields, "clinics", "2026-12-21");
+    const price = questions.find((q) => q.fieldKey === "identity.offers");
+    expect(price?.options).toEqual([deep]);
+  });
+  it("sector Brand Brain price slot Suggested (not Blocked) for deep format", () => {
+    const brain = evaluateSectorBrandBrain({ sector: "clinics", suggested: {
+      consultation: { value: deep, receipt: { source: "suggested-field:identity.offers", evidence: deep, date: "2026-12-21" } },
+    } });
+    expect(brain.slots.find((s) => s.key === "consultation")?.status).toBe("Suggested");
+  });
+});
+
+describe("permanent regression: write gate priced offer survives", () => {
+  it("cleanServiceList and write gate keep canonical + deep priced offers", () => {
+    for (const value of [
+      "Initial consultation — EUR 50.00 (website · 2026-12-21)",
+      "Initial consultation — EUR 50.00 (source channel: website; observed 2026-12-21; https://apex.example.mt/pricing)",
+    ]) {
+      expect(cleanServiceList(value).services[0]).toContain("EUR 50.00 (website · 2026-12-21)");
+      const gated = validateAndDeduplicateBrandBrainProposals([{
+        section: "identity", fieldKey: "identity.offers", value, sourceIds: ["s1"],
+        evidence: "inferred", evidenceQuote: "Explicit price in evidence (website · 2026-12-21)",
+      } as never], {
+        inspectedSourceIds: new Set(["s1"]), syntheticFallback: false,
+        sourceRequiredFields: new Set(["identity.offers"]), valueLimit: () => 2000,
+      });
+      expect(gated.find((p) => p.fieldKey === "identity.offers")?.value)
+        .toBe("Initial consultation — EUR 50.00 (website · 2026-12-21)");
+    }
+  });
+  it("unprovenanced price still cleans (no regression to junk)", () => {
+    expect(cleanServiceList("Keratherapy moisture shampoo 300ml, € 23.52").unknown).toBe(true);
+  });
+});
+
+describe("permanent regression: sanitizer excerpt priority + typed extraction", () => {
+  it("typed offer/photo at excerpt tail survive clipping; extraction kept typed", () => {
+    const filler = "Welcome to our clinic in Malta with friendly care for families. ".repeat(600);
+    const sanitized = sanitizeBrandEvidenceReference({
+      url: "https://apex.example.mt/", retrievedAt: "2026-12-21T00:00:00.000Z",
+      excerpt: `${filler} Offer: Initial consultation — EUR 50.00 (website · 2026-12-21). Brand photos: https://apex.example.mt/gallery/clinic.jpg`,
+      extraction: {
+        offers: [{ name: "Initial consultation", amount: 50, currency: "EUR", channel: "website", observedAt: "2026-12-21T00:00:00.000Z" }],
+        images: [{ url: "https://apex.example.mt/gallery/clinic.jpg", alt: "Clinic" }],
+      },
+    });
+    expect(sanitized.excerpt).toContain("EUR 50.00");
+    expect(sanitized.excerpt).toContain("clinic.jpg");
+    expect(sanitized.extraction?.offers?.[0]?.amount).toBe(50);
+    expect(sanitized.extraction?.images?.[0]?.url).toContain("clinic.jpg");
+  });
+});
+
+describe("permanent regression: blocked scoped analyze falls through to Places", () => {
+  it("scoped read failure returns Places/identity proposals + unavailable/retry, no silent orphan", async () => {
+    const fields: Array<Record<string, unknown>> = [];
+    const repo = {
+      getBrandForAccount: async () => ({ id: "b1", workspaceId: "w1", name: "ProDent Care", publicSourceUrl: "https://www.prodentcare.com.mt" }),
+      listBrandBrainFields: async () => fields.map((f) => ({ ...f })),
+      listKnowledgeSources: async () => [{ id: "src1", workspaceId: "w1", brandId: "b1", type: "website", status: "active", sourceUrl: "https://www.prodentcare.com.mt", hasPrivateContent: false, createdAt: "2026-12-21T00:00:00.000Z", updatedAt: "2026-12-21T00:00:00.000Z" }],
+      recordInferredBrandBrainField: async (_a: string, _b: string, input: Record<string, unknown>) => {
+        const field = { id: `f${fields.length + 1}`, workspaceId: "w1", brandId: "b1", state: "inferred", version: 1, updatedAt: "2026-12-21T00:00:00.000Z", ...input };
+        fields.push(field); return field;
+      },
+      putConfirmedBrandBrainField: async () => { throw new Error("unused"); },
+      createKnowledgeSource: async () => { throw new Error("unused"); },
+      listActiveKnowledgeExtractsForBrandBrain: async () => [],
+    };
+    let placesLookups = 0;
+    const places = { lookup: async () => { placesLookups += 1; return {
+      status: "branch-pick", mode: "mock-shadow", query: "ProDent Care prodentcare.com.mt Malta",
+      attribution: "Source: Google Places mock/shadow fixture (not live data) — owner must confirm before use.",
+      candidates: [], autoConfirmed: [], manualContinues: true, cacheHit: false,
+      branchOptions: [
+        { placeId: "a", name: "ProDent Care", address: "San Gwann, Malta", locality: "San Gwann", category: "Dental clinic", score: 90 },
+        { placeId: "b", name: "ProDent Care", address: "Siggiewi, Malta", locality: "Siggiewi", category: "Dental clinic", score: 88 },
+      ],
+      proposals: [],
+    }; } };
+    const reader = { read: async () => { throw new Error("blocked-site 403"); } };
+    const service = new BrandBrainBootstrapService(repo as never, undefined, reader as never, places as never);
+    const result = await service.build("a1", "b1", { publicReferenceSourceId: "src1" } as never);
+    expect(placesLookups).toBe(1);
+    expect(result.analysis).toBe("unavailable");
+    expect(result.analysisRetry).toBe(true);
+    expect(result.analysisMessage).toMatch(/could not read/i);
+    expect(result.placesFallback?.status).toBe("branch-pick");
+    expect(fields.some((f) => f.fieldKey === "identity.branch-options")).toBe(true);
+  });
+});

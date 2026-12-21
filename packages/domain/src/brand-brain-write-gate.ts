@@ -3,6 +3,7 @@ import type { BrandBrainProposal } from "./brand-brain-bootstrap";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
 import { isNoiseText } from "./brand-field-cleanup";
 import { applyExtractionGuardrails } from "./extraction-guardrails";
+import { hasProvenancedPrice, normalizePriceProvenance } from "./price-provenance";
 import {
   checkSectorCategoryConsistency,
   crossSectorTemplateLeak,
@@ -137,6 +138,13 @@ function applyExtractionQualityGate(allProposals: BrandBrainProposal[]): BrandBr
 
   const result: BrandBrainProposal[] = [];
   for (const proposal of proposals) {
+    if (proposal.fieldKey === "identity.offers" && hasProvenancedPrice(proposal.value)) {
+      // Priced Suggested offer survives verbatim (canonical provenance);
+      // cleanServiceList must never strip its price. OLD PATH DISABLED:
+      // offers shared the products-services cleaning branch.
+      result.push({ ...proposal, value: normalizePriceProvenance(proposal.value) });
+      continue;
+    }
     if (proposal.fieldKey === "identity.products-services" || proposal.fieldKey === "identity.offers") {
       const cleaned = cleanServiceList(proposal.value);
       if (cleaned.unknown) continue;

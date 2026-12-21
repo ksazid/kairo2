@@ -7,7 +7,7 @@ import { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts } fr
 export { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts };
 /** Hunter/writer/Ask retrieval: confirmed cited facts only. */
 export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>){return queryCitedFacts(factsFromBrandFields(brand,fields));}
-import { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isJunkSuggestion, isNotStatedPhrase, residualQuestionsFromFields, specificServiceNames, stampOwnerProvenance, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
+import { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, hasProvenancedPrice, isJunkSuggestion, isNotStatedPhrase, normalizePriceProvenance, residualQuestionsFromFields, specificServiceNames, stampOwnerProvenance, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
 export { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isJunkSuggestion, isNotStatedPhrase, specificServiceNames, stampOwnerProvenance, type ResidualQuestion };
 /** Specificity wiring (2026-12-21, shadow 25/25): named residual
  *  questions (max 3) from sector Brand Brain slots mapped to live
@@ -132,11 +132,18 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost
  // and grooming" for a barber brand leads with barbering, never
  // the first word. OLD PATH DISABLED: specific[0] ?? products[0].
  const expertise=categoryExpertiseLabel(products.join(", "),`${brand} ${confirmed.filter(f=>/identity\.(category|sector|subsector)/.test(f.fieldKey)).map(f=>f.value).join(" ")}`);
+ /* Confirmed priced offer alone still yields drafts (permanent
+    regression): product falls back to the offer phrase, price rides
+    in offerPhrase below. OLD PATH DISABLED: [] without products. */
+ const confirmedOfferForProduct=confirmedOfferCopy(confirmed.find(f=>f.fieldKey==="identity.offers")?.value??"");
+ const productFallback=confirmedOfferForProduct.phrase
+  .replace(/(?:EUR|€|GBP|£|USD|\$)\s?[\d,]+(?:\.\d{2})?/,"").replace(/\s*[—,-]\s*$/,"").trim();
  const rawProduct=/property sales/i.test(products.join(" "))&&/rentals?/i.test(products.join(" "))
   ?"Property sales and rentals":expertise??specific[0]??products[0];
  // Long offer phrase/list: headline uses sector phrase, caption keeps fact.
- const product=rawProduct&&(rawProduct.length>42||rawProduct.split(/\s+/).length>6)
-  ?(SECTOR_HEADLINES[suggestedSectorPack(fields)]??rawProduct.split(/\s+/).slice(0,5).join(" ")):rawProduct;
+ const product=(rawProduct&&(rawProduct.length>42||rawProduct.split(/\s+/).length>6)
+  ?(SECTOR_HEADLINES[suggestedSectorPack(fields)]??rawProduct.split(/\s+/).slice(0,5).join(" ")):rawProduct)
+  ??(productFallback||undefined);
  const audienceRaw=confirmed.find(f=>/audience/.test(f.fieldKey))?.value;
  const audience=audienceRaw&&!isJunkSuggestion(audienceRaw)?audienceRaw:undefined;
  if(!product)return[];
@@ -276,6 +283,18 @@ export function yesRightSteps(fields:Array<BrainFieldLike>):YesRightStep[]{
  // cleanSuggestionValue already rejects concat junk; a long evidenced
  // service list is a valid offer step even if not a short tappable chip.
  return [audience,offer].filter(Boolean) as YesRightStep[];
+}
+/** Offer tap companion (permanent regression): the 3-tap Offer Yes
+ *  also confirms a priced Suggested identity.offers (channel+date
+ *  provenance, either format) so price reaches freePosts in 3 taps —
+ *  no extra residual tap. OLD PATH DISABLED: Offer tap confirmed
+ *  products-services only, priced offer stayed Suggested forever.
+ *  Listing prices and junk/not-stated never ride along. */
+export function pricedOfferCompanion(fields:Array<BrainFieldLike>):YesRightStep|undefined{
+ const f=fields.find(x=>x.fieldKey==="identity.offers"&&x.state!=="stale"&&x.state!=="confirmed"&&x.value.trim());
+ if(!f||!hasProvenancedPrice(f.value)||isJunkSuggestion(f.value)||isNotStatedPhrase(f.value))return undefined;
+ if(/\b(?:penthouse|apartment|villa|maisonette|listing|for sale|bedroom)\b/i.test(f.value))return undefined;
+ return {label:"Offer",value:normalizePriceProvenance(f.value.trim()),confirmed:false,fieldKey:"identity.offers",section:f.section??"identity",...(f.version?{version:f.version}:{})};
 }
 /** Fields with locally-confirmed Yes steps applied, so the first-week
  *  cards and the confirm gate update immediately after a successful Yes
