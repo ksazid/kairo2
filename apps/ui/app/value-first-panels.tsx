@@ -45,8 +45,11 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
  onConfirmStep?:(step:YesRightStep)=>Promise<boolean>;
  cleanCount:number;
 }){
- const brand=brandName??"Your brand"; const stock=useStockPhotos(brandId);
+ const brand=brandName??"Your brand";
  const [confirmedKeys,setConfirmedKeys]=useState<ReadonlySet<string>>(new Set());
+ // Refetch stock after each confirm tap: sector is usually confirmed
+ // after mount, and the first fetch (sector unconfirmed) returns [].
+ const stock=useStockPhotos(brandId,confirmedKeys.size);
  const [confirmedValues,setConfirmedValues]=useState<ReadonlyMap<string,string>>(new Map());
  const [audienceSkipped,setAudienceSkipped]=useState(false);const [skippedAsk,setSkippedAsk]=useState<ReadonlySet<string>>(new Set());
  const [confirming,setConfirming]=useState<string|null>(null);
@@ -85,9 +88,15 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
   setSaving(s=>new Set(s).add(p.template));
   setErrors(e=>{const next={...e};delete next[p.template];return next;});
   try{
-   const {destination,engine}=await saveManualDraft({brandId,title:p.headline,caption:p.caption,format:p.format,
+   const previewStock=stock.assets[posts.indexOf(p)%Math.max(1,stock.assets.length)];
+   const {destination,engine}=await saveManualDraft({brandId,title:p.headline,
+    caption:previewStock&&!p.caption.includes(previewStock.attribution)?`${p.caption}\n\nSample imagery · ${previewStock.attribution}`:p.caption,
+    format:p.format,
     intent:`Free post preview · ${p.template} · Why: ${p.why}`,
-    template:{id:p.template,brandName:brand,headline:p.headline,body:p.caption,cta:p.cta,palette:p.palette}});
+    // Setup drafts always request sector stock server-side, so the
+    // saved draft never renders the Add-your-photo placeholder when
+    // licensed stock is configured (preview may not have loaded yet).
+    template:{id:p.template,brandName:brand,headline:p.headline,body:p.caption,cta:p.cta,palette:p.palette,imageSource:"stock"}});
    setSaved(s=>({...s,[p.template]:engine?`${destination}&engine=${engine}`:destination}));
   }catch(failure){
    setErrors(e=>({...e,[p.template]:failure instanceof Error?failure.message:"The draft could not be saved."}));

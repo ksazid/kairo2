@@ -42,3 +42,18 @@ describe("template media render", () => {
     expect(out.mediaAssetIds).toHaveLength(1);
   }, 30000);
 });
+describe("setup draft stock attach",()=>{
+ it("imageSource stock attaches sector stock on non-photo-required template",async()=>{
+  const render=vi.fn(async()=>jpeg) as any;
+  const out=await renderTemplateMedia(saver(),"a","w","b",
+   {id:"hero-dish",brandName:"Harbour Club",headline:"Good food, made to be shared",imageSource:"stock"},
+   "req-setup",render,
+   [{fieldKey:"identity.sector-pack-id",value:"hospitality",state:"confirmed"}],
+   {canvixConfig:null,stockConfig:{accessKey:"test"} as any,
+    searchStock:(async()=>({assets:[{url:"https://images.example/food.jpg",attribution:"Photo by A on Unsplash"}]})) as any,
+    fetchAsset:(async()=>({ok:true,arrayBuffer:async()=>new Uint8Array([1,2,3]).buffer})) as any});
+  expect(out.stockAttribution).toContain("Unsplash");
+  expect(render.mock.calls[0][0].media.source).toBe("stock");
+  expect(render.mock.calls[0][2].photoDataUri).toMatch(/^data:image\/jpeg;base64,/);
+ });
+});

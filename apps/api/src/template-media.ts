@@ -86,6 +86,10 @@ export interface TemplateRenderDeps {
   canvixConfig?: CanvixConfig | null;
   fetchImpl?: FetchImpl;
   renderCanvix?: typeof renderCanvixTemplateJpeg;
+  /** Explicit stock config/search for tests; undefined = env/live. */
+  stockConfig?: ReturnType<typeof unsplashConfigFromEnv>;
+  searchStock?: typeof searchSectorUnsplash;
+  fetchAsset?: typeof fetch;
 }
 export interface TemplateMediaResult {
   mediaAssetIds: string[]; coverMediaId: string; format: string;
@@ -150,7 +154,7 @@ export async function renderTemplateMedia(
       "Confirm the fact in Brand, or remove the claim/price (prices need channel + date).");
   }
 
-  const stockConfig = unsplashConfigFromEnv();
+  const stockConfig = deps.stockConfig === undefined ? unsplashConfigFromEnv() : deps.stockConfig;
   if (template.slotRules.includes("photo-required") && !t.photoMediaId && !stockConfig
       && !["stock", "ai", "owner"].includes(String(t.imageSource))) {
     throw new DomainValidationError("Photo-hero template needs an owner photo or licensed stock/AI sample image — add media or use a text template.");
@@ -168,14 +172,18 @@ export async function renderTemplateMedia(
     photoDataUri = `data:${photo.mimeType};base64,${Buffer.from(photo.bytes).toString("base64")}`;
   }
   let stockAttribution = "";
-  if (!photoDataUri && template.slotRules.includes("photo-required") && stockConfig) {
-    const pack = brandFields.find((f) => f.fieldKey === "identity.sector-pack-id" && f.state === "confirmed")?.value ?? "";
+  if (!photoDataUri && stockConfig && (template.slotRules.includes("photo-required") || imageSource === "stock")) {
+    // Setup/first-week drafts request stock explicitly: attach sector
+    // stock even though their templates are not photo-required, else
+    // every saved setup draft renders the Add-your-photo placeholder.
+    const pack = brandFields.find((f) => f.fieldKey === "identity.sector-pack-id" && f.state === "confirmed")?.value
+      ?? brandFields.find((f) => f.fieldKey === "identity.sector-pack-id" && f.state !== "stale")?.value ?? "";
     const sector = SECTOR_MAP[pack];
     try { if (!sector) throw new Error("unknown sector: no stock photo");
-      const { assets } = await searchSectorUnsplash(sector, 3, stockConfig, undefined, clinicStockQueries(brand, brandFields));
+      const { assets } = await (deps.searchStock ?? searchSectorUnsplash)(sector, 3, stockConfig, undefined, clinicStockQueries(brand, brandFields));
       const asset = assets[hashIndex(brandId + headline, assets.length)];
       if (asset) {
-        const res = await fetch(asset.url);
+        const res = await (deps.fetchAsset ?? fetch)(asset.url);
         if (res.ok) {
           photoBytes = new Uint8Array(await res.arrayBuffer());
           photoDataUri = `data:image/jpeg;base64,${Buffer.from(photoBytes).toString("base64")}`;
