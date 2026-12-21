@@ -1,6 +1,11 @@
 import { straightLocationSuggestion, straightOfferSuggestion, straightSectorPack } from "@kairo/domain/straight-path";
 import { blockedFallbackSuggestion, pickSectorMedia, straightCategorySuggestion } from "@kairo/domain/shadow-layers";
-export { blockedFallbackSuggestion, pickSectorMedia, straightCategorySuggestion };
+import { chainLockedLocation, classifySuggestion, isScrapedAudienceJunk, offerPricesStatus, sectorMediaQueries, straightAudienceSuggestion, withWorkspaceRetry } from "@kairo/domain/final-fix";
+export { blockedFallbackSuggestion, pickSectorMedia, straightCategorySuggestion, chainLockedLocation, classifySuggestion, isScrapedAudienceJunk, offerPricesStatus, sectorMediaQueries, straightAudienceSuggestion, withWorkspaceRetry };
+import { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts } from "@kairo/domain/cited-facts";
+export { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts };
+/** Hunter/writer/Ask retrieval: confirmed cited facts only. */
+export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>){return queryCitedFacts(factsFromBrandFields(brand,fields));}
 export const STYLE_PRESETS=[
  {id:"clean",label:"Morning paper",palette:{bg:"#faf7f2",fg:"#1c1a17",accent:"#c2410c"}},
  {id:"bold",label:"Night market",palette:{bg:"#1c1a17",fg:"#faf7f2",accent:"#ea580c"}},
@@ -350,6 +355,7 @@ export function audienceQuestionOptions(fields:Array<BrainFieldLike>,context?:Se
  if(pack==="clinics"&&/aesthetic|skin|laser|filler|botox/i.test(demoCore))return ["Local aesthetics clients","Professionals nearby","Clients booking a first consultation"];
  if(pack==="hospitality"&&/caf[eé]|bakery|brunch|coffee/i.test(demoCore))return ["Local café regulars","Remote workers and students","Families and groups"];
  if(pack==="fitness-coaching"&&/pilates|yoga/i.test(demoCore))return ["Beginners getting started","Regular class members","Local clients improving mobility"];
+ if(pack==="hotels-experiences"&&/\b(resort|all[- ]inclusive|family|kids|children|spa resort)\b/i.test(demoCore))return ["Families visiting Malta","Couples and leisure travellers","Business travellers"];
  if(pack!=="generic"&&AUDIENCE_PACKS[pack])return AUDIENCE_PACKS[pack]!;
  const core=fields.filter(f=>f.state!=="stale"&&!/^audience\./.test(f.fieldKey)).map(f=>f.value).join(" ");
  const identity=fields.filter(f=>/identity\.(sector|category|subsector)/.test(f.fieldKey)).map(f=>f.value).join(" ");
