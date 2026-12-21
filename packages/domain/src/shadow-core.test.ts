@@ -75,3 +75,25 @@ describe("shadow-core golden corpus", () => {
     expect(confirmedScore(fields, ["a", "b", "c"])).toEqual({ confirmed: 2, required: 3, score: 66 });
   });
 });
+
+describe("gaps2: typed town persistence (shadow 10/10)", () => {
+  it("confirmed St Julian's (curly) persists verbatim and beats Suggested Malta duplicate", () => {
+    const out = projectBrainFields([
+      { fieldKey: "identity.geography", value: "Malta", state: "inferred", section: "identity" },
+      { fieldKey: "identity.geography", value: "St Julian’s, Malta", state: "confirmed", section: "identity" },
+    ]);
+    const geo = out.filter((f) => f.fieldKey === "identity.geography");
+    expect(geo).toHaveLength(1);
+    expect(geo[0]).toMatchObject({ value: "St Julian's, Malta", state: "confirmed" });
+  });
+  it("multi-location Across Malta preserved, not collapsed", () => {
+    const out = projectBrainFields([
+      { fieldKey: "identity.geography", value: "Across Malta", state: "confirmed", section: "identity" },
+    ]);
+    expect(out[0]?.value).toBe("Across Malta");
+  });
+  it("inferred St Julian's parses to the town, not Malta", () => {
+    expect(parseLocation("St Julian's, Malta")).toBe("St Julian's, Malta");
+    expect(parseLocation("St Julian’s, Malta")).toBe("St Julian's, Malta");
+  });
+});

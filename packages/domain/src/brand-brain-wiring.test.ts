@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  applyResidualAnswer, brandBrainFromFields, confirmedOfferCopy, displayBrandName, specificServiceNames, stampOwnerProvenance,
+  applyResidualAnswer, brandBrainFromFields, confirmedOfferCopy, displayBrandName, isJunkSuggestion, isNotStatedPhrase, specificServiceNames, stampOwnerProvenance,
   residualQuestionsFromFields, SLOT_FIELD_MAP, type WiringField,
 } from "./brand-brain-wiring";
 
@@ -102,5 +102,41 @@ describe("specificity wiring (shadow 25/25 first)", () => {
     const q = { slot: "cuisine", label: "Services", fieldKey: "identity.products-services", section: "identity", question: "Known for?", options: [] };
     const out = applyResidualAnswer(fields, q, "seafront dining, fresh fish");
     expect(out[0]?.value).toBe("Restaurant dining and menus, seafront dining, fresh fish");
+  });
+});
+
+describe("gaps2: suggestion gate, not-stated copy, typed town", () => {
+  it("junk suggestions never Yes-confirmable; evidenced café passes", () => {
+    expect(isJunkSuggestion("Café, brunch and bakery", { pack: "hospitality", evidence: "Gululu Maltese restaurant rabbit" })).toBe(true);
+    expect(isJunkSuggestion("Café, brunch and bakery", { pack: "hospitality", evidence: "café brunch coffee" })).toBe(false);
+    expect(isJunkSuggestion("restaurant menu", { pack: "hospitality" })).toBe(true);
+    expect(isJunkSuggestion("menu", { pack: "hospitality" })).toBe(true);
+    expect(isJunkSuggestion("People cooking for property", { pack: "real-estate" })).toBe(true);
+    expect(isJunkSuggestion("Restaurant dining and menus", { pack: "hospitality" })).toBe(false);
+  });
+  it("residual suggested junk falls back to typed question", () => {
+    const fields = [
+      F("identity.sector-pack-id", "hospitality"),
+      F("identity.description", "Gululu traditional Maltese restaurant", "inferred"),
+      F("identity.products-services", "Café, brunch and bakery", "inferred"),
+      F("identity.geography", "St Julian's, Malta"),
+      F("identity.offers", "Maltese set menu"),
+    ];
+    const qs = residualQuestionsFromFields(fields, "hospitality", DATE);
+    expect(qs.flatMap((q) => q.options)).not.toContain("Café, brunch and bakery");
+    expect(qs.map((q) => q.slot)).not.toContain("location");
+  });
+  it("not-stated phrases suppressed from draft copy, priced clause survives", () => {
+    expect(isNotStatedPhrase("No current dated offer stated")).toBe(true);
+    expect(confirmedOfferCopy("No set menu price stated on website").phrase).toBe("");
+    expect(confirmedOfferCopy("Paid consultation — price not stated on website").phrase).toBe("");
+    expect(confirmedOfferCopy("Set menu — EUR 32.00 (website · 2026-12-21) — no current dated offer stated").phrase)
+      .toContain("EUR 32.00");
+  });
+  it("typed town answer wins over Suggested Malta, Across Malta preserved", () => {
+    const q = { slot: "location", label: "Location", fieldKey: "identity.geography", section: "identity", question: "Which town?", options: ["Malta"] };
+    const fields = [F("identity.geography", "Malta", "inferred")];
+    expect(applyResidualAnswer(fields, q, "St Julian’s, Malta")[0]?.value).toBe("St Julian's, Malta");
+    expect(applyResidualAnswer(fields, q, "Across Malta")[0]?.value).toBe("Across Malta");
   });
 });

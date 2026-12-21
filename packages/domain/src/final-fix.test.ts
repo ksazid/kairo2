@@ -69,3 +69,19 @@ describe("final fix golden: latest 8b1ef24 brands", () => {
       { sleep: async () => undefined })).rejects.toThrow("validation");
   });
 });
+
+describe("gaps2: explicit prices + audience junk", () => {
+  it("€/EUR prices either order, decimal comma, deduped, provenance kept", () => {
+    const prices = parseOfferPrices(
+      "Fish platter €65, set menu EUR 34.90, lunch €32,50, consultation 50 EUR, again €65",
+      "website", "2026-12-21");
+    expect(prices.map((p) => p.amount)).toEqual([65, 34.9, 32.5, 50]);
+    expect(prices.every((p) => p.currency === "EUR" && p.channel === "website"
+      && p.observedDate === "2026-12-21" && !p.listing)).toBe(true);
+  });
+  it("audience verb-phrase junk rejected", async () => {
+    const { isScrapedAudienceJunk } = await import("./final-fix");
+    expect(isScrapedAudienceJunk("People cooking for property viewings")).toBe(true);
+    expect(isScrapedAudienceJunk("Buyers and sellers")).toBe(false);
+  });
+});

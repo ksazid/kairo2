@@ -197,9 +197,14 @@ const MALTA_LOCALITIES = [
 ];
 
 export function localitiesIn(value: string): string[] {
-  const text = ` ${normalizeFieldText(value).toLowerCase().replace(/[^a-z0-9.' ]+/g, " ")} `;
+  // Apostrophe variants must match the locality list: owner-typed
+  // "St Julian's" / curly "St Julian’s" is the listed "st julians"
+  // (gaps2 root cause: no match collapsed the town to "Malta").
+  // OLD PATH DISABLED 2026-12-21: raw text vs apostrophe-less list.
+  const text = ` ${normalizeFieldText(value).toLowerCase().replace(/[’‘]/g, "'").replace(/'/g, "").replace(/[^a-z0-9. ]+/g, " ")} `;
   const found: string[] = [];
-  for (const locality of MALTA_LOCALITIES) {
+  for (const rawLocality of MALTA_LOCALITIES) {
+    const locality = rawLocality.replace(/'/g, "");
     if (text.includes(` ${locality} `) || text.includes(` ${locality},`)) {
       const canonical = locality.replace(/^st\.? /, "st ").replace(/^saint /, "st ");
       if (!found.includes(canonical)) found.push(canonical);

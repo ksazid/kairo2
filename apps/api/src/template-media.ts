@@ -59,9 +59,11 @@ const PRICE_RE = /(?:€|\$|£|EUR|USD|GBP)\s?\d[\d,]*(?:[.,]\d{2})?/g;
 export function confirmedFactsFromBrandFields(brand: string, brandFields: BrandField[]): ConfirmedFacts {
   const confirmed = brandFields.filter((f) => f.state === "confirmed" && f.value.trim());
   const get = (key: string) => confirmed.find((f) => f.fieldKey === key)?.value.trim() ?? "";
-  const products = get("identity.products-services").split(/[,;\n]/).map((v) => v.trim()).filter(Boolean);
+  const products = get("identity.products-services").split(/[,;\n]/).map((v) => v.trim())
+    .filter((v) => v && !/\b(?:not stated|no\b[^.;]*\bstated\b|no current dated|no priced)\b/i.test(v));
   const offers: ConfirmedOffer[] = [];
   for (const line of get("identity.offers").split(/\n|;/)) {
+    if (/\b(?:not stated|no\b[^.;]*\bstated\b|no current dated|no priced)\b/i.test(line)) continue;
     const channel = CHANNELS.find((c) => line.toLowerCase().includes(c));
     const date = line.match(DATE_RE)?.[1];
     for (const price of line.match(PRICE_RE) ?? []) {
@@ -97,6 +99,32 @@ export interface TemplateMediaResult {
   mediaAssetIds: string[]; coverMediaId: string; format: string;
   engine: "canvix" | "satori"; designId?: string; fallbackReason?: string; stockAttribution?: string;
 }
+
+/** Real brand photo URLs extracted from the brand site. Sample stock
+ *  is fallback only when none exist / none fetch cleanly. */
+export function brandPhotoUrlsFromFields(brandFields: BrandField[]): string[] {
+  const value = brandFields.find((f) => f.fieldKey === "content.brand-photos" && f.state !== "stale")?.value ?? "";
+  return value.split(/\s+/).filter((url) => isSafeBrandPhotoUrl(url));
+}
+/** SSRF guard for server-side brand-photo fetch: https only, no
+ *  localhost/private/link-local hosts, no logo/icon assets. */
+export function isSafeBrandPhotoUrl(raw: string): boolean {
+  if (/logo|icon|sprite|pixel|favicon/i.test(raw)) return false;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || url.username || url.password) return false;
+    const host = url.hostname.toLowerCase();
+    if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false;
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+      const [a, b] = host.split(".").map(Number);
+      if (a === 10 || a === 127 || a === 0 || (a === 172 && b! >= 16 && b! <= 31)
+        || (a === 192 && b === 168) || (a === 169 && b === 254)) return false;
+    }
+    if (host.includes(":")) return false; // IP-literal v6: not a brand CDN
+    return true;
+  } catch { return false; }
+}
+export const ASSET_FETCH_TIMEOUT_MS = 5_000;
 
 /**
  * Render template JPEG into Brand library; returns media id to attach
@@ -175,6 +203,26 @@ export async function renderTemplateMedia(
     photoDataUri = `data:${photo.mimeType};base64,${Buffer.from(photo.bytes).toString("base64")}`;
   }
   let stockAttribution = "";
+  let brandPhotoUsed = false;
+  // Real brand photo first (extracted from the brand's own site);
+  // labelled sample stock only when no real photo fetches cleanly.
+  // OLD PATH DISABLED 2026-12-21: stock searched/rendered even when
+  // the brand site had real photos.
+  if (!photoDataUri) {
+    for (const url of brandPhotoUrlsFromFields(brandFields).slice(0, 3)) {
+      try {
+        const res = await (deps.fetchAsset ?? fetch)(url, { signal: AbortSignal.timeout(ASSET_FETCH_TIMEOUT_MS) });
+        const contentType = res.headers?.get?.("content-type") ?? "";
+        if (!res.ok || (contentType && !contentType.startsWith("image/"))) continue;
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        if (!bytes.length || bytes.length > 12_000_000) continue;
+        photoBytes = bytes;
+        photoDataUri = `data:${contentType || "image/jpeg"};base64,${Buffer.from(bytes).toString("base64")}`;
+        brandPhotoUsed = true;
+        break;
+      } catch { /* try next real photo, then labelled stock */ }
+    }
+  }
   // Final fix: sector pool wired into every draft preview render —
   // confirmed pack first, suggested pack fallback, Unsplash then
   // Pexels, positive alt lock in both adapters. Placeholder labelled
@@ -191,19 +239,24 @@ export async function renderTemplateMedia(
         : await searchSectorStock(sector, 3, pexelsConfig);
       const asset = assets[hashIndex(brandId + headline, assets.length)];
       if (asset) {
-        const res = await (deps.fetchAsset ?? fetch)(asset.url);
+        const res = await (deps.fetchAsset ?? fetch)(asset.url, { signal: AbortSignal.timeout(ASSET_FETCH_TIMEOUT_MS) });
         if (res.ok) {
           photoBytes = new Uint8Array(await res.arrayBuffer());
           photoDataUri = `data:image/jpeg;base64,${Buffer.from(photoBytes).toString("base64")}`;
           stockAttribution = "attribution" in asset ? asset.attribution : `Licensed stock · ${asset.photographer}`;
-          if (stockConfig && "downloadLocation" in asset) await trackUnsplashDownload(asset as never, stockConfig).catch(() => undefined);
+          // Download tracking must not block the save (latency guard);
+          // it still fires for every used stock photo.
+          // OLD PATH DISABLED 2026-12-21: awaited tracking per draft.
+          if (stockConfig && "downloadLocation" in asset) void trackUnsplashDownload(asset as never, stockConfig).catch(() => undefined);
         }
       }
     } catch { /* honest placeholder below, never fake */ }
   }
   const source = photoDataUri && stockAttribution ? "stock"
+    : brandPhotoUsed ? "owner"
     : imageSource ?? (photoDataUri ? "owner" : "placeholder");
-  const label = stockAttribution ? `Sample imagery · ${stockAttribution}`
+  const label = brandPhotoUsed ? "Your photo"
+    : stockAttribution ? `Sample imagery · ${stockAttribution}`
     : source === "ai" ? "AI image" : source === "owner" ? "Owner photo"
     : source === "stock" ? "Sample imagery · Licensed stock" : "Add your photo";
   const variant: FilledVariant = {

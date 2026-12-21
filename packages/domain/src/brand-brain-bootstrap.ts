@@ -120,6 +120,9 @@ const PROPOSAL_FIELDS = new Map<string, BrandBrainSection>([
   ["content.color-direction", "content-strategy"],
   ["content.typography-direction", "content-strategy"],
   ["content.imagery-direction", "content-strategy"],
+  // Real brand photos extracted from the brand site (not logo/icon);
+  // media uses these before labelled sample stock.
+  ["content.brand-photos", "content-strategy"],
   ["content.logo-guidance", "content-strategy"],
   ["content.authority-areas", "content-strategy"],
   ["content.core-topics", "content-strategy"],
@@ -141,7 +144,7 @@ const SOURCE_REQUIRED_PROPOSAL_FIELDS = new Set([
   "content.visual-direction",
   "content.color-direction",
   "content.typography-direction",
-  "content.imagery-direction",
+  "content.imagery-direction", "content.brand-photos",
   "content.logo-guidance",
   "goals.objectives",
   "identity.sector", "identity.subsector", "identity.products-services", "identity.offers",

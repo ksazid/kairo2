@@ -40,6 +40,8 @@ export interface BrandExtractionEvidence {
   categories?: string[];
   products?: BrandExtractionProduct[];
   offers?: BrandExtractionOffer[];
+  /** Real brand images from the brand site (logo/icon excluded). */
+  images?: Array<{ url: string; alt?: string }>;
 }
 
 export interface BrandEvidenceReference {
@@ -357,6 +359,17 @@ function sanitizeExtraction(input: BrandExtractionEvidence | undefined, issues: 
     if (offers.length >= 30) break;
   }
   if (offers.length) out.offers = offers;
+  const images: Array<{ url: string; alt?: string }> = [];
+  const seenImages = new Set<string>();
+  for (const raw of (Array.isArray(input.images) ? input.images : []).slice(0, 24)) {
+    const url = canonicalizeHttpUrl(raw?.url ?? "");
+    if (!url || seenImages.has(url) || /logo|icon|sprite|pixel|favicon/i.test(url)) continue;
+    seenImages.add(url);
+    const alt = cleanExtractionText(raw?.alt, 200);
+    images.push({ url, ...(alt ? { alt } : {}) });
+    if (images.length >= 12) break;
+  }
+  if (images.length) out.images = images;
   return Object.keys(out).length ? out : undefined;
 }
 

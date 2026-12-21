@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, askLaterQuestions, audienceQuestionOptions, AUDIENCE_PACKS, SECTOR_TAP_OPTIONS, stableRequestId, steerVariant, withConfirmedStepValues, withConfirmedSteps, yesRightSteps, cleanSuggestionValue, displayBrandName, nameDomainSectorSignal, residualQuestions, suggestedSectorPack } from "./value-first";
+import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, askLaterQuestions, audienceQuestionOptions, AUDIENCE_PACKS, SECTOR_TAP_OPTIONS, stableRequestId, steerVariant, withConfirmedStepValues, withConfirmedSteps, yesRightSteps, cleanSuggestionValue, displayBrandName, nameDomainSectorSignal, residualQuestions, suggestedSectorPack, offerQuestionOptions } from "./value-first";
 const fields=[
  {fieldKey:"audience.primary",value:"Diners in Malta",state:"suggested"},
  {fieldKey:"offerings.products",value:"Chicken biryani, kebab",state:"confirmed"},
@@ -526,5 +526,57 @@ describe("draft writer specificity (cf87cff proof regression)",()=>{
   const unproven=freePosts("Lea Properties",
    base("real-estate","Property sales","Featured Marsascala penthouse — €450,000","Marsascala"));
   expect(JSON.stringify(unproven)).not.toContain("450,000");
+ });
+});
+
+describe("gaps2: suggestion quality + copy suppression + typed town", () => {
+ it("Gululu: café/brunch/bakery and restaurant menu never first; clean default first", () => {
+  const gululu = [
+   { fieldKey: "identity.sector-pack-id", value: "hospitality", state: "confirmed" },
+   { fieldKey: "identity.description", value: "Traditional Maltese restaurant, rabbit and seafood", state: "inferred" },
+   { fieldKey: "identity.products-services", value: "Café, brunch and bakery", state: "inferred" },
+  ];
+  const options = offerQuestionOptions(gululu, { brandName: "Gululu" });
+  expect(options[0]).toBe("Restaurant dining and menus");
+  expect(options).not.toContain("Café, brunch and bakery");
+  const nav = offerQuestionOptions([
+   { fieldKey: "identity.sector-pack-id", value: "hospitality", state: "confirmed" },
+   { fieldKey: "identity.products-services", value: "restaurant menu", state: "inferred" },
+  ], { brandName: "Gululu" });
+  expect(nav[0]).toBe("Restaurant dining and menus");
+  expect(nav).not.toContain("restaurant menu");
+ });
+ it("audience junk never first; clean sector audience first", () => {
+  const qs = askLaterQuestions([
+   { fieldKey: "identity.sector-pack-id", value: "real-estate", state: "confirmed" },
+   { fieldKey: "audience.primary", value: "People cooking for property viewings", state: "inferred" },
+  ]);
+  const audience = qs.find((q) => q.fieldKey === "audience.primary");
+  expect(audience?.options[0]).toBe("Buyers and sellers");
+  expect(audience?.options.join(" ")).not.toMatch(/cooking for/);
+ });
+ it("not-stated offer wording never reaches draft copy", () => {
+  const posts = freePosts("Gululu", [
+   { fieldKey: "identity.sector-pack-id", value: "hospitality", state: "confirmed" },
+   { fieldKey: "identity.products-services", value: "Maltese rabbit, seafood", state: "confirmed" },
+   { fieldKey: "identity.offers", value: "No set menu price stated on website", state: "confirmed" },
+   { fieldKey: "identity.geography", value: "St Julian’s, Malta", state: "confirmed" },
+  ]);
+  expect(JSON.stringify(posts)).not.toMatch(/not stated/i);
+  expect(posts[0]?.headline).toContain("St Julian's");
+ });
+ it("Across Malta geography reads naturally; confirmed town beats inferred Malta in ask-later", () => {
+  const posts = freePosts("ERA Malta", [
+   { fieldKey: "identity.sector-pack-id", value: "real-estate", state: "confirmed" },
+   { fieldKey: "identity.products-services", value: "Property sales and rentals", state: "confirmed" },
+   { fieldKey: "identity.geography", value: "Across Malta", state: "confirmed" },
+  ]);
+  expect(posts[0]?.caption).toContain("across Malta");
+  expect(posts[0]?.caption).not.toContain("in Across Malta");
+  const qs = askLaterQuestions([
+   { fieldKey: "identity.geography", value: "Malta", state: "inferred" },
+   { fieldKey: "identity.geography", value: "St Julian's, Malta", state: "confirmed" },
+  ]);
+  expect(qs.find((q) => q.fieldKey === "identity.geography")).toBeUndefined();
  });
 });

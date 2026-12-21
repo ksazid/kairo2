@@ -36,7 +36,8 @@ describe("canvix config", () => {
     expect(canvixConfigFromEnv({ KAIRO_CANVIX_BASE_URL: "https://canvix.example" })).toBeNull();
     expect(canvixConfigFromEnv({ KAIRO_CANVIX_BASE_URL: "http://evil.example", KAIRO_CANVIX_MCP_TOKEN: "x" })).toBeNull();
     expect(canvixConfigFromEnv({ KAIRO_CANVIX_BASE_URL: "https://canvix.example/", KAIRO_CANVIX_MCP_TOKEN: "cvx_scoped" }))
-      .toMatchObject({ baseUrl: "https://canvix.example", token: "cvx_scoped", timeoutMs: 12000 });
+      // Default budget capped at 8s (gaps2 save-latency guard).
+      .toMatchObject({ baseUrl: "https://canvix.example", token: "cvx_scoped", timeoutMs: 8000 });
   });
 });
 

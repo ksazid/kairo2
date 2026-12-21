@@ -96,9 +96,12 @@ export function evaluateSectorBrandBrain(input: SectorBrandBrainInput): SectorBr
       return { ...base, reason: "No literal evidence receipt — no suggestion" };
     if (PRICE_SLOTS.has(key) && !(sug.channel && sug.receipt.date))
       return { ...base, status: "Blocked claim", value: sug.value, receipt: sug.receipt, reason: "Price without channel+date" };
+    // Café/brunch/bakery needs literal café evidence in the receipt;
+    // a Maltese/fine-dining restaurant with none never gets it first.
+    // OLD PATH DISABLED 2026-12-21: blocked only over fine-dining words.
     if (input.sector === "hospitality" && key === "cuisine" && /caf[eé]|brunch|bakery/i.test(sug.value)
-        && /fine dining|tasting|fresh pasta/i.test(sug.receipt.evidence))
-      return { ...base, status: "Blocked claim", value: sug.value, receipt: sug.receipt, reason: "Wrong-offer override over fine-dining evidence" };
+        && !/caf[eé]|brunch|bakery|coffee|pastry|pastries|croissant/i.test(sug.receipt.evidence))
+      return { ...base, status: "Blocked claim", value: sug.value, receipt: sug.receipt, reason: "Café/brunch/bakery without café evidence" };
     if (tpl.blocked.test(sug.value) && !/review|award|guide/i.test(sug.receipt.source))
       return { ...base, status: "Blocked claim", value: sug.value, receipt: sug.receipt, reason: "Proof/superlative claim without review evidence" };
     return { ...base, status: "Suggested", value: sug.value, receipt: sug.receipt };

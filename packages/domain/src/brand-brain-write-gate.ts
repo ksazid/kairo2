@@ -44,7 +44,10 @@ export function validateAndDeduplicateBrandBrainProposals(
     const value = sanitizeProposalValue(raw.value, options.valueLimit(fieldKey));
     // Noise (structured-data leaks, social dumps, delivery boilerplate)
     // never becomes a Brand fact; the field stays unknown instead.
-    if (!isPlaceholderBrandValue(value) && fieldKey !== "identity.offers" && isNoiseText(value)) continue;
+    // content.brand-photos is legitimately a URL list (real brand
+    // images); the mostly-URLs noise rule must not drop it.
+    if (!isPlaceholderBrandValue(value) && fieldKey !== "identity.offers"
+      && fieldKey !== "content.brand-photos" && isNoiseText(value)) continue;
     let sourceIds = [...new Set(raw.sourceIds.map((sourceId) => sanitizeIdentifier(sourceId, "Brand Brain source id")))];
     // Placeholder/template fallback and synthetic (unreadable-source) values
     // are not evidence: never emit them source-backed. Source-required

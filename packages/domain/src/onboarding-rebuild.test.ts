@@ -97,3 +97,29 @@ describe("live wiring: straightPathProposals into bootstrap", () => {
     expect(straightPathProposals([{ url: "https://x.mt/", excerpt: "unavailable", sourceId: "synthetic-fallback" }], "X", "2026-12-21")).toEqual([]);
   });
 });
+
+describe("gaps2: real prices/media extraction path", () => {
+  it("scrapeStandard: real images resolved, logo/icon excluded, prices parsed", () => {
+    const html = page("Gululu", `<p>Traditional Maltese restaurant. Fish platter €65, set menu EUR 34.90.</p>
+      <img alt="Rabbit dish" src="/food/rabbit.jpg"><img src="/logo.png"><img data-src="/food/fish.jpg" alt="Fish">`,
+      `<meta property="og:image" content="https://gululu.example/hero.jpg">`);
+    const scrape = scrapeStandard(html, "https://gululu.example/", "2026-12-21");
+    expect(scrape.photos.map((p) => p.url)).toEqual([
+      "https://gululu.example/hero.jpg",
+      "https://gululu.example/food/rabbit.jpg",
+      "https://gululu.example/food/fish.jpg",
+    ]);
+    expect(scrape.prices.map((p) => p.amount)).toEqual([65, 34.9]);
+  });
+  it("straightPathProposals: priced offer + brand photos flow with provenance", () => {
+    const proposals = straightPathProposals([{
+      url: "https://gululu.example/", title: "Gululu Restaurant", sourceId: "s1",
+      excerpt: "Gululu Restaurant traditional Maltese dining in St Julian's, Malta. Fish platter €65. Brand photos: https://gululu.example/food/rabbit.jpg https://gululu.example/logo.png",
+    }], "Gululu Restaurant", "2026-12-21");
+    const offers = proposals.find((p) => p.fieldKey === "identity.offers");
+    expect(offers?.value).toContain("EUR 65.00 (website · 2026-12-21)");
+    const photos = proposals.find((p) => p.fieldKey === "content.brand-photos");
+    expect(photos?.value).toContain("https://gululu.example/food/rabbit.jpg");
+    expect(photos?.value).not.toContain("logo");
+  });
+});

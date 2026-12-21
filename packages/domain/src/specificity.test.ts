@@ -17,7 +17,7 @@ describe("specificity shadow integration", () => {
       "ForteDent dental clinic in Sliema. Dental implants, orthodontics and cosmetic dentistry. Dental exam €30, scaling €50. Welcome to our official website, where you can learn more about our team, our opening hours, how to find us, and how to book your next visit with us today."), "ForteDent", "2026-12-21");
     expect(byKey(ps, "identity.geography")).toContain("Sliema");
     expect(byKey(ps, "identity.products-services")).toMatch(/implants/i);
-    expect(byKey(ps, "identity.offers")).toMatch(/EUR 30 \(website · 2026-12-21\)/);
+    expect(byKey(ps, "identity.offers")).toMatch(/EUR 30.00 \(website · 2026-12-21\)/);
     expect(byKey(ps, "voice.tone")).toMatch(/clinical/);
   });
 
