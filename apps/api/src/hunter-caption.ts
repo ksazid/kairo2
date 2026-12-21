@@ -67,16 +67,46 @@ export function captionTopic(input: HunterCaptionInput): string {
     if (/dental|dentist|implant|teeth|whitening/.test(sub)) return "Your next dental check-up, explained simply";
     if (/aesthetic|skin|facial|laser|botox|filler/.test(title)) return "Skin care, explained simply";
     if (/physio|rehab/.test(title)) return "Your recovery, step by step";
-    if (/dental|dentist|implant|teeth|whitening/.test(title)) return "Your next dental check-up, explained simply";
+    if (/whitening|smile care/.test(title)) return "Teeth whitening and smile care, explained simply";
+    if (/implant/.test(title)) return "Dental implants, explained simply";
+    if (/hygiene|check-?up|first visit/.test(title)) return "Your next dental check-up, explained simply";
+    if (/dental|dentist|teeth/.test(title)) return "Your next dental check-up, explained simply";
+    if (/preventive|health check|screening/.test(title)) return "Preventive health checks, explained simply";
     return "Your clinic appointment, explained simply";
   }
-  if (/hotel|experience|tour/.test(sector)) return "A stay worth slowing down for";
-  if (/hospitality|restaurant|cafe|café|dining|bistro|bakery/.test(sector))
-    return /coffee|cafe|café|brunch|bakery/.test(title) ? "Coffee and fresh bakes, made to be shared" : "Good food, made to be shared";
-  if (/real-estate|real estate|property/.test(sector)) return "Finding a home that fits your life";
-  if (/fitness|gym|pilates|yoga/.test(sector)) return "Stronger, one session at a time";
-  if (/salon|spa|barber|beauty/.test(sector))
-    return /spa|massage|facial/.test(title) ? "Time to relax and recharge" : "Fresh hair, styled your way";
+  if (/hotel|experience|tour/.test(sector)) {
+    if (/weekend break/.test(title)) return "A weekend break worth slowing down for";
+    if (/guest questions|check-?in|check-?out|parking/.test(title)) return "Your stay questions, answered simply";
+    if (/pool|breakfast|slower stay|rooms/.test(title)) return "A stay worth slowing down for";
+    return "A stay worth slowing down for";
+  }
+  if (/hospitality|restaurant|cafe|café|dining|bistro|bakery/.test(sector)) {
+    if (/coffee|cafe|café|brunch|bakery/.test(title)) return "Coffee and fresh bakes, made to be shared";
+    if (/seasonal menu|menu highlights|dishes to try/.test(title)) return "Seasonal dishes, made to be shared";
+    if (/chef/.test(title)) return "Chef's picks, made to be shared";
+    if (/table for|family lunch|booking/.test(title)) return "A table worth sharing";
+    return "Good food, made to be shared";
+  }
+  if (/real-estate|real estate|property/.test(sector)) {
+    if (/renting|landlord|tenant|moving-?in/.test(title)) return "Renting in Malta, made simpler";
+    if (/selling|valuation/.test(title)) return "Selling your home, made simpler";
+    if (/neighbourhood|neighborhood/.test(title)) return "Neighbourhood living, made simpler";
+    if (/buying|viewing/.test(title)) return "Buying a home, made simpler";
+    return "Finding a home that fits your life";
+  }
+  if (/fitness|gym|pilates|yoga/.test(sector)) {
+    if (/pilates|yoga|mobility/.test(title)) return "Move better, one session at a time";
+    if (/beginner|first week|starter/.test(title)) return "Your first week, made simpler";
+    return "Stronger, one session at a time";
+  }
+  if (/salon|spa|barber|beauty/.test(sector)) {
+    if (/spa|massage|facial|self-care/.test(title)) return "Time to relax and recharge";
+    if (/nail|manicure|pedicure/.test(title)) return "Nails, cared for your way";
+    if (/barber|beard|fresh cut/.test(title)) return "A fresh cut, styled your way";
+    if (/colour|color|consultation/.test(title)) return "Hair colour, planned your way";
+    if (/aftercare|at home/.test(title)) return "Hair aftercare, made simple";
+    return "Fresh hair, styled your way";
+  }
   const signal = `${input.brandName ?? ""} ${input.offer ?? ""}`.toLowerCase();
   if (/salon|barber|hair|nails|spa/.test(signal)) return /spa|massage|facial/.test(signal) ? "Time to relax and recharge" : "Fresh hair, styled your way";
   if (/hotel|resort|guest ?house/.test(signal)) return "A stay worth slowing down for";

@@ -301,14 +301,14 @@ describe("Hunter Chunks 1-4 integrated certification", () => {
     expect(kairoResponse.statusCode).toBe(200);
     expect(kairoResponse.json()).toMatchObject({ evidenceCount: 1, candidateCount: 1, opportunityCount: 1 });
     expect(restaurantResponse.statusCode).toBe(200);
-    // evergreen base (3) anchored to sector evidence + 1 external supplement
-    expect(restaurantResponse.json()).toMatchObject({ evidenceCount: 1, candidateCount: 4, opportunityCount: 4 });
-    expect(restaurantResponse.json().degradedSources).toContain("youtube");
+    // Confirmed demo sector: Discover evergreen-only, guaranteed 3,
+    // no external/model supplement (competitor/off-angle guard).
+    expect(restaurantResponse.json()).toMatchObject({ evidenceCount: 0, candidateCount: 3, opportunityCount: 3 });
     expect(noorpathResponse.statusCode).toBe(200);
     expect(noorpathResponse.json()).toMatchObject({ evidenceCount: 0, candidateCount: 0, opportunityCount: 0 });
-    expect(modelCalls.value).toBe(2);
+    expect(modelCalls.value).toBe(1);
 
-    expect(persisted).toHaveLength(5);
+    expect(persisted).toHaveLength(4);
     expect(persisted.find((item) => item.brandId === kairo.id)?.input.title).toContain("Production architecture");
     expect(persisted.find((item) => item.brandId === restaurant.id)?.input.title).toContain("Seasonal menu");
     expect(persisted.some((item) => item.brandId === noorpath.id)).toBe(false);
@@ -317,7 +317,7 @@ describe("Hunter Chunks 1-4 integrated certification", () => {
     expect(runs).toHaveLength(3);
     expect(runs.every((run) => run.status === "succeeded" && Boolean(run.completedAt))).toBe(true);
     expect(runs.find((run) => run.brandId === kairo.id)).toMatchObject({ evidenceCount: 1, candidateCount: 1, opportunityCount: 1, degradedSources: [] });
-    expect(runs.find((run) => run.brandId === restaurant.id)?.degradedSources).toContain("youtube");
+    expect(runs.find((run) => run.brandId === restaurant.id)).toMatchObject({ evidenceCount: 0, candidateCount: 3, opportunityCount: 3 });
     expect(runs.find((run) => run.brandId === noorpath.id)).toMatchObject({ evidenceCount: 0, candidateCount: 0, opportunityCount: 0 });
 
     for (const run of runs) {
@@ -333,7 +333,7 @@ describe("Hunter Chunks 1-4 integrated certification", () => {
 
     const activation = await app.inject({ method: "GET", url: `/api/v1/brands/${restaurant.id}/brain/activation`, headers: auth });
     expect(activation.statusCode).toBe(200);
-    expect(activation.json().discoveryRun).toMatchObject({ brandId: restaurant.id, status: "succeeded", opportunityCount: 4 });
+    expect(activation.json().discoveryRun).toMatchObject({ brandId: restaurant.id, status: "succeeded", opportunityCount: 3 });
     expect(activation.json().schedule).toBeNull();
 
     const forbidden = await app.inject({ method: "GET", url: `/api/v1/brands/${restaurant.id}/hunter-runs/latest`, headers: { authorization: "Bearer test:bob" } });
