@@ -15,7 +15,7 @@ export type DemoPack = "clinics" | "hotels-experiences" | "hospitality" | "real-
  *  spa inside hotel). */
 const SECTOR_LEXICON: Record<Exclude<DemoPack, "generic">, Array<[RegExp, number]>> = {
   clinics: [[/\b(aesthetic|botox|filler|laser hair removal|dermal|skin clinic|cosmetic clinic)\b/i, 5],
-    [/\b(dental|dentist|implants?|orthodont\w*|teeth whitening)\b/i, 5],
+    [/\b(dental|dentist|dent|implants?|orthodont\w*|teeth whitening)\b/i, 5],
     [/\b(clinic|medical|healthcare|hospital|physiotherapy|dermatolog\w*|treatments?)\b/i, 3]],
   "hotels-experiences": [[/\b(hotel|resort|guest ?house|boutique stay)\b/i, 5],
     [/\b(rooms? and suites?|accommodation|check-in|stay with us)\b/i, 3]],
@@ -29,10 +29,21 @@ const SECTOR_LEXICON: Record<Exclude<DemoPack, "generic">, Array<[RegExp, number
   "fitness-coaching": [[/\b(gym|fitness|personal training|pilates|yoga studio)\b/i, 5]],
 };
 
+/** Tokenise concatenated identity stems (prodentcare, hairhaven,
+ *  dsquare-real-estate) so \b lexicon rules can match. Body text is
+ *  only camel-split, never substring-guessed. */
+export function tokeniseIdentity(text: string): string {
+  return text
+    .replace(/hairhaven/gi, "hair salon").replace(/prodent/gi, "dental")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/(prodent|dentcare|dental|dentist|hairhaven|hair|salon|barber|restaurant|bistro|hotel|resort|realestate|realty|clinic|aesthetic|fitness|gym|cafe|kitchen|spa)(?=[a-z])/gi, "$1 ")
+    .replace(/(?<=[a-z])(dentcare|dental|dentist|haven|salon|barber|restaurant|bistro|hotel|resort|realty|clinic|aesthetic|fitness|kitchen)(?=\b|[.\s/-])/gi, " $1");
+}
 export function straightSectorScores(text: string): Record<string, number> {
+  const tokenised = tokeniseIdentity(text);
   const scores: Record<string, number> = {};
   for (const [pack, rules] of Object.entries(SECTOR_LEXICON))
-    scores[pack] = rules.reduce((n, [re, w]) => n + (re.test(text) ? w : 0), 0);
+    scores[pack] = rules.reduce((n, [re, w]) => n + (re.test(text) || re.test(tokenised) ? w : 0), 0);
   return scores;
 }
 

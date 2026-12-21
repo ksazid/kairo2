@@ -77,7 +77,7 @@ describe("VS-99 secure HTTP source adapter", () => {
     });
     expect(first.document.contentHash).toMatch(/^sha256:/);
     expect(second.cacheHit).toBe(true);
-    // Homepage + one sitemap discovery fetch (evidence ladder, thin links).
+    // Homepage + robots check; unreadable robots stops alternate crawling.
     expect(calls).toBe(2);
     const refreshed = await router.fetch({
       url: "https://example.com",
