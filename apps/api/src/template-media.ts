@@ -88,6 +88,10 @@ export interface TemplateRenderDeps {
   canvixConfig?: CanvixConfig | null;
   fetchImpl?: FetchImpl;
   renderCanvix?: typeof renderCanvixTemplateJpeg;
+  /** Explicit stock config/search for tests; undefined = env/live. */
+  stockConfig?: ReturnType<typeof unsplashConfigFromEnv>;
+  searchStock?: typeof searchSectorUnsplash;
+  fetchAsset?: typeof fetch;
 }
 export interface TemplateMediaResult {
   mediaAssetIds: string[]; coverMediaId: string; format: string;
@@ -152,7 +156,7 @@ export async function renderTemplateMedia(
       "Confirm the fact in Brand, or remove the claim/price (prices need channel + date).");
   }
 
-  const stockConfig = unsplashConfigFromEnv();
+  const stockConfig = deps.stockConfig === undefined ? unsplashConfigFromEnv() : deps.stockConfig;
   const pexelsConfig = pexelsConfigFromEnv();
   if (template.slotRules.includes("photo-required") && !t.photoMediaId && !stockConfig && !pexelsConfig
       && !["stock", "ai", "owner"].includes(String(t.imageSource))) {
@@ -183,11 +187,11 @@ export async function renderTemplateMedia(
     try { if (!sector) throw new Error("unknown sector: no stock photo");
       const queries = clinicStockQueries(brand, brandFields) ?? sectorMediaQueries(pack);
       const { assets } = stockConfig
-        ? await searchSectorUnsplash(sector, 3, stockConfig, undefined, queries)
+        ? await (deps.searchStock ?? searchSectorUnsplash)(sector, 3, stockConfig, undefined, queries)
         : await searchSectorStock(sector, 3, pexelsConfig);
       const asset = assets[hashIndex(brandId + headline, assets.length)];
       if (asset) {
-        const res = await fetch(asset.url);
+        const res = await (deps.fetchAsset ?? fetch)(asset.url);
         if (res.ok) {
           photoBytes = new Uint8Array(await res.arrayBuffer());
           photoDataUri = `data:image/jpeg;base64,${Buffer.from(photoBytes).toString("base64")}`;

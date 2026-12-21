@@ -419,3 +419,36 @@ describe("salon contamination gate",()=>{
   expect(q.find(x=>x.fieldKey==="voice.tone")?.options.join(" ")).not.toMatch(/hotel/i);
  });
 });
+describe("setup photo/offer/tone/headline round",()=>{
+ it("restaurant junk offer never Offer step; pack option first",()=>{
+  const f=[
+   {fieldKey:"identity.sector-pack-id",value:"hospitality",state:"confirmed"},
+   {fieldKey:"audience.primary",value:"Local diners",state:"confirmed"},
+   {fieldKey:"identity.products-services",value:"Collections, Gifting, Opening Hours, Gift Cards",state:"inferred"},
+  ] as never;
+  expect(yesRightSteps(f).map(s=>s.label)).not.toContain("Offer");
+  const q=askLaterQuestions(f).find(x=>x.fieldKey==="identity.products-services");
+  expect(q?.options[0]).toBe("Restaurant dining and menus");
+  expect(q?.options.join(" ")).not.toMatch(/collections|gifting/i);
+ });
+ it("restaurant tone contamination dropped from Do and taps",()=>{
+  const f=[
+   {fieldKey:"identity.sector-pack-id",value:"hospitality",state:"confirmed"},
+   {fieldKey:"voice.tone",value:"Luxury hotel resort concierge tone",state:"inferred"},
+  ] as never;
+  expect(doDont(f).do.join(" ")).not.toMatch(/hotel|resort/i);
+  const q=askLaterQuestions(f).find(x=>x.fieldKey==="voice.tone");
+  expect(q?.options[0]).toBe("Warm, appetising and local");
+  expect(q?.options.join(" ")).not.toMatch(/hotel|resort/i);
+ });
+ it("long offer list headline clamps to sector phrase <=60",()=>{
+  const posts=freePosts("Harbour Club",[
+   {fieldKey:"identity.sector-pack-id",value:"hospitality",state:"confirmed"},
+   {fieldKey:"identity.products-services",value:"Seasonal tasting menus and chef-led private dining experiences in Valletta Malta",state:"confirmed"},
+   {fieldKey:"audience.primary",value:"Local diners",state:"confirmed"},
+  ] as never);
+  expect(posts).toHaveLength(3);
+  for(const p of posts)expect(p.headline.length).toBeLessThanOrEqual(60);
+  expect(posts[0]?.headline).toBe("Good food, made to be shared");
+ });
+});
