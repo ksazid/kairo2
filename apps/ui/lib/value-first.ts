@@ -1,4 +1,5 @@
-import { straightLocationSuggestion, straightOfferSuggestion, straightSectorPack } from "@kairo/domain/straight-path";
+import { categoryExpertiseLabel, identityFirstOfferOptions, primaryOfferCluster, straightLocationSuggestion, straightOfferSuggestion, straightSectorPack } from "@kairo/domain/straight-path";
+export { categoryExpertiseLabel, identityFirstOfferOptions, primaryOfferCluster };
 import { blockedFallbackSuggestion, pickSectorMedia, straightCategorySuggestion } from "@kairo/domain/shadow-layers";
 import { chainLockedLocation, classifySuggestion, isScrapedAudienceJunk, offerPricesStatus, sectorMediaQueries, straightAudienceSuggestion, withWorkspaceRetry } from "@kairo/domain/final-fix";
 export { blockedFallbackSuggestion, pickSectorMedia, straightCategorySuggestion, chainLockedLocation, classifySuggestion, isScrapedAudienceJunk, offerPricesStatus, sectorMediaQueries, straightAudienceSuggestion, withWorkspaceRetry };
@@ -6,8 +7,8 @@ import { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts } fr
 export { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts };
 /** Hunter/writer/Ask retrieval: confirmed cited facts only. */
 export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>){return queryCitedFacts(factsFromBrandFields(brand,fields));}
-import { confirmedOfferCopy, displayBrandName, isJunkSuggestion, isNotStatedPhrase, residualQuestionsFromFields, specificServiceNames, stampOwnerProvenance, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
-export { confirmedOfferCopy, displayBrandName, isJunkSuggestion, isNotStatedPhrase, specificServiceNames, stampOwnerProvenance, type ResidualQuestion };
+import { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isJunkSuggestion, isNotStatedPhrase, residualQuestionsFromFields, specificServiceNames, stampOwnerProvenance, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
+export { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isJunkSuggestion, isNotStatedPhrase, specificServiceNames, stampOwnerProvenance, type ResidualQuestion };
 /** Specificity wiring (2026-12-21, shadow 25/25): named residual
  *  questions (max 3) from sector Brand Brain slots mapped to live
  *  fields. Answering confirms geography/offers/services, so
@@ -127,8 +128,12 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost
  const confirmed=fields.filter(f=>f.state==="confirmed");
  const products=(confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value??"").split(/[,;]/).map(v=>v.trim()).filter(v=>v&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
  const specific=specificServiceNames(products.join(", "));
+ // Whole-category expertise (gaps3): confirmed "Nails, barbering
+ // and grooming" for a barber brand leads with barbering, never
+ // the first word. OLD PATH DISABLED: specific[0] ?? products[0].
+ const expertise=categoryExpertiseLabel(products.join(", "),`${brand} ${confirmed.filter(f=>/identity\.(category|sector|subsector)/.test(f.fieldKey)).map(f=>f.value).join(" ")}`);
  const rawProduct=/property sales/i.test(products.join(" "))&&/rentals?/i.test(products.join(" "))
-  ?"Property sales and rentals":specific[0]??products[0];
+  ?"Property sales and rentals":expertise??specific[0]??products[0];
  // Long offer phrase/list: headline uses sector phrase, caption keeps fact.
  const product=rawProduct&&(rawProduct.length>42||rawProduct.split(/\s+/).length>6)
   ?(SECTOR_HEADLINES[suggestedSectorPack(fields)]??rawProduct.split(/\s+/).slice(0,5).join(" ")):rawProduct;
@@ -256,7 +261,8 @@ export function yesRightSteps(fields:Array<BrainFieldLike>):YesRightStep[]{
  const placeholder=/\b(?:to be confirmed|not yet confirmed|not known yet|primary audience to be confirmed)\b/i;
  const pick=(keys:string[],label:string,section:string)=>{
   const pack=suggestedSectorPack(fields);
-  const evidence=fields.filter(x=>!keys.includes(x.fieldKey)&&x.state!=="stale").map(x=>x.value).join(" ");
+  // Evidence excludes the offer suggestion itself everywhere.
+  const evidence=evidenceExcludingOfferSuggestion(fields.filter(x=>!keys.includes(x.fieldKey)));
   const f=keys.map(k=>fields.find(x=>x.fieldKey===k&&cleanSuggestionValue(x.value)&&x.state!=="stale"&&!placeholder.test(x.value)
    &&!(label==="Offer"&&x.state!=="confirmed"&&isContaminatedOfferSuggestion(x.value,pack))
    // Quality gate: junk (generic nav, unevidenced café/brunch/bakery,
@@ -329,11 +335,15 @@ export const AUDIENCE_PACKS:Record<string,string[]> = {
  "government-public-service":["Residents and families","Local businesses","Community members"],
 };
 export const OFFER_PACKS:Record<string,string[]> = {
- "clinics":["Clinic appointments and health checks","Dental treatments","Aesthetic treatments"],
+ // Identity cluster options standalone (gaps3): physio and barber
+ // are their own first taps, never dental/nails by pack order.
+ // OLD PATH DISABLED: clinics had no physio option; salons combined
+ // "Nails, barbering and grooming" (first word won for barbers).
+ "clinics":["Clinic appointments and health checks","Physiotherapy and rehabilitation","Dental treatments","Aesthetic treatments"],
  "hotels-experiences":["Hotel stays and rooms","Tours and visitor experiences","Spa and leisure breaks"],
  "hospitality":["Restaurant dining and menus","Café, brunch and bakery","Private events and group bookings","Set menus and specials"],
  "real-estate":["Property sales","Rentals and lettings","Valuations and property management"],
- "salons-spas":["Hair and beauty treatments","Spa and massage treatments","Nails, barbering and grooming"],
+ "salons-spas":["Hair and beauty treatments","Barbering and grooming","Spa and massage treatments","Nails and manicures"],
  "fitness-coaching":["Gym memberships and classes","Personal training","Pilates and yoga classes"],
 };
 
@@ -387,15 +397,20 @@ export function isContaminatedToneSuggestion(value:string,pack:string):boolean{
 }
 export function audienceQuestionOptions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):string[]{
  const pack=suggestedSectorPack(fields,context);
- const demoCore=fields.filter(f=>f.state!=="stale").map(f=>f.value).join(" ");
- if(pack==="clinics"&&/dental|dentist|implant|teeth/i.test(demoCore))return ["Local dental patients","Families","Patients considering implants or whitening"];
- if(pack==="clinics"&&/aesthetic|skin|laser|filler|botox/i.test(demoCore))return ["Local aesthetics clients","Professionals nearby","Clients booking a first consultation"];
- const evidenceCore=fields.filter(f=>f.state!=="stale"&&!/identity\.(products-services|offers)/.test(f.fieldKey)).map(f=>f.value).join(" ");
- if(pack==="hospitality"&&/caf[eé]|bakery|brunch|coffee/i.test(evidenceCore))return ["Local café regulars","Remote workers and students","Families and groups"];
+ // OLD PATH DISABLED 2026-12-21 (gaps3): demoCore included every
+ // field, so an unconfirmed "Dental treatments"/café suggestion
+ // evidenced a dental/café audience for physio/restaurant brands.
+ const demoCore=evidenceExcludingOfferSuggestion(fields,`${context?.brandName??""} ${context?.websiteUrl??""}`);
+ const cluster=primaryOfferCluster(pack,demoCore)?.key;
+ if(pack==="clinics"&&cluster==="physio")return ["Local physiotherapy patients","People recovering from injury","Active people and athletes"];
+ if(pack==="clinics"&&cluster==="dental")return ["Local dental patients","Families","Patients considering implants or whitening"];
+ if(pack==="clinics"&&cluster==="aesthetic")return ["Local aesthetics clients","Professionals nearby","Clients booking a first consultation"];
+ if(pack==="hospitality"&&cluster==="cafe")return ["Local café regulars","Remote workers and students","Families and groups"];
+ if(pack==="salons-spas"&&cluster==="barber")return ["Local barber clients","Regulars booking ahead","New clients trying us first"];
  if(pack==="fitness-coaching"&&/pilates|yoga/i.test(demoCore))return ["Beginners getting started","Regular class members","Local clients improving mobility"];
  if(pack==="hotels-experiences"&&/\b(resort|all[- ]inclusive|family|kids|children|spa resort)\b/i.test(demoCore))return ["Families visiting Malta","Couples and leisure travellers","Business travellers"];
  if(pack!=="generic"&&AUDIENCE_PACKS[pack])return AUDIENCE_PACKS[pack]!;
- const core=fields.filter(f=>f.state!=="stale"&&!/^audience\./.test(f.fieldKey)).map(f=>f.value).join(" ");
+ const core=evidenceExcludingOfferSuggestion(fields.filter(f=>!/^audience\./.test(f.fieldKey)));
  const identity=fields.filter(f=>/identity\.(sector|category|subsector)/.test(f.fieldKey)).map(f=>f.value).join(" ");
  if(/\b(?:restaurants?|caf[eé]s?|bakery|bakeries|bistros?|dining|menus?)\b/i.test(core))
   return ["Local diners","Families and groups","Food lovers celebrating"];
@@ -578,7 +593,8 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>,context?:Sector
  const storedField=fields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale");
  if(storedField?.state==="confirmed"&&SECTOR_TAP_OPTIONS.some(o=>o.value===storedField.value.trim()))return storedField.value.trim();
  const identity=[context?.brandName??"",context?.websiteUrl??"",...fields.filter(f=>/identity\.(name|category|sector|subsector)/.test(f.fieldKey)&&f.state!=="stale").map(f=>f.value)].join(" ");
- const body=fields.filter(f=>f.state!=="stale").map(f=>f.value).join(" ");
+ // Evidence excludes the unconfirmed offer suggestion itself.
+ const body=evidenceExcludingOfferSuggestion(fields);
  const straight=straightSectorPack(identity,body);
  if(straight!=="generic")return straight;
  // Non-demo packs: straight lexicon fallback (generic reliability scope).
@@ -586,7 +602,7 @@ export function suggestedSectorPack(fields:Array<BrainFieldLike>,context?:Sector
  const nd=nonDemo.find(([,re])=>re.test(identity+" "+body)); if(nd)return nd[0];
  const stored=storedField?.value.trim();
  if(stored&&storedField?.state==="confirmed"&&SECTOR_TAP_OPTIONS.some(o=>o.value===stored))return stored;
- const core=fields.filter(f=>/identity\.(category|sector|subsector|description|products-services|offers)/.test(f.fieldKey)&&f.state!=="stale").map(f=>f.value).join(" ");
+ const core=fields.filter(f=>/identity\.(category|sector|subsector|description)/.test(f.fieldKey)&&f.state!=="stale"||(/identity\.(products-services|offers)/.test(f.fieldKey)&&f.state==="confirmed")).map(f=>f.value).join(" ");
  // Bot-blocked site: name/domain signal beats an inferred stored
  // pack and scraped leakage, unless the readable core hard-signals
  // a different demo sector (clinic/salon/fitness).
@@ -646,38 +662,71 @@ export function offerQuestionOptions(fields:Array<BrainFieldLike>,context?:Secto
  const pack=suggestedSectorPack(fields,context);
  const cleanFields=fields.map(f=>f.fieldKey==="identity.products-services"&&isContaminatedOfferSuggestion(f.value,pack)?{...f,value:""}:f);
  const s=cleanFields.find(f=>f.fieldKey==="identity.products-services"&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value));
- // Evidence outside the offer suggestion itself: a café/brunch/bakery
- // suggestion cannot evidence itself (Gululu Maltese restaurant).
- const evidence=[context?.brandName??"",context?.websiteUrl??"",...fields.filter(f=>f.state!=="stale"&&!/identity\.(products-services|offers)/.test(f.fieldKey)).map(f=>f.value)].join(" ");
- const rawSuggestion=s?straightOfferSuggestion(cleanSuggestionValue(s.value)??s.value,pack):undefined;
+ // Evidence outside the offer suggestion itself, identity first:
+ // a café/brunch/bakery suggestion cannot evidence itself (Gululu),
+ // a "Dental treatments" suggestion cannot evidence itself for a
+ // physio clinic, "Nails…" cannot for a barber (gaps3 shadow).
+ const evidence=evidenceExcludingOfferSuggestion(fields,`${context?.brandName??""} ${context?.websiteUrl??""}`);
+ const rawSuggestion=s?straightOfferSuggestion(cleanSuggestionValue(s.value)??s.value,pack,evidence):undefined;
  // Gate the ORIGINAL value too: lexicon transform must not launder
- // "Café, brunch and bakery" into a clean-looking "Brunch" first tap.
- const suggestion=rawSuggestion&&s&&!isJunkSuggestion(s.value,{pack,evidence})
+ // "Café, brunch and bakery" into a clean-looking "Brunch" first tap,
+ // and a whole-category suggestion maps by identity, not first word.
+ const expertise=s?categoryExpertiseLabel(cleanSuggestionValue(s.value)??s.value,evidence):undefined;
+ const gated=rawSuggestion&&s&&!isJunkSuggestion(s.value,{pack,evidence})
   &&!isJunkSuggestion(rawSuggestion,{pack,evidence})?rawSuggestion:undefined;
- let fallback=(OFFER_PACKS[pack]??["Services people book","Products people buy","Experiences people join"])
-  .filter(o=>!isJunkSuggestion(o,{pack,evidence}));
+ const suggestion=gated&&expertise&&s!.value.includes(",")?expertise:gated;
+ /* OLD PATH DISABLED 2026-12-21 (gaps3 clinics fallback core bug,
+    preserved recoverable): core included EVERY field incl. the
+    unconfirmed products-services/offers suggestion itself, so
+    "Dental treatments" evidenced Dental first for a physio clinic;
+    subsector ranking likewise put café first on any brunch/coffee
+    mention and hair first for a barber.
+ let fallback=(OFFER_PACKS[pack]??[...]).filter(o=>!isJunkSuggestion(o,{pack,evidence}));
  if(pack==="clinics"){
   const core=[context?.brandName??"",context?.websiteUrl??"",...fields.filter(f=>f.state!=="stale").map(f=>f.value)].join(" ");
   fallback=/dental|dentist|implant|teeth/i.test(core)?["Dental treatments","Clinic appointments and health checks","Aesthetic treatments"]
    :/aesthetic|skin|laser|botox|filler/i.test(core)?["Aesthetic treatments","Clinic appointments and health checks","Dental treatments"]
    :fallback;
  }
+ const subsector=/dental|dentist|implant|teeth/i.test(evidence)?/dental/i
+  :/caf[eé]|bakery|brunch|coffee/i.test(evidence)&&pack==="hospitality"?/caf[eé]|brunch|bakery/i
+  :/hair|salon|barber/i.test(evidence)&&pack==="salons-spas"?/hair|beauty/i:undefined;
+ */
+ // Identity/sector evidence gate: evidenced primary cluster first,
+ // contradictory clusters removed from the pack options entirely.
+ const fallback=identityFirstOfferOptions(pack,evidence,
+  (OFFER_PACKS[pack]??["Services people book","Products people buy","Experiences people join"])
+   .filter(o=>!isJunkSuggestion(o,{pack,evidence})));
  const options=[...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())];
- // Subsector ranking: extracted generic offer never beats the
- // subsector pack option (dental clinic generic first, salon
- // related-products junk already filtered above).
+ // Non-cluster subsector ranking only (hotel/lettings/pilates):
+ // cluster packs are already identity-ordered above; an extracted
+ // generic offer never beats the evidenced cluster option.
  const coreText=evidence;
- const subsector:RegExp|undefined=/dental|dentist|implant|teeth/i.test(coreText)?/dental/i
-  :/aesthetic|skin|laser|botox|filler/i.test(coreText)?/aesthetic/i
-  :/resort|hotel|guest ?house/i.test(coreText)&&pack==="hotels-experiences"?/hotel stays|rooms/i
-  :/caf[eé]|bakery|brunch|coffee/i.test(coreText)&&pack==="hospitality"?/caf[eé]|brunch|bakery/i
-  :/hair|salon|barber/i.test(coreText)&&pack==="salons-spas"?/hair|beauty/i
-  :/spa|massage/i.test(coreText)&&pack==="salons-spas"?/spa|massage/i
+ const subsector:RegExp|undefined=/resort|hotel|guest ?house/i.test(coreText)&&pack==="hotels-experiences"?/hotel stays|rooms/i
   :/letting|rental|tenant/i.test(coreText)&&pack==="real-estate"?/rentals|lettings/i
   :/pilates|yoga/i.test(coreText)&&pack==="fitness-coaching"?/pilates|yoga/i:undefined;
  const generic=/^(?:clinic appointments|services|products|experiences|general|healthcare services|medical services|beauty services|hospitality services)\b/i;
- return options.map((o,i)=>({o,i,score:(subsector?.test(o)?4:0)-(generic.test(o)?2:0)-(o===suggestion&&generic.test(o)?1:0)}))
+ const primaryLabel=primaryOfferCluster(pack,evidence)?.label;
+ return options.map((o,i)=>({o,i,score:(o===suggestion&&!generic.test(o)?9:0)+(o===primaryLabel?8:0)+(subsector?.test(o)?4:0)-(generic.test(o)?2:0)-(o===suggestion&&generic.test(o)?1:0)}))
   .sort((a,b)=>b.score-a.score||a.i-b.i).map(x=>x.o).slice(0,3);
+}
+/** Places branch pick (gaps3): Suggested branch options from the
+ *  bootstrap placesFallback.branchOptions (prop) or the persisted
+ *  identity.branch-options field. Owner pick only — picking
+ *  confirms identity.geography, nothing auto-confirms, and a
+ *  confirmed geography hides the pick. Mock/shadow attribution is
+ *  shown verbatim so fixture data is never passed off as live. */
+export interface PlacesBranchFallback{
+ status?:string;mode?:string;attribution?:string;
+ branchOptions?:Array<{placeId?:string;name?:string;address?:string;locality?:string;category?:string;score?:number}>;
+}
+export function branchPickOptions(fields:Array<BrainFieldLike>,placesFallback?:PlacesBranchFallback):{options:string[];attribution?:string}{
+ if(fields.some(f=>f.fieldKey==="identity.geography"&&f.state==="confirmed"&&f.value.trim()))return {options:[]};
+ const fromProp=(placesFallback?.branchOptions??[]).map(b=>b.locality?`${b.locality}, Malta`:b.address??"").filter(Boolean);
+ const field=fields.find(f=>f.fieldKey==="identity.branch-options"&&f.state!=="stale"&&f.state!=="confirmed");
+ const fromField=field?field.value.split("|").map(v=>v.trim()).filter(Boolean):[];
+ const options=[...new Set(fromProp.length?fromProp:fromField)];
+ return options.length>1?{options,attribution:placesFallback?.attribution}:{options:[]};
 }
 export interface AskLaterQuestion{fieldKey:string;section:string;label:string;question:string;options:string[];optionLabels?:string[];version?:number}
 export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):AskLaterQuestion[]{
@@ -702,7 +751,7 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSu
   const clean=fields.map(f=>f.fieldKey==="audience.primary"&&isContaminatedAudienceSuggestion(f.value,pack)?{...f,value:""}:f);
   const s=clean.find(f=>f.fieldKey==="audience.primary"&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value));
   const rawSuggestion=s?cleanSuggestionValue(s.value):undefined;
-  const suggestion=rawSuggestion&&!isJunkSuggestion(rawSuggestion,{pack})?rawSuggestion:undefined;
+  const suggestion=rawSuggestion&&!isJunkSuggestion(rawSuggestion,{pack,evidence:evidenceExcludingOfferSuggestion(fields,`${context?.brandName??""} ${context?.websiteUrl??""}`)})?rawSuggestion:undefined;
   const fallback=audienceQuestionOptions(fields,context);
   out.push({fieldKey:"audience.primary",section:"audience",label:"Audience",question:"Who is this mainly for?",
    options:[...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())].slice(0,4),...(s?.version?{version:s.version}:{})});

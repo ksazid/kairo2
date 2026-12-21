@@ -96,6 +96,7 @@ export function BrandBrainClient({ brandId, brandName, activation, initialTab = 
   const [sectorError, setSectorError] = useState("");
   const [notice, setNotice] = useState(activation ? "Brand voice and facts loaded." : "");
   const [saving, setSaving] = useState(false);
+  const [placesFallback, setPlacesFallback] = useState<SourceAnalysisResult["placesFallback"]>(undefined);
   const pending = reviewCount(fields);
 
   const readinessState = describeDiscoveryReadiness({ authenticated: true, brandId, activation: runtime, pathname: "/brand" });
@@ -271,6 +272,7 @@ export function BrandBrainClient({ brandId, brandName, activation, initialTab = 
 
   function updateSourceAnalysis(body: SourceAnalysisResult) {
     const recovered = recoveringSource && brandId && body.analysis === "analyzed";
+    if (body.placesFallback) setPlacesFallback(body.placesFallback);
     if (body.runtime) applyRuntime(body.runtime, !recovered);
     if (recovered) {
       // The query describes the latest completed setup step, not the initial attempt.
@@ -421,7 +423,7 @@ export function BrandBrainClient({ brandId, brandName, activation, initialTab = 
     {activeTab !== "overview" ? <DiscoveryReadinessNotice readiness={activeTab === "dna" && !readinessState.action?.reload ? { ...readinessState, action: undefined } : readinessState}/> : null}
     {activeTab !== "sources" ? <p className="brand-sr-status" role="status" aria-live="polite">{notice}</p> : null}
 
-    {activeTab === "overview" ? <OverviewPanel instagram={instagram} instagramAnalysis={instagramAnalysis} brandName={brandName} runtime={runtime} sources={sources} fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} cancelEdit={() => setEditingField(null)} reviewSuggestions={reviewSuggestions} brandId={brandId} saving={saving} onOpenTab={chooseTab} cleanCount={cleanToConfirm.length} onConfirmAllClean={confirmAllClean} onConfirmStep={confirmStep} missingDeep={missingDeep} onSaveGuided={saveGuided}/> : null}
+    {activeTab === "overview" ? <OverviewPanel instagram={instagram} instagramAnalysis={instagramAnalysis} brandName={brandName} runtime={runtime} sources={sources} fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} cancelEdit={() => setEditingField(null)} reviewSuggestions={reviewSuggestions} brandId={brandId} saving={saving} onOpenTab={chooseTab} cleanCount={cleanToConfirm.length} onConfirmAllClean={confirmAllClean} onConfirmStep={confirmStep} missingDeep={missingDeep} onSaveGuided={saveGuided} placesFallback={placesFallback}/> : null}
     {activeTab === "dna" ? <DnaPanel fields={fields} editingField={editingField} fieldDraft={fieldDraft} setFieldDraft={setFieldDraft} startFieldEdit={startFieldEdit} saveField={saveField} confirmNoBoundaries={confirmNoBoundaries} cancelEdit={cancelFieldEdit} saving={saving} sectorError={sectorError} sectorReview={sectorReview} sectorSaved={sectorSaved} discoverHref={sectorSaved && readinessState.canRun && brandId ? `/discover?brand=${encodeURIComponent(brandId)}` : undefined} cleanCount={cleanToConfirm.length} onConfirmAllClean={confirmAllClean}/> : null}
     {activeTab === "discovery" ? <DiscoveryPanel runtime={runtime} topics={topics} brandId={brandId} onEditTopic={editTopic} saving={saving}/> : null}
     {activeTab === "sources" ? <SourcesPanel runtime={runtime} sources={sources} onAddSource={addSource} onRefresh={refreshSource} onSetStatus={setSourceStatus} saving={saving} notice={notice} brandId={brandId} recoveryUrl={sourceRecovery} onboardingSources={onboardingSources}/> : null}
@@ -429,8 +431,8 @@ export function BrandBrainClient({ brandId, brandName, activation, initialTab = 
   </section>;
 }
 
-function OverviewPanel({ brandName, runtime, sources, fields, editingField, fieldDraft, setFieldDraft, startFieldEdit, saveField, cancelEdit, reviewSuggestions, brandId, saving, onOpenTab, cleanCount, onConfirmAllClean, onConfirmStep, missingDeep, onSaveGuided , instagram, instagramAnalysis }: { instagram?: InstagramConnectionStatus; instagramAnalysis?: InstagramAnalysisSummary | null;
-  brandName?: string; runtime?: BrandBrainRuntimeData; sources: BrandSourceUi[]; fields: BrandBrainField[]; editingField: string | null; fieldDraft: string; setFieldDraft: (value: string) => void; startFieldEdit: (field: BrandBrainField) => void; saveField: (field: BrandBrainField) => void; cancelEdit: () => void; reviewSuggestions: () => void; brandId?: string; saving: boolean; onOpenTab: (tab: TabId) => void; cleanCount: number; onConfirmAllClean: () => void; onConfirmStep: (step: YesRightStep) => Promise<boolean>; missingDeep: ReturnType<typeof onboardingResidualFields>; onSaveGuided: (fieldKey: string, section: string, value: string) => void;
+function OverviewPanel({ brandName, runtime, sources, fields, editingField, fieldDraft, setFieldDraft, startFieldEdit, saveField, cancelEdit, reviewSuggestions, brandId, saving, onOpenTab, cleanCount, onConfirmAllClean, onConfirmStep, missingDeep, onSaveGuided , instagram, instagramAnalysis, placesFallback }: { instagram?: InstagramConnectionStatus; instagramAnalysis?: InstagramAnalysisSummary | null;
+  brandName?: string; runtime?: BrandBrainRuntimeData; sources: BrandSourceUi[]; fields: BrandBrainField[]; editingField: string | null; fieldDraft: string; setFieldDraft: (value: string) => void; startFieldEdit: (field: BrandBrainField) => void; saveField: (field: BrandBrainField) => void; cancelEdit: () => void; reviewSuggestions: () => void; brandId?: string; saving: boolean; onOpenTab: (tab: TabId) => void; cleanCount: number; onConfirmAllClean: () => void; onConfirmStep: (step: YesRightStep) => Promise<boolean>; missingDeep: ReturnType<typeof onboardingResidualFields>; onSaveGuided: (fieldKey: string, section: string, value: string) => void; placesFallback?: SourceAnalysisResult["placesFallback"];
 }) {
   const audience = fields.find((field) => field.key === "audience")!;
   const content = fields.find((field) => field.key === "content")!;
@@ -485,7 +487,7 @@ function OverviewPanel({ brandName, runtime, sources, fields, editingField, fiel
       {audience.state !== "confirmed" ? <FieldReviewRow field={audience} expanded={editingField === audience.key} draft={editingField === audience.key ? fieldDraft : audience.value} setDraft={setFieldDraft} onEdit={() => startFieldEdit(audience)} onSave={() => saveField(audience)} onCancel={cancelEdit} saving={saving}/> : null}
       {content.state !== "confirmed" ? <FieldReviewRow field={content} expanded={editingField === content.key} draft={editingField === content.key ? fieldDraft : content.value} setDraft={setFieldDraft} onEdit={() => startFieldEdit(content)} onSave={() => saveField(content)} onCancel={cancelEdit} saving={saving}/> : null}
       {reviewCount(fields) === 0 ? <div className="brand-review-complete"><CheckCircle2 aria-hidden="true"/><span><strong>Everything important is confirmed.</strong><small>Kairo can use this Brand context.</small></span></div> : null}
-      <ValueFirstPanel brandId={brandId} brandName={brandName} websiteUrl={sources.find(source=>["url","website"].includes(source.type)&&source.sourceUrl)?.sourceUrl} fields={runtime?.brain ?? []} cleanCount={cleanCount} onConfirmAll={onConfirmAllClean} onConfirmStep={onConfirmStep}/><To100Panel cleanCount={cleanCount} onConfirmAllClean={onConfirmAllClean} missingDeep={missingDeep} onSaveGuided={onSaveGuided} saving={saving} score={runtime?.readiness.brandIntelligenceScore ?? 0} receipts={(runtime?.brain ?? []).filter((f) => f.state === "confirmed").slice(0, 6).map((f) => `${f.fieldKey}: ${f.value}`)}/>
+      <ValueFirstPanel brandId={brandId} brandName={brandName} websiteUrl={sources.find(source=>["url","website"].includes(source.type)&&source.sourceUrl)?.sourceUrl} fields={runtime?.brain ?? []} placesFallback={placesFallback} cleanCount={cleanCount} onConfirmAll={onConfirmAllClean} onConfirmStep={onConfirmStep}/><To100Panel cleanCount={cleanCount} onConfirmAllClean={onConfirmAllClean} missingDeep={missingDeep} onSaveGuided={onSaveGuided} saving={saving} score={runtime?.readiness.brandIntelligenceScore ?? 0} receipts={(runtime?.brain ?? []).filter((f) => f.state === "confirmed").slice(0, 6).map((f) => `${f.fieldKey}: ${f.value}`)}/>
       <button className="brand-text-button" type="button" onClick={reviewSuggestions}>Review all brand details <ArrowRight aria-hidden="true"/></button>
     </div>
 

@@ -102,6 +102,9 @@ const PROPOSAL_FIELDS = new Map<string, BrandBrainSection>([
   ["identity.subsector", "identity"],
   ["identity.products-services", "identity"],
   ["identity.offers", "identity"],
+  // Places branch-pick options (Suggested, owner pick only): the
+  // panel renders these as branch chips; picking confirms geography.
+  ["identity.branch-options", "identity"],
   ["positioning.value-proposition", "positioning"],
   ["positioning.differentiation", "positioning"],
   ["positioning.market-position", "positioning"],
@@ -339,6 +342,18 @@ export class BrandBrainBootstrapService {
     } : undefined;
     const blockedProposals: BrandBrainProposal[] = syntheticFallback ? [
       ...(placesResult?.proposals ?? []),
+      // Branch-pick: persist Suggested branch options so the existing
+      // panel (fields-driven) can expose the owner pick after
+      // navigation. Nothing auto-confirms; pick confirms geography.
+      // OLD PATH DISABLED: branchOptions only in the bootstrap
+      // response, which the UI discarded — no pick surface existed.
+      ...(placesResult?.status === "branch-pick" && placesResult.branchOptions.length > 1 ? [{
+        section: "identity", fieldKey: "identity.branch-options",
+        value: placesResult.branchOptions.map((b) => b.locality ? `${b.locality}, Malta` : b.address).join(" | "),
+        sourceIds: [], evidence: "inferred" as const,
+        evidenceQuote: `Google Places ${placesResult.mode === "live" ? "" : "mock/shadow "}branch options: ${placesResult.branchOptions.map((b) => `${b.name}, ${b.address} (${b.placeId})`).join("; ")}. ${placesResult.attribution}`.slice(0, 320),
+        confidence: "medium" as const,
+      }] : []),
       ...blockedIdentityProposals(brand.name, fallbackUrl ?? "")
         .filter((p) => !(placesResult?.proposals ?? []).some((q) => q.fieldKey === p.fieldKey)),
     ] as BrandBrainProposal[] : [];
@@ -850,6 +865,11 @@ export function deepExtractionProposals(
     // date and a clean URL — a price without channel+date is not quotable.
     const offers = uniqueText([
       ...(extraction?.offers ?? [])
+        // Listing isolation (gaps3): a €450,000 penthouse listing is
+        // never a Suggested offer price. OLD PATH DISABLED: typed
+        // extraction offers flowed into identity.offers unfiltered.
+        .filter((offer) => offer.amount < 20000
+          && !/\b(?:penthouse|apartment|villa|maisonette|listing|for sale|bedroom)\b/i.test(`${offer.name ?? ""} ${offer.url ?? ""}`))
         .filter((offer) => !offer.name || (!isNavActionItem(stripOfferNamePrefix(offer.name))
           && !isJunkOfferItem(stripOfferNamePrefix(offer.name), all)))
         .map((offer) => formatOffer(

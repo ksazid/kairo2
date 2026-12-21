@@ -153,6 +153,12 @@ describe("bootstrap wiring: blocked-only places fallback", () => {
     expect(result.placesFallback?.status).toBe("branch-pick");
     expect(result.placesFallback?.branchOptions).toHaveLength(2);
     expect(repository.fields.find((f) => f.fieldKey === "identity.geography")).toBeUndefined();
+    // gaps3: branch options persist Suggested for the panel pick;
+    // nothing confirmed, geography still unguessed until owner picks.
+    const branch = repository.fields.find((f) => f.fieldKey === "identity.branch-options");
+    expect(branch?.value).toBe("San Gwann, Malta | Siggiewi, Malta");
+    expect(branch?.state).toBe("inferred");
+    expect(repository.fields.filter((f) => f.state === "confirmed")).toEqual([]);
   });
   it("disabled (default env): no places summary, blocked identity path unchanged", async () => {
     const repository = repo("Hair Haven", "https://hairhaven.mt");

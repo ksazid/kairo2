@@ -8,7 +8,7 @@
  * Suggested with reason; prices need channel+date; tone sector-locked.
  */
 import { isBotShell, parseOfferPrices, straightAudienceSuggestion, type ParsedPrice } from "./final-fix";
-import { OWNER_TAP_DEFAULTS, SECTOR_SERVICE_LEXICON, straightLocationSuggestion, straightMediaAllowed, straightSectorPack, type DemoPack } from "./straight-path";
+import { categoryExpertiseLabel, OWNER_TAP_DEFAULTS, SECTOR_SERVICE_LEXICON, straightLocationSuggestion, straightMediaAllowed, straightSectorPack, type DemoPack } from "./straight-path";
 import { claimReceipt, queryCitedFacts, type CitedFact } from "./cited-facts";
 import { sectorBrandBrainFromStraightPath } from "./sector-brand-brain";
 
@@ -90,8 +90,14 @@ export function inferSuggestions(scrape: StandardScrape, brandName = ""): Onboar
   const identity = `${brandName} ${scrape.name ?? ""} ${scrape.sourceUrl}`;
   const pack = straightSectorPack(identity, scrape.evidenceText);
   const low = ` ${scrape.evidenceText.toLowerCase()} `;
+  // Identity-first service order (gaps3): brand identity leads the
+  // evidence, earliest evidenced service first — lexicon order
+  // (dental/nails before physio/barber) never decides the offer.
+  // OLD PATH DISABLED: services in SECTOR_SERVICE_LEXICON order.
+  const identityLow = `${identity} ${scrape.evidenceText}`.toLowerCase();
   const services = (SECTOR_SERVICE_LEXICON[pack] ?? []).filter((p) => low.includes(p))
-    .filter((p, i, all) => !all.some((q, j) => j !== i && q.includes(p) && q.length > p.length));
+    .filter((p, i, all) => !all.some((q, j) => j !== i && q.includes(p) && q.length > p.length))
+    .sort((a, b) => identityLow.indexOf(a) - identityLow.indexOf(b) || b.length - a.length);
   const headingServices = scrape.serviceHeadings.filter((h) =>
     (SECTOR_SERVICE_LEXICON[pack] ?? []).some((p) => h.toLowerCase().includes(p)));
   const offerValue = services.length
@@ -163,13 +169,24 @@ export function residualQuestions(scrape: StandardScrape, s: OnboardingSuggestio
   return q.slice(0, 3);
 }
 
+/** Real-media rank: hero/og/gallery before generic uploads. */
+export function mediaRank(url: string): number {
+  return /hero|og[-_]?image|banner|cover/i.test(url) ? 0
+    : /gallery|photos?|images?|uploads?/i.test(url) ? 1 : 2;
+}
+
 /** 6. Media: real photo first, sector-matched stock, placeholder
  *  labelled last resort only. */
 export function pickOnboardingMedia(
   pack: string, real: Array<{ url: string; alt: string }>,
   stock: Array<{ url: string; alt: string; attribution?: string }>,
 ): { kind: "real" | "stock" | "placeholder"; url?: string; label: string } {
-  const r = real.find((p) => p.url && !/logo|icon/i.test(p.url));
+  // Real media before sample/placeholder (gaps3): og/hero/gallery
+  // real photos first, logo/icon/sprite/pixel never a post photo.
+  // OLD PATH DISABLED: first non-logo real image in list order.
+  const r = [...real]
+    .filter((p) => p.url && !/logo|icon|sprite|pixel|favicon/i.test(p.url))
+    .sort((a, b) => mediaRank(a.url) - mediaRank(b.url))[0];
   if (r) return { kind: "real", url: r.url, label: "Your photo" };
   const s = stock.find((p) => straightMediaAllowed(pack, p.alt));
   if (s) return { kind: "stock", url: s.url, label: `Sample imagery · ${s.attribution ?? "stock"}` };
@@ -198,9 +215,12 @@ export function specificDrafts(brand: string, facts: CitedFact[], mediaLabel: st
   return [
     mk(`${offer}${where} at ${brand}`,
       `${offer} at ${brand}${where}${price ? ` from ${price}` : ""}.${audience ? ` For ${audience.toLowerCase()}.` : ""} ${cta}.`),
-    mk(`New to ${brand}? Start with ${offer.split(",")[0]}`,
-      `Start with ${offer.split(",")[0]!.toLowerCase()} at ${brand}${where} — confirmed by the owner, no invented claims. ${cta}.`),
-    mk(`Your guide to ${offer.split(",")[0]!.toLowerCase()}${where}`,
+    // Whole-category expertise (gaps3): "Nails, barbering and
+    // grooming" for a barber brand leads with barbering, not "Nails".
+    // OLD PATH DISABLED: offer.split(",")[0] first-word headline.
+    mk(`New to ${brand}? Start with ${categoryExpertiseLabel(offer, brand) ?? offer.split(",")[0]}`,
+      `Start with ${(categoryExpertiseLabel(offer, brand) ?? offer.split(",")[0]!).toLowerCase()} at ${brand}${where} — confirmed by the owner, no invented claims. ${cta}.`),
+    mk(`Your guide to ${(categoryExpertiseLabel(offer, brand) ?? offer.split(",")[0]!).toLowerCase()}${where}`,
       `A save-worthy guide from ${brand}: ${offer}. ${cta}.`),
   ];
 }
@@ -262,7 +282,8 @@ const PACK_LABEL: Record<string, string> = {
 };
 export function straightPathProposals(
   references: Array<{ url: string; title?: string; excerpt: string; sourceId: string;
-    extraction?: { images?: Array<{ url: string; alt?: string }> } }>,
+    extraction?: { images?: Array<{ url: string; alt?: string }>;
+      offers?: Array<{ name?: string; amount: number; currency: string; url?: string; channel: string; observedAt: string }> } }>,
   brandName: string, observedDate: string,
 ): StraightPathProposal[] {
   const real = references.filter((r) => r.sourceId && r.sourceId !== "synthetic-fallback");
@@ -291,8 +312,22 @@ export function straightPathProposals(
   // Specificity: evidenced price rides the offer with channel+date
   // provenance (never a bare number); listing prices already excluded
   // in scrapeStandard. No price evidence => offer only, price Unknown.
+  // Typed subpage extraction offers first (gaps3): pricing/menu/
+  // treatments/listings pages carry name+amount+channel+date.
+  // Listing prices isolated, never a Suggested offer price.
+  // OLD PATH DISABLED: excerpt-text price only, typed offers dropped.
+  const typedOffer = real.flatMap((r) => r.extraction?.offers ?? [])
+    .find((o) => o.amount > 0 && o.amount < 20000 && o.channel && o.observedAt
+      && !/\b(?:penthouse|apartment|villa|maisonette|listing|for sale|bedroom)\b/i.test(`${o.name ?? ""} ${o.url ?? ""}`));
   const price = scrape.prices[0];
-  if (price) out.push({
+  if (typedOffer) out.push({
+    section: "identity", fieldKey: "identity.offers",
+    value: `${typedOffer.name ?? (s.offer.status === "Suggested" ? s.offer.value : "Website price")} — ${typedOffer.currency} ${typedOffer.amount.toFixed(2)} (${typedOffer.channel} · ${typedOffer.observedAt.slice(0, 10)})`,
+    sourceIds, evidence: "inferred",
+    evidenceQuote: `Explicit price in evidence (${typedOffer.channel} · ${typedOffer.observedAt.slice(0, 10)}${typedOffer.url ? `; ${typedOffer.url}` : ""})`,
+    confidence: "medium",
+  });
+  else if (price) out.push({
     section: "identity", fieldKey: "identity.offers",
     // Real explicit price flows even when no lexicon offer matched;
     // provenance channel+date always rides with it.
@@ -308,7 +343,9 @@ export function straightPathProposals(
     ...real.flatMap((r) => (r.extraction?.images ?? []).map((i) => i.url)),
     ...real.flatMap((r) => [...r.excerpt.matchAll(/Brand photos:\s*([^\n]+)/gi)]
       .flatMap((m) => m[1]!.match(/https?:\/\/[^\s"']+/g) ?? [])),
-  ])].filter((url) => !/logo|icon|sprite|pixel|favicon/i.test(url)).slice(0, 6);
+  ])].filter((url) => !/logo|icon|sprite|pixel|favicon/i.test(url))
+    // og/hero/gallery real media before generic uploads/sample.
+    .sort((a, b) => mediaRank(a) - mediaRank(b)).slice(0, 6);
   if (brandPhotos.length) out.push({
     section: "content-strategy", fieldKey: "content.brand-photos",
     value: brandPhotos.join("\n"), sourceIds, evidence: "inferred",

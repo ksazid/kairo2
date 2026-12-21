@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, askLaterQuestions, audienceQuestionOptions, AUDIENCE_PACKS, SECTOR_TAP_OPTIONS, stableRequestId, steerVariant, withConfirmedStepValues, withConfirmedSteps, yesRightSteps, cleanSuggestionValue, displayBrandName, nameDomainSectorSignal, residualQuestions, suggestedSectorPack, offerQuestionOptions } from "./value-first";
+import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, askLaterQuestions, audienceQuestionOptions, AUDIENCE_PACKS, SECTOR_TAP_OPTIONS, stableRequestId, steerVariant, withConfirmedStepValues, withConfirmedSteps, yesRightSteps, cleanSuggestionValue, displayBrandName, nameDomainSectorSignal, residualQuestions, suggestedSectorPack, offerQuestionOptions, branchPickOptions } from "./value-first";
 const fields=[
  {fieldKey:"audience.primary",value:"Diners in Malta",state:"suggested"},
  {fieldKey:"offerings.products",value:"Chicken biryani, kebab",state:"confirmed"},
@@ -90,6 +90,7 @@ describe("placeholder audience is not confirmable (Move Better)", () => {
   it("placeholder audience renders Missing, never a Yes step value", () => {
     const steps = yesRightSteps([
       { fieldKey: "audience.primary", value: "Primary audience to be confirmed from public source evidence", state: "suggested" },
+      { fieldKey: "identity.category", value: "Fitness studio", state: "suggested" },
       { fieldKey: "identity.products-services", value: "Personal Training, Pilates, Boxing", state: "suggested" },
     ]);
     expect(steps[0]?.value).toMatch(/^Not known yet/);
@@ -299,7 +300,10 @@ describe("demo sectors pivot UI", () => {
       ["hospitality","clinics","real-estate","salons-spas","hotels-experiences","fitness-coaching"]);
     expect(OFFER_PACKS["clinics"]).toContain("Dental treatments");
     const f=(fieldKey:string,value:string)=>({fieldKey,section:"identity",value,state:"inferred"}) as never;
-    expect(audienceQuestionOptions([f("identity.sector-pack-id","clinics"),f("identity.products-services","Dental implants")])[0]).toMatch(/dental/i);
+    // Dental audience from identity/category evidence, never from the
+    // unconfirmed offer suggestion itself (gaps3 evidence gate).
+    expect(audienceQuestionOptions([f("identity.sector-pack-id","clinics"),f("identity.category","Dental clinic")])[0]).toMatch(/dental/i);
+    expect(audienceQuestionOptions([f("identity.sector-pack-id","clinics"),f("identity.category","Physiotherapy clinic"),f("identity.products-services","Dental treatments")])[0]).toMatch(/physiotherapy/i);
     const q=askLaterQuestions([f("identity.sector-pack-id","hospitality")]);
     expect(q.find((x)=>x.fieldKey==="identity.products-services")?.options.join(" ")).toMatch(/Restaurant|Café/);
   });
@@ -579,4 +583,63 @@ describe("gaps2: suggestion quality + copy suppression + typed town", () => {
   ]);
   expect(qs.find((q) => q.fieldKey === "identity.geography")).toBeUndefined();
  });
+});
+
+describe("gaps3 offer-first identity gate + branch pick", () => {
+  const f = (fieldKey: string, value: string, state = "inferred") =>
+    ({ fieldKey, section: "identity", value, state }) as never;
+  it("physio clinic never Dental first (suggestion cannot evidence itself)", () => {
+    const options = offerQuestionOptions([
+      f("identity.sector-pack-id", "clinics", "confirmed"),
+      f("identity.category", "Physiotherapy clinic"),
+      f("identity.products-services", "Dental treatments"),
+    ], { brandName: "Physio Clinic Malta" });
+    expect(options[0]).toBe("Physiotherapy and rehabilitation");
+    expect(options).not.toContain("Dental treatments");
+  });
+  it("restaurant never Café/brunch; café-primary evidenced café first", () => {
+    const restaurant = offerQuestionOptions([
+      f("identity.sector-pack-id", "hospitality", "confirmed"),
+      f("identity.category", "Restaurant dining Mellieha brunch menu"),
+      f("identity.products-services", "Café, brunch and bakery"),
+    ], { brandName: "one80" });
+    expect(restaurant[0]).toBe("Restaurant dining and menus");
+    expect(restaurant).not.toContain("Café, brunch and bakery");
+    const cafe = offerQuestionOptions([
+      f("identity.sector-pack-id", "hospitality", "confirmed"),
+      f("identity.category", "Cafe coffee brunch"),
+    ], { brandName: "Sunny Cafe" });
+    expect(cafe[0]).toMatch(/caf/i);
+  });
+  it("barber never Nails first; whole-category expertise in drafts", () => {
+    const options = offerQuestionOptions([
+      f("identity.sector-pack-id", "salons-spas", "confirmed"),
+      f("identity.category", "Barbershop grooming"),
+      f("identity.products-services", "Nails, barbering and grooming"),
+    ], { brandName: "D'Joker Barber" });
+    expect(options[0]).toBe("Barbering and grooming");
+    expect(options.join(" ")).not.toMatch(/^Nails/);
+    const posts = freePosts("D'Joker Barber", [
+      f("identity.sector-pack-id", "salons-spas", "confirmed"),
+      f("identity.category", "Barbershop", "confirmed"),
+      f("identity.products-services", "Nails, barbering and grooming", "confirmed"),
+      f("audience.primary", "Local clients", "confirmed"),
+    ]);
+    expect(posts[0]?.headline).toContain("Barbering and grooming");
+    expect(posts[0]?.why).toContain("barbering and grooming");
+    expect(posts.map((p) => p.headline).join(" ")).not.toMatch(/Nails/);
+  });
+  it("branch pick from placesFallback prop and persisted field; confirmed geography hides it", () => {
+    const places = { status: "branch-pick", mode: "mock-shadow",
+      attribution: "Source: Google Places mock/shadow fixture (not live data) — owner must confirm before use.",
+      branchOptions: [
+        { placeId: "a", name: "Clinic", address: "Mosta, Malta", locality: "Mosta", category: "Clinic", score: 90 },
+        { placeId: "b", name: "Clinic", address: "Sliema, Malta", locality: "Sliema", category: "Clinic", score: 88 },
+      ] };
+    expect(branchPickOptions([], places).options).toEqual(["Mosta, Malta", "Sliema, Malta"]);
+    expect(branchPickOptions([f("identity.branch-options", "San Gwann, Malta | Siggiewi, Malta")]).options)
+      .toEqual(["San Gwann, Malta", "Siggiewi, Malta"]);
+    expect(branchPickOptions([f("identity.geography", "Mosta, Malta", "confirmed")], places).options).toEqual([]);
+    expect(branchPickOptions([], { branchOptions: [places.branchOptions[0]!] }).options).toEqual([]);
+  });
 });

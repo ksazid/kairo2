@@ -67,6 +67,10 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
   private readonly maxBytes: number;
   private readonly maxRedirects: number;
   private readonly includePublicPageMetadata: boolean;
+  private readonly robotsCache = new Map<string, {
+    expiresAt: number;
+    allowed: Promise<((path: string) => boolean) | null>;
+  }>();
 
   constructor(options: PublicBrandReferenceHttpReaderOptions = {}) {
     this.resolveHost = options.resolveHost ?? resolvePublicHost;
@@ -88,7 +92,12 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
         const alt = await this.readAlternate(input).catch(() => undefined);
         if (alt && alt.excerpt.length > ref.excerpt.length) return alt;
       }
-      return ref;
+      // Subpage price/media enrichment (gaps3): a readable homepage
+      // alone often has no price and one og image; pricing/menu/
+      // treatments/listings/gallery live on same-host subpages.
+      // OLD PATH DISABLED: homepage-only extraction, subpages only
+      // when blocked/thin — price/media stayed Unknown/sample.
+      return await this.enrichSubpages(input, ref).catch(() => ref);
     } catch (error) {
       /* OLD PATH DISABLED 2026-12-20 — single-fetch then manual dead
          end preserved recoverable, do not delete:
@@ -116,11 +125,7 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
    *  alternate crawling guessed-allowed. Challenge never bypassed. */
   private async readAlternate(input: string): Promise<PublicBrandReference | undefined> {
     const base = normalizeUrl(input);
-    let allowed: ((path: string) => boolean) | null = () => true;
-    try {
-      const robots = await this.readUrl(new URL("/robots.txt", base), 0);
-      allowed = robotsAllowedPaths(robots.excerpt);
-    } catch { allowed = null; }
+    const allowed = await this.robotsAllowed(base);
     if (!allowed) return undefined;
     let sitemapUrls: string[] = [];
     if (allowed("/sitemap.xml")) {
@@ -145,8 +150,87 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
     }
     if (!usable.length) return undefined;
     const loc = locationFromDomain(input);
-    const merged = usable.map((r) => r.excerpt).join(" ");
-    return { ...usable[0]!, excerpt: `Suggested alternate evidence (homepage blocked/thin; owner must confirm). ${loc ? `Location: ${loc}. ` : ""}${merged}`.slice(0, MAX_EXCERPT) };
+    // Merge typed extraction too (offers/images/products), not just
+    // excerpt text. OLD PATH DISABLED: first alternate's extraction
+    // only, pricing/gallery subpage offers/photos dropped.
+    const mergedRef = mergeReferenceExtraction(usable[0]!, usable.slice(1));
+    return { ...mergedRef, excerpt: `Suggested alternate evidence (homepage blocked/thin; owner must confirm). ${loc ? `Location: ${loc}. ` : ""}${mergedRef.excerpt}`.slice(0, MAX_EXCERPT) };
+  }
+
+  /** Bounded same-host subpage enrichment for price/media: only
+   *  when the homepage lacks offers or has <2 real images, only
+   *  homepage-linked pricing/menu/treatments/listings/gallery
+   *  paths (plus bounded defaults when no such link exists),
+   *  robots-allowed, max 3 usable / 5 attempts. Each subpage offer
+   *  keeps channel+date; listing prices stay isolated downstream;
+   *  real og/hero/gallery media merges before sample/placeholder. */
+  private async enrichSubpages(input: string, ref: PublicBrandReference): Promise<PublicBrandReference> {
+    // Thin shells already went through alternate crawling above;
+    // enrichment is for readable homepages missing price/media.
+    if (ref.excerpt.trim().length < 120) return ref;
+    const offers = ref.extraction?.offers ?? [];
+    const images = ref.extraction?.images ?? [];
+    if (offers.length && images.length >= 2) return ref;
+    const base = normalizeUrl(input);
+    const paths = subpageEnrichmentPaths(input, ref.links ?? []);
+    // Blind defaults only from the homepage root; a deep page with
+    // no linked price/media subpage costs no extra fetches.
+    const linked = (ref.links ?? []).some((link) => {
+      try { return new URL(link, base).origin === base.origin
+        && /\/(pricing|prices|menu|treatments?|services?|listings?|gallery)/i.test(new URL(link, base).pathname); }
+      catch { return false; }
+    });
+    if (!paths.length || (!linked && base.pathname !== "/")) return ref;
+    const allowed = await this.robotsAllowed(base);
+    if (!allowed) return ref;
+    const usable: PublicBrandReference[] = [];
+    let attempts = 0;
+    for (const path of paths) {
+      if (usable.length >= 3 || attempts >= 5) break;
+      let pathname = path;
+      try { pathname = new URL(path).pathname; } catch { continue; }
+      if (pathname === base.pathname || !allowed(pathname)) continue;
+      attempts++;
+      try {
+        const sub = await this.readUrl(new URL(path), 0);
+        if (isBotShell(sub.excerpt) || sub.excerpt.trim().length < 80) continue;
+        // Keep only subpages that add price/media evidence.
+        if (!(sub.extraction?.offers?.length || sub.extraction?.images?.length
+          || /(?:€|EUR|£|GBP)\s?[\d]/.test(sub.excerpt))) continue;
+        usable.push(sub);
+        const mergedOffers = (mergeReferenceExtraction(ref, usable).extraction?.offers ?? []).length;
+        const mergedImages = (mergeReferenceExtraction(ref, usable).extraction?.images ?? []).length;
+        if (mergedOffers && mergedImages >= 2) break;
+      } catch { /* try next bounded subpage */ }
+    }
+    return usable.length ? mergeReferenceExtraction(ref, usable) : ref;
+  }
+
+  /** robots.txt gate: an HTML shell / challenge page served for
+   *  /robots.txt is unreadable robots (null) — alternate/subpage
+   *  crawling is never guessed-allowed from a homepage body. */
+  private async robotsAllowed(base: URL): Promise<((path: string) => boolean) | null> {
+    // One robots fetch per origin per 10 minutes: alternate and
+    // subpage enrichment in the same read share the gate instead
+    // of refetching /robots.txt (PR #393 CI call-count failure).
+    const nowMs = this.now().getTime();
+    const cached = this.robotsCache.get(base.origin);
+    if (cached && cached.expiresAt > nowMs) return cached.allowed;
+    const allowed = (async (): Promise<((path: string) => boolean) | null> => {
+      try {
+        const robots = await this.readUrl(new URL("/robots.txt", base), 0);
+        if (!/user-agent|disallow|allow|sitemap/i.test(robots.excerpt)) return null;
+        return robotsAllowedPaths(robots.excerpt);
+      } catch (error) {
+        // No robots.txt (404/unavailable) = no restrictions; a blocked
+        // robots fetch is unreadable and never guessed-allowed.
+        return error instanceof PublicBrandReferenceError && error.kind === "unavailable"
+          ? () => true : null;
+      }
+    })();
+    if (this.robotsCache.size >= 100) this.robotsCache.clear();
+    this.robotsCache.set(base.origin, { expiresAt: nowMs + 10 * 60_000, allowed });
+    return allowed;
   }
 
   private async readUrl(url: URL, redirects: number): Promise<PublicBrandReference> {
@@ -578,6 +662,81 @@ function sourceChannel(pageUrl: URL): string {
   if (host.includes("bolt.")) return "bolt";
   if (host.includes("wolt.")) return "wolt";
   return "website";
+}
+
+/** Bounded same-host subpage plan for price/media enrichment:
+ *  homepage-linked pricing/menu/treatments/listings/gallery paths
+ *  first (evidence-led), bounded defaults only when the homepage
+ *  links none. Same-host only, deduped, max 6 candidates. */
+export function subpageEnrichmentPaths(homepageUrl: string, links: string[] = []): string[] {
+  let base: URL;
+  try { base = new URL(homepageUrl); } catch { return []; }
+  const wanted = /\/(pricing|prices|price-list|fees|menu|menus|treatments?|services?|listings?|properties|gallery|photos|rooms?|rates?)([\w/-]*)$/i;
+  const rank = (path: string) => /pricing|prices|price-list|fees|rates/.test(path) ? 0
+    : /menu/.test(path) ? 1
+    : /treatments?|services?/.test(path) ? 2
+    : /listings?|properties/.test(path) ? 3
+    : /gallery|photos/.test(path) ? 4 : 5;
+  const linked = links.flatMap((link) => {
+    try {
+      const url = new URL(link, base);
+      return url.origin === base.origin && url.pathname !== base.pathname && wanted.test(url.pathname)
+        ? [cleanUrl(url.toString())] : [];
+    } catch { return []; }
+  }).sort((a, b) => rank(new URL(a).pathname) - rank(new URL(b).pathname));
+  const defaults = ["/pricing", "/menu", "/treatments", "/services", "/listings", "/gallery"]
+    .map((path) => new URL(path, base).toString());
+  return [...new Set(linked.length ? linked : defaults)].slice(0, 6);
+}
+
+/** Merge subpage/alternate extraction into the homepage reference:
+ *  typed offers (channel+date, listing isolation downstream),
+ *  products, categories and real og/hero/gallery images deduped;
+ *  subpage offer/photo lines ride at the front of the excerpt so
+ *  the excerpt cap can never truncate the price evidence away. */
+export function mergeReferenceExtraction(
+  primary: PublicBrandReference, extras: PublicBrandReference[],
+): PublicBrandReference {
+  if (!extras.length) return primary;
+  const all = [primary, ...extras];
+  const dedupe = <T,>(items: T[], key: (item: T) => string) => {
+    const seen = new Set<string>();
+    return items.filter((item) => {
+      const k = key(item).toLowerCase();
+      if (!k || seen.has(k)) return false;
+      seen.add(k); return true;
+    });
+  };
+  const offers = dedupe(all.flatMap((r) => r.extraction?.offers ?? []),
+    (o) => `${o.name ?? ""}|${o.amount}|${o.currency}|${o.url ?? ""}`).slice(0, 30);
+  const products = dedupe(all.flatMap((r) => r.extraction?.products ?? []),
+    (p) => p.name).slice(0, 30);
+  const categories = dedupe(all.flatMap((r) => r.extraction?.categories ?? []), (c) => c).slice(0, 40);
+  const imageRank = (url: string) => /hero|og[-_]?image|banner|cover/i.test(url) ? 0
+    : /gallery|photos?|images?|uploads?/i.test(url) ? 1 : 2;
+  const images = dedupe(all.flatMap((r) => r.extraction?.images ?? []), (i) => i.url)
+    .filter((i) => !/logo|icon|sprite|pixel|favicon/i.test(i.url))
+    .sort((a, b) => imageRank(a.url) - imageRank(b.url)).slice(0, 12);
+  const extraction = {
+    ...(primary.extraction ?? {}),
+    ...(categories.length ? { categories } : {}),
+    ...(products.length ? { products } : {}),
+    ...(offers.length ? { offers } : {}),
+    ...(images.length ? { images } : {}),
+  };
+  const offerLines = extras.flatMap((r) => (r.extraction?.offers ?? []).map((offer) =>
+    `Offer: ${offer.name ? `${offer.name} — ` : ""}${offer.currency} ${offer.amount.toFixed(2)} (source channel: ${offer.channel}; observed ${offer.observedAt.slice(0, 10)}; ${offer.url ?? r.url}).`));
+  const photoLine = images.length ? `Brand photos: ${images.map((i) => i.url).join(" ")}` : undefined;
+  const subExcerpts = extras.map((r) =>
+    `Subpage evidence (${r.url}; owner must confirm): ${r.excerpt.slice(0, 2_500)}`);
+  const excerpt = joinUnique([
+    ...offerLines, photoLine, primary.excerpt, ...subExcerpts,
+  ]).slice(0, MAX_EXCERPT);
+  return {
+    ...primary, excerpt,
+    links: dedupe(all.flatMap((r) => r.links ?? []), (l) => l).slice(0, 100),
+    ...(Object.keys(extraction).length ? { extraction } : {}),
+  };
 }
 
 /** Clean URL: no hash, no tracking parameters. */
