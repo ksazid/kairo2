@@ -147,7 +147,7 @@ export function freePosts(brand:string,fields:Array<BrainFieldLike>):FreePost[]{
    headline:clampHeadline(`${product} at ${brand}`,fields,brand),
    caption:`${product} at ${brand}.${audience?` For ${audience}.`:""}`,
    why:`Leads with your confirmed offer${audience?` for ${audience}`:""} — one clear reason to visit, no invented claims.`,
-   cta:"Plan your visit",styleId:"clean",palette:preset("clean").palette},
+   cta:(confirmed.find(f=>f.fieldKey==="identity.sector-pack-id")?.value==="real-estate"?"Book a viewing":confirmed.find(f=>f.fieldKey==="identity.sector-pack-id")?.value==="hotels-experiences"?"Check availability":"Book a table"),styleId:"clean",palette:preset("clean").palette},
   {template:"first-time",label:"First time here",format:"post",day:"Day 3 · Post",
    headline:clampHeadline(`First time at ${brand}?`,fields,brand),
    caption:`Start with ${product} at ${brand}.`,
