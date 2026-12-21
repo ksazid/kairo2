@@ -463,7 +463,7 @@ describe("setup photo/offer/tone/headline round",()=>{
   const posts=freePosts("ForteDent",f);
   expect(posts[0]?.headline).toMatch(/Sliema/);
   expect(posts[0]?.caption).toMatch(/EUR 30/);
-  expect(posts[0]?.why).toContain("[website · 2026-12-21]");
+  expect(posts[0]?.why).toContain("(website · 2026-12-21)");
   expect(posts[0]?.cta).toBe("Book an appointment");
  });
  it("specificity wiring: named residual max3, answer regenerates drafts, TEST guard",()=>{
@@ -488,7 +488,7 @@ describe("setup photo/offer/tone/headline round",()=>{
   expect(after).toHaveLength(3);
   expect(after[0]?.headline).toMatch(/Marsaskala/);
   expect(after[0]?.caption).toMatch(/Seafood Platter — EUR 34\.90/);
-  expect(after[0]?.why).toContain("Receipt: identity.offers [website · 2026-12-21]");
+  expect(after[0]?.why).toContain("Receipt: confirmed offer (website · 2026-12-21)");
   expect(after.map(p=>p.headline+p.caption).join(" ")).not.toMatch(/TEST|69f6ff9/);
   expect(residualQuestions(answered as never)).toEqual([]);
  });
@@ -518,10 +518,13 @@ describe("draft writer specificity (cf87cff proof regression)",()=>{
   expect(salon[0]?.headline).toContain("Balayage");
   expect(salon[0]?.caption).toContain("from €80");
  });
- it("listing price never enters draft copy",()=>{
-  const posts=freePosts("Lea Properties",
-   base("real-estate","Property sales","Featured Marsascala penthouse — €450,000 (owner · 2026-12-21)","Marsascala"));
-  expect(JSON.stringify(posts)).not.toContain("450,000");
-  expect(posts[0]?.caption).toContain("Marsascala");
+ it("owner-confirmed listing enters real-estate copy, sales kept; unprovenanced isolated",()=>{
+  const posts=freePosts("SQL Real Estate",
+   base("real-estate","Property Sales, Rentals","Penthouse in Paceville, St Julian's for sale — EUR 549,000 (website · 2026-12-21)","Malta"));
+  expect(JSON.stringify(posts)).toContain("549,000");
+  expect(JSON.stringify(posts).toLowerCase()).toContain("property sales and rentals");
+  const unproven=freePosts("Lea Properties",
+   base("real-estate","Property sales","Featured Marsascala penthouse — €450,000","Marsascala"));
+  expect(JSON.stringify(unproven)).not.toContain("450,000");
  });
 });

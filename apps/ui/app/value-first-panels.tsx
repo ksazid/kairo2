@@ -70,8 +70,12 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
 
  async function confirmStep(rawStep:YesRightStep){
   // Owner answer = price provenance (channel+date) for draft writer.
-  const step=rawStep.fieldKey==="identity.offers"
+  const stamped=rawStep.fieldKey==="identity.offers"
    ?{...rawStep,value:stampOwnerProvenance(rawStep.value,new Date().toISOString().slice(0,10))}:rawStep;
+  const prior=effectiveFields.find(f=>f.fieldKey===stamped.fieldKey&&f.state==="confirmed"&&f.value.trim());
+  const step=prior&&stamped.fieldKey!=="identity.geography"&&!prior.value.toLowerCase().includes(stamped.value.toLowerCase())
+   ?{...stamped,value:`${prior.value.trim()}, ${stamped.value}`}:stamped;
+  // OLD PATH DISABLED 2026-12-21: residual answer replaced Offer header.
   if(step.confirmed||confirming)return;
   setConfirming(step.fieldKey);setConfirmError("");
   try{
@@ -168,13 +172,13 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
    <small title={q.receipt}>{q.receipt?`Found: ${cardDisplayText(q.receipt,180)}. Tap only if it is right — that confirms it and updates your posts.`:"Kairo could not find this on your site, so it will not guess. Your answer confirms it and updates your posts."}</small>
    <div className="value-first-chips">
     {q.options.map(option=><button key={option} type="button" disabled={confirming!==null} title={option}
-      onClick={()=>void confirmStep({label:q.slot,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>{cardDisplayText(option,240)}</button>)}
-    {!q.options.length?<>
+      onClick={()=>void confirmStep({label:q.label,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>{cardDisplayText(option,240)}</button>)}
+    {<>
      <input aria-label={q.question} placeholder={q.fieldKey==="identity.offers"?"e.g. Set menu — EUR 32.00 (owner · 2026-12-21)":q.fieldKey==="identity.geography"?"e.g. Marsaskala, Malta":"Type your answer"}
       value={residualDrafts[q.slot]??""} onChange={e=>setResidualDrafts(d=>({...d,[q.slot]:e.target.value}))} style={{minHeight:44,flex:"1 1 220px"}} />
      <button type="button" disabled={confirming!==null||!(residualDrafts[q.slot]??"").trim()}
-      onClick={()=>void confirmStep({label:q.slot,value:(residualDrafts[q.slot]??"").trim(),confirmed:false,fieldKey:q.fieldKey,section:q.section})}>Confirm</button>
-    </>:null}
+      onClick={()=>void confirmStep({label:q.label,value:(residualDrafts[q.slot]??"").trim(),confirmed:false,fieldKey:q.fieldKey,section:q.section})}>Confirm</button>
+    </>}
     <button type="button" disabled={confirming!==null} onClick={()=>setSkippedResidual(prev=>new Set(prev).add(q.slot))}>Skip for now</button>
    </div>
   </div>)}

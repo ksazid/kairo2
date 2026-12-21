@@ -124,6 +124,13 @@ describe("truth gate before render (both engines)", () => {
     expect(out.engine).toBe("satori");
     expect(render.mock.calls.at(-1)[0].slots.price).toBe("€10");
   });
+  it("owner-confirmed residual price passes save truth gate (Fresco regression)", async () => {
+    const fields = [{ fieldKey: "identity.offers", value: "Fish platter for two — €65 (owner · 2026-12-21)", state: "confirmed" }];
+    expect(confirmedFactsFromBrandFields("Fresco's", fields).offers?.[0]).toMatchObject({ price: "€65", channel: "owner" });
+    const out = await renderTemplateMedia(saver(), "a", "w", "b",
+      { ...input, headline: "Fish platter for two — €65", price: "€65" }, "r", (async () => jpeg) as any, fields, { canvixConfig: null });
+    expect(out.engine).toBe("satori");
+  });
   it("unconfirmed fields do not provenance a price or claim", async () => {
     const fields = [{ fieldKey: "identity.offers", value: "Biryani €10 Instagram 2026-12-03", state: "suggested" }];
     expect(confirmedFactsFromBrandFields("Naan Bar", fields).offers).toEqual([]);

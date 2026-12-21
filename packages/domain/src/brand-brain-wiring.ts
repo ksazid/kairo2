@@ -54,7 +54,8 @@ export function displayBrandName(name = ""): string {
   const cleaned = name
     .replace(/^TEST\b.*?—\s*[0-9a-f]{6,}\s+/i, "")
     .replace(/^TEST\s+(?:Clinic|Hotel|Restaurant|Real Estate|Salon|Fitness)\s*—\s*/i, "")
-    .replace(/^TEST\s+/i, "").trim();
+    .replace(/^TEST\s*—\s*/i, "")
+    .replace(/^TEST\s+/i, "").replace(/^[—-]\s*/, "").trim();
   return cleaned || name;
 }
 
@@ -80,14 +81,14 @@ export interface ConfirmedOfferCopy { phrase: string; price: string; receipt: st
  *  headline/caption; price only with channel+date provenance
  *  (website tap or owner stamp); listing prices isolated, never
  *  offer copy; unprovenanced price stripped, phrase kept. */
-export function confirmedOfferCopy(value = ""): ConfirmedOfferCopy {
+export function confirmedOfferCopy(value = "", opts: { allowListing?: boolean } = {}): ConfirmedOfferCopy {
   const prov = value.match(PROV_RE);
   const clean = value.replace(PROV_RE, "").replace(/\s+/g, " ").trim()
     .replace(/^(?:paid|offer)\s*[—-]\s*/i, "");
   const price = clean.match(PRICE_RE)?.[0] ?? "";
   const listing = /\b(?:penthouse|apartment|house|villa|maisonette|listing|for sale)\b/i.test(clean)
     && price && Number(price.replace(/[^\d.]/g, "")) >= 10000;
-  if (listing) return { phrase: "", price: "", receipt: "", blocked: "listing-price-isolated" };
+  if (listing && !(opts.allowListing && prov)) return { phrase: "", price: "", receipt: "", blocked: "listing-price-isolated" };
   if (price && !prov) return {
     phrase: clean.replace(PRICE_RE, "").replace(/\s*[—,-]\s*$/, "").trim(),
     price: "", receipt: "", blocked: "price-no-provenance",
@@ -132,7 +133,7 @@ export function brandBrainFromFields(
 }
 
 export interface ResidualQuestion {
-  slot: string; fieldKey: string; section: string; question: string;
+  slot: string; fieldKey: string; section: string; question: string; label: string;
   /** Tap option when evidence suggested a value; empty = typed answer. */
   options: string[]; receipt?: string; version?: number;
 }
@@ -162,11 +163,12 @@ export function residualQuestionsFromFields(
     const suggested = brainSlot.status === "Suggested" && brainSlot.value
       ? brainSlot.value : undefined;
     out.push({
-      slot, fieldKey: mapped.fieldKey, section: mapped.section,
+      slot, label: slot === "location" ? "Location" : mapped.fieldKey === "identity.offers" ? "Offer" : "Services",
+      fieldKey: mapped.fieldKey, section: mapped.section,
       question: brainSlot.question,
       options: suggested ? [suggested] : [],
       ...(suggested && brainSlot.receipt
-        ? { receipt: `${mapped.fieldKey} [${brainSlot.receipt.source} · ${brainSlot.receipt.date}]` }
+        ? { receipt: `Suggested value · ${brainSlot.receipt.date}` }
         : {}),
       ...(f?.version ? { version: f.version } : {}),
     });
@@ -181,10 +183,18 @@ export function applyResidualAnswer<T extends WiringField>(
   date = new Date().toISOString().slice(0, 10),
 ): T[] {
   const rest = fields.filter((f) => f.fieldKey !== question.fieldKey);
+  const prior = live(fields, question.fieldKey);
+  const answer = question.fieldKey === "identity.offers"
+    ? stampOwnerProvenance(value, date) : value.trim();
+  // Service/offer residual merges behind the confirmed hero offer so
+  // the Offer header is never overwritten by the last answer.
+  // OLD PATH DISABLED 2026-12-21: replace field with residual answer.
+  const merged = prior?.state === "confirmed" && prior.value.trim()
+    && question.fieldKey !== "identity.geography"
+    && !prior.value.toLowerCase().includes(answer.toLowerCase())
+    ? `${prior.value.trim()}, ${answer}` : answer;
   return [...rest, {
     fieldKey: question.fieldKey, section: question.section,
-    value: question.fieldKey === "identity.offers"
-      ? stampOwnerProvenance(value, date) : value.trim(),
-    state: "confirmed",
+    value: merged, state: "confirmed",
   } as T];
 }

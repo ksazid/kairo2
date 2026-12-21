@@ -135,9 +135,10 @@ export function truthGate(text: string, facts: ConfirmedFacts): { pass: boolean;
       && !/(review|testimonial|rated|star|\u2605|quote)/.test(hay)) reasons.push("proof/testimonial without evidence");
   if (/\d+%\s*off/.test(low) && !(facts.offers ?? []).some((o) => o.channel && o.observedDate))
     reasons.push("discount without channel+date provenance");
-  const priceMatch = text.match(/[€$£]\s?\d/);
+  const priceMatch = text.match(/(?:€|\$|£|EUR|USD|GBP)\s?\d/);
   if (priceMatch) {
-    const ok = (facts.offers ?? []).some((o) => o.channel && o.observedDate && text.includes(o.price));
+    const norm = (v: string) => v.replace(/\s/g, "").replace(/^EUR/i, "€").replace(/^USD/i, "$").replace(/^GBP/i, "£");
+    const ok = (facts.offers ?? []).some((o) => o.channel && o.observedDate && norm(text).includes(norm(o.price)));
     if (!ok) reasons.push("price without channel+date provenance");
   }
   return { pass: reasons.length === 0, reasons };
