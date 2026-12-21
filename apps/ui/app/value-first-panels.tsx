@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
-  askLaterQuestions, audienceQuestionOptions, displayBrandName, offerQuestionOptions, residualQuestions, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
+  askLaterQuestions, audienceQuestionOptions, displayBrandName, offerQuestionOptions, residualQuestions, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
   type BrainFieldLike, type FreePost, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
@@ -68,7 +68,10 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
  const [saveAllMs,setSaveAllMs]=useState<number|null>(null);
  const inFlight=useRef<Set<string>>(new Set());
 
- async function confirmStep(step:YesRightStep){
+ async function confirmStep(rawStep:YesRightStep){
+  // Owner answer = price provenance (channel+date) for draft writer.
+  const step=rawStep.fieldKey==="identity.offers"
+   ?{...rawStep,value:stampOwnerProvenance(rawStep.value,new Date().toISOString().slice(0,10))}:rawStep;
   if(step.confirmed||confirming)return;
   setConfirming(step.fieldKey);setConfirmError("");
   try{

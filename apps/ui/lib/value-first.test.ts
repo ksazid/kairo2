@@ -462,7 +462,8 @@ describe("setup photo/offer/tone/headline round",()=>{
   ] as never;
   const posts=freePosts("ForteDent",f);
   expect(posts[0]?.headline).toMatch(/Sliema/);
-  expect(posts[0]?.caption).toMatch(/EUR 30 \(website · 2026-12-21\)/);
+  expect(posts[0]?.caption).toMatch(/EUR 30/);
+  expect(posts[0]?.why).toContain("[website · 2026-12-21]");
   expect(posts[0]?.cta).toBe("Book an appointment");
  });
  it("specificity wiring: named residual max3, answer regenerates drafts, TEST guard",()=>{
@@ -486,9 +487,41 @@ describe("setup photo/offer/tone/headline round",()=>{
   const after=freePosts("TEST Restaurant — 69f6ff9 Tal-Familja",answered as never);
   expect(after).toHaveLength(3);
   expect(after[0]?.headline).toMatch(/Marsaskala/);
-  expect(after[0]?.caption).toMatch(/EUR 34\.90 \(website · 2026-12-21\)/);
+  expect(after[0]?.caption).toMatch(/Seafood Platter — EUR 34\.90/);
+  expect(after[0]?.why).toContain("Receipt: identity.offers [website · 2026-12-21]");
   expect(after.map(p=>p.headline+p.caption).join(" ")).not.toMatch(/TEST|69f6ff9/);
   expect(residualQuestions(answered as never)).toEqual([]);
  });
 });
 
+
+describe("draft writer specificity (cf87cff proof regression)",()=>{
+ const base=(pack:string,product:string,offers:string,town:string)=>[
+  {fieldKey:"identity.sector-pack-id",value:pack,state:"confirmed"},
+  {fieldKey:"identity.products-services",value:product,state:"confirmed"},
+  {fieldKey:"identity.offers",value:offers,state:"confirmed"},
+  {fieldKey:"identity.geography",value:town,state:"confirmed"},
+  {fieldKey:"audience.primary",value:"Local clients",state:"confirmed"}];
+ it("typed owner price + town enter captions, no TEST leak",()=>{
+  const posts=freePosts("TEST Clinic — cf87cff Savina Dental",
+   base("clinics","Dental treatments","Paid — initial consultation €50 (owner · 2026-12-21)","Luqa"));
+  expect(posts[0]?.caption).toContain("Initial consultation €50");
+  expect(posts[0]?.caption).toContain("Luqa");
+  expect(JSON.stringify(posts)).not.toContain("TEST");
+ });
+ it("no-price offer phrase and named service enter copy",()=>{
+  const posts=freePosts("1926 Le Soleil",
+   base("hotels-experiences","Hotel stays","Direct booking: spa access included, beach club access May to October","Sliema"));
+  expect(posts[0]?.caption).toContain("spa access included");
+  const salon=freePosts("Hair Haven",
+   base("salons-spas","Balayage, hair styling","Balayage — from €80 (owner · 2026-12-21)","Fgura"));
+  expect(salon[0]?.headline).toContain("Balayage");
+  expect(salon[0]?.caption).toContain("from €80");
+ });
+ it("listing price never enters draft copy",()=>{
+  const posts=freePosts("Lea Properties",
+   base("real-estate","Property sales","Featured Marsascala penthouse — €450,000 (owner · 2026-12-21)","Marsascala"));
+  expect(JSON.stringify(posts)).not.toContain("450,000");
+  expect(posts[0]?.caption).toContain("Marsascala");
+ });
+});

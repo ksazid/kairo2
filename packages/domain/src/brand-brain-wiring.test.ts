@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  applyResidualAnswer, brandBrainFromFields, displayBrandName,
+  applyResidualAnswer, brandBrainFromFields, confirmedOfferCopy, displayBrandName, specificServiceNames, stampOwnerProvenance,
   residualQuestionsFromFields, SLOT_FIELD_MAP, type WiringField,
 } from "./brand-brain-wiring";
 
@@ -49,6 +49,8 @@ describe("specificity wiring (shadow 25/25 first)", () => {
     expect(qs.map((q) => q.question)).toEqual([
       "Which town are you in?",
       "Is the first consultation free or paid — how much?",
+      // Generic confirmed hero never fills named-service slot.
+      "Which treatments do you want more bookings for?",
     ]);
     expect(qs.every((q) => q.options.length === 0)).toBe(true);
   });
@@ -64,5 +66,32 @@ describe("specificity wiring (shadow 25/25 first)", () => {
     expect(displayBrandName("TEST Clinic — 69f6ff9 The Dental Practice")).toBe("The Dental Practice");
     expect(displayBrandName("TEST Real Estate — 69f6ff9 ERA Malta")).toBe("ERA Malta");
     expect(displayBrandName("Tal-Familja")).toBe("Tal-Familja");
+  });
+
+  it("draft writer: owner-stamped typed price enters copy with receipt", () => {
+    const v = stampOwnerProvenance("Paid — initial consultation €50", DATE);
+    expect(v).toBe("Paid — initial consultation €50 (owner · 2026-12-21)");
+    const copy = confirmedOfferCopy(v);
+    expect(copy.phrase).toContain("initial consultation €50");
+    expect(copy.receipt).toBe("owner · 2026-12-21");
+  });
+  it("draft writer: unprovenanced price stripped, phrase kept; listing isolated", () => {
+    expect(confirmedOfferCopy("Set menu €65pp")).toMatchObject({ price: "", blocked: "price-no-provenance" });
+    expect(confirmedOfferCopy("Featured Marsascala penthouse — €450,000 (owner · 2026-12-21)"))
+      .toMatchObject({ phrase: "", blocked: "listing-price-isolated" });
+    expect(confirmedOfferCopy("Direct booking: spa access included").phrase).toContain("spa access");
+  });
+  it("town confirmed duplicate clears residual despite inferred duplicate", () => {
+    const fields = [
+      F("identity.sector-pack-id", "real-estate"),
+      F("identity.geography", "Malta", "inferred"),
+      F("identity.geography", "Marsascala"),
+      F("identity.offers", "Property sales"),
+      F("identity.products-services", "Property sales"),
+    ];
+    const qs = residualQuestionsFromFields(fields, "real-estate", DATE);
+    expect(qs.map((q) => q.slot)).not.toContain("location");
+    expect(specificServiceNames("Dental treatments")).toEqual([]);
+    expect(specificServiceNames("Implants, orthodontics")).toEqual(["Implants", "orthodontics"]);
   });
 });

@@ -6,8 +6,8 @@ import { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts } fr
 export { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts };
 /** Hunter/writer/Ask retrieval: confirmed cited facts only. */
 export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>){return queryCitedFacts(factsFromBrandFields(brand,fields));}
-import { displayBrandName, residualQuestionsFromFields, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
-export { displayBrandName, type ResidualQuestion };
+import { confirmedOfferCopy, displayBrandName, residualQuestionsFromFields, specificServiceNames, stampOwnerProvenance, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
+export { confirmedOfferCopy, displayBrandName, specificServiceNames, stampOwnerProvenance, type ResidualQuestion };
 /** Specificity wiring (2026-12-21, shadow 25/25): named residual
  *  questions (max 3) from sector Brand Brain slots mapped to live
  *  fields. Answering confirms geography/offers/services, so
@@ -126,7 +126,8 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost
  const brand=displayBrandName(rawBrand);
  const confirmed=fields.filter(f=>f.state==="confirmed");
  const products=(confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value??"").split(/[,;]/).map(v=>v.trim()).filter(v=>v&&!isJunkOfferSuggestion(v));
- const rawProduct=products[0];
+ const specific=specificServiceNames(products.join(", "));
+ const rawProduct=specific[0]??products[0];
  // Long offer phrase/list: headline uses sector phrase, caption keeps fact.
  const product=rawProduct&&(rawProduct.length>42||rawProduct.split(/\s+/).length>6)
   ?(SECTOR_HEADLINES[suggestedSectorPack(fields)]??rawProduct.split(/\s+/).slice(0,5).join(" ")):rawProduct;
@@ -138,8 +139,15 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost
     location/price/service specifics. */
  const geography=confirmed.find(f=>f.fieldKey==="identity.geography")?.value?.replace(/, Malta$/,"");
  const where=geography?` in ${geography}`:"";
- const priceMatch=(confirmed.find(f=>f.fieldKey==="identity.offers")?.value??"").match(/(?:EUR|€|GBP|£|USD|\$)\s?[\d,]+(?:\.\d{2})?\s?\(\w[\w -]*·\s*\d{4}-\d{2}-\d{2}\)/);
- const price=priceMatch?` from ${priceMatch[0]}`:"";
+ // Draft-writer fix (shadow 9/9): confirmed offer PHRASE enters copy,
+ // price only channel+date provenance, listing isolated. OLD PATH
+ // DISABLED 2026-12-21: price-token-only regex dropped typed residual
+ // offers ("initial consultation €50") with no parenthetical.
+ const offerCopy=confirmedOfferCopy(confirmed.find(f=>f.fieldKey==="identity.offers")?.value??"");
+ const offerPhrase=offerCopy.phrase&&offerCopy.phrase.toLowerCase()!==String(rawProduct).toLowerCase()
+  ?` ${offerCopy.phrase.charAt(0).toUpperCase()+offerCopy.phrase.slice(1)}.`:"";
+ const price="";
+ const offerReceipt=offerCopy.receipt?` Receipt: identity.offers [${offerCopy.receipt}].`:"";
  const specificCta=(()=>{const pack=confirmed.find(f=>f.fieldKey==="identity.sector-pack-id")?.value;
   return pack==="clinics"||pack==="salons-spas"?"Book an appointment":pack==="hotels-experiences"?"Check availability":pack==="real-estate"?"Book a viewing":pack==="fitness-coaching"?"Start training":pack==="hospitality"?"Book a table":undefined;})();
  const preset=(id:StylePresetId)=>STYLE_PRESETS.find(s=>s.id===id)!;
@@ -149,17 +157,17 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost
   return [
    {template:"tip-of-day",label:service.labels[0],format:"post",day:"Day 1 · Post",
     headline:clampHeadline(`${product}${where}: what ${service.noun} need to know`,fields,brand),
-    caption:`${product} at ${brand}${where}${price}. Practical guidance for ${service.noun}.`,
-    why:`Leads with your confirmed expertise in ${lower}${audience?` for ${audience}`:""} — useful insight first, no invented claims.`,
+    caption:`${product} at ${brand}${where}.${offerPhrase} Practical guidance for ${service.noun}.`,
+    why:`Leads with your confirmed expertise in ${lower}${audience?` for ${audience}`:""} — useful insight first, no invented claims.${offerReceipt}`,
     cta:specificCta??"Talk to our team",styleId:"clean",palette:preset("clean").palette},
    {template:"question-hook",label:service.labels[1],format:"post",day:"Day 3 · Post",
     headline:clampHeadline(`New to ${brand}? Start here`,fields,brand),
-    caption:`Start with ${product} at ${brand}${where}${price} — what it covers and who it helps.`,
+    caption:`Start with ${product} at ${brand}${where} — what it covers and who it helps.${offerPhrase}`,
     why:`Welcomes newcomers${audience?` (${audience})`:""} with the clearest first step: ${product}.`,
     cta:"Start here",styleId:"playful",palette:preset("playful").palette},
    {template:"checklist-carousel",label:service.labels[2],format:"carousel",day:"Day 5 · Carousel",
     headline:clampHeadline(`Your guide to ${lower}${where}`,fields,brand),
-    caption:products.length>=3?`A swipeable guide from ${brand}: ${products.slice(0,3).join(", ")}.`:`A swipeable guide to ${lower} from ${brand}.`,
+    caption:(specific.length>=2?`A swipeable guide from ${brand}: ${specific.slice(0,3).join(", ")}.`:`A swipeable guide to ${lower} from ${brand}.`)+offerPhrase,
     why:`A save-worthy guide built only on what you confirmed (${products.slice(0,3).join(", ")}) — easy to share with ${service.noun}.`,
     cta:"Save this guide",styleId:"bold",palette:preset("bold").palette},
   ];
@@ -167,17 +175,17 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost
  return [
   {template:"hero-dish",label:"Hero product",format:"post",day:"Day 1 · Post",
    headline:clampHeadline(`${product}${where} at ${brand}`,fields,brand),
-   caption:`${product} at ${brand}${where}${price}.${audience?` For ${audience}.`:""}`,
-   why:`Leads with your confirmed offer${audience?` for ${audience}`:""} — one clear reason to visit, no invented claims.`,
+   caption:`${product} at ${brand}${where}.${offerPhrase}${audience?` For ${audience}.`:""}`,
+   why:`Leads with your confirmed offer${audience?` for ${audience}`:""} — one clear reason to visit, no invented claims.${offerReceipt}`,
    cta:specificCta??"Book a table",styleId:"clean",palette:preset("clean").palette},
   {template:"first-time",label:"First time here",format:"post",day:"Day 3 · Post",
    headline:clampHeadline(`First time at ${brand}?`,fields,brand),
-   caption:`Start with ${product} at ${brand}${where}${price}.`,
+   caption:`Start with ${product} at ${brand}${where}.${offerPhrase}`,
    why:`Welcomes first-timers${audience?` (${audience})`:""} with the easiest first choice: ${product}.`,
    cta:"Start here",styleId:"playful",palette:preset("playful").palette},
   {template:"menu-tour",label:"Tour",format:"carousel",day:"Day 5 · Carousel",
    headline:clampHeadline(`A tour of ${brand}`,fields,brand),
-   caption:products.length>=3?`Three picks at ${brand}: ${products.slice(0,3).join(", ")}.`:`A first look at ${brand}, starting with ${product}.`,
+   caption:(specific.length>=2?`Three picks at ${brand}: ${specific.slice(0,3).join(", ")}.`:`A first look at ${brand}, starting with ${product}.`)+offerPhrase,
    why:products.length>=3
      ?`A swipeable tour of your confirmed range (${products.slice(0,3).join(", ")}) — save-worthy and easy to share.`
      :`A swipeable first look built only on what you confirmed, starting with ${product}.`,
