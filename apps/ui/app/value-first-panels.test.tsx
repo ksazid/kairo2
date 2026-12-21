@@ -58,3 +58,24 @@ describe("empty-offer owner entry (guardrails dead end)", () => {
     expect(normal).not.toContain("Type your main offer");
   });
 });
+
+describe("gaps3 Places branch pick UI (existing panel design)", () => {
+  it("exposes branchOptions as Suggested owner pick with mock attribution", () => {
+    const html = renderToStaticMarkup(createElement(ValueFirstPanel, {
+      brandId: "brand-1", brandName: "ProDent Care",
+      fields: [{ fieldKey: "identity.branch-options", section: "identity", value: "San Gwann, Malta | Siggiewi, Malta", state: "inferred" }],
+      placesFallback: { status: "branch-pick", mode: "mock-shadow",
+        attribution: "Source: Google Places mock/shadow fixture (not live data) — owner must confirm before use.",
+        branchOptions: [
+          { placeId: "a", name: "ProDent Care", address: "San Gwann, Malta", locality: "San Gwann", category: "Dental clinic", score: 90 },
+          { placeId: "b", name: "ProDent Care", address: "Siggiewi, Malta", locality: "Siggiewi", category: "Dental clinic", score: 88 },
+        ] },
+      cleanCount: 0, onConfirmAll: () => {},
+    }));
+    expect(html).toContain("Which branch should posts promote?");
+    expect(html).toContain("San Gwann, Malta");
+    expect(html).toContain("Siggiewi, Malta");
+    expect(html).toContain("mock/shadow fixture (not live data)");
+    expect(html).toContain("nothing counts as fact until you tap");
+  });
+});

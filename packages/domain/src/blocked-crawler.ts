@@ -70,11 +70,25 @@ export function robotsAllowedPaths(robotsText: string, agent = "KairoBrandRefere
 export function blockedAlternatePaths(websiteUrl: string, sitemapUrls: string[] = []): string[] {
   let origin = "";
   try { origin = new URL(websiteUrl).origin; } catch { return []; }
-  const wanted = /\/(contact|about|services?|treatments?|menu|rooms?|location|find-us|pricing|prices|fees|book|visit)[\w/-]*$/i;
+  // Price/media subpages first (gaps3): pricing/menu/treatments/
+  // listings/gallery before contact/about, so a bounded alternate
+  // crawl reaches prices and real photos before its attempt cap.
+  // OLD PATH DISABLED: contact/about/services first, no gallery/
+  // listings, pricing sixth — bounded crawl often never reached it.
+  const wanted = /\/(pricing|prices|price-list|fees|menu|menus|treatments?|services?|listings?|properties|gallery|photos|rooms?|contact|about|location|find-us|book|visit)[\w/-]*$/i;
+  const rank = (u: string) => {
+    const p = (() => { try { return new URL(u).pathname; } catch { return u; } })();
+    return /pricing|prices|price-list|fees/.test(p) ? 0
+      : /menu/.test(p) ? 1
+      : /treatments?|services?/.test(p) ? 2
+      : /listings?|properties/.test(p) ? 3
+      : /gallery|photos/.test(p) ? 4
+      : /rooms?/.test(p) ? 5 : 6;
+  };
   const fromSitemap = sitemapUrls.filter((u) => {
     try { return new URL(u).origin === origin && wanted.test(new URL(u).pathname); } catch { return false; }
-  });
-  const defaults = ["/contact", "/about", "/services", "/treatments", "/menu", "/pricing", "/rooms", "/location"]
+  }).sort((a, b) => rank(a) - rank(b));
+  const defaults = ["/pricing", "/menu", "/treatments", "/services", "/listings", "/gallery", "/rooms", "/contact", "/about", "/location"]
     .map((p) => origin + p);
   return [...new Set([...fromSitemap.slice(0, 8), ...defaults])].slice(0, 12);
 }

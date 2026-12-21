@@ -148,26 +148,31 @@ export interface SourceAnalysisResult {
   source?: KnowledgeSourceDto;
   runtime?: BrandBrainRuntimeData;
   analysis: "analyzed" | "unavailable";
+  /** Places branch options (Suggested, owner pick only), when the
+   *  blocked-site fallback returned them. Mock/shadow without a key. */
+  placesFallback?: BrandBrainBuildResponse["placesFallback"];
 }
 
 async function analyzeSavedSource(
   token: string, brand: string, sourceId: string,
 ): Promise<Omit<SourceAnalysisResult, "source">> {
   let analysis: SourceAnalysisResult["analysis"] = "unavailable";
+  let placesFallback: SourceAnalysisResult["placesFallback"];
   try {
     const result = await bodyOrError<BrandBrainBuildResponse>(await api(token, `/api/v1/brands/${brand}/brain/bootstrap`, {
       method: "POST",
       body: JSON.stringify({ publicReferenceSourceId: sourceId }),
     }), "The public page could not be analyzed.");
     if (result.sourceIds.includes(sourceId) && result.generatorStatus === "generated") analysis = "analyzed";
+    placesFallback = result.placesFallback;
   } catch {
     // Saving a source and being able to inspect it are separate outcomes.
   }
   try {
     const runtime = enrichActivation(await bodyOrError<BrandBrainRuntimeData>(await api(token, `/api/v1/brands/${brand}/brain/activation`), "Kairo could not refresh Brand voice & facts."));
-    return { runtime, analysis };
+    return { runtime, analysis, ...(placesFallback ? { placesFallback } : {}) };
   } catch {
-    return { analysis };
+    return { analysis, ...(placesFallback ? { placesFallback } : {}) };
   }
 }
 

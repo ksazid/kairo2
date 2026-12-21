@@ -426,3 +426,44 @@ describe("offer product names", () => {
     expect(reference.extraction?.categories ?? []).not.toContain("Menu (0)");
   });
 });
+
+describe("gaps3 subpage price/media enrichment", () => {
+  it("bounded same-host pricing/gallery subpages merge offers channel+date and real media", async () => {
+    const pages: Record<string, string> = {
+      "/": `<html lang="en"><head><title>Physio Clinic Malta</title>
+        <meta property="og:image" content="https://physioclinic.example.mt/hero.webp"></head>
+        <body><nav><a href="/pricing">Pricing</a><a href="/gallery">Gallery</a><a href="https://evil.example/pricing">Evil</a></nav>
+        <main><h1>Physio Clinic Malta</h1><p>${"Physiotherapy and rehabilitation in Mosta, Malta for sports injuries and back pain. ".repeat(4)}</p></main></body></html>`,
+      "/robots.txt": "User-agent: *\nAllow: /\n",
+      "/pricing": `<html lang="en"><head><title>Pricing — Physio Clinic</title></head><body><main>
+        <h1>Pricing</h1><p>Physiotherapy assessment €50. Follow-up physiotherapy session €40.
+        Penthouse listing nearby €450,000 for sale.</p></main></body></html>`,
+      "/gallery": `<html lang="en"><head><title>Gallery — Physio Clinic</title></head><body><main>
+        <h1>Gallery</h1><p>Our clinic rooms and treatment spaces in Mosta.</p>
+        <img src="/gallery/room.jpg" alt="Treatment room"><img src="/logo.png" alt="logo"></main></body></html>`,
+    };
+    const calls: string[] = [];
+    const reader = new PublicBrandReferenceHttpReader({
+      now: () => new Date("2026-12-21T10:00:00.000Z"),
+      resolveHost: publicHost,
+      transport: async (request) => {
+        calls.push(request.url.pathname);
+        const body = pages[request.url.pathname];
+        return body
+          ? { status: 200, headers: { "content-type": request.url.pathname.endsWith(".txt") ? "text/plain" : "text/html" }, body }
+          : { status: 404, headers: {}, body: "not found" };
+      },
+    });
+    const reference = await reader.read("https://physioclinic.example.mt/");
+    expect(calls).toContain("/pricing");
+    expect(calls).not.toContain("https://evil.example/pricing");
+    expect(reference.extraction?.offers).toEqual(expect.arrayContaining([
+      expect.objectContaining({ amount: 50, currency: "EUR", channel: "website", observedAt: "2026-12-21T10:00:00.000Z" }),
+    ]));
+    expect(reference.excerpt).toContain("EUR 50.00 (source channel: website; observed 2026-12-21;");
+    const imageUrls = (reference.extraction?.images ?? []).map((i) => i.url);
+    expect(imageUrls[0]).toContain("hero.webp");
+    expect(imageUrls.some((u) => u.includes("gallery/room.jpg"))).toBe(true);
+    expect(imageUrls.some((u) => u.includes("logo"))).toBe(false);
+  });
+});

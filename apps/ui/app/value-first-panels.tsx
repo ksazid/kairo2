@@ -2,8 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
   bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
-  askLaterQuestions, audienceQuestionOptions, displayBrandName, offerQuestionOptions, residualQuestions, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
-  type BrainFieldLike, type FreePost, type YesRightStep,
+  askLaterQuestions, audienceQuestionOptions, branchPickOptions, displayBrandName, offerQuestionOptions, residualQuestions, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
+  type BrainFieldLike, type FreePost, type PlacesBranchFallback, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
 import { monogram } from "../lib/template-studio";
@@ -37,8 +37,10 @@ function PostArtwork({brandName,post,stock}:{brandName:string;post:FreePost;stoc
  </div>;
 }
 
-export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAll,onConfirmStep,cleanCount}:{
+export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallback,onConfirmAll,onConfirmStep,cleanCount}:{
  brandId?:string;brandName?:string;websiteUrl?:string;fields:Array<BrainFieldLike>;
+ /** Places mock/live branch options (Suggested, owner pick only). */
+ placesFallback?:PlacesBranchFallback;
  onConfirmAll:()=>void;
  /** Confirm exactly the field the owner just said Yes to. Resolves true
   *  only when the save landed, so the tick/gate never go stale. */
@@ -139,6 +141,14 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,onConfirmAl
  const allSaved=posts.length>0&&posts.every(p=>saved[p.template]);
  return <section className="value-first" aria-label="Value first onboarding">
   <header><strong>Get 3 free posts</strong><small>No card. No connect yet. Confirm what we found, see posts, then connect.</small></header>
+  {(()=>{const branch=branchPickOptions(effectiveFields,placesFallback);return branch.options.length?<div className="value-first-audience-question">
+   <strong>Which branch should posts promote?</strong>
+   <small>Suggested branches{branch.attribution?` — ${branch.attribution}`:" — owner must confirm before use."} Tap your branch only if it is right; nothing counts as fact until you tap.</small>
+   <div className="value-first-chips">
+    {branch.options.map(option=><button key={option} type="button" disabled={confirming!==null} title={option}
+      onClick={()=>void confirmStep({label:"Location",value:option,confirmed:false,fieldKey:"identity.geography",section:"identity"})}>{cardDisplayText(option,240)}</button>)}
+   </div>
+  </div>:null;})()}
   {askLaterQuestions(effectiveFields,{brandName:brand,websiteUrl}).filter(q=>["identity.sector-pack-id","audience.primary","identity.products-services"].includes(q.fieldKey)&&!(q.fieldKey==="audience.primary"&&steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet")))&&!(q.fieldKey==="identity.products-services"&&!steps.some(s=>s.label==="Offer")&&suggestedSectorPack(effectiveFields,{brandName:brand,websiteUrl})==="generic")&&!skippedAsk.has(q.fieldKey)).map(q=><div key={q.fieldKey} className="value-first-audience-question">
    <strong>{q.question}</strong>
    <small>Kairo’s suggestion is first — tap only if it is right, or pick another. Nothing counts as fact until you tap.</small>

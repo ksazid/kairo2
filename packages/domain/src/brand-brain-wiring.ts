@@ -9,6 +9,8 @@
  * residual count path preserved commented in callers, not deleted.
  */
 import { evaluateSectorBrandBrain, type SectorBrandBrain } from "./sector-brand-brain";
+import { isUnevidencedClusterOffer } from "./straight-path";
+export { categoryExpertiseLabel, identityFirstOfferOptions, primaryOfferCluster } from "./straight-path";
 
 export interface WiringField {
   fieldKey: string; value: string; state: string; section?: string; version?: number;
@@ -97,6 +99,13 @@ export function isJunkSuggestion(value = "", opts: { pack?: string; evidence?: s
   if (/^restaurant dining(?: and menus?)?$/.test(t) && opts.pack && opts.pack !== "hospitality") return true;
   if (/caf[eé][^.;]*brunch[^.;]*bakery|brunch[^.;]*bakery/.test(t)
     && !/caf[eé]|brunch|bakery|coffee|pastry|pastries|croissant/i.test(opts.evidence ?? "")) return true;
+  // Offer-first identity gate (gaps3): a cluster suggestion that the
+  // evidenced primary cluster contradicts is junk as first/Yes tap —
+  // physio clinic never "Dental treatments", restaurant never
+  // café/brunch (brunch on a menu is not café-primary evidence),
+  // barber never "Nails…". Evidence excludes the suggestion itself.
+  if (opts.pack && opts.evidence !== undefined
+    && isUnevidencedClusterOffer(value, opts.pack, opts.evidence)) return true;
   if (/\b(?:cooking|baking) for\b/.test(t)) return true;
   if (/^people \w+ing for (?:property|sale|rent|baker)/.test(t)) return true;
   if (/^(?:follow us|christmas wishes|home|about(?: us)?|contact(?: us)?)\b/.test(t)) return true;
@@ -133,7 +142,27 @@ export function confirmedOfferCopy(value = "", opts: { allowListing?: boolean } 
   };
   return { phrase: clean, price, receipt: prov ? `${prov[1]!.trim()} · ${prov[2]}` : "" };
 }
-const GENERIC_SERVICE = /^(?:dental treatments?|hotel stays?(?: and rooms)?|restaurant dining(?: and menus)?|property sales|hair and beauty treatments?|aesthetic treatments?|gym memberships?(?: and classes)?)$/i;
+const GENERIC_SERVICE = /^(?:dental treatments?|hotel stays?(?: and rooms)?|restaurant dining(?: and menus)?|property sales|hair and beauty treatments?|aesthetic treatments?|gym memberships?(?: and classes)?|physiotherapy and rehabilitation|barbering and grooming|nails and manicures|spa and massage treatments?|caf[eé], brunch and bakery|clinic appointments and health checks)$/i;
+
+/** Evidence text with the offer/products-services SUGGESTION itself
+ *  excluded everywhere (gaps3 core bug: clinics fallback core
+ *  included every field, so a "Dental treatments" suggestion
+ *  evidenced itself for a physio clinic). Owner-confirmed offer
+ *  values are facts and stay; identity fields lead so the primary
+ *  cluster is the brand's identity, not incidental body copy. */
+export function evidenceExcludingOfferSuggestion(
+  fields: readonly WiringField[], identityPrefix = "",
+): string {
+  const usable = fields.filter((f) => f.state !== "stale"
+    // Pack id ("clinics"/"salons-spas") is routing, not identity
+    // evidence — it must not evidence a clinic/salon cluster.
+    && f.fieldKey !== "identity.sector-pack-id"
+    && !(f.state !== "confirmed" && /identity\.(products-services|offers)/.test(f.fieldKey)));
+  const identity = usable.filter((f) => /identity\.(name|category|sector|subsector|description)/.test(f.fieldKey));
+  const rest = usable.filter((f) => !identity.includes(f));
+  return [identityPrefix, ...identity.map((f) => f.value), ...rest.map((f) => f.value)]
+    .filter(Boolean).join(" ");
+}
 /** Named services only: a generic confirmed hero ("Dental
  *  treatments") never fills the specialties/treatments slot. */
 export function specificServiceNames(value = ""): string[] {
@@ -202,8 +231,11 @@ export function residualQuestionsFromFields(
     // unevidenced café/brunch/bakery, not-stated) are never the
     // Yes-confirmable option — the question falls back to typed.
     // Evidence excludes the suggested field itself.
-    const evidence = fields.filter((x) => x.fieldKey !== mapped.fieldKey && x.state !== "stale")
-      .map((x) => x.value).join(" ");
+    // OLD PATH DISABLED 2026-12-21: evidence excluded only the mapped
+    // field, so the sibling offer/products-services suggestion could
+    // evidence itself. Both unconfirmed offer fields are excluded.
+    const evidence = evidenceExcludingOfferSuggestion(
+      fields.filter((x) => x.fieldKey !== mapped.fieldKey));
     const suggestedRaw = brainSlot.status === "Suggested" && brainSlot.value
       ? brainSlot.value : undefined;
     const suggested = suggestedRaw && !isJunkSuggestion(suggestedRaw, { pack, evidence })

@@ -36,7 +36,7 @@ export function tokeniseIdentity(text: string): string {
   return text
     .replace(/hairhaven/gi, "hair salon").replace(/prodent/gi, "dental")
     .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/(prodent|dentcare|dental|dentist|hairhaven|hair|salon|barber|restaurant|bistro|hotel|resort|realestate|realty|clinic|aesthetic|fitness|gym|cafe|kitchen|spa)(?=[a-z])/gi, "$1 ")
+    .replace(/(prodent|dentcare|dental|dentist|hairhaven|hair|salon|barber|restaurant|bistro|hotel|resort|realestate|realty|clinic|aesthetic|fitness|gym|cafe|kitchen|spa|physio)(?=[a-z])/gi, "$1 ")
     .replace(/(?<=[a-z])(dentcare|dental|dentist|haven|salon|barber|restaurant|bistro|hotel|resort|realty|clinic|aesthetic|fitness|kitchen)(?=\b|[.\s/-])/gi, " $1");
 }
 export function straightSectorScores(text: string): Record<string, number> {
@@ -63,25 +63,147 @@ export const SECTOR_SERVICE_LEXICON: Record<string, string[]> = {
   // Specificity shadow (2026-12-21): specific services first, generic
   // sector words last — drafts lead with evidenced specifics, never
   // "dental treatments" when implants/prices are in evidence.
-  clinics: ["dental implants", "implants", "invisalign", "orthodontics", "teeth whitening", "scaling", "dental exam", "aesthetic treatments", "laser hair removal", "botox", "dermal fillers", "facials", "laser", "physiotherapy", "skin treatments", "dental treatments", "healthcare services"],
+  clinics: ["physiotherapy and rehabilitation", "physiotherapy", "rehabilitation", "dental implants", "implants", "invisalign", "orthodontics", "teeth whitening", "scaling", "dental exam", "aesthetic treatments", "laser hair removal", "botox", "dermal fillers", "facials", "laser", "skin treatments", "dental treatments", "healthcare services"],
   "hotels-experiences": ["rooms and suites", "sea view suites", "roof terrace", "rooftop pool", "spa", "concierge", "breakfast", "pool", "boutique hotel", "dining options", "accommodation"],
   hospitality: ["fine dining", "tasting menu", "set menu", "wine cellar", "private dining", "tasting experiences", "premium seafood", "fresh pasta", "restaurant dining", "brunch", "lunch", "dinner", "cocktails", "coffee"],
   "real-estate": ["property sales", "residential sales", "commercial sales", "property management", "lettings", "rentals", "valuations", "property for sale", "property to let", "luxury properties"],
-  "salons-spas": ["hair styling", "hair colour", "hair color", "nails", "manicure", "pedicure", "facials", "facial", "waxing", "massage", "blow-dry", "hair extensions", "extensions", "bridal hair", "barber"],
+  "salons-spas": ["barbering and grooming", "barbering", "grooming", "hair styling", "hair colour", "hair color", "nails and manicures", "nails", "manicure", "pedicure", "facials", "facial", "waxing", "massage", "blow-dry", "hair extensions", "extensions", "bridal hair", "barber"],
   "fitness-coaching": ["personal training", "pilates", "yoga classes", "classes", "gym membership"],
   generic: [],
 };
+
+/** Offer-first identity/sector evidence gate (gaps3 shadow 12/12).
+ *  `evidence` MUST exclude the offer/products-services suggestion
+ *  itself (callers strip unconfirmed identity.offers /
+ *  identity.products-services): a "Dental treatments" suggestion can
+ *  never evidence itself for a physio clinic, a café/brunch/bakery
+ *  suggestion never for a restaurant, "Nails…" never for a barber.
+ *  Primary cluster = earliest strong identity term in evidence
+ *  (callers put brand name/domain/category first); weak terms
+ *  (brunch/coffee) only count when no strong cluster is evidenced,
+ *  so a restaurant serving brunch stays a restaurant. */
+export interface OfferCluster { key: string; label: string; strong: RegExp; weak?: RegExp }
+export const OFFER_CLUSTERS: Record<string, OfferCluster[]> = {
+  clinics: [
+    { key: "physio", label: "Physiotherapy and rehabilitation", strong: /\b(?:physio(?:therapy|therapist)?|rehabilitation|sports injur\w*)\b/i },
+    { key: "dental", label: "Dental treatments", strong: /\b(?:dental|dentist|implants?|orthodont\w*|teeth whitening|invisalign)\b/i },
+    { key: "aesthetic", label: "Aesthetic treatments", strong: /\b(?:aesthetic|botox|fillers?|laser|skin clinic|dermal)\b/i },
+    { key: "clinic", label: "Clinic appointments and health checks", strong: /\b(?:clinic|medical|healthcare|doctor|gp|general pract\w*|health checks?)\b/i },
+  ],
+  hospitality: [
+    { key: "restaurant", label: "Restaurant dining and menus", strong: /\b(?:restaurant|trattoria|pizzeria|bistro|eatery|fine dining|dining)\b/i },
+    { key: "cafe", label: "Café, brunch and bakery", strong: /\b(?:caf[eé]|coffee shop|bakery|patisserie|boulangerie)\b/i, weak: /\b(?:brunch|coffee|pastries|croissants?)\b/i },
+  ],
+  "salons-spas": [
+    { key: "barber", label: "Barbering and grooming", strong: /\b(?:barber(?:ing|shop)?|beard trims?|hot towel shaves?)\b/i },
+    { key: "nails", label: "Nails and manicures", strong: /\b(?:nail (?:salon|studio|bar)|manicures?|pedicures?)\b/i, weak: /\bnails\b/i },
+    { key: "spa", label: "Spa and massage treatments", strong: /\b(?:spa|massage|wellness retreat)\b/i },
+    { key: "hair", label: "Hair and beauty treatments", strong: /\b(?:hair (?:salon|studio|styling|colour|color)|hairdress\w*|beauty salon|salon)\b/i, weak: /\b(?:hair|beauty)\b/i },
+  ],
+};
+const firstIndex = (re: RegExp, text: string) => {
+  const m = re.exec(text);
+  return m ? m.index : Number.POSITIVE_INFINITY;
+};
+/** Primary evidenced offer cluster for a pack, or undefined when
+ *  evidence names none (generic pack order then applies). */
+export function primaryOfferCluster(pack: string, evidence = ""): OfferCluster | undefined {
+  const clusters = OFFER_CLUSTERS[pack];
+  if (!clusters || !evidence.trim()) return undefined;
+  const text = tokeniseIdentity(evidence);
+  const strong = clusters
+    .map((c) => ({ c, at: firstIndex(c.strong, text) }))
+    .filter((x) => Number.isFinite(x.at))
+    .sort((a, b) => a.at - b.at);
+  if (strong.length) return strong[0]!.c;
+  const weak = clusters
+    .filter((c) => c.weak)
+    .map((c) => ({ c, at: firstIndex(c.weak!, text) }))
+    .filter((x) => Number.isFinite(x.at))
+    .sort((a, b) => a.at - b.at);
+  return weak[0]?.c;
+}
+/** Ordered offer tap options: evidenced primary cluster first,
+ *  contradictory clusters removed (physio never Dental first,
+ *  restaurant never Café/brunch, barber never Nails first), the
+ *  rest of the pack follows. No evidenced cluster => pack as-is. */
+export function identityFirstOfferOptions(pack: string, evidence: string, packOptions: string[]): string[] {
+  const primary = primaryOfferCluster(pack, evidence);
+  if (!primary) return [...packOptions];
+  const contradictory = new Set((OFFER_CLUSTERS[pack] ?? [])
+    .filter((c) => c.key !== primary.key && c.key !== "clinic")
+    .map((c) => c.label.toLowerCase()));
+  const rest = packOptions.filter((o) =>
+    o.toLowerCase() !== primary.label.toLowerCase() && !contradictory.has(o.toLowerCase()));
+  return [primary.label, ...rest];
+}
+/** True when `value` names a cluster that the evidenced primary
+ *  cluster contradicts (or no cluster evidence supports at all for
+ *  café/brunch/bakery). Evidence excludes the suggestion itself. */
+export function isUnevidencedClusterOffer(value = "", pack = "", evidence = ""): boolean {
+  const clusters = OFFER_CLUSTERS[pack];
+  if (!clusters) return false;
+  // A long evidenced service list spanning clusters is not a cluster
+  // suggestion; only short cluster phrases/labels are gated.
+  if (value.trim().split(/\s+/).filter(Boolean).length > 7) return false;
+  const valueCluster = clusters.find((c) => c.strong.test(value)
+    || value.toLowerCase() === c.label.toLowerCase());
+  if (!valueCluster) return false;
+  const primary = primaryOfferCluster(pack, evidence);
+  if (primary) return primary.key !== valueCluster.key && valueCluster.key !== "clinic";
+  // No primary evidence: café/brunch/bakery still needs café evidence
+  // (Gululu); other clusters keep pack order as owner-tap options.
+  return valueCluster.key === "cafe";
+}
+/** Category expertise mapping, WHOLE category not first word
+ *  (gaps3): "Nails, barbering and grooming" + a barber brand is
+ *  "Barbering and grooming", never "Nails". Identity (brand
+ *  name/category) picks the cluster present in the whole string;
+ *  without identity, the earliest cluster in the category wins. */
+export function categoryExpertiseLabel(category = "", identity = ""): string | undefined {
+  const whole = category.trim();
+  if (!whole) return undefined;
+  for (const [pack, clusters] of Object.entries(OFFER_CLUSTERS)) {
+    const present = clusters.filter((c) => c.strong.test(whole) || (c.weak?.test(whole) ?? false));
+    if (!present.length) continue;
+    // Specific services keep their own name ("Balayage, hair
+    // styling" is not generic "Hair and beauty treatments"): only
+    // a combined multi-cluster category, or an exact cluster label,
+    // maps to the expertise label.
+    const exact = clusters.find((c) => whole.toLowerCase() === c.label.toLowerCase());
+    if (present.length < 2 && !exact) continue;
+    const primary = primaryOfferCluster(pack, identity);
+    if (primary && present.some((c) => c.key === primary.key)) return primary.label;
+    if (present.length > 1 || whole.includes(",")) {
+      return present
+        .map((c) => ({ c, at: Math.min(firstIndex(c.strong, whole), c.weak ? firstIndex(c.weak, whole) : Number.POSITIVE_INFINITY) }))
+        .sort((a, b) => a.at - b.at)[0]!.c.label;
+    }
+    return present[0]!.label;
+  }
+  return undefined;
+}
 
 const OFFER_JUNK = /\b(collections?|gifting|garage|basement|curries|curry|properties available|our collection|glimpse|art of|unknown|no evidenced offer|wait at least|our mission|address:|back|vouchers?|festive menus?|events|online booking|get directions|opening hours|closed on|register|book now|gift cards?|shop|checkout|what they say|owner login|saved properties)\b|\(\s*\d+\.\d+\s*,|\+?\d{3}[\s-]?\d{4}/i;
 
 /** Offer suggestion generation gate: lexicon phrases literally present,
  *  junk segments dropped. No lexicon hit => undefined (owner pack/typed),
  *  never raw concatenated card text. */
-export function straightOfferSuggestion(value: string | undefined, pack: string): string | undefined {
+export function straightOfferSuggestion(value: string | undefined, pack: string, identity = ""): string | undefined {
   if (!value) return undefined;
+  // Whole-category expertise first: a combined category suggestion
+  // ("Nails, barbering and grooming") maps by brand identity, never
+  // by its first word. OLD PATH DISABLED 2026-12-21: lexicon order
+  // (nails before barber) decided the first tap.
+  const expertise = categoryExpertiseLabel(value, identity);
+  if (expertise && value.includes(",")) return expertise;
   const low = value.toLowerCase();
-  const hits = (SECTOR_SERVICE_LEXICON[pack] ?? []).filter((p) => low.includes(p));
-  if (hits.length) return hits.slice(0, 4).map((p) => p.replace(/\b\w/g, (c) => c.toUpperCase())).join(", ");
+  // Evidenced order, not lexicon order: earliest phrase in the value
+  // leads (physio evidence never yields dental first, etc.).
+  const hits = (SECTOR_SERVICE_LEXICON[pack] ?? []).filter((p) => low.includes(p))
+    .sort((a, b) => low.indexOf(a) - low.indexOf(b) || b.length - a.length)
+    .filter((p, i, all) => !all.some((q, j) => j < i && q.includes(p)));
+  if (hits.length) return hits.slice(0, 4).map((p) => p.replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bAnd\b/g, "and")).join(", ");
   if (OFFER_JUNK.test(value)) return undefined;
   if (/^(treatments?|services?|rooms?|spa|properties|collections?)[,\s]*$/i.test(value.trim())) return undefined;
   return cleanOfferSuggestion(value);
