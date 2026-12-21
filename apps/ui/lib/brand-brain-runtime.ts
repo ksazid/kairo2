@@ -1,6 +1,8 @@
 import type { BrandBrainActivationInput } from "./brand-brain-view-model";
 import type { BrandBrainField, DiscoveryTopic } from "./brand-brain";
 import { SECTOR_TAP_OPTIONS } from "./value-first";
+import type { SectorBrandBrain } from "@kairo/domain/sector-brand-brain";
+import type { ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
 
 export interface BrandDiscoveryPlanData {
   schemaVersion: "1";
@@ -33,6 +35,11 @@ export interface BrandBrainRuntimeData extends BrandBrainActivationInput {
   discoveryPlanCurrent?: boolean;
   discoveryRun?: BrandDiscoveryRunData | null;
   schedule?: { nextRunAt: string } | null;
+  /** Specificity wiring: sector Brand Brain evaluated from live
+   *  fields + named residual questions (max 3). API consumer surface;
+   *  answering confirms geography/offers/services for drafts. */
+  brandBrain?: SectorBrandBrain;
+  residualQuestions?: ResidualQuestion[];
 }
 
 export interface BrandSourceUi {

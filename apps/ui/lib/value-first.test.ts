@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, askLaterQuestions, audienceQuestionOptions, AUDIENCE_PACKS, SECTOR_TAP_OPTIONS, stableRequestId, steerVariant, withConfirmedStepValues, withConfirmedSteps, yesRightSteps, cleanSuggestionValue, nameDomainSectorSignal, suggestedSectorPack } from "./value-first";
+import { APPROVAL_DEFAULT, STYLE_PRESETS, bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat, saveAllInParallel, askLaterQuestions, audienceQuestionOptions, AUDIENCE_PACKS, SECTOR_TAP_OPTIONS, stableRequestId, steerVariant, withConfirmedStepValues, withConfirmedSteps, yesRightSteps, cleanSuggestionValue, displayBrandName, nameDomainSectorSignal, residualQuestions, suggestedSectorPack } from "./value-first";
 const fields=[
  {fieldKey:"audience.primary",value:"Diners in Malta",state:"suggested"},
  {fieldKey:"offerings.products",value:"Chicken biryani, kebab",state:"confirmed"},
@@ -465,4 +465,30 @@ describe("setup photo/offer/tone/headline round",()=>{
   expect(posts[0]?.caption).toMatch(/EUR 30 \(website · 2026-12-21\)/);
   expect(posts[0]?.cta).toBe("Book an appointment");
  });
+ it("specificity wiring: named residual max3, answer regenerates drafts, TEST guard",()=>{
+  const f=[
+   {fieldKey:"identity.sector-pack-id",value:"hospitality",state:"confirmed"},
+   {fieldKey:"identity.products-services",value:"The Seafood Specialists, rabbit",state:"confirmed"},
+   {fieldKey:"audience.primary",value:"Families and groups",state:"confirmed"},
+   {fieldKey:"identity.geography",value:"Marsaskala, Malta",state:"inferred"},
+   {fieldKey:"identity.offers",value:"Seafood Platter — EUR 34.90 (website · 2026-12-21)",state:"inferred"},
+  ] as never;
+  const qs=residualQuestions(f);
+  expect(qs.length).toBeLessThanOrEqual(3);
+  expect(qs[0]?.question).toBe("Which town are you in?");
+  expect(qs[0]?.options).toEqual(["Marsaskala, Malta"]);
+  // Suggested specifics never enter drafts before the owner answers.
+  const before=freePosts("TEST Restaurant — 69f6ff9 Tal-Familja",f);
+  expect(before.map(p=>p.headline+p.caption).join(" ")).not.toMatch(/Marsaskala|34\.90|TEST|69f6ff9/);
+  expect(displayBrandName("TEST Restaurant — 69f6ff9 Tal-Familja")).toBe("Tal-Familja");
+  // Answering confirms geography/offers -> drafts regenerate specific.
+  const answered=withConfirmedStepValues(f,new Map(qs.map(q=>[q.fieldKey,q.options[0]!])));
+  const after=freePosts("TEST Restaurant — 69f6ff9 Tal-Familja",answered as never);
+  expect(after).toHaveLength(3);
+  expect(after[0]?.headline).toMatch(/Marsaskala/);
+  expect(after[0]?.caption).toMatch(/EUR 34\.90 \(website · 2026-12-21\)/);
+  expect(after.map(p=>p.headline+p.caption).join(" ")).not.toMatch(/TEST|69f6ff9/);
+  expect(residualQuestions(answered as never)).toEqual([]);
+ });
 });
+

@@ -3,9 +3,12 @@ import Link from "next/link";
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { flowBBlockedReason, flowBSteps, type FlowBField } from "../../lib/flow-b";
-import { cleanConfirmableFields, onboardingResidualFields } from "../../lib/brand-to-100";
+import { cleanConfirmableFields } from "../../lib/brand-to-100";
+// OLD PATH DISABLED 2026-12-21 (specificity wiring): unnamed residual
+// count from onboardingResidualFields. Preserved, not deleted:
+// import { onboardingResidualFields } from "../../lib/brand-to-100";
 import { ValueFirstPanel } from "../value-first-panels";
-import { withConfirmedSteps, type YesRightStep } from "../../lib/value-first";
+import { residualQuestions, withConfirmedSteps, type YesRightStep } from "../../lib/value-first";
 import { INSTAGRAM_PROFESSIONAL_GUIDANCE, type InstagramConnectionStatus } from "../../lib/instagram-connection-status";
 
 /** Flow B shell: one job per step, existing engines underneath. */
@@ -74,7 +77,10 @@ export function FlowBClient({ brandId, brandName, fields: initial, instagram }: 
         <ValueFirstPanel brandId={brandId} brandName={brandName} fields={fields}
           cleanCount={cleanConfirmableFields(fields).length} onConfirmAll={confirmAll} onConfirmStep={confirmStep}/>
         {reason ? <p className="flow-b-reason" role="note">{reason}</p> : null}
-        <p role="note">Straight path: {onboardingResidualFields(fields).length} thing{onboardingResidualFields(fields).length === 1 ? "" : "s"} left to confirm (max 3).{fields.filter((f) => f.state === "confirmed").length ? ` Receipts: ${fields.filter((f) => f.state === "confirmed").slice(0, 4).map((f) => `${f.fieldKey}: ${f.value}`).join(" · ")}` : ""}</p>
+        {/* Named residual questions (max 3) replace the unnamed count;
+            answering in the panel above confirms the field and
+            regenerates drafts with location/service/price. */}
+        {residualQuestions(fields, { brandName }).length ? <p role="note">Straight path — still to confirm: {residualQuestions(fields, { brandName }).map((q) => q.question).join(" ")}{fields.filter((f) => f.state === "confirmed").length ? ` Receipts: ${fields.filter((f) => f.state === "confirmed").slice(0, 4).map((f) => `${f.fieldKey}: ${f.value}`).join(" · ")}` : ""}</p> : null}
       </section>
       <section className="k-card" aria-label="Connect last">
         <h2>Step 4 — connect only to publish</h2>

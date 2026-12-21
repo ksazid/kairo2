@@ -6,6 +6,16 @@ import { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts } fr
 export { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts };
 /** Hunter/writer/Ask retrieval: confirmed cited facts only. */
 export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>){return queryCitedFacts(factsFromBrandFields(brand,fields));}
+import { displayBrandName, residualQuestionsFromFields, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
+export { displayBrandName, type ResidualQuestion };
+/** Specificity wiring (2026-12-21, shadow 25/25): named residual
+ *  questions (max 3) from sector Brand Brain slots mapped to live
+ *  fields. Answering confirms geography/offers/services, so
+ *  freePosts regenerates with location/service/price. OLD PATH
+ *  DISABLED: unnamed "N things left" count in setup panel. */
+export function residualQuestions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):ResidualQuestion[]{
+ return residualQuestionsFromFields(fields,suggestedSectorPack(fields,context),new Date().toISOString().slice(0,10));
+}
 export const STYLE_PRESETS=[
  {id:"clean",label:"Morning paper",palette:{bg:"#faf7f2",fg:"#1c1a17",accent:"#c2410c"}},
  {id:"bold",label:"Night market",palette:{bg:"#1c1a17",fg:"#faf7f2",accent:"#ea580c"}},
@@ -111,7 +121,9 @@ export function clampHeadline(headline:string,fields:Array<BrainFieldLike>,brand
  if(headline.length<=60)return headline;
  return phrase??`Start with ${brand}`.slice(0,60);
 }
-export function freePosts(brand:string,fields:Array<BrainFieldLike>):FreePost[]{
+export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost[]{
+ // TEST/workspace label guard: proof prefix never reaches copy.
+ const brand=displayBrandName(rawBrand);
  const confirmed=fields.filter(f=>f.state==="confirmed");
  const products=(confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value??"").split(/[,;]/).map(v=>v.trim()).filter(v=>v&&!isJunkOfferSuggestion(v));
  const rawProduct=products[0];
