@@ -6,7 +6,8 @@ import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import type { PublicBrandReference, PublicBrandReferenceReader } from "@kairo/domain/brand-brain-bootstrap";
 import { isNavActionItem } from "@kairo/domain/brand-field-cleanup";
 import { extractAddressFromText, extractHtmlPage } from "./oss-extraction";
-import { alternateFetchPaths, isBotShell, locationFromDomain } from "@kairo/domain/final-fix";
+import { isBotShell, locationFromDomain } from "@kairo/domain/final-fix";
+import { blockedAlternatePaths, diagnoseBlocked, robotsAllowedPaths, salvageStructuredEvidence } from "@kairo/domain/blocked-crawler";
 import { defuddleShadow, detectLanguageVote, findLocalitiesSync, stripJunkSegments, validateOffers } from "./oss-clean-fields";
 
 export type PublicBrandReferenceFailureKind =
@@ -79,7 +80,15 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
 
   async read(input: string): Promise<PublicBrandReference> {
     try {
-      return await this.readUrl(normalizeUrl(input), 0);
+      const ref = await this.readUrl(normalizeUrl(input), 0);
+      // Thin JS shell (Flutter/SPA): homepage excerpt is not brand
+      // evidence. Try robots-allowed alternates and merge; keep the
+      // shell only if nothing better reads.
+      if (ref.excerpt.trim().length < 120) {
+        const alt = await this.readAlternate(input).catch(() => undefined);
+        if (alt && alt.excerpt.length > ref.excerpt.length) return alt;
+      }
+      return ref;
     } catch (error) {
       /* OLD PATH DISABLED 2026-12-20 — single-fetch then manual dead
          end preserved recoverable, do not delete:
@@ -88,9 +97,6 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
       }
       throw error;
       */
-      // Final fix: alternate fetch within rules — robots/sitemap/
-      // contact/about/services same-host, retry/backoff on transient,
-      // evidence labelled Suggested, challenge never bypassed.
       if (error instanceof PublicBrandReferenceError
         && ["timeout", "unavailable", "blocked-site"].includes(error.kind)) {
         const alt = await this.readAlternate(input).catch(() => undefined);
@@ -104,26 +110,41 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
     }
   }
 
-  /** Alternate evidence: sitemap-discovered + default same-host paths.
-   *  First usable non-bot-shell page wins; excerpt is prefixed so
-   *  downstream treats it as Suggested, never auto-confirmed. */
+  /** Alternate evidence: robots-allowed sitemap-discovered + default
+   *  same-host paths, merged (contact/about/services/pricing), each
+   *  labelled Suggested. Unreadable robots (challenge) => no
+   *  alternate crawling guessed-allowed. Challenge never bypassed. */
   private async readAlternate(input: string): Promise<PublicBrandReference | undefined> {
     const base = normalizeUrl(input);
-    let sitemapUrls: string[] = [];
+    let allowed: ((path: string) => boolean) | null = () => true;
     try {
-      const sm = await this.readUrl(new URL("/sitemap.xml", base), 0);
-      sitemapUrls = [...sm.excerpt.matchAll(/https?:\/\/[^\s<]+/g)].map((m) => m[0]);
-    } catch { /* sitemap optional */ }
-    for (const path of alternateFetchPaths(input, sitemapUrls)) {
-      if (/robots\.txt|sitemap\.xml/.test(path)) continue;
+      const robots = await this.readUrl(new URL("/robots.txt", base), 0);
+      allowed = robotsAllowedPaths(robots.excerpt);
+    } catch { allowed = null; }
+    if (!allowed) return undefined;
+    let sitemapUrls: string[] = [];
+    if (allowed("/sitemap.xml")) {
+      try {
+        const sm = await this.readUrl(new URL("/sitemap.xml", base), 0);
+        sitemapUrls = [...sm.excerpt.matchAll(/https?:\/\/[^\s<]+/g)].map((m) => m[0]);
+      } catch { /* sitemap optional */ }
+    }
+    const usable: PublicBrandReference[] = [];
+    for (const path of blockedAlternatePaths(input, sitemapUrls)) {
+      if (usable.length >= 3) break;
+      let pathname = path;
+      try { pathname = new URL(path).pathname; } catch { continue; }
+      if (!allowed(pathname)) continue;
       try {
         const ref = await this.readUrl(new URL(path), 0);
         if (isBotShell(ref.excerpt) || ref.excerpt.trim().length < 120) continue;
-        const loc = locationFromDomain(input);
-        return { ...ref, excerpt: `Suggested alternate evidence (homepage blocked; owner must confirm). ${loc ? `Location: ${loc}. ` : ""}${ref.excerpt}`.slice(0, MAX_EXCERPT) };
+        usable.push(ref);
       } catch { /* try next alternate path */ }
     }
-    return undefined;
+    if (!usable.length) return undefined;
+    const loc = locationFromDomain(input);
+    const merged = usable.map((r) => r.excerpt).join(" ");
+    return { ...usable[0]!, excerpt: `Suggested alternate evidence (homepage blocked/thin; owner must confirm). ${loc ? `Location: ${loc}. ` : ""}${merged}`.slice(0, MAX_EXCERPT) };
   }
 
   private async readUrl(url: URL, redirects: number): Promise<PublicBrandReference> {
@@ -136,7 +157,7 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
         family: target.family,
         timeoutMs: this.timeoutMs,
         maxBytes: this.maxBytes,
-        headers: { "accept-language": "en-US,en;q=0.8", "accept-encoding": "identity" },
+        headers: { "accept-language": "en-GB,en;q=0.8", "accept-encoding": "gzip, deflate, br" },
       });
     } catch (error) {
       if (error instanceof PublicBrandReferenceError) throw error;
@@ -151,7 +172,10 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
       return this.readUrl(next, redirects + 1);
     }
     if (response.status < 200 || response.status >= 300) {
-      throw new PublicBrandReferenceError("unavailable", `Public Brand reference returned ${response.status}`);
+      // 401/403/429 = blocked (challenge/rate), 503 transient.
+      // Never bypass; alternate robots-allowed paths may still read.
+      const kind = [401, 403, 429].includes(response.status) ? "blocked-site" : "unavailable";
+      throw new PublicBrandReferenceError(kind, `Public Brand reference returned ${response.status}`);
     }
 
     const rawBody = decodeResponseBody(asBuffer(response.body), response.headers["content-encoding"], this.maxBytes, response.truncated);
@@ -247,7 +271,7 @@ function nodeTransport(request: PublicBrandReferenceTransportRequest): Promise<P
     const client = request.url.protocol === "https:" ? https : http;
     const headers = {
       accept: "text/html, application/xhtml+xml, application/pdf, application/json, text/plain;q=0.9, text/*;q=0.8",
-      "user-agent": "KairoBrandReference/2.0",
+      "user-agent": "KairoBrandReference/2.0 (+https://phanira.com; brand-owner onboarding)",
       host: request.url.host,
       ...request.headers,
     };
@@ -394,7 +418,13 @@ async function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: strin
   try {
     const page = extractHtmlPage(html, pageUrl.toString());
     if (page.health.state === "blocked" || page.health.state === "parked") {
-      throw new PublicBrandReferenceError("unavailable", `Public Brand reference is ${page.health.state}: ${page.health.reasons.join("; ") || "owner-supplied facts required"}`);
+      // Salvage literal structured/OG evidence (title/meta/JSON-LD
+      // name/address) as Suggested instead of discarding a rich page
+      // a marker misclassified. Challenge shells salvage nothing.
+      const salvaged = page.health.state === "blocked" ? salvageStructuredEvidence(html) : undefined;
+      if (salvaged) return { ...(page.title ? { title: page.title } : {}),
+        excerpt: `Suggested structured evidence (page flagged ${page.health.reasons.join(",")}; owner must confirm). ${salvaged}`.slice(0, MAX_EXCERPT) };
+      throw new PublicBrandReferenceError("blocked-site", `Public Brand reference is ${page.health.state}: ${page.health.reasons.join("; ") || "owner-supplied facts required"}`);
     }
     const extraction = buildExtraction(page, pageUrl, retrievedAt);
     // OSS ensemble writes fields, not shadow: franc+cld3 language vote

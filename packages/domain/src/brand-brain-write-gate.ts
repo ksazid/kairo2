@@ -50,7 +50,17 @@ export function validateAndDeduplicateBrandBrainProposals(
     // are not evidence: never emit them source-backed. Source-required
     // fields drop the placeholder entirely instead of inventing provenance.
     if (options.syntheticFallback || raw.evidence === "template" || isPlaceholderBrandValue(value)) {
+      /* OLD PATH DISABLED 2026-12-21: source-required fields all
+         dropped on synthetic fallback, so blocked brands got
+         General sector first. Preserved recoverable:
       if (options.sourceRequiredFields.has(fieldKey)) continue;
+      */
+      // Blocked-site identity inference (name/domain token) may
+      // suggest sector only, labelled inferred, owner tap confirms.
+      const blockedIdentitySector = fieldKey === "identity.sector"
+        && raw.evidence === "inferred"
+        && /Blocked-site identity inference/.test(raw.evidenceQuote ?? "");
+      if (options.sourceRequiredFields.has(fieldKey) && !blockedIdentitySector) continue;
       sourceIds = [];
     }
     const requireSource = !options.syntheticFallback && raw.evidence !== "template" && !isPlaceholderBrandValue(value);

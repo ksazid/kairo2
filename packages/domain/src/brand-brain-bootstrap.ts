@@ -15,6 +15,7 @@ import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification } from "./bran
 import { isContaminatedTopic } from "./brand-discovery-plan";
 import { straightSectorPack } from "./straight-path";
 import { mergeStraightPathProposals, straightPathProposals } from "./onboarding-rebuild";
+import { blockedIdentityProposals } from "./blocked-crawler";
 import {
   CLEANING_OBJECTIVE, CLEANING_PILLARS, CLEANING_SECTOR_LABEL, CLEANING_TOPICS,
   EDUCATION_OBJECTIVE, EDUCATION_PILLARS, EDUCATION_SECTOR_LABEL, EDUCATION_TOPICS,
@@ -312,7 +313,7 @@ export class BrandBrainBootstrapService {
     }
 
     if (!this.generator) {
-      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? [] : this.straight(successfulReferences, brand.name));
+      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? blockedIdentityProposals(brand.name, fallbackUrl ?? "") as BrandBrainProposal[] : this.straight(successfulReferences, brand.name));
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
@@ -336,7 +337,7 @@ export class BrandBrainBootstrapService {
         references: successfulReferences,
       }), BOOTSTRAP_GENERATOR_TIMEOUT_MS, "Brand Brain generator");
     } catch {
-      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? [] : this.straight(successfulReferences, brand.name));
+      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? blockedIdentityProposals(brand.name, fallbackUrl ?? "") as BrandBrainProposal[] : this.straight(successfulReferences, brand.name));
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
@@ -351,9 +352,9 @@ export class BrandBrainBootstrapService {
       const authoritative = new Set(evidenced.map((proposal) => proposal.fieldKey));
       proposals = [...proposals.filter((proposal) => !authoritative.has(proposal.fieldKey)), ...evidenced];
     }
-    proposals = mergeStraightPathProposals(proposals, syntheticFallback ? [] : this.straight(successfulReferences, brand.name));
+    proposals = mergeStraightPathProposals(proposals, syntheticFallback ? blockedIdentityProposals(brand.name, fallbackUrl ?? "") as BrandBrainProposal[] : this.straight(successfulReferences, brand.name));
     if (!proposals.length) {
-      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? [] : this.straight(successfulReferences, brand.name));
+      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? blockedIdentityProposals(brand.name, fallbackUrl ?? "") as BrandBrainProposal[] : this.straight(successfulReferences, brand.name));
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
@@ -380,7 +381,7 @@ export class BrandBrainBootstrapService {
         throw new DomainValidationError("Brand Brain proposal provenance is invalid");
       }
     }
-    proposals = mergeStraightPathProposals(mergeDeepProposals(proposals, successfulReferences, brand.name), syntheticFallback ? [] : this.straight(successfulReferences, brand.name));
+    proposals = mergeStraightPathProposals(mergeDeepProposals(proposals, successfulReferences, brand.name), syntheticFallback ? blockedIdentityProposals(brand.name, fallbackUrl ?? "") as BrandBrainProposal[] : this.straight(successfulReferences, brand.name));
     const gatedProposals = validateAndDeduplicateBrandBrainProposals(proposals, {
       inspectedSourceIds: inspectedSources,
       syntheticFallback,

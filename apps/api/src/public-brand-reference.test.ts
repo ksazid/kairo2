@@ -53,8 +53,8 @@ describe("PublicBrandReferenceHttpReader", () => {
       },
     });
     await reader.read("https://example.com");
-    expect(requestHeaders?.["accept-language"]).toMatch(/^en-US/);
-    expect(requestHeaders?.["accept-encoding"]).toBe("identity");
+    expect(requestHeaders?.["accept-language"]).toMatch(/^en-GB/);
+    expect(requestHeaders?.["accept-encoding"]).toBe("gzip, deflate, br");
   });
 
   it.each([

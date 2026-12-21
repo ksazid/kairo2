@@ -91,7 +91,8 @@
     "./shadow-layers": "./src/shadow-layers.ts",
     "./final-fix": "./src/final-fix.ts",
     "./cited-facts": "./src/cited-facts.ts",
-    "./onboarding-rebuild": "./src/onboarding-rebuild.ts"
+    "./onboarding-rebuild": "./src/onboarding-rebuild.ts",
+    "./blocked-crawler": "./src/blocked-crawler.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

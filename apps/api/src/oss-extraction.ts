@@ -282,7 +282,7 @@ export function detectSocialLink(rawUrl: string): OssSocialLink | undefined {
 /* ------------------------------------------------------------------ health */
 
 const BLOCKED_MARKERS: Array<{ pattern: RegExp; reason: string }> = [
-  { pattern: /just a moment/i, reason: "cloudflare-challenge" },
+  { pattern: /just a moment|one moment, please|please wait while your request is being verified/i, reason: "js-challenge" },
   { pattern: /checking your browser|verify you are (?:a )?human|are you a robot/i, reason: "bot-challenge" },
   { pattern: /attention required|access denied|request blocked/i, reason: "access-denied" },
   { pattern: /cf-challenge|challenge-platform|turnstile/i, reason: "cloudflare-challenge" },
@@ -322,8 +322,11 @@ export function detectPageHealth(input: PageHealthInput): OssPageHealth {
     isBlocked = true;
     reasons.push(`http-${input.statusCode}`);
   }
+  // Rich real content beats a vendor marker in a script/footer
+  // (ProDent readable page mentioning cloudflare was discarded).
+  const richContent = text.length > 1200;
   for (const marker of BLOCKED_MARKERS) {
-    if (marker.pattern.test(haystack)) {
+    if (!richContent && marker.pattern.test(haystack)) {
       isBlocked = true;
       if (!reasons.includes(marker.reason)) reasons.push(marker.reason);
     }
