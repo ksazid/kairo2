@@ -303,7 +303,7 @@ export const OFFER_PACKS:Record<string,string[]> = {
 export function isJunkOfferSuggestion(value:string):boolean{
  return /\b(?:collections?|gifting|gift cards?|vouchers?|our collection|shop now|checkout|cart|wishlist|opening hours|closed on|get directions|online booking|book a table online|reserve online|what they say|testimonials?|reviews?|follow us|newsletter|subscribe|privacy|terms|cookies?|login|sign in|register|address:|find us|where to find|contact info|headings?:|festive menus?|christmas|new year|valentine)\b/i.test(value)
   || /(?:\+\d{3}[\s-]?\d{4}[\s-]?\d{4}|\b\d{1,4}\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s+(?:Street|Road|Avenue|Triq)\b)/.test(value)
-  || value.split(/[,;]/).filter(Boolean).length>=6;
+  ;
 }
 export function isContaminatedOfferSuggestion(value:string,pack:string):boolean{
  if(isJunkOfferSuggestion(value))return true;
