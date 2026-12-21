@@ -276,6 +276,13 @@ export function mergeStraightPathProposals<T extends { fieldKey: string }>(
   // Priced offer with channel+date evidence beats lexicon offer.
   const priced = proposals.find((p) => p.fieldKey === "identity.offers"
     && /(?:EUR|€|GBP|£|USD|\$)\s?[\d,].*\(\w[\w -]*\s*·\s*\d{4}-\d{2}-\d{2}\)/.test((p as { value?: string }).value ?? ""));
-  const kept = proposals.filter((p) => !authoritative.has(p.fieldKey) || p === priced);
-  return [...kept, ...straight.filter((p) => !(priced && p.fieldKey === "identity.offers"))];
+  // Richer layered audience/offer specifics beat generic straight
+  // defaults; straight fills missing/junk only for those two fields.
+  const junk = /hospitality|guest stays|receive exclusive|our journal|join (?:our|the) team|cookie|newsletter/i;
+  const richer = new Set(proposals.filter((p) =>
+    ["audience.primary", "identity.offers", "voice.tone", "identity.geography", "identity.products-services"].includes(p.fieldKey)
+    && ((p as { value?: string }).value ?? "").length > (p.fieldKey === "voice.tone" ? 15 : p.fieldKey === "identity.geography" ? 6 : 25)
+    && !junk.test((p as { value?: string }).value ?? "")).map((p) => p.fieldKey));
+  const kept = proposals.filter((p) => !authoritative.has(p.fieldKey) || p === priced || richer.has(p.fieldKey));
+  return [...kept, ...straight.filter((p) => !(priced && p.fieldKey === "identity.offers") && !richer.has(p.fieldKey))];
 }
