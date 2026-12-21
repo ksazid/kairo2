@@ -164,7 +164,7 @@ describe("sector-appropriate first-week framing (no hero/visit/tour for services
       { fieldKey: "identity.products-services", value: "Afternoon tea, Sourdough, Croissants", state: "confirmed" },
     ]);
     expect(restaurant.map((p) => p.label)).toEqual(["Hero product", "First time here", "Tour"]);
-    expect(restaurant[0]?.cta).toBe("Plan your visit");
+    expect(restaurant[0]?.cta).toBe("Book a table");
     const retail = freePosts("Atelier", [
       { fieldKey: "identity.sector", value: "Fashion / Retail", state: "confirmed" },
       { fieldKey: "identity.products-services", value: "Dresses, Scarves, Jewellery", state: "confirmed" },

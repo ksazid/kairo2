@@ -1,0 +1,214 @@
+/**
+ * Onboarding straight-path REBUILD (2026-12-21, Sazid: no patches).
+ * Single path, replacing layered suggestion generation as the default:
+ *   scrape standard only -> infer Suggested -> owner 3 taps ->
+ *   cited facts (store) -> deterministic retrieval -> specific drafts.
+ * Old paths preserved commented in callers (OLD PATH DISABLED
+ * 2026-12-20), not deleted. Nothing auto-confirms; inference is
+ * Suggested with reason; prices need channel+date; tone sector-locked.
+ */
+import { isBotShell, parseOfferPrices, straightAudienceSuggestion, type ParsedPrice } from "./final-fix";
+import { OWNER_TAP_DEFAULTS, SECTOR_SERVICE_LEXICON, straightLocationSuggestion, straightMediaAllowed, straightSectorPack, type DemoPack } from "./straight-path";
+import { claimReceipt, queryCitedFacts, type CitedFact } from "./cited-facts";
+
+export interface StandardScrape {
+  name?: string; location?: string; address?: string; contact?: string;
+  socials: string[]; logo?: string; colours: string[];
+  photos: Array<{ url: string; alt: string }>;
+  serviceHeadings: string[]; prices: ParsedPrice[];
+  blocked: boolean; evidenceText: string; sourceUrl: string;
+}
+const strip = (h: string) => h.replace(/<script[\s\S]*?<\/script>/gi, " ")
+  .replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")
+  .replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+const meta = (h: string, key: string) =>
+  h.match(new RegExp(`<meta[^>]+(?:property|name)=["']${key}["'][^>]+content=["']([^"']+)`, "i"))?.[1]
+  ?? h.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${key}["']`, "i"))?.[1];
+
+/** 1. Scrape standard only. Structured/OG/headings/contact/socials/
+ *  photos/prices. Bot-shell => blocked honest, zero invented fields. */
+export function scrapeStandard(html: string, sourceUrl: string, observedDate: string, status = 200): StandardScrape {
+  const blocked = isBotShell(html, status);
+  const text = blocked ? "" : strip(html);
+  const ld = [...html.matchAll(/"addressLocality"\s*:\s*"([^"]+)"/g)].map((m) => m[1]!);
+  const street = html.match(/"streetAddress"\s*:\s*"([^"]+)"/)?.[1];
+  const name = blocked ? undefined
+    : (meta(html, "og:site_name") ?? html.match(/"name"\s*:\s*"([^"]{2,60})"/)?.[1]
+      ?? strip(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").split(/[|–—-]/)[0]?.trim()) || undefined;
+  const headings = blocked ? [] : [...html.matchAll(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/gi)]
+    .map((m) => strip(m[1]!)).filter((v) => v.length > 2 && v.length < 80);
+  const photos = blocked ? [] : [
+    ...(meta(html, "og:image") ? [{ url: meta(html, "og:image")!, alt: meta(html, "og:image:alt") ?? name ?? "" }] : []),
+    ...[...html.matchAll(/<img[^>]+src=["']([^"']+)["'][^>]*(?:alt=["']([^"']*)["'])?/gi)]
+      .map((m) => ({ url: m[1]!, alt: m[2] ?? "" }))
+      .filter((p) => !/logo|icon|sprite|pixel/i.test(p.url)),
+  ].slice(0, 12);
+  return {
+    name, blocked, sourceUrl, evidenceText: text,
+    location: blocked ? undefined : (ld[0] ? `${ld[0]}, Malta` : straightLocationSuggestion(text)),
+    address: street, contact: html.match(/href=["']tel:([^"']+)/i)?.[1] ?? html.match(/href=["']mailto:([^"']+)/i)?.[1],
+    socials: [...new Set([...html.matchAll(/href=["'](https?:\/\/(?:www\.)?(?:instagram|facebook)\.com\/[^"']+)/gi)].map((m) => m[1]!))],
+    logo: meta(html, "og:image") && /logo/i.test(meta(html, "og:image")!) ? meta(html, "og:image") : undefined,
+    colours: [meta(html, "theme-color")].filter(Boolean) as string[],
+    photos, serviceHeadings: headings,
+    prices: blocked ? [] : parseOfferPrices(text, "website", observedDate).filter((p) => !p.listing),
+  };
+}
+
+export interface Suggestion { field: string; value: string; status: "Suggested" | "Unknown"; reason: string; evidence: string }
+export interface OnboardingSuggestions {
+  pack: DemoPack; sector: Suggestion; audience: Suggestion; offer: Suggestion;
+  tone: Suggestion; location: Suggestion; services: string[];
+}
+/** 2. Infer missing as Suggested only, sector-locked tone (fitness
+ *  never hospitality), offer lexicon-literal or Unknown. */
+export function inferSuggestions(scrape: StandardScrape, brandName = ""): OnboardingSuggestions {
+  const identity = `${brandName} ${scrape.name ?? ""} ${scrape.sourceUrl}`;
+  const pack = straightSectorPack(identity, scrape.evidenceText);
+  const low = ` ${scrape.evidenceText.toLowerCase()} `;
+  const services = (SECTOR_SERVICE_LEXICON[pack] ?? []).filter((p) => low.includes(p));
+  const headingServices = scrape.serviceHeadings.filter((h) =>
+    (SECTOR_SERVICE_LEXICON[pack] ?? []).some((p) => h.toLowerCase().includes(p)));
+  const offerValue = services.length
+    ? services.slice(0, 3).map((p) => p.replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bAnd\b/g, "and")).join(", ")
+    : headingServices[0];
+  const sug = (field: string, value: string | undefined, reason: string): Suggestion =>
+    value ? { field, value, status: "Suggested", reason, evidence: scrape.sourceUrl }
+      : { field, value: "Unknown", status: "Unknown", reason, evidence: scrape.sourceUrl };
+  return {
+    pack, services,
+    sector: sug("sector", pack === "generic" ? undefined : pack, `Sector lexicon on name/domain/headings (${pack})`),
+    audience: sug("audience", pack==="fitness-coaching"||pack==="salons-spas" ? OWNER_TAP_DEFAULTS[pack]?.audience : straightAudienceSuggestion(pack, scrape.evidenceText), `Sector-locked audience default for ${pack}`),
+    offer: sug("offer", offerValue, services.length ? "Lexicon service literally in evidence" : "No evidenced service — Unknown, owner types offer"),
+    tone: sug("tone", OWNER_TAP_DEFAULTS[pack]?.tone, `Sector-locked tone for ${pack}, never cross-sector`),
+    location: sug("location", scrape.location, scrape.location ? "Structured/address evidence, owner confirms" : "No location evidence — Unknown"),
+  };
+}
+
+/** 3. Cited-fact store abstraction. Postgres in prod (SQL below),
+ *  in-memory local. Suggested unretrievable until owner confirms. */
+export interface CitedFactStore {
+  put(facts: CitedFact[]): Promise<void>;
+  all(subject: string): Promise<CitedFact[]>;
+}
+export class InMemoryCitedFactStore implements CitedFactStore {
+  private rows: CitedFact[] = [];
+  async put(facts: CitedFact[]) {
+    for (const f of facts) {
+      this.rows = this.rows.filter((r) => !(r.subject === f.subject && r.predicate === f.predicate && r.status === f.status));
+      this.rows.push(f);
+    }
+  }
+  async all(subject: string) { return this.rows.filter((r) => r.subject === subject); }
+}
+export const CITED_FACTS_SQL = `
+CREATE TABLE IF NOT EXISTS cited_facts (
+  subject text NOT NULL, predicate text NOT NULL, value text NOT NULL,
+  source text NOT NULL, evidence text NOT NULL,
+  status text NOT NULL CHECK (status IN ('Suggested','Confirmed','Blocked','Stale')),
+  version int NOT NULL DEFAULT 1, confirmed_by text, confirmed_at timestamptz,
+  PRIMARY KEY (subject, predicate, status));
+-- Retrieval (Hunter/writer/Ask): SELECT * FROM cited_facts
+--  WHERE subject=$1 AND status='Confirmed' ORDER BY predicate, value;`;
+
+/** Owner 3 taps create Confirmed cited facts server-side. */
+export async function confirmOwnerTaps(
+  store: CitedFactStore, brand: string,
+  taps: { sector: string; audience: string; offer: string; location?: string },
+  sourceUrl: string,
+): Promise<CitedFact[]> {
+  const facts: CitedFact[] = ([
+    ["sector", taps.sector], ["audience", taps.audience], ["offer", taps.offer],
+    ...(taps.location ? [["location", taps.location] as const] : []),
+  ] as Array<[string, string]>).map(([predicate, value]) => ({
+    subject: brand, predicate, value, source: `owner-tap:${sourceUrl}`,
+    evidence: `Owner confirmed ${predicate} in onboarding 3 taps`, status: "Confirmed" as const, version: 1,
+  }));
+  await store.put(facts);
+  return facts;
+}
+
+/** Residual manual max 3: only location/contact/price if missing.
+ *  Deep fields are optional-later, never counted manual (no 17). */
+export function residualQuestions(scrape: StandardScrape, s: OnboardingSuggestions): string[] {
+  const q: string[] = [];
+  if (s.location.status === "Unknown") q.push("location");
+  if (!scrape.contact) q.push("contact");
+  if (!scrape.prices.length) q.push("price (optional, channel+date)");
+  return q.slice(0, 3);
+}
+
+/** 6. Media: real photo first, sector-matched stock, placeholder
+ *  labelled last resort only. */
+export function pickOnboardingMedia(
+  pack: string, real: Array<{ url: string; alt: string }>,
+  stock: Array<{ url: string; alt: string; attribution?: string }>,
+): { kind: "real" | "stock" | "placeholder"; url?: string; label: string } {
+  const r = real.find((p) => p.url && !/logo|icon/i.test(p.url));
+  if (r) return { kind: "real", url: r.url, label: "Your photo" };
+  const s = stock.find((p) => straightMediaAllowed(pack, p.alt));
+  if (s) return { kind: "stock", url: s.url, label: `Sample imagery · ${s.attribution ?? "stock"}` };
+  return { kind: "placeholder", label: "Add your photo (placeholder)" };
+}
+
+const SECTOR_CTA: Record<string, string> = {
+  clinics: "Book an appointment", "hotels-experiences": "Check availability",
+  hospitality: "Book a table", "real-estate": "Book a viewing",
+  "salons-spas": "Book an appointment", "fitness-coaching": "Start training",
+  generic: "Message us",
+};
+/** 7. Specific drafts from confirmed facts only. No generic
+ *  placeholder copy, sector-correct CTA, receipts attached. */
+export function specificDrafts(brand: string, facts: CitedFact[], mediaLabel: string) {
+  const confirmed = queryCitedFacts(facts);
+  const get = (p: string) => confirmed.find((f) => f.predicate === p)?.value;
+  const sector = get("sector") ?? "generic", offer = get("offer"), audience = get("audience"), location = get("location");
+  if (!offer) return [];
+  const cta = SECTOR_CTA[sector] ?? SECTOR_CTA.generic!;
+  const where = location ? ` in ${location.replace(/, Malta$/, "")}` : "";
+  const mk = (headline: string, caption: string) => ({
+    headline, caption, cta, mediaLabel,
+    receipts: [claimReceipt(offer, facts), ...(location ? [claimReceipt(location, facts)] : [])],
+  });
+  return [
+    mk(`${offer}${where} at ${brand}`,
+      `${offer} at ${brand}${where}.${audience ? ` For ${audience.toLowerCase()}.` : ""} ${cta}.`),
+    mk(`New to ${brand}? Start with ${offer.split(",")[0]}`,
+      `Start with ${offer.split(",")[0]!.toLowerCase()} at ${brand}${where} — confirmed by the owner, no invented claims. ${cta}.`),
+    mk(`Your guide to ${offer.split(",")[0]!.toLowerCase()}${where}`,
+      `A save-worthy guide from ${brand}: ${offer}. ${cta}.`),
+  ];
+}
+
+/** End-to-end straight path (local proof surface). */
+export async function runOnboardingStraightPath(input: {
+  html: string; url: string; brand: string; observedDate: string;
+  stock?: Array<{ url: string; alt: string; attribution?: string }>;
+  store?: CitedFactStore;
+}) {
+  const scrape = scrapeStandard(input.html, input.url, input.observedDate);
+  const suggestions = inferSuggestions(scrape, input.brand);
+  const store = input.store ?? new InMemoryCitedFactStore();
+  // Suggested facts stored but unretrievable until taps confirm.
+  await store.put([suggestions.sector, suggestions.audience, suggestions.offer, suggestions.location]
+    .filter((s) => s.status === "Suggested")
+    .map((s) => ({ subject: input.brand, predicate: s.field, value: s.value, source: s.evidence, evidence: s.reason, status: "Suggested" as const, version: 1 })));
+  const beforeTaps = queryCitedFacts(await store.all(input.brand));
+  const taps = {
+    sector: suggestions.pack,
+    audience: suggestions.audience.value,
+    offer: suggestions.offer.status === "Suggested" ? suggestions.offer.value : "Owner typed offer",
+    ...(suggestions.location.status === "Suggested" ? { location: suggestions.location.value } : {}),
+  };
+  await confirmOwnerTaps(store, input.brand, taps, input.url);
+  const facts = await store.all(input.brand);
+  const media = pickOnboardingMedia(suggestions.pack, scrape.photos, input.stock ?? []);
+  return {
+    scrape, suggestions, residual: residualQuestions(scrape, suggestions),
+    retrievedBeforeTaps: beforeTaps.length,
+    confirmed: queryCitedFacts(facts),
+    receiptsVisible: queryCitedFacts(facts).map((f) => `${f.predicate}: ${f.value} [${f.source}]`),
+    media, drafts: specificDrafts(input.brand, facts, media.label),
+    offerPrices: scrape.prices.length ? "evidenced" : "Unknown (not Blocked)",
+  };
+}

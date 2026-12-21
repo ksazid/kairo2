@@ -188,3 +188,15 @@ export function missingDeepFields(fields: readonly BrainFieldLike[]) {
     .map((f) => f.fieldKey));
   return DEEP_FIELDS.filter((deep) => !present.has(deep.fieldKey));
 }
+
+/** Straight-path rebuild: onboarding residual manual max 3
+ *  (location/contact/price). Rest optional-later, never 17 manual.
+ *  OLD PATH DISABLED 2026-12-20: missingDeepFields full list kept
+ *  for Brand improve-later, not onboarding manual count. */
+export function onboardingResidualFields(fields: readonly BrainFieldLike[]) {
+  const priority = ["identity.geography", "identity.offers", "audience.primary"];
+  return missingDeepFields(fields)
+    .filter((d) => priority.includes(d.fieldKey))
+    .sort((a, b) => priority.indexOf(a.fieldKey) - priority.indexOf(b.fieldKey))
+    .slice(0, 3);
+}
