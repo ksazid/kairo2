@@ -16,6 +16,7 @@ import {
   looksTruncatedBrandValue,
 } from "@kairo/domain/brand-grounding";
 import { isStandardExtractField } from "@kairo/domain/standard-extract";
+import { classifySuggestion, isJunkTerminology, offerPricesStatus } from "@kairo/domain/final-fix";
 
 export interface BrainFieldLike {
   fieldKey: string;
@@ -128,9 +129,21 @@ export function isCleanSuggestion(field: BrainFieldLike, contextFields: readonly
   }
   // Offers are only clean with currency + channel + observed date,
   // a real named item, and no junk-noun entries.
-  if (field.fieldKey === "identity.offers"
-    && (!isValidCoreOfferValue(value) || hasJunkOfferEntry(value)
-      || !/(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,].*\(\w[\w -]*\s*·\s*\d{4}-\d{2}-\d{2}\)/i.test(value))) return false;
+  // Final fix: evidenced lexicon service offer unblocks (Suggested,
+  // owner confirms); price publish still needs channel+date in value.
+  // Old price-only clean gate preserved in git history.
+  if (field.fieldKey === "identity.offers") {
+    if (hasJunkOfferEntry(value)) return false;
+    const pack = contextFields.find((f) => f.fieldKey === "identity.sector-pack-id")?.value ?? "";
+    const evidenceText = contextFields.filter((f) => f.fieldKey !== field.fieldKey).map((f) => f.value).join(" ");
+    const evidenced = offerPricesStatus(evidenceText, pack, "website", "2026-12-21");
+    const valueIsService = evidenced.offer && value.toLowerCase().includes(evidenced.offer.toLowerCase());
+    if (!evidenced.blocked && valueIsService) return true;
+    if (!isValidCoreOfferValue(value)
+      || !/(?:GBP|EUR|USD|INR|£|€|\$|₹)\s?[\d,].*\(\w[\w -]*\s*·\s*\d{4}-\d{2}-\d{2}\)/i.test(value)) return false;
+  }
+  if (field.fieldKey === "content.terminology" && isJunkTerminology(value)) return false;
+  if (classifySuggestion(field.fieldKey, value, allContext) === "junk") return false;
   return true;
 }
 

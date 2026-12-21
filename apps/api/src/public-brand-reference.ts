@@ -6,6 +6,7 @@ import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import type { PublicBrandReference, PublicBrandReferenceReader } from "@kairo/domain/brand-brain-bootstrap";
 import { isNavActionItem } from "@kairo/domain/brand-field-cleanup";
 import { extractAddressFromText, extractHtmlPage } from "./oss-extraction";
+import { alternateFetchPaths, isBotShell, locationFromDomain } from "@kairo/domain/final-fix";
 import { defuddleShadow, detectLanguageVote, findLocalitiesSync, stripJunkSegments, validateOffers } from "./oss-clean-fields";
 
 export type PublicBrandReferenceFailureKind =
@@ -80,13 +81,49 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
     try {
       return await this.readUrl(normalizeUrl(input), 0);
     } catch (error) {
-      // One retry on transient fetch failure (timeout/unavailable);
-      // blocked/unsafe/too-large never retry.
+      /* OLD PATH DISABLED 2026-12-20 — single-fetch then manual dead
+         end preserved recoverable, do not delete:
       if (error instanceof PublicBrandReferenceError && (error.kind === "timeout" || error.kind === "unavailable")) {
         return this.readUrl(normalizeUrl(input), 0);
       }
       throw error;
+      */
+      // Final fix: alternate fetch within rules — robots/sitemap/
+      // contact/about/services same-host, retry/backoff on transient,
+      // evidence labelled Suggested, challenge never bypassed.
+      if (error instanceof PublicBrandReferenceError
+        && ["timeout", "unavailable", "blocked-site"].includes(error.kind)) {
+        const alt = await this.readAlternate(input).catch(() => undefined);
+        if (alt) return alt;
+        if (error.kind !== "blocked-site") {
+          await new Promise((r) => setTimeout(r, 400));
+          return this.readUrl(normalizeUrl(input), 0);
+        }
+      }
+      throw error;
     }
+  }
+
+  /** Alternate evidence: sitemap-discovered + default same-host paths.
+   *  First usable non-bot-shell page wins; excerpt is prefixed so
+   *  downstream treats it as Suggested, never auto-confirmed. */
+  private async readAlternate(input: string): Promise<PublicBrandReference | undefined> {
+    const base = normalizeUrl(input);
+    let sitemapUrls: string[] = [];
+    try {
+      const sm = await this.readUrl(new URL("/sitemap.xml", base), 0);
+      sitemapUrls = [...sm.excerpt.matchAll(/https?:\/\/[^\s<]+/g)].map((m) => m[0]);
+    } catch { /* sitemap optional */ }
+    for (const path of alternateFetchPaths(input, sitemapUrls)) {
+      if (/robots\.txt|sitemap\.xml/.test(path)) continue;
+      try {
+        const ref = await this.readUrl(new URL(path), 0);
+        if (isBotShell(ref.excerpt) || ref.excerpt.trim().length < 120) continue;
+        const loc = locationFromDomain(input);
+        return { ...ref, excerpt: `Suggested alternate evidence (homepage blocked; owner must confirm). ${loc ? `Location: ${loc}. ` : ""}${ref.excerpt}`.slice(0, MAX_EXCERPT) };
+      } catch { /* try next alternate path */ }
+    }
+    return undefined;
   }
 
   private async readUrl(url: URL, redirects: number): Promise<PublicBrandReference> {
