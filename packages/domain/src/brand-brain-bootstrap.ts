@@ -12,6 +12,8 @@ import { sanitizeBrandEvidenceAtBoundary } from "./brand-brain-evidence-boundary
 import { validateAndDeduplicateBrandBrainProposals } from "./brand-brain-write-gate";
 import { cleanServiceList } from "./extraction-quality-gate";
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification } from "./brand-sector";
+import { isContaminatedTopic } from "./brand-discovery-plan";
+import { straightSectorPack } from "./straight-path";
 import {
   CLEANING_OBJECTIVE, CLEANING_PILLARS, CLEANING_SECTOR_LABEL, CLEANING_TOPICS,
   EDUCATION_OBJECTIVE, EDUCATION_PILLARS, EDUCATION_SECTOR_LABEL, EDUCATION_TOPICS,
@@ -147,14 +149,92 @@ const SOURCE_REQUIRED_PROPOSAL_FIELDS = new Set([
 
 const VISUAL_DIRECTION_VALUE_LIMIT = 2_000;
 
+/** Bootstrap must never hang the API: a slow reader/generator falls
+ *  back to deterministic proposals instead of holding the request. */
+export const BOOTSTRAP_READ_TIMEOUT_MS = 15_000;
+export const BOOTSTRAP_GENERATOR_TIMEOUT_MS = 40_000;
+export function withBootstrapTimeout<T>(work: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    work.finally(() => { if (timer) clearTimeout(timer); }),
+    new Promise<T>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+      timer.unref?.();
+    }),
+  ]);
+}
+
+const BOOTSTRAP_GATED_FIELDS = new Set([
+  "identity.sector", "identity.category", "identity.subsector", "identity.description",
+  "identity.products-services", "identity.offers", "audience.primary", "voice.tone",
+]);
+/** Cross-demo-sector terms that must never be suggested for a pack:
+ *  hotel dining/menu/diners, restaurant stays/check-in/travellers,
+ *  car/education leaks on any demo brand. Own-sector terms rescue. */
+const BOOTSTRAP_CROSS_TERMS: Array<[RegExp, string[], RegExp?]> = [
+  [/\b(?:hotels?|resorts?|accommodation|guest ?houses?)\b/i, ["hotels-experiences"]],
+  [/\b(?:restaurants?|caf[eé]s?|bistros?|trattoria|pizzeria|dining)\b/i, ["hospitality"], /\b(?:hotel|resort|rooms?|stays?)\b/i],
+  [/\b(?:salons?|barbershops?|hairdressers?)\b/i, ["salons-spas"]],
+  [/\b(?:clinics?|medical|healthcare)\b/i, ["clinics"]],
+  [/\baesthetic\b/i, ["clinics", "salons-spas"]],
+  [/\b(?:real[ -]?estate|estate agency|realty)\b/i, ["real-estate"]],
+  [/\b(?:diners?|foodies?|menus?|chef(?:'s|[- ]led)?|culinary|appetising|appetizing|tasting menus?|allergen)\b/i, ["hospitality"], /\b(?:hotel|resort|rooms?|stays?|accommodation)\b/i],
+  [/\b(?:hotel guests?|guests staying|staying with us|check[- ]?in|check[- ]?out|concierge|hotel stays?|rooms? and suites?|holidaymakers?)\b/i, ["hotels-experiences"], /\b(?:restaurant|dining|menus?|chef)\b/i],
+  [/\b(?:hair (?:styling|colour|color|treatments?)|manicures?|pedicures?|nail (?:salon|treatments?)|blow[- ]?dry|waxing|barbershop)\b/i, ["salons-spas"]],
+  [/\b(?:dental|dentists?|implants?|teeth whitening|orthodont\w*|patients?|health screening)\b/i, ["clinics"]],
+  [/\b(?:property (?:sales|lettings?|management|viewings?)|estate agency|landlords?|tenants?|home ?buyers?|buyers and sellers)\b/i, ["real-estate"]],
+  [/\b(?:gym memberships?|personal training|pilates|yoga classes|workouts?)\b/i, ["fitness-coaching", "salons-spas"]],
+  [/\b(?:car (?:buyers?|owners?|sales|hire|servicing)|test drives?|motorists?|vehicle owners?|students?|learners?|exam preparation|tuition)\b/i, []],
+];
+/**
+ * Contamination gate at bootstrap suggestion generation: when brand
+ * name/URL identity resolves a demo sector, sector/audience/offer/
+ * tone proposals carrying another demo sector's terms are dropped
+ * (suggestions only — UI pack fallback fills the tap options), never
+ * persisted as inferred facts that anchor later Hunter runs.
+ */
+export function gateBootstrapProposals(
+  proposals: BrandBrainProposal[],
+  brandName: string,
+  referenceUrls: readonly string[] = [],
+): BrandBrainProposal[] {
+  const identity = [brandName, ...referenceUrls].join(" ");
+  // Identity-only signal: body/sector proposals are the contaminated
+  // values being gated (resort wear fashion, aesthetic salon), so
+  // they must not choose the pack that judges them.
+  const pack = straightSectorPack(identity, "");
+  if (pack === "generic") return proposals;
+  return proposals.filter((proposal) => {
+    if (!BOOTSTRAP_GATED_FIELDS.has(proposal.fieldKey)) return true;
+    if (isContaminatedTopic(proposal.value, pack)) return false;
+    return !BOOTSTRAP_CROSS_TERMS.some(([terms, okPacks, rescue]) =>
+      terms.test(proposal.value) && !okPacks.includes(pack) && !(rescue?.test(proposal.value)));
+  });
+}
+
 export class BrandBrainBootstrapService {
+  /** Concurrent bootstrap guard: duplicate/concurrent calls for the
+   *  same brand+input share one run instead of stacking reader/model
+   *  work and racing field writes (API hang under concurrency). */
+  private readonly inFlight = new Map<string, Promise<BrandBrainBuildResponse>>();
+
   constructor(
     private readonly repository: KairoRepository,
     private readonly generator: BrandBrainProposalGenerator | undefined,
     private readonly referenceReader: PublicBrandReferenceReader,
   ) {}
 
-  async build(accountId: string, brandId: string, input: BuildBrandBrainRequest): Promise<BrandBrainBuildResponse> {
+  build(accountId: string, brandId: string, input: BuildBrandBrainRequest): Promise<BrandBrainBuildResponse> {
+    const key = `${accountId}:${brandId}:${JSON.stringify(input ?? {})}`;
+    const existing = this.inFlight.get(key);
+    if (existing) return existing;
+    const run = this.buildOnce(accountId, brandId, input)
+      .finally(() => { if (this.inFlight.get(key) === run) this.inFlight.delete(key); });
+    this.inFlight.set(key, run);
+    return run;
+  }
+
+  private async buildOnce(accountId: string, brandId: string, input: BuildBrandBrainRequest): Promise<BrandBrainBuildResponse> {
     const objective = input.primaryObjective ? objectiveLabel(input.primaryObjective) : undefined;
     const brand = await this.repository.getBrandForAccount(accountId, brandId);
     if (!brand) throw new DomainValidationError("Brand is not available for guided setup");
@@ -241,14 +321,14 @@ export class BrandBrainBootstrapService {
     const confirmed = Object.fromEntries(current.filter((field) => field.state === "confirmed").map((field) => [field.fieldKey, field.value]));
     let proposals: BrandBrainProposal[];
     try {
-      proposals = await this.generator.propose({
+      proposals = await withBootstrapTimeout(this.generator.propose({
         workspaceId: brand.workspaceId,
         brandId: brand.id,
         brandName: brand.name,
         ...(objective ? { primaryObjective: objective } : {}),
         existingConfirmed: confirmed,
         references: successfulReferences,
-      });
+      }), BOOTSTRAP_GENERATOR_TIMEOUT_MS, "Brand Brain generator");
     } catch {
       const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name);
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
@@ -419,7 +499,8 @@ export class BrandBrainBootstrapService {
     if (!source?.sourceUrl) throw new DomainValidationError("Only active public links on this Brand can be analyzed.");
     let reference: PublicBrandReference;
     try {
-      reference = sanitizeBrandEvidenceAtBoundary(await this.referenceReader.read(source.sourceUrl));
+      reference = sanitizeBrandEvidenceAtBoundary(await withBootstrapTimeout(
+        this.referenceReader.read(source.sourceUrl), BOOTSTRAP_READ_TIMEOUT_MS, "Brand reference read"));
     } catch {
       return [];
     }
@@ -436,19 +517,26 @@ export class BrandBrainBootstrapService {
   ): Promise<Array<PublicBrandReference & { sourceId: string }>> {
     const unique = [...new Set(candidates.filter((value): value is string => Boolean(value)).map((value) => value.trim()).filter(Boolean))];
     const existingSources = await this.repository.listKnowledgeSources(accountId, brandId);
-    const result: Array<PublicBrandReference & { sourceId: string }> = [];
-
-    for (const candidate of unique.slice(0, 3)) {
+    // Reads run concurrently with a hard timeout each: sequential
+    // unbounded reads stacked into API hangs on bot-blocked sites.
+    const references = await Promise.all(unique.slice(0, 3).map(async (candidate) => {
       try {
         const requested = canonicalizeHttpUrl(candidate);
-        if (existingSources.some(source => source.status === "disabled" && canonicalizeHttpUrl(source.sourceUrl) === requested)) continue;
-        const reference = sanitizeBrandEvidenceAtBoundary(await this.referenceReader.read(candidate));
-        if (existingSources.some(source => source.status === "disabled" && canonicalizeHttpUrl(source.sourceUrl) === reference.url)) continue;
-        const source = await this.ensureSource(accountId, brandId, reference, existingSources);
-        result.push({ ...reference, sourceId: source.id });
+        if (existingSources.some(source => source.status === "disabled" && canonicalizeHttpUrl(source.sourceUrl) === requested)) return undefined;
+        const reference = sanitizeBrandEvidenceAtBoundary(await withBootstrapTimeout(
+          this.referenceReader.read(candidate), BOOTSTRAP_READ_TIMEOUT_MS, "Brand reference read"));
+        if (existingSources.some(source => source.status === "disabled" && canonicalizeHttpUrl(source.sourceUrl) === reference.url)) return undefined;
+        return reference;
       } catch {
-        // Public-reference failure or unsafe evidence is isolated. Existing Brand context can still remain available.
+        // Public-reference failure/timeout or unsafe evidence is isolated.
+        return undefined;
       }
+    }));
+    const result: Array<PublicBrandReference & { sourceId: string }> = [];
+    for (const reference of references) {
+      if (!reference) continue;
+      const source = await this.ensureSource(accountId, brandId, reference, existingSources);
+      result.push({ ...reference, sourceId: source.id });
     }
     return result;
   }
@@ -1327,12 +1415,12 @@ function mergeDeepProposals(base: BrandBrainProposal[], references: Array<Public
       }
     }
   }
-  return cleanBrandFieldProposals([...byField.values()], {
+  return gateBootstrapProposals(cleanBrandFieldProposals([...byField.values()], {
     ...(brandName ? { brandName } : {}),
     ...(references[0]?.title ? { pageTitle: references[0].title } : {}),
     vocabulary: references.flatMap((reference) => [reference.title ?? "", reference.excerpt]),
     sourceUrls: references.map((reference) => reference.url),
-  });
+  }), brandName ?? "", references.map((reference) => reference.url));
 }
 
 function fallbackProposals(references: Array<PublicBrandReference & { sourceId: string }>): BrandBrainProposal[] {
