@@ -14,6 +14,7 @@ import { cleanServiceList } from "./extraction-quality-gate";
 import { BRAND_SECTOR_FIELD_KEY, resolveBrandSectorClassification } from "./brand-sector";
 import { isContaminatedTopic } from "./brand-discovery-plan";
 import { straightSectorPack } from "./straight-path";
+import { mergeStraightPathProposals, straightPathProposals } from "./onboarding-rebuild";
 import {
   CLEANING_OBJECTIVE, CLEANING_PILLARS, CLEANING_SECTOR_LABEL, CLEANING_TOPICS,
   EDUCATION_OBJECTIVE, EDUCATION_PILLARS, EDUCATION_SECTOR_LABEL, EDUCATION_TOPICS,
@@ -234,6 +235,11 @@ export class BrandBrainBootstrapService {
     return run;
   }
 
+  /** Straight path authoritative for core fields (2026-12-21 wiring). */
+  private straight(references: Array<PublicBrandReference & { sourceId: string }>, brandName: string): BrandBrainProposal[] {
+    return straightPathProposals(references, brandName, new Date().toISOString().slice(0, 10)) as BrandBrainProposal[];
+  }
+
   private async buildOnce(accountId: string, brandId: string, input: BuildBrandBrainRequest): Promise<BrandBrainBuildResponse> {
     const objective = input.primaryObjective ? objectiveLabel(input.primaryObjective) : undefined;
     const brand = await this.repository.getBrandForAccount(accountId, brandId);
@@ -306,7 +312,7 @@ export class BrandBrainBootstrapService {
     }
 
     if (!this.generator) {
-      const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name);
+      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? [] : this.straight(successfulReferences, brand.name));
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
@@ -330,7 +336,7 @@ export class BrandBrainBootstrapService {
         references: successfulReferences,
       }), BOOTSTRAP_GENERATOR_TIMEOUT_MS, "Brand Brain generator");
     } catch {
-      const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name);
+      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? [] : this.straight(successfulReferences, brand.name));
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
@@ -345,8 +351,9 @@ export class BrandBrainBootstrapService {
       const authoritative = new Set(evidenced.map((proposal) => proposal.fieldKey));
       proposals = [...proposals.filter((proposal) => !authoritative.has(proposal.fieldKey)), ...evidenced];
     }
+    proposals = mergeStraightPathProposals(proposals, syntheticFallback ? [] : this.straight(successfulReferences, brand.name));
     if (!proposals.length) {
-      const fallback = mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name);
+      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? [] : this.straight(successfulReferences, brand.name));
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
@@ -373,7 +380,7 @@ export class BrandBrainBootstrapService {
         throw new DomainValidationError("Brand Brain proposal provenance is invalid");
       }
     }
-    proposals = mergeDeepProposals(proposals, successfulReferences, brand.name);
+    proposals = mergeStraightPathProposals(mergeDeepProposals(proposals, successfulReferences, brand.name), syntheticFallback ? [] : this.straight(successfulReferences, brand.name));
     const gatedProposals = validateAndDeduplicateBrandBrainProposals(proposals, {
       inspectedSourceIds: inspectedSources,
       syntheticFallback,

@@ -212,3 +212,70 @@ export async function runOnboardingStraightPath(input: {
     offerPrices: scrape.prices.length ? "evidenced" : "Unknown (not Blocked)",
   };
 }
+
+/** Live wiring (2026-12-21): straight-path suggestions as Brand Brain
+ *  proposals for bootstrap. Authoritative for sector/audience/offer/
+ *  tone/location/services; Suggested/inferred only, owner tap confirms.
+ *  References are reader excerpts (text), rebuilt into minimal HTML so
+ *  scrapeStandard stays the single scrape path. */
+export interface StraightPathProposal {
+  section: string; fieldKey: string; value: string; sourceIds: string[];
+  evidence: "inferred"; evidenceQuote: string; confidence: "medium";
+}
+const PACK_LABEL: Record<string, string> = {
+  clinics: "Clinics, dental & aesthetics", "hotels-experiences": "Hotels & experiences",
+  hospitality: "Restaurants & cafés", "real-estate": "Real estate",
+  "salons-spas": "Salons, spas & barbers", "fitness-coaching": "Fitness & wellness",
+};
+export function straightPathProposals(
+  references: Array<{ url: string; title?: string; excerpt: string; sourceId: string }>,
+  brandName: string, observedDate: string,
+): StraightPathProposal[] {
+  const real = references.filter((r) => r.sourceId && r.sourceId !== "synthetic-fallback");
+  if (!real.length) return [];
+  const html = real.map((r) =>
+    `<title>${r.title ?? brandName}</title><p>${r.excerpt}</p>`).join("\n");
+  const scrape = scrapeStandard(html, real[0]!.url, observedDate);
+  if (scrape.blocked) return [];
+  const s = inferSuggestions(scrape, brandName);
+  // Identity must name the demo sector; body-only incidental terms
+  // (fashion "beauty") must not override layered classification.
+  if (s.pack === "generic" || straightSectorPack(`${brandName} ${real[0]!.url}`, "") !== s.pack) return [];
+  const sourceIds = real.map((r) => r.sourceId);
+  const out: StraightPathProposal[] = [];
+  const add = (section: string, fieldKey: string, sug: Suggestion) => {
+    if (sug.status === "Suggested") out.push({
+      section, fieldKey, value: sug.value, sourceIds,
+      evidence: "inferred", evidenceQuote: sug.reason, confidence: "medium",
+    });
+  };
+  if (s.pack !== "generic") out.push({
+    section: "identity", fieldKey: "identity.sector", value: PACK_LABEL[s.pack]!,
+    sourceIds, evidence: "inferred", evidenceQuote: s.sector.reason, confidence: "medium",
+  });
+  add("audience", "audience.primary", s.audience);
+  add("identity", "identity.offers", s.offer);
+  add("voice", "voice.tone", s.tone);
+  add("identity", "identity.geography", s.location);
+  if (s.services.length) out.push({
+    section: "identity", fieldKey: "identity.products-services",
+    value: s.services.map((v) => v.replace(/\b\w/g, (c) => c.toUpperCase())).join(", "),
+    sourceIds, evidence: "inferred",
+    evidenceQuote: "Lexicon services literally in evidence", confidence: "medium",
+  });
+  return out;
+}
+/** Straight-path fields win over generator/fallback proposals.
+ *  OLD PATH DISABLED 2026-12-20: layered proposals kept for deep
+ *  fields only, never sector/audience/offer/tone/location/services. */
+export function mergeStraightPathProposals<T extends { fieldKey: string }>(
+  proposals: T[], straight: T[],
+): T[] {
+  if (!straight.length) return proposals;
+  const authoritative = new Set(straight.map((p) => p.fieldKey));
+  // Priced offer with channel+date evidence beats lexicon offer.
+  const priced = proposals.find((p) => p.fieldKey === "identity.offers"
+    && /(?:EUR|€|GBP|£|USD|\$)\s?[\d,].*\(\w[\w -]*\s*·\s*\d{4}-\d{2}-\d{2}\)/.test((p as { value?: string }).value ?? ""));
+  const kept = proposals.filter((p) => !authoritative.has(p.fieldKey) || p === priced);
+  return [...kept, ...straight.filter((p) => !(priced && p.fieldKey === "identity.offers"))];
+}

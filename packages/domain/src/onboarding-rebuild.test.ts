@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runOnboardingStraightPath, scrapeStandard, inferSuggestions } from "./onboarding-rebuild";
+import { runOnboardingStraightPath, scrapeStandard, inferSuggestions, straightPathProposals, mergeStraightPathProposals } from "./onboarding-rebuild";
 
 const page = (title: string, body: string, extra = "") =>
   `<html><head><title>${title}</title>${extra}</head><body><main><h1>${title}</h1>${body}<p>${"Real brand content for customers in Malta. ".repeat(40)}</p></main></body></html>`;
@@ -72,5 +72,28 @@ describe("onboarding straight-path rebuild golden corpus", () => {
     expect(rest.drafts[0]?.cta).toBe("Book a table");
     const salon = scrapeStandard(page("StyleX Salon", `<h2>Hair styling</h2><p>Hair salon hair styling, hair colour in Sliema.</p>`), "https://stylex.mt/", "2026-12-21");
     expect(inferSuggestions(salon, "StyleX Salon").pack).toBe("salons-spas");
+  });
+});
+
+describe("live wiring: straightPathProposals into bootstrap", () => {
+  it("fitness reference yields sector/audience/offer/tone proposals, no hotel tone", () => {
+    const props = straightPathProposals([{ url: "https://reflex.com.mt/", title: "Reflex Fitness",
+      excerpt: "Personal training studios in Sliema. Personal training and gym membership. " + "Train with us in Malta. ".repeat(30),
+      sourceId: "src-1" }], "Reflex Fitness", "2026-12-21");
+    const by = Object.fromEntries(props.map((p) => [p.fieldKey, p.value]));
+    expect(by["identity.sector"]).toContain("Fitness");
+    expect(by["voice.tone"]).not.toMatch(/hospitality|guest/i);
+    expect(by["identity.offers"]).toMatch(/Personal Training/i);
+    expect(props.every((p) => p.evidence === "inferred" && p.sourceIds[0] === "src-1")).toBe(true);
+  });
+  it("straight proposals replace layered core proposals, deep fields kept", () => {
+    const layered = [{ fieldKey: "voice.tone", value: "hospitality guest stays" },
+      { fieldKey: "content.pillars", value: "Tips" }];
+    const straight = [{ fieldKey: "voice.tone", value: "Friendly, fresh and confident" }];
+    expect(mergeStraightPathProposals(layered, straight).map((p) => p.value))
+      .toEqual(["Tips", "Friendly, fresh and confident"]);
+  });
+  it("synthetic fallback yields no proposals (blocked honest)", () => {
+    expect(straightPathProposals([{ url: "https://x.mt/", excerpt: "unavailable", sourceId: "synthetic-fallback" }], "X", "2026-12-21")).toEqual([]);
   });
 });
