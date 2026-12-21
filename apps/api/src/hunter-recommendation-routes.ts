@@ -20,6 +20,7 @@ import { selectWeeklyInstagramTopics } from "@kairo/domain/weekly-instagram-topi
 import { readWeeklyInstagramBatchInput, readWeeklyInstagramWeek, requireMatchingBatch, type WeeklyInstagramBatchInput, type WeeklyInstagramBatchRepository } from "./weekly-instagram-batch";
 import { projectBrandIntelligenceProfile, type BrandIntelligenceProfile } from "@kairo/domain/source-policy";
 import { selectSectorIntelligencePack } from "@kairo/domain/sector-packs";
+import { isDemoSectorPackId } from "@kairo/domain/brand-discovery-plan";
 import type { HunterRunInput, HunterRunResult } from "@kairo/worker/hunter";
 import type { IdentityVerifier } from "./auth";
 import type { BrandIntelligenceGraphStore } from "./brand-intelligence-graph-store";
@@ -84,9 +85,18 @@ export function registerHunterRecommendationRoutes(app: FastifyInstance, options
     const threeTapsDone = confirmedValue(["identity.sector-pack-id", "identity.sector", "identity.category"])
       && confirmedValue(["audience.primary"])
       && confirmedValue(["identity.products-services", "identity.offers", "identity.offerings"]);
-    // Confirmed demo sector: worker evergreen bypasses model/evidence
-    // failure; low readiness runs evergreen-only here.
-    const evergreenOnly = !snapshot.hunterReady && threeTapsDone;
+    // Confirmed demo sector (5 demo sectors): Discover always runs
+    // evergreen-only after the owner 3 taps, ready or not. External
+    // evidence/model returned Hunter 0 for ready real-estate/salon
+    // brands and competitor/off-angle tops (insoles, PADI, rival
+    // restaurant) for clinic/hotel/restaurant in fresh proof; the
+    // deterministic evergreen base guarantees 3 sector-locked ideas.
+    const demoAliases: Record<string,string> = { "salons-spas-fitness":"salons-spas", salons:"salons-spas", hotels:"hotels-experiences", restaurants:"hospitality", "restaurants-cafes":"hospitality", healthcare:"clinics", "dental-aesthetics":"clinics" };
+    const confirmedDemo = brain.some((f) => f.state === "confirmed" && (
+      (f.fieldKey === "identity.sector-pack-id" && (isDemoSectorPackId(f.value.trim()) || Boolean(demoAliases[f.value.trim()])))
+      || ((f.fieldKey === "identity.sector" || f.fieldKey === "identity.category")
+        && /\b(?:clinics?|dental|dentists?|aesthetics?|hotels?|resorts?|restaurants?|caf[eé]s?|bistros?|real[ -]?estate|estate agency|salons?|spas?|barbers?|gyms?|fitness)\b/i.test(f.value))));
+    const evergreenOnly = threeTapsDone && (confirmedDemo || !snapshot.hunterReady);
     if (!snapshot.hunterReady && !evergreenOnly) {
       return { blocked: {
         type: "about:blank",

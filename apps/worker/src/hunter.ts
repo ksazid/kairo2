@@ -1214,6 +1214,20 @@ function strictExternalMatch(
     if (!brandInTitle && groups.some(([sensitive, allowed]) =>
       sensitive.test(title) && !allowed.test(anchors.sectorText))) return undefined;
   }
+  // Competitor/off-angle guard (fresh proof: rival MICHELIN
+  // restaurant top for a restaurant, insoles for a dental clinic,
+  // PADI for a hotel): award/listicle titles naming another venue
+  // and known off-sector angles never supplement a demo brand
+  // unless the brand itself is named.
+  {
+    const title = item.title;
+    const brandInTitle = Boolean(anchors.brandPhrase) && title.toLowerCase().includes(anchors.brandPhrase.split(" ")[0]!);
+    if (!brandInTitle && isDemoSectorPackId(anchors.packId)) {
+      if (/\b(?:michelin|best (?:restaurants?|hotels?|clinics?|salons?)|top \d+|award[- ]winning)\b/i.test(title)) return undefined;
+      if (/\b(?:insoles?|padi|scuba|diving courses?)\b/i.test(title)
+        && !/\b(?:insoles?|padi|scuba|diving)\b/i.test(anchors.sectorText)) return undefined;
+    }
+  }
   const bodyText = `${item.title} ${(item.summary ?? "").slice(0, 300)}`.toLowerCase();
   const bodyTokens = fallbackTokens(bodyText);
   let host = "";

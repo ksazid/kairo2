@@ -68,7 +68,7 @@ describe("artwork headline sector-lock",()=>{
   expect(deterministicHunterHeadline({title:"Home - DaVinci Health | Best Clinic Malta",sector:"clinics"})).not.toContain("DaVinci");
   expect(deterministicHunterHeadline({title:"GoToBeach Malta — St Julian's Beach guide",sector:"hotels-experiences"})).toBe("A stay worth slowing down for");
   expect(deterministicHunterHeadline({title:"BeCammo Sliema | Beauty salon",sector:"salons-spas"})).not.toContain("BeCammo");
-  expect(deterministicHunterHeadline({title:"Malta Property Guide: Buying Property in Malta (2026)",sector:"real-estate"})).toBe("Finding a home that fits your life");
+  expect(deterministicHunterHeadline({title:"Malta Property Guide: Buying Property in Malta (2026)",sector:"real-estate"})).toBe("Buying a home, made simpler");
   expect(deterministicHunterHeadline({title:"Hair colour trends",sector:"clinics"})).toMatch(/clinic appointment/);
   expect(deterministicHunterHeadline({title:"Skin treatment guide",sector:"clinics"})).toMatch(/Skin care/);
  });
@@ -77,7 +77,7 @@ describe("batch2 brief echo",()=>{
  it("imperative brief never caption; pending detector",async()=>{
   const {isPendingOrBriefContent}=await import("./hunter-caption");
   const out=polishHunterCaption("Turn the Hunter signal into a practical carousel for local diners, with a warm tone and a booking call to action at the end.",{title:"Seasonal menu",sector:"hospitality"});
-  expect(out).not.toMatch(/Hunter signal|carousel|call to action/i); expect(out).toMatch(/Good food/);
+  expect(out).not.toMatch(/Hunter signal|carousel|call to action/i); expect(out).toMatch(/Seasonal dishes/);
   expect(isPendingOrBriefContent("Creative brief:\nTurn signal into post")).toBe(true);
   expect(isPendingOrBriefContent("Draft generation pending.")).toBe(true);
   expect(isPendingOrBriefContent("Good food, made to be shared.")).toBe(false);
@@ -97,6 +97,15 @@ describe("salon headline/caption alignment",()=>{
  });
  it("caption mismatch Hunter topic rebuilds sector topic",()=>{
   const out=polishHunterCaption("Book your hotel stay with pool breakfast and late check-out for a relaxing weekend away today.",{title:"Hair colour guide",sector:"salons-spas"});
-  expect(out).toMatch(/Fresh hair/); expect(out).not.toMatch(/hotel|pool|breakfast/i);
+  expect(out).toMatch(/Hair colour/); expect(out).not.toMatch(/hotel|pool|breakfast/i);
+ });
+});
+
+describe("caption topic aligns Hunter evergreen pillar",()=>{
+ it("sub-flavour phrases, never generic mismatch",()=>{
+  expect(deterministicHunterCaption({title:"Teeth whitening and smile care in Malta",sector:"clinics"})).toMatch(/Teeth whitening/);
+  expect(deterministicHunterCaption({title:"Buying guide in Malta",sector:"real-estate"})).toMatch(/Buying a home/);
+  expect(deterministicHunterCaption({title:"Hair consultation guide",sector:"salons-spas"})).toMatch(/Hair colour/);
+  expect(deterministicHunterCaption({title:"Seasonal menu highlights",sector:"hospitality"})).toMatch(/Seasonal dishes/);
  });
 });

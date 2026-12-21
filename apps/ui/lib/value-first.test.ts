@@ -408,6 +408,7 @@ describe("salon contamination gate",()=>{
   expect(isContaminatedOfferSuggestion("Car sales and test drives","salons-spas")).toBe(true);
   expect(isContaminatedOfferSuggestion("Hotel stays and check-in","salons-spas")).toBe(true);
   expect(isContaminatedToneSuggestion("Luxury hotel concierge tone","salons-spas")).toBe(true);
+  expect(isContaminatedToneSuggestion("Knowledgeable, straightforward and specification-led, centred on models, ownership and servicing","real-estate")).toBe(true);
   const q=askLaterQuestions([
    {fieldKey:"identity.sector-pack-id",value:"salons-spas",state:"confirmed"},
    {fieldKey:"audience.primary",value:"Hotel guests",state:"inferred"},

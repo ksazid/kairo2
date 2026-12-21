@@ -345,7 +345,7 @@ export function isContaminatedAudienceSuggestion(value:string,pack:string):boole
  *  another demo sector (luxury-hotel tone on a salon, clinical tone
  *  on a restaurant) never becomes first tap. Generic tones pass. */
 export function isContaminatedToneSuggestion(value:string,pack:string):boolean{
- const clusters:Array<[RegExp,string[]]>=[[/\b(?:luxury hotel|hotel|resort|concierge|five-star|stay with us)\b/i,["hotels-experiences"]],[/\b(?:clinical|medical|dental|patient)\b/i,["clinics"]],[/\b(?:property|estate agency|home-buying|lettings?)\b/i,["real-estate"]],[/\b(?:salon|hair|beauty|barber|nails?)\b/i,["salons-spas"]],[/\b(?:chef|culinary|dining|appetising|foodie)\b/i,["hospitality","hotels-experiences"]],[/\b(?:car|automotive|motorcycle|test drive)\b/i,[]],[/\b(?:gym|fitness|workout|athletic)\b/i,["fitness-coaching","salons-spas"]]];
+ const clusters:Array<[RegExp,string[]]>=[[/\b(?:luxury hotel|hotel|resort|concierge|five-star|stay with us)\b/i,["hotels-experiences"]],[/\b(?:clinical|medical|dental|patient)\b/i,["clinics"]],[/\b(?:property|estate agency|home-buying|lettings?)\b/i,["real-estate"]],[/\b(?:salon|hair|beauty|barber|nails?)\b/i,["salons-spas"]],[/\b(?:chef|culinary|dining|appetising|foodie)\b/i,["hospitality","hotels-experiences"]],[/\b(?:car|automotive|motorcycle|test drive|vehicle (?:sales|servicing|repairs?)|specification-led|models, ownership|ownership and servicing|servicing)\b/i,[]],[/\b(?:gym|fitness|workout|athletic)\b/i,["fitness-coaching","salons-spas"]]];
  return clusters.some(([re,ok])=>re.test(value)&&!ok.includes(pack));
 }
 export function audienceQuestionOptions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):string[]{

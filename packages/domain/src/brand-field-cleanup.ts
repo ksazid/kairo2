@@ -1778,7 +1778,15 @@ export function cleanVoiceTone(value: string, signalText: string, productHint?: 
       && !/\b(?:food-led|fashion-led|craft-led|hospitality-led|guest stays|drivers?|riders?|mobility|centred on (?:services|products|collections))\b/i.test(text)) return text;
     return "Expert, trusted and clear, centred on practical guidance for businesses and finance leaders";
   }
-  if (hasAutomotiveDealerEvidence(`${signalText} ${evidenceText}`)) {
+  // Car/specification tone junk on a real-estate brand (fresh proof:
+  // "specification-led, centred on models, ownership and servicing"
+  // survived offer correction): property evidence wins, automotive
+  // tone terms never pass for a non-automotive brand.
+  if (hasRealEstateEvidence(`${signalText} ${evidenceText}`)
+    && /\b(?:specification-led|models, ownership|ownership and servicing|vehicle servicing|test drives?)\b/i.test(text)) {
+    return "Trusted, local and property-led, centred on buyers, sellers, landlords and tenants";
+  }
+  if (hasAutomotiveDealerEvidence(`${signalText} ${evidenceText}`) && !hasRealEstateEvidence(`${signalText} ${evidenceText}`)) {
     if (/\b(?:knowledgeable|expert|trusted)\b/i.test(text) && !/\b(?:food-led|fashion-led|craft-led|guest stays|news readers)\b/i.test(text)) return text;
     return "Knowledgeable, trusted and clear, centred on models, ownership and servicing";
   }
