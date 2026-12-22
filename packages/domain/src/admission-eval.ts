@@ -19,11 +19,11 @@
  * it only decides whether a value may be saved, and as what.
  */
 import {
-  cleanServiceList, deglueBrandName, isGluedNameGarble, isPriceGarble,
+  cleanServiceList, deglueBrandName, isConcatenatedJunk, isGluedNameGarble, isPriceGarble,
   isTaglineOrNavJunk, isUsableMediaUrl, normalizeFieldText, normalizeTownName,
   validateGeography,
 } from "./extraction-quality-gate";
-import { hasTestShaLabel, stripTestShaLabel } from "./brand-brain-wiring";
+import { hasTestShaLabel, isBlockedClaimCopy, stripTestShaLabel } from "./brand-brain-wiring";
 import { hasProvenancedPrice } from "./price-provenance";
 import { sanitizeAudienceValue, slotForFieldKey } from "./typed-fact";
 
@@ -52,7 +52,11 @@ export interface AdmissionField {
   brandId?: string;
 }
 
-const BLOCKED_CLAIM = /\b(cure[sd]?|guaranteed|best in malta|number one|#1|miracle|permanent results?)\b/i;
+/* OLD PATH DISABLED: local BLOCKED_CLAIM copy also penalised
+   boundaries.claims-to-avoid — the warning list whose whole job
+   is naming those claims — so evidenced claims were dropped at
+   the write gate while garbled claim text sailed through.
+   One definition now: isBlockedClaimCopy (brand-brain-wiring). */
 const PRICE_TOKEN = /(?:EUR|€|GBP|£|USD|\$)\s?\d/;
 const KNOWN_PACKS = new Set([
   "clinics", "hotels-experiences", "hospitality", "real-estate", "salons-spas",
@@ -177,13 +181,26 @@ function evaluateField(field: AdmissionField, brandId?: string): SlotAdmission {
     default: {
       const deglued = deglueBrandName(value);
       if (deglued !== value) { reasons.push("name-glued"); score -= 15; repaired = deglued; value = deglued; }
-      if (BLOCKED_CLAIM.test(value)) { reasons.push("claim-blocked"); score -= 90; }
-      if (PRICE_TOKEN.test(value) && isPriceGarble(value)) { reasons.push("price-garble"); score -= 70; }
+      // Warning-list fields (claims-to-avoid / prohibited wording)
+      // NAME blocked claims; that is their job, not a claim being
+      // made. Garble in them still blocks: a concatenated claim
+      // list is junk, never a stored boundary.
+      const warningList = /^boundaries\.|^voice\.prohibited-wording/.test(field.fieldKey);
+      if (warningList) {
+        if (isConcatenatedJunk(value) || isGluedNameGarble(value)) {
+          reasons.push("claims-garble"); score -= 80; repaired = undefined;
+        }
+        if (isPriceGarble(value)) { reasons.push("price-garble"); score -= 70; repaired = undefined; }
+      } else if (isBlockedClaimCopy(value)) { reasons.push("claim-blocked"); score -= 90; }
+      if (PRICE_TOKEN.test(value) && isPriceGarble(value) && !reasons.includes("price-garble")) {
+        reasons.push("price-garble"); score -= 70;
+      }
       break;
     }
   }
-  // Claims slot by field key, whatever the typed slot is.
-  if (/claims|description|value-proposition/.test(field.fieldKey) && BLOCKED_CLAIM.test(value)) {
+  // Description/value-proposition claim copy blocks, whatever the
+  // typed slot is. claims-to-avoid is exempt (warning list above).
+  if (/description|value-proposition/.test(field.fieldKey) && isBlockedClaimCopy(value)) {
     if (!reasons.includes("claim-blocked")) { reasons.push("claim-blocked"); score -= 90; }
   }
   score = Math.max(0, Math.min(100, score));

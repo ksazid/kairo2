@@ -390,7 +390,13 @@ export class KairoService {
     const value = requiredText(input.value, "value", MAX_BRAIN_VALUE);
     const expectedVersion = normalizeExpectedVersion(input.expectedVersion);
     const sourceIds = [...new Set(input.sourceIds.map((sourceId) => requiredText(sourceId, "sourceId", 200)))];
-    if (!sourceIds.length) throw new DomainValidationError("inferred Brand Brain fields require at least one source");
+    // Owner-state fields (preview selection, residual skips) are
+    // not facts and need no knowledge source: requiring one made
+    // preview-media persistence silently skip on brands with no
+    // source row, so reload re-searched and showed placeholder.
+    // OLD PATH DISABLED: every inferred field required a source.
+    const ownerState = /^content\.(?:preview-media|residual-skipped)$/.test(fieldKey);
+    if (!sourceIds.length && !ownerState) throw new DomainValidationError("inferred Brand Brain fields require at least one source");
     return this.repository.recordInferredBrandBrainField(accountId, brandId, {
       section,
       fieldKey,

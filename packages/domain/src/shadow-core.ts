@@ -6,7 +6,7 @@
  * Hunter/writer input, template media) may bypass it.
  */
 import { applyExtractionGuardrails, isBlockedExtraction } from "./extraction-guardrails";
-import { cleanServiceList, deglueBrandName, isConcatenatedJunk, isUsableMediaUrl, localitiesIn, normalizeFieldText, normalizeTownName, validateGeography } from "./extraction-quality-gate";
+import { cleanServiceList, deglueBrandName, isConcatenatedJunk, isPriceGarble, isUsableMediaUrl, localitiesIn, normalizeFieldText, normalizeTownName, validateGeography } from "./extraction-quality-gate";
 import { stripTestShaLabel } from "./brand-brain-wiring";
 
 export { applyExtractionGuardrails, isBlockedExtraction };
@@ -45,7 +45,7 @@ export function parseLocation(text: string | undefined): string | undefined {
   return country;
 }
 
-export interface ShadowField { fieldKey: string; value: string; state?: string; section?: string; version?: number }
+export interface ShadowField { fieldKey: string; value: string; state?: string; section?: string; version?: number; evidenceQuote?: string }
 
 /** Read projection gate: stored junk (pre-gate rows) never reaches chips,
  *  Hunter/writer or templates. Junk offer/services are dropped to
@@ -63,6 +63,24 @@ export function projectBrainFields<T extends ShadowField>(fields: readonly T[]):
     f.fieldKey === "identity.geography" && f.state === "confirmed" && f.value.trim());
   let geography = confirmedGeography
     ?? fields.find((f) => f.fieldKey === "identity.geography" && parseLocation(f.value));
+  /* Places town admission on read (live residual town 5/5):
+     geography stored country-only/missing while the persisted
+     Places receipt carries an evidenced town — admit it as
+     Suggested geography (Powered by Google receipt rides along),
+     never confirmed. Branch-pick (multiple towns) never picks.
+     OLD PATH DISABLED: receipt town ignored, typed residual. */
+  const geoTownMissing = !geography || /^malta$/i.test(geography.value.trim());
+  if (!confirmedGeography && geoTownMissing) {
+    const places = fields.find((f) => f.fieldKey === "identity.places-fallback" && f.state !== "stale");
+    const town = normalizeTownName((places?.value.split("|")[3] ?? "").trim());
+    if (places && town && !/^malta$/i.test(town)) {
+      geography = {
+        ...places, fieldKey: "identity.geography", section: "identity",
+        value: /,\s*malta$/i.test(town) ? town : `${town}, Malta`,
+        state: "inferred",
+      } as T;
+    }
+  }
   for (const field of fields) {
     if (/products-services|identity\.offers|offerings/.test(field.fieldKey) && field.state !== "confirmed") {
       const clean = cleanOfferSuggestion(field.value);
@@ -85,9 +103,16 @@ export function projectBrainFields<T extends ShadowField>(fields: readonly T[]):
       }
       const loc = parseLocation(field.value);
       if (!loc) continue;
+      // Country-only stored geography yields to the admitted
+      // Places town above (pushed after the loop).
+      if (/^malta$/i.test(loc) && geography && !/^malta$/i.test(geography.value.trim())) continue;
       out.push(loc === field.value ? field : { ...field, value: loc });
       continue;
     }
+    // Garbled claims warning-list rows never render: honest
+    // generic verify wording shows instead of concatenated junk.
+    if (field.fieldKey === "boundaries.claims-to-avoid"
+      && (isConcatenatedJunk(field.value) || isPriceGarble(field.value))) continue;
     // Read projection cleans stored rows too (fresh f069237):
     // TEST labels, glued names and broken photo URLs in pre-gate
     // rows never reach chips/drafts/media on reload.

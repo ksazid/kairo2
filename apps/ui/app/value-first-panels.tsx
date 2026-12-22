@@ -58,16 +58,31 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
  // so reload never re-asks (fresh f069237). OLD PATH DISABLED
  // 2026-12-22: component-local Set only, lost on remount.
  const persistedSkips=skippedResidualSlots(fields);
- const [skippedAsk,setSkippedAsk]=useState<ReadonlySet<string>>(new Set([...persistedSkips].filter(x=>x.startsWith("ask:")).map(x=>x.slice(4))));
+ const [localSkippedAsk,setSkippedAsk]=useState<ReadonlySet<string>>(new Set());
  const [confirming,setConfirming]=useState<string|null>(null);
  const [confirmError,setConfirmError]=useState("");const [manualOffer,setManualOffer]=useState("");
  const [residualDrafts,setResidualDrafts]=useState<Record<string,string>>({});
- const [skippedResidual,setSkippedResidual]=useState<ReadonlySet<string>>(new Set([...persistedSkips].filter(x=>!x.startsWith("ask:"))));
+ const [localSkippedResidual,setSkippedResidual]=useState<ReadonlySet<string>>(new Set());
  const [brokenMedia,setBrokenMedia]=useState<ReadonlySet<string>>(new Set());
+ // Derived union, not mount-time initializer: fields can arrive
+ // after first render, and a useState snapshot of persisted skips
+ // then never sees them — skipped residuals returned after
+ // reload. OLD PATH DISABLED: initializer-only persisted skips.
+ const skippedAsk=new Set([...[...persistedSkips].filter(x=>x.startsWith("ask:")).map(x=>x.slice(4)),...localSkippedAsk]);
+ const skippedResidual=new Set([...[...persistedSkips].filter(x=>!x.startsWith("ask:")),...localSkippedResidual]);
  async function persistSkip(slot:string){
   if(!brandId)return;
-  try{await fetch("/api/brain",{method:"POST",headers:{"content-type":"application/json"},
-   body:JSON.stringify({action:"edit-field",brandId,fieldKey:RESIDUAL_SKIPPED_FIELD,section:"content-strategy",value:residualSkippedValue(effectiveFields,slot)})});}catch{/* local skip still applies this session */}
+  // Merge every skip known this session: fields prop does not
+  // refresh after a skip write, so snapshot+slot overwrote the
+  // previous skip. Response is checked; failure is surfaced,
+  // never silently local-only. OLD PATH DISABLED: unchecked
+  // fetch, snapshot value, swallowed catch.
+  const extra=[...skippedResidual,...[...skippedAsk].map(x=>`ask:${x}`)];
+  try{
+   const res=await fetch("/api/brain",{method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({action:"edit-field",brandId,fieldKey:RESIDUAL_SKIPPED_FIELD,section:"content-strategy",value:residualSkippedValue(effectiveFields,slot,extra)})});
+   if(!res.ok)throw new Error("skip not saved");
+  }catch{setConfirmError("Skip could not be saved — it may reappear after reload. Try again.");}
  }
  // Apply locally-confirmed Yes steps on top of the parent snapshot so the
  // cards and gate reflect the Yes immediately, not after a refetch.
@@ -87,22 +102,22 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
  const persistedPreview=decodePreviewMedia(effectiveFields.find(f=>f.fieldKey==="content.preview-media"&&f.state!=="stale")?.value);
  const previewPhoto=(index:number):StockPhoto|undefined=>{
   const post=posts[index];
-  // Broken "Your photo" (fresh f069237): a brand photo that fails
-  // to load is excluded and labelled sector stock fills instead —
-  // never a broken image labelled as the owner's photo.
-  // OLD PATH DISABLED 2026-12-22: first brand URL rendered unchecked.
-  const relevant=rankMediaUrls(brandPhotoUrls,{pack:packFromFields(effectiveFields,brand),headline:post?.headline,item:post?.headline})
-   .filter(url=>!brokenMedia.has(url));
-  if(relevant.length)return{id:`brand-photo-${index}`,url:relevant[index%relevant.length]!,attribution:"Your photo"};
-  // Reload persistence: exact preview selection stored server-side
-  // renders before any live stock re-search (which can drift or
-  // alt-lock empty). OLD PATH DISABLED: live stock first,
-  // persisted only when stock empty.
-  const savedPool=persistedPreview.filter(asset=>!brokenMedia.has(asset.url)&&asset.attribution!=="Your photo");
+  // Server-validated selection first (live placeholder/broken
+  // after reload): persisted preview-media and the stock route
+  // both reachability-check brand photos; raw content.brand-photos
+  // URLs are unchecked and a dead one rendered broken as "Your
+  // photo" on every reload (broken set resets). Raw brand photos
+  // are interim only, before any validated selection exists, and
+  // onError still excludes them. OLD PATH DISABLED: raw brand
+  // photo first, persisted/stock only when none relevant.
+  const savedPool=persistedPreview.filter(asset=>!brokenMedia.has(asset.url));
   const saved=savedPool.length?savedPool[index%savedPool.length]:undefined;
   if(saved)return{id:String(saved.id??`preview-${index}`),url:saved.url,attribution:String(saved.attribution??"Licensed stock")};
   const stockPool=stock.assets.filter(asset=>!brokenMedia.has(asset.url));
   if(stockPool.length)return stockPool[index%stockPool.length];
+  const relevant=rankMediaUrls(brandPhotoUrls,{pack:packFromFields(effectiveFields,brand),headline:post?.headline,item:post?.headline})
+   .filter(url=>!brokenMedia.has(url));
+  if(relevant.length)return{id:`brand-photo-${index}`,url:relevant[index%relevant.length]!,attribution:"Your photo"};
   return undefined;
  };
  const dd=doDont(effectiveFields);
@@ -329,8 +344,20 @@ export function BestTimeChips({onPick}:{onPick:(time:string)=>void}){
  *  never blocks. Tap owner-confirms via existing edit-field API. */
 export function AskLaterCard({brandId,brandName,websiteUrl,fields}:{brandId?:string;brandName?:string;websiteUrl?:string;fields:Array<BrainFieldLike>}){
  const [done,setDone]=useState(false);const [skipped,setSkipped]=useState(false);const [busy,setBusy]=useState(false);
- const q=askLaterQuestions(fields,{brandName,websiteUrl})[0];
+ // Persisted skip honoured after reload (was component-local
+ // only, re-asked every visit). OLD PATH DISABLED: useState only.
+ const persistedAskSkips=skippedResidualSlots(fields);
+ const q=askLaterQuestions(fields,{brandName,websiteUrl})
+  .find(question=>!persistedAskSkips.has(`ask:${question.fieldKey}`));
  if(!brandId||!q||done||skipped)return null;
+ async function skip(){
+  setSkipped(true);
+  try{
+   const res=await fetch("/api/brain",{method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({action:"edit-field",brandId,fieldKey:RESIDUAL_SKIPPED_FIELD,section:"content-strategy",value:residualSkippedValue(fields,`ask:${q!.fieldKey}`)})});
+   if(!res.ok)setSkipped(false);
+  }catch{setSkipped(false);}
+ }
  async function tap(option:string){
   setBusy(true);
   try{
@@ -344,7 +371,7 @@ export function AskLaterCard({brandId,brandName,websiteUrl,fields}:{brandId?:str
   <small>Optional — one tap improves Hunter suggestions later.</small>
   <div className="value-first-chips">
    {q.options.map(option=><button key={option} type="button" disabled={busy} title={q.optionLabels?.[q.options.indexOf(option)]??option} onClick={()=>void tap(option)}>{cardDisplayText(q.optionLabels?.[q.options.indexOf(option)]??option,240)}</button>)}
-   <button type="button" disabled={busy} onClick={()=>setSkipped(true)}>Skip for now</button>
+   <button type="button" disabled={busy} onClick={()=>void skip()}>Skip for now</button>
   </div>
  </section>;
 }

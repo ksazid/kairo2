@@ -9,8 +9,9 @@ export { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts };
 export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>,brandId?:string){return queryCitedFacts(factsFromBrandFields(brand,fields,brandId),"",brandId);}
 import { decodePreviewMedia, packFromFields, parseTypedFactReceipt, rankMediaUrls, sanitizeAudienceValue } from "@kairo/domain/typed-fact";
 export { decodePreviewMedia, packFromFields, rankMediaUrls, sanitizeAudienceValue };
-import { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, hasProvenancedPrice, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizePriceProvenance, normalizeTownName, priceContext, pricedOfferCompatible, residualQuestionsFromFields, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
-export { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizeTownName, priceContext, pricedOfferCompatible, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion };
+import { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, hasProvenancedPrice, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizePriceProvenance, normalizeTownName, priceContext, pricedOfferCompatible, residualQuestionsFromFields, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
+export { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizeTownName, priceContext, pricedOfferCompatible, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion };
+import { isConcatenatedJunk } from "@kairo/domain/extraction-quality-gate";
 /** Specificity wiring (2026-12-21, shadow 25/25): named residual
  *  questions (max 3) from sector Brand Brain slots mapped to live
  *  fields. Answering confirms geography/offers/services, so
@@ -48,9 +49,12 @@ export function doDont(fields:Array<{fieldKey:string;value:string;state:string}>
  // Contaminated tone (another sector's voice) never shows as Do.
  const tone=get("voice.tone");
  const cleanTone=tone&&!isContaminatedToneSuggestion(tone,suggestedSectorPack(fields))?tone:"";
+ const claimsRaw=get("boundaries.claims-to-avoid");
  return {do:[cleanTone,get("voice.signature-phrases")].filter(Boolean),
   dont:[get("voice.prohibited-wording"),get("boundaries.excluded-topics")].filter(v=>v&&!/no excluded/i.test(v)),
-  claims:get("boundaries.claims-to-avoid")};
+  // Garbled claims list never renders (live claims garble);
+  // panel falls back to generic verify wording.
+  claims:claimsRaw&&!isConcatenatedJunk(claimsRaw)&&!isPriceGarble(claimsRaw)?claimsRaw:""};
 }
 export type ManualDraftFormat="image"|"carousel"|"reel";
 export function manualDraftFormat(templateFormat:string):ManualDraftFormat{
@@ -136,7 +140,9 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  // not-stated filter only, garble product became headline/caption.
  const productsRaw=confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value??"";
  const productsGarble=isPriceGarble(productsRaw);
- const products=productsRaw.split(/[,;]/).map(v=>stripTestShaLabel(v.trim())).filter(v=>v&&!isPriceGarble(v)&&!(productsGarble&&/(?:EUR|€|GBP|£|USD|\$)\s?\d/.test(v))&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
+ // Blocked-claim product phrases ("best in Malta…") never enter
+ // headline/caption: admission blocks the save (restaurant 0/3).
+ const products=productsRaw.split(/[,;]/).map(v=>stripTestShaLabel(v.trim())).filter(v=>v&&!isPriceGarble(v)&&!isBlockedClaimCopy(v)&&!(productsGarble&&/(?:EUR|€|GBP|£|USD|\$)\s?\d/.test(v))&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
  const specific=specificServiceNames(products.join(", "));
  // Whole-category expertise (gaps3): confirmed "Nails, barbering
  // and grooming" for a barber brand leads with barbering, never
