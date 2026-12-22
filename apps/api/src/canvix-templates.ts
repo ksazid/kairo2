@@ -62,6 +62,11 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
     const panelY = photoY + photoH + 44;
     const lines = (t2: string, w: number, fs: number) => Math.max(1, Math.ceil(t2.length / Math.max(8, w / (fs * 0.58))));
     shape({ shape: "rect", x: 0, y: photoY, width: W, height: photoH, fill: accent });
+    // No photo bytes: the rect is a labelled sample placeholder,
+    // never a blank colour block (fresh 1df7f11 blank media).
+    // OLD PATH DISABLED: accent rect + badge only.
+    if (!options.hasPhoto)
+      text({ text: variant.slots.photo || "Sample imagery · add your photo", x: M, y: photoY + photoH - 84, width: CW, fontSize: 34, bold: true, color: "#ffffff" });
     shape({ shape: "rect", x: M, y: photoY + 36, width: 264, height: 64, fill: "#111111", cornerRadius: 32 });
     text({ text: clampText(variant.slots.badge?.trim() || tpl.badge, 24), x: M, y: photoY + 50, width: 264, fontSize: 28, bold: true, color: "#ffffff", align: "center" });
     shape({ shape: "ellipse", x: M, y: panelY, width: 72, height: 72, fill: accent });
@@ -83,7 +88,7 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
     const ctaY = Math.min(Math.max(contentBottom + 24, ctaReserve - 40), ctaReserve);
     shape({ shape: "rect", x: M, y: ctaY, width: ctaW2, height: 72, fill: accent, cornerRadius: 36 });
     text({ text: cta, x: M, y: ctaY + 16, width: ctaW2, fontSize: 34, bold: true, color: "#ffffff", align: "center" });
-    if (options.imageSource === "stock" || options.imageSource === "ai")
+    if (options.imageSource === "stock" || options.imageSource === "ai" || options.imageSource === "placeholder")
       text({ text: /photo by/i.test(variant.slots.photo) ? `${variant.slots.photo} · Not official content` : "Sample imagery · Not official content", x: M, y: ctaY + 92, width: CW, fontSize: 26, color: fg, align: "left" });
     return { name: `${brand} — ${tpl.name}`.slice(0, 80), width: W, height: H,
       background: { kind: "solid", color: bg }, photoRect: { x: 0, y: photoY, width: W, height: photoH }, steps };

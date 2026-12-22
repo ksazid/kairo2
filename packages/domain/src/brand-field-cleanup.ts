@@ -15,7 +15,7 @@
 import type { BrandBrainProposal } from "./brand-brain-bootstrap";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
 import { canonicalFieldForKey, validateCanonicalValue } from "./evidence-ladder";
-import { deglueBrandName } from "./extraction-quality-gate";
+import { deglueBrandName, isNavMenuGarble } from "./extraction-quality-gate";
 
 export const MEDIUM_INFERRED_FIELDS = new Set([
   "audience.primary", "audience.pains", "audience.motivations", "audience.sophistication",
@@ -2131,6 +2131,11 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
     .replace(/\btote(?=\s*(?:,|and|\.|$))/gi, "tote bags")
     .replace(/,\s*([^,]+),\s*([^,]+?)\s+and\s+/g, ", $1, $2 and ")
     .replace(/\s+/g, " ").trim();
+  // Positioning nav garble (fresh 1df7f11): a menu dump that no
+  // sector rewrite salvaged is Unknown, never stored positioning —
+  // gated like offer nav junk. OLD PATH DISABLED: cleanPositioning
+  // returned the nav text verbatim with a full stop appended.
+  if (isNavMenuGarble(text)) return undefined;
   if (!/[.!?]$/.test(text)) text += ".";
   return text;
 }

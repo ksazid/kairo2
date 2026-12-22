@@ -9,9 +9,10 @@ export { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts };
 export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>,brandId?:string){return queryCitedFacts(factsFromBrandFields(brand,fields,brandId),"",brandId);}
 import { decodePreviewMedia, packFromFields, parseTypedFactReceipt, rankMediaUrls, sanitizeAudienceValue } from "@kairo/domain/typed-fact";
 export { decodePreviewMedia, packFromFields, rankMediaUrls, sanitizeAudienceValue };
-import { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, hasProvenancedPrice, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizePriceProvenance, normalizeTownName, priceContext, pricedOfferCompatible, residualQuestionsFromFields, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
-export { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizeTownName, priceContext, pricedOfferCompatible, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion };
-import { isConcatenatedJunk } from "@kairo/domain/extraction-quality-gate";
+import { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, hasProvenancedPrice, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizePriceProvenance, normalizeTownName, priceContext, pricedOfferCompatible, residualQuestionsFromFields, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
+export { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizeTownName, priceContext, pricedOfferCompatible, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion };
+import { expectedCurrencyForGeography, isConcatenatedJunk, suppressPriceFragments } from "@kairo/domain/extraction-quality-gate";
+export { expectedCurrencyForGeography, suppressPriceFragments };
 /** Specificity wiring (2026-12-21, shadow 25/25): named residual
  *  questions (max 3) from sector Brand Brain slots mapped to live
  *  fields. Answering confirms geography/offers/services, so
@@ -130,19 +131,31 @@ export function clampHeadline(headline:string,fields:Array<BrainFieldLike>,brand
 }
 export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:string):FreePost[]{
  // TEST/workspace label guard: proof prefix never reaches copy.
- const brand=displayBrandName(rawBrand);
+ const brand=suppressPriceFragments(displayBrandName(rawBrand),null)||displayBrandName(rawBrand);
  // Cross-brand gate (fresh f069237): fields bound to another
  // brandId never enter this brand's drafts. OLD PATH DISABLED
  // 2026-12-22: every confirmed field pooled by display name.
  const confirmed=fields.filter(f=>f.state==="confirmed"&&(!brandId||!f.brandId||f.brandId===brandId));
+ // Generation-time price suppression (fresh 1df7f11): expected
+ // currency from geography (any state — suppression only, never a
+ // copy claim), applied to every input fragment AND uniformly to
+ // every composed draft below, so no draft-index-dependent path
+ // can admit garble in draft 1 and block drafts 2-3.
+ // OLD PATH DISABLED: offer-phrase-only preflight with a narrow
+ // Malta/UK check; product/specific/audience fragments and the
+ // composed headline/why were never suppressed.
+ const expectedCurrency=expectedCurrencyForGeography(
+  fields.find(f=>f.fieldKey==="identity.geography"&&f.state!=="stale")?.value);
+ const cleanCopy=(text:string)=>suppressPriceFragments(text,expectedCurrency);
  // Price/offer garble never reaches captions even if previously
  // confirmed (fresh 35013b5). OLD PATH DISABLED 2026-12-22: junk/
  // not-stated filter only, garble product became headline/caption.
  const productsRaw=confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value??"";
- const productsGarble=isPriceGarble(productsRaw);
  // Blocked-claim product phrases ("best in Malta…") never enter
  // headline/caption: admission blocks the save (restaurant 0/3).
- const products=productsRaw.split(/[,;]/).map(v=>stripTestShaLabel(v.trim())).filter(v=>v&&!isPriceGarble(v)&&!isBlockedClaimCopy(v)&&!(productsGarble&&/(?:EUR|€|GBP|£|USD|\$)\s?\d/.test(v))&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
+ // Suppress foreign fragments first, keeping the item name and any
+ // bound expected-currency price; garble check runs on the result.
+ const products=productsRaw.split(/[,;]/).map(v=>cleanCopy(stripTestShaLabel(v.trim()))).filter(v=>v&&!isPriceGarble(v)&&!isBlockedClaimCopy(v)&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
  const specific=specificServiceNames(products.join(", "));
  // Whole-category expertise (gaps3): confirmed "Nails, barbering
  // and grooming" for a barber brand leads with barbering, never
@@ -151,7 +164,7 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  /* Confirmed priced offer alone still yields drafts (permanent
     regression): product falls back to the offer phrase, price rides
     in offerPhrase below. OLD PATH DISABLED: [] without products. */
- const confirmedOfferForProduct=confirmedOfferCopy(confirmed.find(f=>f.fieldKey==="identity.offers")?.value??"");
+ const confirmedOfferForProduct=confirmedOfferCopy(confirmed.find(f=>f.fieldKey==="identity.offers")?.value??"",{expectedCurrency});
  const productFallback=confirmedOfferForProduct.phrase
   .replace(/(?:EUR|€|GBP|£|USD|\$)\s?[\d,]+(?:\.\d{2})?/,"").replace(/\s*[—,-]\s*$/,"").trim();
  const rawProduct=/property sales/i.test(products.join(" "))&&/rentals?/i.test(products.join(" "))
@@ -162,39 +175,31 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
   ??(productFallback||undefined);
  const audienceRaw=confirmed.find(f=>f.fieldKey==="audience.primary")?.value;
  // Website quote never enters copy, even if previously confirmed.
- const audience=audienceRaw?sanitizeAudienceValue(stripTestShaLabel(audienceRaw)):undefined;
+ const audience=audienceRaw?sanitizeAudienceValue(suppressPriceFragments(stripTestShaLabel(audienceRaw),null)):undefined;
  if(!product)return[];
  /* Specificity (2026-12-21 shadow): confirmed location + evidenced
     price (channel+date in identity.offers) enter drafts; Suggested/
     unconfirmed never does. OLD PATH DISABLED: generic copy with no
     location/price/service specifics. */
  const geographyRaw=confirmed.find(f=>f.fieldKey==="identity.geography")?.value;
- const geography=geographyRaw?normalizeTownName(stripTestShaLabel(geographyRaw)).replace(/, Malta$/,""):undefined;
+ const geography=geographyRaw?normalizeTownName(suppressPriceFragments(stripTestShaLabel(geographyRaw),null)).replace(/, Malta$/,""):undefined;
  // Multi-location typed geography ("Across Malta") reads as-is.
  const where=geography?(/^(?:across|throughout)\s/i.test(geography)?` ${geography.charAt(0).toLowerCase()+geography.slice(1)}`:` in ${geography}`):"";
  // Draft-writer fix (shadow 9/9): confirmed offer PHRASE enters copy,
  // price only channel+date provenance, listing isolated. OLD PATH
  // DISABLED 2026-12-21: price-token-only regex dropped typed residual
  // offers ("initial consultation €50") with no parenthetical.
- const offerCopy=confirmedOfferCopy(confirmed.find(f=>f.fieldKey==="identity.offers")?.value??"",{allowListing:suggestedSectorPack(fields)==="real-estate"});
+ const offerCopy=confirmedOfferCopy(confirmed.find(f=>f.fieldKey==="identity.offers")?.value??"",{allowListing:suggestedSectorPack(fields)==="real-estate",expectedCurrency});
  const offerCtx=priceContext(offerCopy.phrase);
- // Whole-caption price preflight (fresh 5d3e78): EUR product +
- // GBP offer individually clean, composed caption garbled and save
- // blocked 0/3. Suppress foreign/garble price clause, keep phrase.
- // OLD PATH DISABLED: per-field suppression only, no composition check.
- const geographyForCurrency=confirmed.find(f=>f.fieldKey==="identity.geography")?.value??"";
- const expectedCurrency=/\bmalta\b/i.test(geographyForCurrency)?"EUR":/\b(?:uk|united kingdom|london)\b/i.test(geographyForCurrency)?"GBP":undefined;
- const cleanPriceClause=(phrase:string)=>phrase
-   .replace(/\s*[—–-]\s*(?:EUR|€|GBP|£|USD|\$|AED|INR|₹)\s?[\d,]+(?:\.\d{2})?(?:\s*\/\s*(?:EUR|€|GBP|£|USD|\$|AED|INR|₹)?\s?[\d,]+(?:\.\d{2})?)?(?:\s+per\s+\w+)?/gi,"")
-   .replace(/\s*[—–-]\s*[\d,]+(?:\.\d{2})?\s?(?:EUR|GBP|USD|AED|INR)\b(?:\s*\/\s*[\d,]+(?:\.\d{2})?\s?(?:EUR|GBP|USD|AED|INR))?(?:\s+per\s+\w+)?/gi,"")
-   .replace(/\s+/g," ").trim();
+ // Whole-caption price preflight (fresh 5d3e78, widened 1df7f11):
+ // suppress foreign/garble price fragments in the offer phrase,
+ // keeping the phrase and any bound expected-currency price. The
+ // uniform finish() pass below re-checks the composed draft.
+ // OLD PATH DISABLED: composedGarble gate + cleanPriceClause
+ // stripped EVERY price (incl. legit EUR) whenever any fragment
+ // was foreign, and only on this one phrase.
  const offerPhraseRaw=offerCopy.phrase;
- const offerCurrencies=[...offerPhraseRaw.matchAll(/\b(EUR|GBP|USD|AED|INR)\b|([€£$₹])/g)].map(m=>m[1]??({ "€":"EUR","£":"GBP","$":"USD","₹":"INR" } as Record<string,string>)[m[2]!]);
- const productCurrencies=[...String(rawProduct??"").matchAll(/\b(EUR|GBP|USD|AED|INR)\b|([€£$₹])/g)].map(m=>m[1]??({ "€":"EUR","£":"GBP","$":"USD","₹":"INR" } as Record<string,string>)[m[2]!]);
- const composedGarble=isPriceGarble(`${rawProduct??""} ${offerPhraseRaw}`)
-   || new Set([...offerCurrencies,...productCurrencies]).size>=2
-   || (expectedCurrency!==undefined&&offerCurrencies.some(c=>c!==expectedCurrency));
- const offerPhraseClean=composedGarble?cleanPriceClause(offerPhraseRaw):offerPhraseRaw;
+ const offerPhraseClean=cleanCopy(offerPhraseRaw);
  const offerPhrase=offerPhraseClean&&offerPhraseClean.toLowerCase()!==String(rawProduct).toLowerCase()
   ?(pricedOfferCompatible(offerCopy.phrase,String(rawProduct??""),suggestedSectorPack(fields))
     ?` ${offerPhraseClean.charAt(0).toUpperCase()+offerPhraseClean.slice(1)}.`
@@ -205,9 +210,15 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
   return pack==="clinics"||pack==="salons-spas"?"Book an appointment":pack==="hotels-experiences"?"Check availability":pack==="real-estate"?"Book a viewing":pack==="fitness-coaching"?"Start training":pack==="hospitality"?"Book a table":undefined;})();
  const preset=(id:StylePresetId)=>STYLE_PRESETS.find(s=>s.id===id)!;
  const service=serviceFraming(confirmed,products);
+ // Uniform generation gate (fresh 1df7f11): every draft, every
+ // copy surface, same suppression — admission can no longer see
+ // garble in drafts 2-3 that draft 1 escaped (or vice versa).
+ const finish=(posts:FreePost[]):FreePost[]=>posts.map(p=>({
+  ...p,headline:cleanCopy(p.headline),caption:cleanCopy(p.caption),
+  why:cleanCopy(p.why),cta:cleanCopy(p.cta)}));
  if(service){
   const lower=/^[A-Z][a-z]/.test(product)?product[0]!.toLowerCase()+product.slice(1):product;
-  return [
+  return finish([
    {template:"tip-of-day",label:service.labels[0],format:"post",day:"Day 1 · Post",
     headline:clampHeadline(`${product}${where}: what ${service.noun} need to know`,fields,brand),
     caption:`${product} at ${brand}${where}.${offerPhrase} Practical guidance for ${service.noun}.`,
@@ -223,9 +234,9 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
     caption:(specific.length>=2?`A swipeable guide from ${brand}: ${specific.slice(0,3).join(", ")}.`:`A swipeable guide to ${lower} from ${brand}.`)+offerPhrase,
     why:`A save-worthy guide built only on what you confirmed (${products.slice(0,3).join(", ")}) — easy to share with ${service.noun}.`,
     cta:"Save this guide",styleId:"bold",palette:preset("bold").palette},
-  ];
+  ]);
  }
- return [
+ return finish([
   {template:"hero-dish",label:"Hero product",format:"post",day:"Day 1 · Post",
    headline:clampHeadline(`${product}${where} at ${brand}`,fields,brand),
    caption:`${product} at ${brand}${where}.${offerPhrase}${audience?` For ${audience}.`:""}`,
@@ -243,7 +254,7 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
      ?`A swipeable tour of your confirmed range (${products.slice(0,3).join(", ")}) — save-worthy and easy to share.`
      :`A swipeable first look built only on what you confirmed, starting with ${product}.`,
    cta:"Save this tour",styleId:"bold",palette:preset("bold").palette},
- ];
+ ]);
 }
 /** Post-specific Change-design / Replace-image deep link into Template
  *  Studio. Every card carries its own template, headline, caption and CTA,

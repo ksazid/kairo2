@@ -200,6 +200,39 @@ export function isGluedNameGarble(value: string): boolean {
 // are legitimate offer words, never nav by themselves.
 const NAV_WORD = /^(?:home|about|contact|gallery|blog|news|faq|faqs|login|register|book|reserve|reservations?|team|reviews?|testimonials?|careers|privacy|terms|search|cart|checkout|shop|location|directions|hours|events|weddings|meetings)$/i;
 
+const MENU_LABEL = /^(?:home|about|contact|gallery|blog|news|faq|faqs|login|register|book|reserve|reservations?|team|reviews?|testimonials?|careers|privacy|terms|search|cart|checkout|shop|location|locations|directions|hours|events|weddings|meetings|menu|menus|services|treatments?|prices?|pricing|classes|membership|timetable|offers?|packages?|gift|vouchers?|facilities|amenities|doctors?|dentists?|specialists?|branches|enquire|enquiry|now|us)$/i;
+/** Menu/nav list embedded anywhere in a value (fresh 1df7f11:
+ *  positioning carried "… Treatments Prices Gallery Contact Book
+ *  Now" — nav ratio diluted by the sentence around it, so the
+ *  whole-value ratio check passed). A run of 4+ consecutive menu
+ *  labels, or 3+ separator-joined labels, is a nav dump wherever
+ *  it sits. Ordinary prose breaks the run ("treatments and
+ *  classes", "rooms, dining and spa" — sector nouns excluded). */
+export function isNavMenuGarble(value: string): boolean {
+  const text = normalizeFieldTextEncoded(value);
+  if (!text) return false;
+  const words = text.replace(/[,;|·•/]+/g, " ").split(/\s+/).filter(Boolean);
+  // Pure nav list, no sentence around it ("Home About Contact").
+  if (words.length >= 3 && words.every((w) => MENU_LABEL.test(w.replace(/[^A-Za-zÀ-ÿ'-]/g, ""))))
+    return true;
+  const tokens = text.split(/(\s+|[,;|·•/]+)/).filter(Boolean);
+  let run = 0; let separators = 0; let pendingSeparator = false;
+  for (const token of tokens) {
+    if (/^[\s,;|·•/]+$/.test(token)) {
+      if (/[,;|·•/]/.test(token)) pendingSeparator = true;
+      continue;
+    }
+    const word = token.replace(/[^A-Za-zÀ-ÿ'-]/g, "");
+    if (word && MENU_LABEL.test(word)) {
+      if (run > 0 && pendingSeparator) separators += 1;
+      run += 1;
+      if (run >= 4 || (run >= 3 && separators >= 2)) return true;
+    } else { run = 0; separators = 0; }
+    pendingSeparator = false;
+  }
+  return false;
+}
+
 /** Navigation dump or marketing tagline accepted as an offer.
  *  Nav: 3+ nav words with no concrete service noun phrase.
  *  Tagline: imperative/slogan copy ("Discover…", "Where…",
@@ -211,6 +244,10 @@ export function isTaglineOrNavJunk(value: string): boolean {
   const words = text.replace(/[,;|·•/]+/g, " ").split(/\s+/).filter(Boolean);
   const navCount = words.filter((w) => NAV_WORD.test(w.replace(/[^A-Za-zÀ-ÿ'-]/g, ""))).length;
   if (words.length >= 3 && navCount >= 3 && navCount / words.length >= 0.6) return true;
+  // Embedded menu list (fresh 1df7f11 positioning nav garble).
+  // OLD PATH DISABLED: whole-value nav ratio only — a nav tail on
+  // a real sentence diluted below 0.6 and admitted.
+  if (isNavMenuGarble(text)) return true;
   if (/^(?:home|about(?: us)?|contact(?: us)?|menu|gallery|blog|faq|book now|reserve|offers?|rooms?|dining|facilities|services|team|reviews?)(?:\s*[,;|·•/]\s*(?:home|about(?: us)?|contact(?: us)?|menu|gallery|blog|faq|book now|reserve|offers?|rooms?|dining|facilities|services|team|reviews?)){2,}$/i.test(text)) return true;
   if (isSloganHeading(text)) return true;
   if (/^(?:welcome to|discover|experience|explore|escape to|step into|indulge in|treat yourself|book your|reserve your|plan your|start your|begin your|enjoy|where\b|more than\b|your home away from home|home away from home|a home away|the art of|the heart of|in the heart of|at the heart of|feel at home|stay with us|dine with us|join us|visit us|come and|let us|we invite you|proudly|since \d{4}\b.*\b(?:family|tradition|passion)\b)/i.test(text)) return true;
@@ -394,6 +431,79 @@ export function isPriceGarble(value: string): boolean {
     if (fragment) return true;
   }
   return false;
+}
+
+/** Currency a geography's prices are expected in (Malta/Eurozone
+ *  EUR, UK GBP, UAE AED, India INR, USA USD). Malta town names
+ *  count even without the country word. Undefined = unknown, so
+ *  no currency is foreign by itself. */
+const EXPECTED_CURRENCY: Array<[RegExp, string]> = [
+  [/\b(malta|valletta|sliema|st\.? julian'?s?|gozo|gzira|mellieha|marsaskala|bugibba|qawra|mosta|naxxar|attard|balzan|lija|birgu|mdina|rabat|paola|fleur|germany|france|italy|spain|ireland|netherlands|eurozone)\b/i, "EUR"],
+  [/\b(united kingdom|uk|england|scotland|wales|london)\b/i, "GBP"],
+  [/\b(uae|dubai|abu dhabi|emirates)\b/i, "AED"],
+  [/\b(india|mumbai|delhi|bengaluru|pune)\b/i, "INR"],
+  [/\b(usa|united states|new york|california)\b/i, "USD"],
+];
+export function expectedCurrencyForGeography(geography?: string): string | undefined {
+  if (!geography) return undefined;
+  return EXPECTED_CURRENCY.find(([re]) => re.test(geography))?.[1];
+}
+
+const PRICE_FRAGMENT = String.raw`(?:EUR|€|GBP|£|USD|\$|AED|INR|₹)\s?\d(?:[\d,]*\d)?(?:\.\d{2})?(?:\s*\/\s*\d(?:[\d,]*\d)?(?:\.\d{2})?)?|\d(?:[\d,]*\d)?(?:\.\d{2})?\s?(?:EUR|GBP|USD|AED|INR)(?![A-Za-z])`;
+/** Generation-time price suppression (fresh 1df7f11): generated
+ *  draft copy carried USD/EUR converter fragments even though the
+ *  extracted fields were gated — composition spliced a foreign
+ *  price from one field beside a legit price from another, and
+ *  admission then blocked drafts 2-3 while draft 1 (different
+ *  composition) saved. Suppress at composition, uniformly for
+ *  every draft: foreign-currency fragments (vs the geography's
+ *  expected currency) and multi-currency splices are removed
+ *  with their clause glue ("— GBP 22 per person", "/ USD 27"),
+ *  while a bound expected-currency price ("Set menu — EUR 25",
+ *  "EUR 25/45") passes untouched. With no expected currency, a
+ *  single-currency price stays and a multi-currency splice loses
+ *  every price fragment (no way to tell which is real).
+ *  OLD PATH DISABLED: per-field suppression only — the composed
+ *  caption was never checked as a whole. */
+export function suppressPriceFragments(
+  value: string, expectedCurrency?: string | null,
+): string {
+  let text = normalizeFieldText(value);
+  const currencies = currenciesIn(text);
+  if (!currencies.length) return text;
+  // null = no price belongs here at all (brand/audience/geography
+  // fragments): every price fragment is foreign.
+  const keep = expectedCurrency === null ? "__none__"
+    : expectedCurrency ?? (currencies.length === 1 ? currencies[0] : undefined);
+  const tokenRe = new RegExp(PRICE_FRAGMENT, "gi");
+  const isForeign = (token: string) => {
+    const currency = currenciesIn(token)[0];
+    return currency !== undefined && currency !== keep;
+  };
+  if (![...text.matchAll(tokenRe)].some((m) => isForeign(m[0]))) return text;
+  // Clause forms first, so no dangling "— per person" survives:
+  // "item — GBP 22 per person", "EUR 25 / USD 27 per person"
+  // (per-phrase belongs to the kept price in the slash form).
+  text = text.replace(
+    new RegExp(String.raw`\s*[/|]\s*(?:${PRICE_FRAGMENT})`, "gi"),
+    (match) => (isForeign(match) ? "" : match));
+  text = text.replace(
+    new RegExp(String.raw`\s*[—–-]\s*(?:${PRICE_FRAGMENT})(?:\s+per\s+\w+)?`, "gi"),
+    (match) => (isForeign(match) ? "" : match));
+  text = text.replace(
+    new RegExp(String.raw`\b(?:from|only|just|at)\s+(?:${PRICE_FRAGMENT})(?:\s+per\s+\w+)?`, "gi"),
+    (match) => (isForeign(match) ? "" : match));
+  // Bare foreign token anywhere else ("implants USD 900 today").
+  text = text.replace(
+    new RegExp(String.raw`\s*(?:${PRICE_FRAGMENT})(?:\s+per\s+\w+)?`, "gi"),
+    (match) => (isForeign(match) ? "" : match));
+  return text
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .replace(/([,;])\s*([,.;:])/g, "$2")
+    .replace(/\s*[—–/-]\s*([.;:!?]|$)/g, "$1")
+    .replace(/^\s*[—–/,-]\s*/, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 
 export function cleanServiceList(value: string): CleanedServiceList {

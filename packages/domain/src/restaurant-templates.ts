@@ -6,7 +6,7 @@
  * facts. Media priority: owner photo > licensed stock > labelled placeholder.
  */
 import { pricedFactsFromValue } from "./typed-fact";
-import { currenciesIn } from "./extraction-quality-gate";
+import { currenciesIn, expectedCurrencyForGeography, suppressPriceFragments } from "./extraction-quality-gate";
 export type TemplateFormat = "post" | "carousel" | "reel";
 export type SlotKind = "headline" | "body" | "price" | "cta" | "photo" | "brand" | "badge";
 export type TemplateLayout = "full-bleed" | "split" | "editorial" | "price-badge" | "carousel-list" | "quote"
@@ -181,14 +181,20 @@ export function fillTemplate(
 ): FilledVariant[] {
   const tpl = RESTAURANT_TEMPLATES.find((x) => x.id === templateId);
   if (!tpl) throw new Error(`unknown template ${templateId}`);
-  const product = facts.products[0] ?? "";
+  // Generation-time suppression (fresh 1df7f11), same as freePosts:
+  // foreign/multi-currency fragments never compose into a variant.
+  // OLD PATH DISABLED: raw confirmed product/price filled slots,
+  // truth gate then blocked some variants and passed others.
+  const expectedCurrency = expectedCurrencyForGeography(facts.location);
+  const clean = (text: string) => suppressPriceFragments(text, expectedCurrency);
+  const product = clean(facts.products[0] ?? "");
   const offer = (facts.offers ?? []).find((o) => o.channel && o.observedDate);
-  const price = offer ? offer.price : "";
+  const price = offer ? clean(offer.price) : "";
   const hooks = [tpl.hook, `Try the ${product}`, product ? `${product}, done properly` : tpl.hook];
   return hooks.map((hook, i) => {
-    const headline = product ? fill(hook, facts, product, price || "ask us").replace(/^./, (c) => c.toUpperCase()) : facts.brandName;
-    const body = tpl.format === "carousel" && facts.products.length > 1 ? facts.products.slice(0, 4).join("; ") : facts.location ?? facts.audience ?? "";
-    const caption = body && !headline.toLowerCase().includes(body.toLowerCase()) ? `${headline}. ${body}.` : `${headline}.`;
+    const headline = clean(product ? fill(hook, facts, product, price || "ask us").replace(/^./, (c) => c.toUpperCase()) : facts.brandName);
+    const body = clean(tpl.format === "carousel" && facts.products.length > 1 ? facts.products.slice(0, 4).join("; ") : facts.location ?? facts.audience ?? "");
+    const caption = clean(body && !headline.toLowerCase().includes(body.toLowerCase()) ? `${headline}. ${body}.` : `${headline}.`);
     const truth = truthGate(`${headline} ${caption} ${price}`, facts);
     if (!product) truth.reasons.push("no confirmed product"), truth.pass = false;
     if (tpl.slotRules.includes("price-channel-date") && !price)

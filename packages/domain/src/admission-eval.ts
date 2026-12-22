@@ -19,10 +19,12 @@
  * it only decides whether a value may be saved, and as what.
  */
 import {
-  cleanServiceList, currenciesIn, deglueBrandName, isConcatenatedJunk, isGluedNameGarble, isPriceGarble,
+  cleanServiceList, currenciesIn, deglueBrandName, expectedCurrencyForGeography,
+  isConcatenatedJunk, isGluedNameGarble, isNavMenuGarble, isPriceGarble,
   isTaglineOrNavJunk, isUsableMediaUrl, normalizeFieldText, normalizeTownName,
   validateGeography,
 } from "./extraction-quality-gate";
+export { expectedCurrencyForGeography };
 import { hasTestShaLabel, isBlockedClaimCopy, stripTestShaLabel } from "./brand-brain-wiring";
 import { hasProvenancedPrice } from "./price-provenance";
 import { sanitizeAudienceValue, slotForFieldKey } from "./typed-fact";
@@ -69,17 +71,10 @@ function verdictFor(score: number, repairable: boolean): AdmissionVerdict {
   return "block";
 }
 
-const EXPECTED_CURRENCY: Array<[RegExp, string]> = [
-  [/\b(malta|valletta|sliema|st\.? julian|gozo|germany|france|italy|spain|ireland|netherlands|eurozone)\b/i, "EUR"],
-  [/\b(united kingdom|uk|england|scotland|wales|london)\b/i, "GBP"],
-  [/\b(uae|dubai|abu dhabi|emirates)\b/i, "AED"],
-  [/\b(india|mumbai|delhi|bengaluru|pune)\b/i, "INR"],
-  [/\b(usa|united states|new york|california)\b/i, "USD"],
-];
-export function expectedCurrencyForGeography(geography?: string): string | undefined {
-  if (!geography) return undefined;
-  return EXPECTED_CURRENCY.find(([re]) => re.test(geography))?.[1];
-}
+/* OLD PATH DISABLED (fresh 1df7f11): local EXPECTED_CURRENCY copy
+   here, while generation had its own narrower Malta/UK check —
+   the two disagreed on which fragments were foreign. One
+   definition now in extraction-quality-gate, re-exported above. */
 function evaluateField(field: AdmissionField, brandId?: string, context: { geography?: string; sectorPack?: string } = {}): SlotAdmission {
   const slot = slotForFieldKey(field.fieldKey);
   const raw = field.value ?? "";
@@ -224,6 +219,15 @@ function evaluateField(field: AdmissionField, brandId?: string, context: { geogr
     && /\b(?:is a (?:boutique )?hotel|hotel guests|guest stays|welcoming guests)\b/i.test(value)) {
     reasons.push("sector-positioning-mismatch"); score -= 70; repaired = undefined;
   }
+  // Positioning nav garble (fresh 1df7f11): positioning/description
+  // carrying a menu dump is gated exactly like offer nav junk.
+  // OLD PATH DISABLED: positioning fell into the default slot,
+  // which checked claims/price only — nav junk admitted 100/100.
+  if (/description|value-proposition|positioning|differentiation/.test(field.fieldKey)
+    && isNavMenuGarble(value)
+    && !reasons.includes("positioning-nav-junk")) {
+    reasons.push("positioning-nav-junk"); score -= 80; repaired = undefined;
+  }
   // Description/value-proposition claim copy blocks, whatever the
   // typed slot is. claims-to-avoid is exempt (warning list above).
   if (/description|value-proposition/.test(field.fieldKey) && isBlockedClaimCopy(value)) {
@@ -275,7 +279,7 @@ export function evaluateFieldAdmission(
 /** Admission for a draft save (title/caption/CTA as copy slots). */
 export function evaluateDraftAdmission(
   draft: { title?: string; caption?: string; cta?: string },
-  opts: { brandId?: string } = {},
+  opts: { brandId?: string; geography?: string; sectorPack?: string } = {},
 ): AdmissionEval {
   const fields: AdmissionField[] = [];
   if (draft.title) fields.push({ fieldKey: "content.headline", value: draft.title });

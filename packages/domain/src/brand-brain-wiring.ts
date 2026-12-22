@@ -12,7 +12,7 @@ import { evaluateSectorBrandBrain, type SectorBrandBrain } from "./sector-brand-
 import { isUnevidencedClusterOffer } from "./straight-path";
 import { formatPriceProvenance, normalizePriceProvenance, parsePriceProvenance, stripPriceProvenance } from "./price-provenance";
 import { parseTypedFactReceipt, sanitizeAudienceValue } from "./typed-fact";
-import { deglueBrandName, isGluedNameGarble, isPriceGarble, isTaglineOrNavJunk, normalizeTownName, repairTextEncoding } from "./extraction-quality-gate";
+import { deglueBrandName, isGluedNameGarble, isPriceGarble, isTaglineOrNavJunk, normalizeTownName, repairTextEncoding, suppressPriceFragments } from "./extraction-quality-gate";
 export { deglueBrandName, isTaglineOrNavJunk, normalizeTownName };
 export { isPriceGarble };
 export { sanitizeAudienceValue } from "./typed-fact";
@@ -188,7 +188,15 @@ export interface ConfirmedOfferCopy { phrase: string; price: string; receipt: st
  *  headline/caption; price only with channel+date provenance
  *  (website tap or owner stamp); listing prices isolated, never
  *  offer copy; unprovenanced price stripped, phrase kept. */
-export function confirmedOfferCopy(value = "", opts: { allowListing?: boolean } = {}): ConfirmedOfferCopy {
+export function confirmedOfferCopy(
+  value = "", opts: { allowListing?: boolean; expectedCurrency?: string } = {},
+): ConfirmedOfferCopy {
+  // Generation-time suppression (fresh 1df7f11): a multi-currency
+  // splice with a bound expected-currency price keeps that price
+  // and loses the foreign fragment, instead of the whole phrase
+  // being blocked in some drafts and composed in others.
+  // OLD PATH DISABLED: any garble blocked the whole offer phrase.
+  if (opts.expectedCurrency) value = suppressPriceFragments(value, opts.expectedCurrency);
   // Garbled priced splice never reaches copy even if companion-
   // confirmed before this gate existed (fresh 7ddd4ce fitness).
   if (isPriceGarble(value)) return { phrase: "", price: "", receipt: "", blocked: "price-garble-suppressed" };
@@ -415,6 +423,8 @@ export function residualQuestionsFromFields(
   }
   // Targeted owner questions (max 3 open): town, price/offer
   // confirm-or-update, main push, then CTA fills any free slot.
+  // Contact receipt when ranked out: contactReceiptFromFields
+  // below (fresh 1df7f11) — the panel shows it regardless.
   const slots = ["location", PRICE_SLOT[pack] ?? "offerPrice",
     ...(SERVICE_SLOT[pack] ? [SERVICE_SLOT[pack]!] : []), "ctaContact"];
   for (const slot of slots) {
@@ -467,7 +477,47 @@ export function residualQuestionsFromFields(
       ...(f?.version ? { version: f.version } : {}),
     });
   }
+  // Generic/non-demo pack has no sector-brain slots, so the loop
+  // above never emits contact (fresh 1df7f11 receipt absent).
+  // Contact is pack-independent: ask it with its receipt whenever
+  // it is neither confirmed nor skipped. Suggested stays Suggested.
+  if (!out.some((q) => q.slot === "ctaContact") && !skipped.has("ctaContact")) {
+    const contact = live(fields, "identity.contact");
+    if (contact?.state !== "confirmed") {
+      const suggested = contact?.value.trim() && !isJunkSuggestion(contact.value)
+        ? contact.value.trim() : undefined;
+      out.push({
+        slot: "ctaContact", label: "Contact",
+        fieldKey: "identity.contact", section: "identity",
+        question: "How should people book or contact you?",
+        options: suggested ? [suggested] : [],
+        receipt: suggested
+          ? `Suggested value · ${observedDate}`
+          : "No contact found on your site or Google listing — type it or skip",
+        ...(contact?.version ? { version: contact.version } : {}),
+      });
+    }
+  }
   return out.slice(0, 3);
+}
+
+/** Contact receipt from persisted fields alone (fresh 1df7f11):
+ *  shown even when the contact question itself is skipped or
+ *  ranked out, and identical after reload because it derives
+ *  only from the persisted contact field + residual-skip field.
+ *  OLD PATH DISABLED: receipt lived only inside the residual
+ *  question, so skipping/ranking-out erased it from the panel. */
+export function contactReceiptFromFields(
+  fields: readonly WiringField[],
+): { status: "confirmed" | "suggested" | "unknown" | "skipped"; receipt: string } {
+  const contact = live(fields, "identity.contact");
+  if (contact?.state === "confirmed" && contact.value.trim())
+    return { status: "confirmed", receipt: `Contact confirmed: ${contact.value.trim()}` };
+  if (skippedResidualSlots(fields).has("ctaContact"))
+    return { status: "skipped", receipt: "Contact skipped — no contact shown in posts until you add one" };
+  if (contact?.value.trim())
+    return { status: "suggested", receipt: `Suggested contact (not confirmed): ${contact.value.trim()}` };
+  return { status: "unknown", receipt: "No contact found on your site or Google listing — type it or skip" };
 }
 
 /** Answering a residual question confirms exactly that live field;

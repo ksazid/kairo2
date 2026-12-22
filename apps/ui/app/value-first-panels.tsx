@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
-  askLaterQuestions, audienceQuestionOptions, branchPickOptions, decodePreviewMedia, displayBrandName, offerQuestionOptions, packFromFields, placesAttemptStatus, pricedOfferCompanion, rankMediaUrls, residualQuestions, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
+  askLaterQuestions, audienceQuestionOptions, branchPickOptions, contactReceiptFromFields, decodePreviewMedia, displayBrandName, offerQuestionOptions, packFromFields, placesAttemptStatus, pricedOfferCompanion, rankMediaUrls, residualQuestions, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
   type BrainFieldLike, type FreePost, type PlacesBranchFallback, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
@@ -148,7 +148,13 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
   const relevant=rankMediaUrls(brandPhotoUrls,{pack:packFromFields(effectiveFields,brand),headline:post?.headline,item:post?.headline})
    .filter(url=>!brokenMedia.has(url));
   if(relevant.length)return{id:`brand-photo-${index}`,url:relevant[index%relevant.length]!,attribution:"Your photo"};
-  return undefined;
+  // Blank media falls back to a labelled sector sample, never an
+  // empty "Add your photo" box (fresh 1df7f11): stock search may
+  // still be loading/empty, but the card always shows labelled
+  // sample imagery and the save re-searches sector stock server-side.
+  // OLD PATH DISABLED: undefined -> blank placeholder box.
+  return{id:"sector-sample-placeholder",url:"/kairo-media-placeholder.svg",
+   attribution:"Sector sample — add your photo"};
  };
  const dd=doDont(effectiveFields);
  const [saving,setSaving]=useState<ReadonlySet<string>>(new Set());
@@ -213,8 +219,12 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
     template:{id:p.template,brandName:brand,headline:p.headline,body:p.caption,cta:p.cta,palette:p.palette,
      ...(priceMatch?{price:priceMatch}:{}),
      ...(brandPhotoUrl?{imageSource:"owner",brandPhotoUrl}
-       :previewStock?{imageSource:"stock",stockPhotoUrl:previewStock.url,stockAttribution:previewStock.attribution}
-       :{imageSource:"stock"})}});
+       :previewStock&&previewStock.id!=="sector-sample-placeholder"
+         ?{imageSource:"stock",stockPhotoUrl:previewStock.url,stockAttribution:previewStock.attribution}
+       // Labelled sample placeholder: server searches sector stock
+       // at save; never claim stock with no photo (fresh 1df7f11).
+       // OLD PATH DISABLED: imageSource:"stock" with no URL.
+       :{imageSource:"placeholder"})}});
    setSaved(s=>({...s,[p.template]:engine?`${destination}&engine=${engine}`:destination}));
   }catch(failure){
    setErrors(e=>({...e,[p.template]:failure instanceof Error?failure.message:"The draft could not be saved."}));
@@ -289,6 +299,16 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
       Brand Brain slots. Answering confirms geography/offers/services
       and the drafts below regenerate immediately with the specifics.
       OLD PATH DISABLED 2026-12-21: unnamed residual count only. */}
+  {(()=>{const contact=contactReceiptFromFields(effectiveFields);
+   const asked=residualQuestions(effectiveFields,{brandName:brand,websiteUrl})
+    .some(q=>q.slot==="ctaContact"&&!skippedResidual.has(q.slot));
+   // Contact receipt persisted+shown (fresh 1df7f11): derived from
+   // persisted fields, so skip/unknown survives reload and shows
+   // even when the question is skipped or ranked out. The open
+   // question already carries its receipt — no duplicate line.
+   return !asked&&contact.status!=="confirmed"
+    ?<div className="value-first-audience-question"><strong>Contact</strong><small>{skippedResidual.has("ctaContact")?"Contact skipped — no contact shown in posts until you add one":contact.receipt}</small></div>
+    :null;})()}
   {residualQuestions(effectiveFields,{brandName:brand,websiteUrl}).filter(q=>!skippedResidual.has(q.slot)).map(q=><div key={q.slot} className="value-first-audience-question">
    <strong>{q.question}</strong>
    <small title={q.receipt}>{q.receipt?`Found: ${cardDisplayText(q.receipt,180)}. Tap only if it is right — that confirms it and updates your posts.`:"Kairo could not find this on your site, so it will not guess. Your answer confirms it and updates your posts."}</small>

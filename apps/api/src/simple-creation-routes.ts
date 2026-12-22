@@ -41,6 +41,14 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    const brand = await core.getBrand(a.id, q.params.brandId);
    if (!d.manualDraft) return r.status(503).send({ detail: "Manual draft saving is unavailable." });
    const body={...(q.body??{})};
+   // Draft admission context (fresh 1df7f11): geography/sector from
+   // persisted brand fields, server-side only (client values are
+   // overwritten), so Malta GBP/USD copy is ask-owner consistently
+   // for every draft. OLD PATH DISABLED: admission had no
+   // geography, foreign-currency copy admitted silently.
+   const admissionFields=await core.listBrandBrain(a.id,brand.id).catch(()=>[]);
+   body.__geography=admissionFields.find(f=>f.fieldKey==="identity.geography"&&f.state!=="stale")?.value;
+   body.__sectorPack=admissionFields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale")?.value;
    if(body.template!==undefined){
      if(!d.homeMedia) return r.status(503).send({detail:"Template media rendering is unavailable: private media storage is not configured."});
      const brandFields=await core.listBrandBrain(a.id,brand.id).catch(()=>[]);
