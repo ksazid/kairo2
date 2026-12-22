@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
-  askLaterQuestions, audienceQuestionOptions, branchPickOptions, decodePreviewMedia, displayBrandName, offerQuestionOptions, packFromFields, placesAttemptStatus, pricedOfferCompanion, rankMediaUrls, residualQuestions, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
+  askLaterQuestions, audienceQuestionOptions, branchPickOptions, decodePreviewMedia, displayBrandName, offerQuestionOptions, packFromFields, placesAttemptStatus, pricedOfferCompanion, rankMediaUrls, residualQuestions, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
   type BrainFieldLike, type FreePost, type PlacesBranchFallback, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
@@ -24,14 +24,14 @@ async function saveManualDraft(input:{brandId:string;title:string;caption:string
 /** Designed artwork preview for a first-week card: the brand's own name,
  *  monogram, headline and CTA in the post's palette, with an honestly
  *  labelled photo placeholder (never a stock/fake photo). */
-function PostArtwork({brandName,post,stock}:{brandName:string;post:FreePost;stock?:StockPhoto}){
+function PostArtwork({brandName,post,stock,onImageError}:{brandName:string;post:FreePost;stock?:StockPhoto;onImageError?:(url:string)=>void}){
  return <div className="value-first-artwork" role="img"
    aria-label={`Artwork preview: ${post.headline}${stock?stock.attribution==="Your photo"?" — your photo":` — sample imagery, ${stock.attribution}`:" — photo placeholder, add your photo"}`}
    style={{background:post.palette.bg,color:post.palette.fg,borderColor:post.palette.accent}}>
   <span className="value-first-artwork-brand">
    <i style={{background:post.palette.accent,color:post.palette.bg}}>{monogram(brandName)}</i><span title={brandName}>{cardDisplayText(brandName,60)}</span>
   </span>
-  {stock?<span className="value-first-artwork-photo"><img src={stock.url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/><small>{stock.attribution==="Your photo"?"Your photo":`Sample imagery · ${stock.attribution}`}</small></span>:<span className="value-first-artwork-photo">Add your photo</span>}
+  {stock?<span className="value-first-artwork-photo"><img src={stock.url} alt="" onError={()=>onImageError?.(stock.url)} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/><small>{stock.attribution==="Your photo"?"Your photo":`Sample imagery · ${stock.attribution}`}</small></span>:<span className="value-first-artwork-photo">Add your photo</span>}
   <strong title={post.headline}>{cardDisplayText(post.headline,96)}</strong>
   <span className="value-first-artwork-cta" title={post.cta} style={{background:post.palette.fg,color:post.palette.bg}}>{cardDisplayText(post.cta,48)}</span>
  </div>;
@@ -53,15 +53,27 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
  // after mount, and the first fetch (sector unconfirmed) returns [].
  const stock=useStockPhotos(brandId,confirmedKeys.size);
  const [confirmedValues,setConfirmedValues]=useState<ReadonlyMap<string,string>>(new Map());
- const [audienceSkipped,setAudienceSkipped]=useState(false);const [skippedAsk,setSkippedAsk]=useState<ReadonlySet<string>>(new Set());
+ const [audienceSkipped,setAudienceSkipped]=useState(false);
+ // Residual/ask skips persist server-side (content.residual-skipped)
+ // so reload never re-asks (fresh f069237). OLD PATH DISABLED
+ // 2026-12-22: component-local Set only, lost on remount.
+ const persistedSkips=skippedResidualSlots(fields);
+ const [skippedAsk,setSkippedAsk]=useState<ReadonlySet<string>>(new Set([...persistedSkips].filter(x=>x.startsWith("ask:")).map(x=>x.slice(4))));
  const [confirming,setConfirming]=useState<string|null>(null);
  const [confirmError,setConfirmError]=useState("");const [manualOffer,setManualOffer]=useState("");
- const [residualDrafts,setResidualDrafts]=useState<Record<string,string>>({});const [skippedResidual,setSkippedResidual]=useState<ReadonlySet<string>>(new Set());
+ const [residualDrafts,setResidualDrafts]=useState<Record<string,string>>({});
+ const [skippedResidual,setSkippedResidual]=useState<ReadonlySet<string>>(new Set([...persistedSkips].filter(x=>!x.startsWith("ask:"))));
+ const [brokenMedia,setBrokenMedia]=useState<ReadonlySet<string>>(new Set());
+ async function persistSkip(slot:string){
+  if(!brandId)return;
+  try{await fetch("/api/brain",{method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({action:"edit-field",brandId,fieldKey:RESIDUAL_SKIPPED_FIELD,section:"content-strategy",value:residualSkippedValue(effectiveFields,slot)})});}catch{/* local skip still applies this session */}
+ }
  // Apply locally-confirmed Yes steps on top of the parent snapshot so the
  // cards and gate reflect the Yes immediately, not after a refetch.
  const effectiveFields=withConfirmedStepValues(withConfirmedSteps(fields,confirmedKeys),confirmedValues);
  const steps=yesRightSteps(effectiveFields,{brandName:brand,websiteUrl});
- const posts=freePosts(brand,effectiveFields);
+ const posts=freePosts(brand,effectiveFields,brandId);
  // Real brand images extracted from the brand site beat labelled
  // sample stock; stock remains fallback only.
  const brandPhotoUrls=(effectiveFields.find(f=>f.fieldKey==="content.brand-photos"&&f.state!=="stale")?.value??"")
@@ -75,15 +87,22 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
  const persistedPreview=decodePreviewMedia(effectiveFields.find(f=>f.fieldKey==="content.preview-media"&&f.state!=="stale")?.value);
  const previewPhoto=(index:number):StockPhoto|undefined=>{
   const post=posts[index];
-  const relevant=rankMediaUrls(brandPhotoUrls,{pack:packFromFields(effectiveFields,brand),headline:post?.headline,item:post?.headline});
+  // Broken "Your photo" (fresh f069237): a brand photo that fails
+  // to load is excluded and labelled sector stock fills instead —
+  // never a broken image labelled as the owner's photo.
+  // OLD PATH DISABLED 2026-12-22: first brand URL rendered unchecked.
+  const relevant=rankMediaUrls(brandPhotoUrls,{pack:packFromFields(effectiveFields,brand),headline:post?.headline,item:post?.headline})
+   .filter(url=>!brokenMedia.has(url));
   if(relevant.length)return{id:`brand-photo-${index}`,url:relevant[index%relevant.length]!,attribution:"Your photo"};
   // Reload persistence: exact preview selection stored server-side
   // renders before any live stock re-search (which can drift or
   // alt-lock empty). OLD PATH DISABLED: live stock first,
   // persisted only when stock empty.
-  const saved=persistedPreview.length?persistedPreview[index%persistedPreview.length]:undefined;
+  const savedPool=persistedPreview.filter(asset=>!brokenMedia.has(asset.url)&&asset.attribution!=="Your photo");
+  const saved=savedPool.length?savedPool[index%savedPool.length]:undefined;
   if(saved)return{id:String(saved.id??`preview-${index}`),url:saved.url,attribution:String(saved.attribution??"Licensed stock")};
-  if(stock.assets.length)return stock.assets[index%stock.assets.length];
+  const stockPool=stock.assets.filter(asset=>!brokenMedia.has(asset.url));
+  if(stockPool.length)return stockPool[index%stockPool.length];
   return undefined;
  };
  const dd=doDont(effectiveFields);
@@ -194,7 +213,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
    <div className="value-first-chips">
     {q.options.map(option=><button key={option} type="button" disabled={confirming!==null} title={option}
       onClick={()=>void confirmStep({label:q.label,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>{cardDisplayText(q.optionLabels?.[q.options.indexOf(option)]??option,240)}</button>)}
-    {q.fieldKey==="audience.primary"?<button type="button" disabled={confirming!==null} onClick={()=>void confirmStep({label:q.label,value:"Everyone in our community",confirmed:false,fieldKey:q.fieldKey,section:q.section})}>Everyone — general audience</button>:q.fieldKey==="identity.sector-pack-id"?null:<button type="button" disabled={confirming!==null} onClick={()=>setSkippedAsk(prev=>new Set(prev).add(q.fieldKey))}>Skip for now</button>}
+    {q.fieldKey==="audience.primary"?<button type="button" disabled={confirming!==null} onClick={()=>void confirmStep({label:q.label,value:"Everyone in our community",confirmed:false,fieldKey:q.fieldKey,section:q.section})}>Everyone — general audience</button>:q.fieldKey==="identity.sector-pack-id"?null:<button type="button" disabled={confirming!==null} onClick={()=>{setSkippedAsk(prev=>new Set(prev).add(q.fieldKey));void persistSkip(`ask:${q.fieldKey}`);}}>Skip for now</button>}
    </div>
   </div>)}
   {steps.map(s=><div key={s.fieldKey} className="value-first-step"><span><strong>{s.label}</strong><small title={s.value}>{cardDisplayText(s.value,240)}</small></span>
@@ -237,13 +256,13 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
      <button type="button" disabled={confirming!==null||!(residualDrafts[q.slot]??"").trim()}
       onClick={()=>void confirmStep({label:q.label,value:(residualDrafts[q.slot]??"").trim(),confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>Confirm</button>
     </>}
-    <button type="button" disabled={confirming!==null} onClick={()=>setSkippedResidual(prev=>new Set(prev).add(q.slot))}>Skip for now</button>
+    <button type="button" disabled={confirming!==null} onClick={()=>{setSkippedResidual(prev=>new Set(prev).add(q.slot));void persistSkip(q.slot);}}>Skip for now</button>
    </div>
   </div>)}
   {confirmError?<p role="alert">{confirmError}</p>:null}
   {posts.length?<>
    <div className="value-first-posts">{posts.map(p=><article key={p.template} className="value-first-post">
-    <PostArtwork brandName={brand} post={p} stock={previewPhoto(posts.indexOf(p))} />
+    <PostArtwork brandName={brand} post={p} stock={previewPhoto(posts.indexOf(p))} onImageError={(url)=>setBrokenMedia(prev=>new Set(prev).add(url))} />
     <small>{p.day} · {p.label}</small>
     <strong title={p.headline}>{cardDisplayText(p.headline,96)}</strong>
     <p title={p.caption}>{cardDisplayText(p.caption,240)}</p>

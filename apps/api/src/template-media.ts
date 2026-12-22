@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { DomainValidationError, stripTestShaLabel } from "@kairo/domain";
+import { DomainValidationError, deglueBrandName, stripTestShaLabel } from "@kairo/domain";
 import {
   RESTAURANT_TEMPLATES, truthGate,
   type ConfirmedFacts, type ConfirmedOffer, type FilledVariant,
@@ -53,15 +53,18 @@ const SECTOR_MAP: Record<string, DemoSector> = {
   "fitness-coaching": "salons-spas-fitness", salons: "salons-spas-fitness",
 };
 
-export type BrandField = { fieldKey: string; value: string; state: string };
+export type BrandField = { fieldKey: string; value: string; state: string; brandId?: string };
 
 const CHANNELS = ["owner", "instagram", "facebook", "bolt", "wolt", "website", "in-store", "in store", "menu", "whatsapp"];
 const DATE_RE = /\b(\d{4}-\d{2}-\d{2}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4})\b/i;
 const PRICE_RE = /(?:€|\$|£|EUR|USD|GBP)\s?\d[\d,]*(?:[.,]\d{2})?/g;
 
 /** Confirmed facts only — unconfirmed/suggested fields never fill a slot. */
-export function confirmedFactsFromBrandFields(brand: string, brandFields: BrandField[]): ConfirmedFacts {
-  const confirmed = brandFields.filter((f) => f.state === "confirmed" && f.value.trim());
+export function confirmedFactsFromBrandFields(brand: string, brandFields: BrandField[], brandId?: string): ConfirmedFacts {
+  // Cross-brand gate (fresh f069237): facts bound to another
+  // brandId never support this brand's saved draft.
+  const confirmed = brandFields.filter((f) => f.state === "confirmed" && f.value.trim()
+    && (!brandId || !f.brandId || f.brandId === brandId));
   const get = (key: string) => confirmed.find((f) => f.fieldKey === key)?.value.trim() ?? "";
   const products = get("identity.products-services").split(/[,;\n]/).map((v) => v.trim())
     .filter((v) => v && !/\b(?:not stated|no\b[^.;]*\bstated\b|no current dated|no priced)\b/i.test(v));
@@ -224,11 +227,12 @@ export async function renderTemplateMedia(
     if (typeof v !== "string" || !v.trim() || v.length > max) throw new DomainValidationError(`${label} is required.`);
     return v.trim();
   };
-  const brand = stripTestShaLabel(text(t.brandName, "Brand name", 120)) || "Your brand";
-  const headline = stripTestShaLabel(text(t.headline, "Headline", 240));
-  const bodyFull = typeof t.body === "string" ? stripTestShaLabel(t.body) : brand;
+  const brand = deglueBrandName(stripTestShaLabel(text(t.brandName, "Brand name", 120))) || "Your brand";
+  const headline = deglueBrandName(stripTestShaLabel(text(t.headline, "Headline", 240)));
+  const bodyFull = typeof t.body === "string" ? deglueBrandName(stripTestShaLabel(t.body)) : brand;
   const body = bodyFull.slice(0, 300);
-  const cta = typeof t.cta === "string" && t.cta.trim() ? t.cta.trim().slice(0, 40) : "Visit us";
+  const cta = typeof t.cta === "string" && t.cta.trim()
+    ? stripTestShaLabel(t.cta).slice(0, 40) || "Visit us" : "Visit us";
   const price = typeof t.price === "string" ? t.price.trim().slice(0, 24) : "";
   const imageSource = ["owner", "ai", "stock", "placeholder"].includes(String(t.imageSource))
     ? String(t.imageSource) : undefined;
@@ -240,13 +244,13 @@ export async function renderTemplateMedia(
   if (brandColours.length) palette = { bg: brandColours[0]!, fg: brandColours[1] ?? palette.fg, accent: brandColours[2] ?? brandColours[0]! };
 
   // ── Truth gate (before render, both engines) ──────────────────────────
-  const facts = confirmedFactsFromBrandFields(brand, brandFields);
+  const facts = confirmedFactsFromBrandFields(brand, brandFields, brandId);
   // Save truth gate covers the WHOLE saved draft (title + caption),
   // not only the truncated template body. OLD PATH DISABLED:
   // headline/body(300)/cta/price only — a claim or second price in
   // the caption past char 300 bypassed the gate (restaurant proof).
-  const caption = typeof t.caption === "string" ? stripTestShaLabel(t.caption) : "";
-  const title = typeof t.title === "string" ? stripTestShaLabel(t.title) : "";
+  const caption = typeof t.caption === "string" ? deglueBrandName(stripTestShaLabel(t.caption)) : "";
+  const title = typeof t.title === "string" ? deglueBrandName(stripTestShaLabel(t.title)) : "";
   const gateText = `${title} ${headline} ${bodyFull} ${caption} ${cta} ${price}`;
   const truth = truthGate(gateText, facts);
   for (const phrase of prohibitedPhrases(brandFields)) {

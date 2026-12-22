@@ -8,12 +8,14 @@ import { sanitizeAudienceValue } from "./typed-fact";
 import {
   checkSectorCategoryConsistency,
   crossSectorTemplateLeak,
-  cleanServiceList, isPriceGarble,
-  normalizeFieldText,
+  cleanServiceList, deglueBrandName, isPriceGarble, isTaglineOrNavJunk,
+  isUsableMediaUrl, normalizeFieldText, normalizeTownName,
   reconcileAudience,
   reconcileLocalityMentions,
   validateGeography,
 } from "./extraction-quality-gate";
+import { stripTestShaLabel } from "./brand-brain-wiring";
+import { evaluateAdmission } from "./admission-eval";
 
 export interface BrandBrainWriteGateOptions {
   inspectedSourceIds: ReadonlySet<string>;
@@ -90,7 +92,20 @@ export function validateAndDeduplicateBrandBrainProposals(
 
     const evidenceQuote = raw.evidenceQuote && !isNoiseText(raw.evidenceQuote)
       ? sanitizeProposalValue(raw.evidenceQuote, 320) : undefined;
-    const proposal: BrandBrainProposal = { ...raw, fieldKey, value: normalizeFieldText(value), sourceIds,
+    // Write-gate normalisation (fresh f069237): TEST label stripped
+    // from every stored value, glued names de-glued, town encoding
+    // canonicalised, unusable photo URLs dropped — at write time,
+    // not only at display. OLD PATH DISABLED 2026-12-22: raw value
+    // stored, display layer alone cleaned it.
+    let cleanValue = stripTestShaLabel(normalizeFieldText(value));
+    if (fieldKey === "identity.name") cleanValue = deglueBrandName(cleanValue);
+    if (fieldKey === "identity.geography") cleanValue = normalizeTownName(cleanValue);
+    if (fieldKey === "content.brand-photos") {
+      cleanValue = cleanValue.split(/\s+/).filter((url) => isUsableMediaUrl(url)).join(" ");
+      if (!cleanValue) continue;
+    }
+    if (!cleanValue) continue;
+    const proposal: BrandBrainProposal = { ...raw, fieldKey, value: cleanValue, sourceIds,
       ...(evidenceQuote ? { evidenceQuote } : { evidenceQuote: undefined }) };
     const existing = byField.get(fieldKey);
     if (!existing) {
@@ -115,7 +130,28 @@ export function validateAndDeduplicateBrandBrainProposals(
     seenValues.add(key);
     return true;
   });
-  return applyExtractionQualityGate(distinct);
+  return applyAdmissionGate(applyExtractionQualityGate(distinct));
+}
+
+/** Pre-save admission eval at the write gate (fresh f069237):
+ *  per-slot score/verdict/reasons persisted in the evidence
+ *  receipt; block verdicts are dropped to Unknown, deterministic
+ *  repairs applied, ask-owner stays Suggested (never confirmed
+ *  here). OLD PATH DISABLED 2026-12-22: quality gate only, no
+ *  scored admission before storage. */
+function applyAdmissionGate(proposals: BrandBrainProposal[]): BrandBrainProposal[] {
+  const out: BrandBrainProposal[] = [];
+  for (const proposal of proposals) {
+    const admission = evaluateAdmission([{ fieldKey: proposal.fieldKey, value: proposal.value }]);
+    const slot = admission.slots[0]!;
+    if (slot.verdict === "block") continue;
+    const value = slot.verdict === "repair" && slot.repairedValue !== undefined
+      ? slot.repairedValue : proposal.value;
+    if (!value.trim()) continue; // media repair -> labelled stock, no field
+    const receipt = `${admission.receipt}${proposal.evidenceQuote ? ` · ${proposal.evidenceQuote}` : ""}`.slice(0, 320);
+    out.push({ ...proposal, value, evidenceQuote: receipt });
+  }
+  return out;
 }
 
 /**
@@ -147,6 +183,8 @@ function applyExtractionQualityGate(allProposals: BrandBrainProposal[]): BrandBr
     // OLD PATH DISABLED 2026-12-22: offers-only.
     if ((proposal.fieldKey === "identity.offers" || proposal.fieldKey === "identity.products-services")
       && isPriceGarble(proposal.value)) continue;
+    if ((proposal.fieldKey === "identity.offers" || proposal.fieldKey === "identity.products-services")
+      && isTaglineOrNavJunk(proposal.value) && !hasProvenancedPrice(proposal.value)) continue;
     if (proposal.fieldKey === "identity.offers" && hasProvenancedPrice(proposal.value)) {
       // Priced Suggested offer survives verbatim (canonical provenance);
       // cleanServiceList must never strip its price. OLD PATH DISABLED:

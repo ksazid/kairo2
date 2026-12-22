@@ -31,10 +31,28 @@ const NAMED_ENTITIES: Record<string, string> = {
   hellip: "…", euro: "€", pound: "£", copy: "©", reg: "®", trade: "™",
   deg: "°", middot: "·", bull: "•", eacute: "é", egrave: "è", agrave: "à",
   ccedil: "ç", ntilde: "ñ", ouml: "ö", uuml: "ü", auml: "ä",
+  // Maltese letters (fresh f069237 town encoding): &Gdot; is Ġ,
+  // &gdot; is ġ — case matters, so exact-key lookup runs first.
+  Gdot: "Ġ", gdot: "ġ", Hstrok: "Ħ", hstrok: "ħ",
+  Cdot: "Ċ", cdot: "ċ", Zdot: "Ż", zdot: "ż",
 };
 
 export function decodeHtmlEntities(value: string): string {
+  // Double-encoded entities ("&amp;#288;", "&amp;Gdot;") decode in
+  // two passes; a single pass left "&Gdot;" in town names.
+  // OLD PATH DISABLED 2026-12-22: one pass, lowercased entity keys
+  // (Maltese &Gdot;/&gdot; collapsed, town mojibake persisted).
+  let text = value;
+  for (let pass = 0; pass < 3; pass += 1) {
+    const next = decodeHtmlEntitiesOnce(text);
+    if (next === text) break;
+    text = next;
+  }
+  return text;
+}
+function decodeHtmlEntitiesOnce(value: string): string {
   return value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, entity: string) => {
+    if (NAMED_ENTITIES[entity]) return NAMED_ENTITIES[entity]!;
     const key = entity.toLowerCase();
     if (key.startsWith("#x")) {
       const code = Number.parseInt(key.slice(2), 16);
@@ -53,8 +71,206 @@ function validCodePoint(value: number): boolean {
 }
 
 export function normalizeFieldText(value: string): string {
-  return decodeHtmlEntities(value).normalize("NFKC").replace(/\s+/g, " ").trim();
+  // Encoding repair first (percent/mojibake/entity), then NFKC.
+  // OLD PATH DISABLED 2026-12-22: entity decode only.
+  return repairTextEncoding(value).normalize("NFKC").replace(/\s+/g, " ").trim();
 }
+/** Repair text encoding without touching layout: percent-encoded
+ *  UTF-8 ("San %C4%A0wann", "Ta%27 Xbiex"), HTML entities (incl.
+ *  double-encoded and Maltese &Gdot;), and UTF-8-as-Latin1 mojibake
+ *  ("San Ä wann" for San Ġwann, "GÅ¼ira" for Gżira, "MellieÄ§a").
+ *  Fresh f069237 town defect. OLD PATH DISABLED 2026-12-22:
+ *  normalizeFieldText decoded entities only, so percent/mojibake
+ *  towns persisted into display, residual answers and captions. */
+export function repairTextEncoding(value: string): string {
+  let text = decodeHtmlEntities(value);
+  // Percent-encoded runs: decode only well-formed %XX sequences so a
+  // literal "50% off" is never mangled.
+  if (/%[0-9a-f]{2}/i.test(text)) {
+    text = text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+      try { return decodeURIComponent(run); } catch { return run; }
+    });
+    text = decodeHtmlEntities(text);
+  }
+  // Mojibake: UTF-8 bytes reinterpreted as Latin-1/Windows-1252.
+  // Only attempted when the tell-tale lead chars appear, and only
+  // kept when the repair removes them (never corrupts clean text).
+  if (/[ÃÄÅâ]/.test(text)) {
+    const repaired = text.replace(/[ÃÄÅâ][\u0080-\u00bf\u20ac\u201c\u201d\u2018\u2019\u2013\u2014\u2026\u00a0-\u00ff]?/g, (chunk) => {
+      const bytes = [...chunk].map((ch) => {
+        const code = ch.codePointAt(0)!;
+        const cp1252: Record<number, number> = { 0x20ac: 0x80, 0x201c: 0x93, 0x201d: 0x94, 0x2018: 0x91, 0x2019: 0x92, 0x2013: 0x96, 0x2014: 0x97, 0x2026: 0x85 };
+        return cp1252[code] ?? (code <= 0xff ? code : -1);
+      });
+      if (bytes.some((b) => b < 0)) return chunk;
+      try {
+        const decoded = new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes));
+        return decoded;
+      } catch { return chunk; }
+    });
+    if (!/[ÃÄÅ]/.test(repaired) || repaired.length < text.length) text = repaired;
+  }
+  return text.replace(/\uFFFD/g, "").normalize("NFC");
+}
+
+export function normalizeFieldTextEncoded(value: string): string {
+  return repairTextEncoding(value).normalize("NFKC").replace(/\s+/g, " ").trim();
+}
+
+/* ------------------------------------------------------------------ */
+/* Brand-name de-gluing (fresh f069237)                                */
+/* ------------------------------------------------------------------ */
+
+/** Generic descriptor words that extraction glues onto a brand name
+ *  when HTML spans join without a space ("GeorgeHotel",
+ *  "ExcelHomes", "HotelGeorge", "georgehotel"). A camel boundary
+ *  beside one of these is a missing space, never a stylised name —
+ *  unlike "ForteDent"/"GiltHealth", which stay verbatim. */
+const NAME_DESCRIPTOR = /^(?:hotel|hotels|resort|suites?|restaurant|cafe|café|bakery|bistro|dental|dentist|clinic|medical|aesthetics?|salon|spa|barbers?|fitness|gym|homes?|properties|property|realty|estates?|warehouse|living|malta|gozo|gastrotheque|kitchen|dining|wellness|beauty|hair|nails|lettings|rentals?|agency|group|studios?|centre|center)$/i;
+const NAME_PREFIX_WORD = /^(?:the|hotel|restaurant|dental|clinic|salon|spa|cafe|café)$/i;
+
+function deglueToken(rawToken: string): string {
+  const punct = rawToken.match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/u);
+  const token = punct?.[2] ?? rawToken;
+  if (!token) return rawToken;
+  const deglued = deglueTokenCore(token);
+  return `${punct?.[1] ?? ""}${deglued}${punct?.[3] ?? ""}`;
+}
+function deglueTokenCore(token: string): string {
+  // Split on camel boundaries, then re-join with spaces only where a
+  // descriptor/prefix word proves the boundary was a lost space.
+  const parts = token
+    .replace(/([a-zà-ÿ])([A-ZÀ-Þ])/g, "$1\u0001$2")
+    .replace(/([A-ZÀ-Þ]+)([A-ZÀ-Þ][a-zà-ÿ])/g, "$1\u0001$2")
+    .split("\u0001").filter(Boolean);
+  if (parts.length > 1) {
+    let out = parts[0]!;
+    for (let i = 1; i < parts.length; i += 1) {
+      const prev = parts[i - 1]!;
+      const part = parts[i]!;
+      const boundary = NAME_DESCRIPTOR.test(part) || NAME_DESCRIPTOR.test(prev)
+        || NAME_PREFIX_WORD.test(prev)
+        || (i === parts.length - 1 && NAME_DESCRIPTOR.test(part));
+      out += boundary ? ` ${part}` : part;
+    }
+    return out;
+  }
+  // All-lowercase glued token ending in a descriptor: "georgehotel".
+  // The token itself being a descriptor ("warehouse") stays whole.
+  const lower = token.toLowerCase();
+  if (/^[a-zà-ÿ]{7,}$/.test(lower) && !NAME_DESCRIPTOR.test(lower)) {
+    for (const suffix of ["restaurant", "warehouse", "properties", "gastrotheque", "aesthetics", "fitness", "dental", "clinic", "hotel", "salon", "bakery", "bistro", "resort", "suites", "homes", "malta", "cafe", "spa", "gym"]) {
+      if (lower.endsWith(suffix) && lower.length - suffix.length >= 3) {
+        const head = token.slice(0, token.length - suffix.length);
+        const tail = token.slice(token.length - suffix.length);
+        return `${head} ${tail[0]!.toUpperCase()}${tail.slice(1)}`;
+      }
+    }
+  }
+  return token;
+}
+
+/** Brand name with extraction-glued words separated. Applied at
+ *  extraction, write gate, display and caption layers so a glued
+ *  stored name can never reach copy even before re-extraction. */
+export function deglueBrandName(value: string): string {
+  // Whitespace (incl. caption paragraph breaks) preserved exactly.
+  return repairTextEncoding(value)
+    .split(/(\s+)/)
+    .map((part) => (/^\s+$/.test(part) ? part : deglueToken(part)))
+    .join("");
+}
+
+/** A name token that is still glued garble after de-gluing (very
+ *  long, multiple camel humps, no descriptor boundary) is not a
+ *  confirmable suggestion — owner types the name instead. */
+export function isGluedNameGarble(value: string): boolean {
+  const text = deglueBrandName(value);
+  return text.split(/\s+/).some((token) => {
+    const humps = (token.match(/[a-zà-ÿ][A-ZÀ-Þ]/g) ?? []).length;
+    return token.length > 20 && humps >= 2;
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Offer = nav / tagline junk (fresh f069237)                          */
+/* ------------------------------------------------------------------ */
+
+// Chrome words only: sector nouns (rooms/dining/spa/restaurant)
+// are legitimate offer words, never nav by themselves.
+const NAV_WORD = /^(?:home|about|contact|gallery|blog|news|faq|faqs|login|register|book|reserve|reservations?|team|reviews?|testimonials?|careers|privacy|terms|search|cart|checkout|shop|location|directions|hours|events|weddings|meetings)$/i;
+
+/** Navigation dump or marketing tagline accepted as an offer.
+ *  Nav: 3+ nav words with no concrete service noun phrase.
+ *  Tagline: imperative/slogan copy ("Discover…", "Where…",
+ *  "Your home away from home", "More than a stay", exclamation
+ *  slogans, "Welcome to…") — copy, never a sellable offer. */
+export function isTaglineOrNavJunk(value: string): boolean {
+  const text = normalizeFieldTextEncoded(value);
+  if (!text) return true;
+  const words = text.replace(/[,;|·•/]+/g, " ").split(/\s+/).filter(Boolean);
+  const navCount = words.filter((w) => NAV_WORD.test(w.replace(/[^A-Za-zÀ-ÿ'-]/g, ""))).length;
+  if (words.length >= 3 && navCount >= 3 && navCount / words.length >= 0.6) return true;
+  if (/^(?:home|about(?: us)?|contact(?: us)?|menu|gallery|blog|faq|book now|reserve|offers?|rooms?|dining|facilities|services|team|reviews?)(?:\s*[,;|·•/]\s*(?:home|about(?: us)?|contact(?: us)?|menu|gallery|blog|faq|book now|reserve|offers?|rooms?|dining|facilities|services|team|reviews?)){2,}$/i.test(text)) return true;
+  if (isSloganHeading(text)) return true;
+  if (/^(?:welcome to|discover|experience|explore|escape to|step into|indulge in|treat yourself|book your|reserve your|plan your|start your|begin your|enjoy|where\b|more than\b|your home away from home|home away from home|a home away|the art of|the heart of|in the heart of|at the heart of|feel at home|stay with us|dine with us|join us|visit us|come and|let us|we invite you|proudly|since \d{4}\b.*\b(?:family|tradition|passion)\b)/i.test(text)) return true;
+  if (/!$/.test(text) && words.length >= 3) return true;
+  if (/\b(?:away from home|reimagined|unwind|sanctuary|oasis of|haven of|hidden gem|best[- ]kept secret|unforgettable (?:stay|experience|moments?)|memorable (?:stay|experience)|warm welcome|family[- ]run since|passion for (?:food|hospitality)|crafted with (?:love|passion)|made with love)\b/i.test(text)
+    && !/\b(?:implants?|orthodontics|haircut|colouring|lettings|valuation|set menu|consultation|membership|classes?|treatments?)\b/i.test(text)) return true;
+  return false;
+}
+
+/* ------------------------------------------------------------------ */
+/* Town canonicalisation + media URL validation                        */
+/* ------------------------------------------------------------------ */
+
+const TOWN_CANONICAL: Record<string, string> = {
+  "san gwann": "San Gwann", "gzira": "Gzira", "mellieha": "Mellieha",
+  "hamrun": "Hamrun", "zejtun": "Zejtun", "zabbar": "Zabbar",
+  "st julians": "St Julian's",
+  "st pauls bay": "St Paul's Bay", "ta xbiex": "Ta' Xbiex",
+  "birzebbuga": "Birzebbuga", "siggiewi": "Siggiewi",
+};
+export function townKeyOf(value: string): string {
+  return repairTextEncoding(value).toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[’‘']/g, "").replace(/[^a-z ]+/g, " ")
+    .replace(/\bst\.?\b/g, "st").replace(/\bsaint\b/g, "st")
+    .replace(/\s+/g, " ").trim();
+}
+/** Town/geography display: encoding repaired, known Malta towns
+ *  canonicalised ("San %C4%A0wann, Malta" -> "San Gwann, Malta",
+ *  "Ta&#39; Xbiex" -> "Ta' Xbiex"), unknown towns keep their
+ *  correctly decoded UTF-8. */
+export function normalizeTownName(value: string): string {
+  const text = normalizeFieldTextEncoded(value).replace(/[’‘]/g, "'");
+  return text.split(",").map((segment) => {
+    const trimmed = segment.trim();
+    return TOWN_CANONICAL[townKeyOf(trimmed)] ?? trimmed;
+  }).filter(Boolean).join(", ");
+}
+
+/** A brand/stock photo URL that can actually render as a photo:
+ *  http(s), not a logo/icon/sprite/pixel/favicon/placeholder, not
+ *  an SVG or 1x1 tracker, no whitespace/data/blob scheme. Broken
+ *  shape never becomes "Your photo" (fresh f069237); reachability
+ *  is checked server-side before persisting, and the UI falls back
+ *  to labelled stock on image error. */
+export function isUsableMediaUrl(value: string): boolean {
+  const url = (value ?? "").trim();
+  if (!url || /\s/.test(url)) return false;
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { return false; }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  const hay = `${parsed.hostname}${parsed.pathname}`.toLowerCase();
+  if (/logo|icon|sprite|pixel|favicon|placeholder|blank\.|spacer|1x1|tracking|beacon/.test(hay)) return false;
+  if (/\.svg(?:$|\?)/i.test(parsed.pathname)) return false;
+  const w = parsed.searchParams.get("w") ?? parsed.searchParams.get("width");
+  const h = parsed.searchParams.get("h") ?? parsed.searchParams.get("height");
+  if ((w && Number(w) > 0 && Number(w) < 50) || (h && Number(h) > 0 && Number(h) < 50)) return false;
+  return true;
+}
+
 
 /* ------------------------------------------------------------------ */
 /* Services / offers                                                   */
@@ -188,6 +404,17 @@ export function cleanServiceList(value: string): CleanedServiceList {
      stripped, provenance parenthesis removed, priced offer destroyed
      by the write gate. Unprovenanced prices still clean as before. */
   if (isPriceGarble(decoded)) return { services: [], rejected: [decoded], unknown: true };
+  // Offer = nav/tagline junk (fresh f069237): a navigation dump or
+  // slogan accepted whole as the offer. OLD PATH DISABLED
+  // 2026-12-22: nav words filtered per-part only, taglines kept.
+  if (isTaglineOrNavJunk(decoded) && !hasProvenancedPrice(decoded)) {
+    // A list with a concrete service part is cleaned per-part
+    // (George slogans + "Spa & Rooftop Pool" keeps the pool).
+    const parts = decoded.split(/[,;]/).map((part) => part.trim()).filter(Boolean);
+    const concrete = parts.some((part) => !isTaglineOrNavJunk(part) && !isSloganHeading(part)
+      && !NAV_CTA_JUNK.some((pattern) => pattern.test(part)));
+    if (!concrete) return { services: [], rejected: [decoded], unknown: true };
+  }
   if (hasProvenancedPrice(decoded) && !isReviewSnippet(decoded)) {
     return { services: [normalizePriceProvenance(decoded)], rejected: [], unknown: false };
   }
@@ -229,6 +456,7 @@ export function cleanServiceList(value: string): CleanedServiceList {
       || PRICE_OR_PRODUCT.some((pattern) => pattern.test(part))
       || CONTAMINATION.test(part)
       || isSloganHeading(part)
+      || isTaglineOrNavJunk(part)
       || isReviewSnippet(part)
       || /^(?:eur|usd|gbp)\s?\d/i.test(part)
       || /\b(?:hairdryer|service[-\s]?bell)\b/i.test(part)
@@ -282,7 +510,9 @@ export function localitiesIn(value: string): string[] {
   // "St Julian's" / curly "St Julian’s" is the listed "st julians"
   // (gaps2 root cause: no match collapsed the town to "Malta").
   // OLD PATH DISABLED 2026-12-21: raw text vs apostrophe-less list.
-  const text = ` ${normalizeFieldText(value).toLowerCase().replace(/[’‘]/g, "'").replace(/'/g, "").replace(/[^a-z0-9. ]+/g, " ")} `;
+  // Diacritic-insensitive too: "San Ġwann"/"Gżira"/"Mellieħa" match
+  // the ASCII locality list (fresh f069237 town encoding).
+  const text = ` ${normalizeFieldText(value).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’‘]/g, "'").replace(/'/g, "").replace(/[^a-z0-9. ]+/g, " ")} `;
   const found: string[] = [];
   for (const rawLocality of MALTA_LOCALITIES) {
     const locality = rawLocality.replace(/'/g, "");
@@ -509,7 +739,8 @@ export interface PhotoSelection {
 }
 
 export function selectDistinctPhotos(photos: readonly string[], slots = 3): PhotoSelection {
-  const distinct = [...new Set(photos.filter(Boolean))];
+  const distinct = [...new Set(photos.filter((photo) => Boolean(photo)
+    && !/logo|icon|sprite|pixel|favicon|placeholder/i.test(photo)))];
   const selected: string[] = [];
   for (let index = 0; index < slots && distinct.length; index += 1) {
     selected.push(distinct[index % distinct.length]!);

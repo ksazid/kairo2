@@ -7,7 +7,7 @@ import{SimpleCreationService,type StartSimpleCreationInput}from"./simple-creatio
 import{renderTemplateMedia}from"./template-media";
 import{clinicStockQueries,searchSectorUnsplash,unsplashConfigFromEnv}from"./unsplash-stock";
 import{pexelsConfigFromEnv,searchSectorStock,type DemoSector}from"./pexels-stock";
-import{decodePreviewMedia,encodePreviewMedia,mediaQueriesForItem,packFromFields,rankMediaUrls}from"@kairo/domain/typed-fact";
+import{decodePreviewMedia,encodePreviewMedia,isUsableMediaUrl,mediaQueriesForItem,packFromFields,rankMediaUrls}from"@kairo/domain/typed-fact";
 
 export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
   coreStore:KairoRepository;
@@ -87,7 +87,14 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    // reload fell back to placeholder). OLD PATH DISABLED: raw
    // JSON.parse, truncated row discarded.
    const persisted=decodePreviewMedia(persistedRaw);
-   if(persisted.length)return{connected:true,provider:"persisted",assets:persisted,persisted:true};
+   // Persisted selection is revalidated (fresh f069237): a broken
+   // "Your photo" selection persisted earlier must not win forever.
+   // Sample-stock selections stay; brand-photo selections are
+   // reachability-checked below and replaced by labelled stock
+   // when dead. OLD PATH DISABLED 2026-12-22: persisted returned
+   // unchecked, broken image rendered as "Your photo".
+   if(persisted.length&&persisted.every(asset=>asset.attribution!=="Your photo"))
+     return{connected:true,provider:"persisted",assets:persisted,persisted:true};
    const pack = packFromFields(fields,brand.name);
    const count0 = Math.min(6, Math.max(1, Number(q.query.count)||3));
    // Real brand website photos first (fresh 35013b5 real media
@@ -96,8 +103,8 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    // OLD PATH DISABLED 2026-12-22: stock search only, brand photos
    // never persisted as the preview selection.
    const brandPhotoUrls=(fields.find(f=>f.fieldKey==="content.brand-photos"&&f.state!=="stale")?.value??"")
-     .split(/\s+/).filter(u=>/^https?:\/\//.test(u)&&!/logo|icon|sprite|pixel|favicon/i.test(u));
-   const rankedBrandPhotos=rankMediaUrls(brandPhotoUrls,{pack}).slice(0,count0);
+     .split(/\s+/).filter(u=>isUsableMediaUrl(u));
+   const rankedBrandPhotos=(await reachableMediaUrls(rankMediaUrls(brandPhotoUrls,{pack}).slice(0,count0+2))).slice(0,count0);
    if(rankedBrandPhotos.length){
      const assets=rankedBrandPhotos.map((url,i)=>({id:`brand-photo-${i}`,url,attribution:"Your photo"}));
      try{const sources=await core.listKnowledgeSources(a.id,brand.id).catch(()=>[]);
@@ -136,6 +143,24 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
  app.get<{Params:{brandId:string}}>("/api/v1/brands/:brandId/home-media",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;await core.getBrand(a.id,q.params.brandId);if(!d.homeMedia)return unavailable(r,q.id);return d.homeMedia.list(a.id,q.params.brandId);});
  app.post<{Params:{brandId:string};Body:BeginHomeMediaUploadInput}>("/api/v1/brands/:brandId/home-media/uploads",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;const b=await core.getBrand(a.id,q.params.brandId);if(!d.homeMedia)return unavailable(r,q.id);return r.status(201).send(await d.homeMedia.begin(a.id,b.workspaceId,b.id,q.body??({}as BeginHomeMediaUploadInput)));});
  app.post<{Params:{brandId:string;mediaAssetId:string}}>("/api/v1/brands/:brandId/home-media/uploads/:mediaAssetId/complete",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;await core.getBrand(a.id,q.params.brandId);if(!d.homeMedia)return unavailable(r,q.id);return d.homeMedia.complete(a.id,q.params.brandId,q.params.mediaAssetId);});
+}
+/** Bounded reachability check for brand photos before they are
+ *  persisted/labelled "Your photo": HEAD (GET fallback), image
+ *  content-type when sent, 2.5s cap. Dead/hotlink-blocked URLs
+ *  fall through to labelled sector stock (fresh f069237). */
+export async function reachableMediaUrls(urls:string[],fetchImpl:typeof fetch=fetch):Promise<string[]>{
+ const check=async(url:string):Promise<boolean>=>{
+  try{
+   let response=await fetchImpl(url,{method:"HEAD",signal:AbortSignal.timeout(2_500),redirect:"follow"});
+   if(response.status===405||response.status===501)
+     response=await fetchImpl(url,{method:"GET",headers:{range:"bytes=0-0"},signal:AbortSignal.timeout(2_500),redirect:"follow"});
+   if(!response.ok)return false;
+   const type=response.headers.get("content-type")??"";
+   return !type||/^image\//i.test(type);
+  }catch{return false;}
+ };
+ const verdicts=await Promise.all(urls.map(async url=>({url,ok:await check(url)})));
+ return verdicts.filter(v=>v.ok).map(v=>v.url);
 }
 function unavailable(r:FastifyReply,id:string){return r.status(503).send({type:"about:blank",title:"Media unavailable",status:503,detail:"Kairo private media storage is not configured right now.",code:"media_unavailable",correlationId:id});}
 async function auth(q:FastifyRequest,r:FastifyReply,s:KairoService,v:IdentityVerifier){const i=await v.verify(q.headers.authorization);if(!i){await r.status(401).send({title:"Unauthorized",status:401,code:"unauthorized",correlationId:q.id});return null;}return s.establishSession(i);}

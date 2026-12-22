@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ConcurrencyConflictError, DomainValidationError } from "@kairo/domain";
+import { ConcurrencyConflictError, deglueBrandName, DomainValidationError, evaluateDraftAdmission, stripTestShaLabel } from "@kairo/domain";
 import { createContentAsset, createInitialContentVersion, createManualCampaign, type Campaign, type ContentAsset, type ContentVersion } from "@kairo/domain/campaign";
 import type { CampaignRepository } from "@kairo/domain/campaign-service";
 import type { ResearchRepository } from "@kairo/domain/research-service";
@@ -31,9 +31,10 @@ export class ManualDraftService {
   private async currentSources(accountId: string, brandId: string, campaign: Campaign) {
     if (!this.evidence || !campaign.ideaId || !campaign.researchId) return [];
     const research = (await this.evidence.research.getIdeaBundle(accountId, brandId, campaign.ideaId))?.research;
-    if (!research || research.id !== campaign.researchId) return [];
+    // Cross-brand claims rejected at save (fresh f069237).
+    if (!research || research.id !== campaign.researchId || research.brandId !== brandId) return [];
     return research.claims.flatMap(claim => {
-      if (!campaign.supportingClaimIds.includes(claim.id) || claim.classification !== "fact" ||
+      if ((claim.brandId && claim.brandId !== brandId) || !campaign.supportingClaimIds.includes(claim.id) || claim.classification !== "fact" ||
           claim.verificationState !== "supported" || claim.freshness !== "fresh" ||
           claim.firstPersonAuthorization !== "not-applicable") return [];
       const links = research.evidence.filter(item => claim.evidenceIds.includes(item.id)).flatMap(item => {
@@ -50,11 +51,33 @@ export class ManualDraftService {
   async save(accountId: string, workspaceId: string, brandId: string, raw: Record<string, unknown>) {
     const key = required(raw.requestId, "Draft request ID", 36);
     if (!/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(key)) throw new DomainValidationError("Draft request ID is invalid.");
-    const title = required(raw.title, "Title", 240);
-    const caption = required(raw.caption, "Caption", 50_000);
-    const intent = optional(raw.intent, "Editorial intent", 1000);
+    // Save layer strips proof labels / glued names (fresh f069237):
+    // a caption arriving with "TEST <sha> Sector - Name" is stored
+    // clean, never persisted verbatim. OLD PATH DISABLED
+    // 2026-12-22: title/caption stored as sent.
+    let title = deglueBrandName(stripTestShaLabel(required(raw.title, "Title", 240)));
+    let caption = deglueBrandName(stripTestShaLabel(required(raw.caption, "Caption", 50_000)));
+    if (!title || !caption) throw new DomainValidationError("Title and caption are required.");
+    /* Pre-save admission eval at the draft save gate (fresh
+       f069237): per-slot score/verdict/reasons; block (blocked
+       claim, price garble, cross-brand) never saves, deterministic
+       repairs apply, receipt persists in the draft intent.
+       OLD PATH DISABLED 2026-12-22: caption saved as sent. */
+    const admission = evaluateDraftAdmission({ title, caption, cta: typeof raw.cta === "string" ? raw.cta : undefined }, { brandId });
+    if (admission.verdict === "block") {
+      const reasons = admission.slots.filter((slot) => slot.verdict === "block")
+        .flatMap((slot) => slot.reasons).join(", ");
+      throw new DomainValidationError(
+        `Draft did not pass the admission eval (${reasons || "junk copy"}). Remove the claim/garble and save again.`);
+    }
+    for (const slot of admission.slots) {
+      if (slot.verdict !== "repair" || slot.repairedValue === undefined) continue;
+      if (slot.fieldKey === "content.headline") title = slot.repairedValue;
+      if (slot.fieldKey === "content.caption") caption = slot.repairedValue;
+    }
+    const intent = `${optional(raw.intent, "Editorial intent", 800)} [${admission.receipt}]`.trim().slice(0, 1000);
     const audience = optional(raw.audience, "Audience", 500);
-    const cta = optional(raw.cta, "Call to action", 500);
+    const cta = stripTestShaLabel(optional(raw.cta, "Call to action", 500));
     const format = raw.format;
     if (format !== "image" && format !== "carousel" && format !== "reel") throw new DomainValidationError("Choose an image, carousel, or Reel draft.");
     const sourceCampaignId = optional(raw.sourceCampaignId, "Source campaign", 200);

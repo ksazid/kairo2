@@ -97,7 +97,8 @@
     "./sector-brand-brain": "./src/sector-brand-brain.ts",
     "./brand-brain-wiring": "./src/brand-brain-wiring.ts",
     "./price-provenance": "./src/price-provenance.ts",
-    "./typed-fact": "./src/typed-fact.ts"
+    "./typed-fact": "./src/typed-fact.ts",
+    "./admission-eval": "./src/admission-eval.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

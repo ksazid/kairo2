@@ -16,12 +16,17 @@
  * write-gate cap); no DB migration, design unchanged.
  */
 import { parsePriceProvenance } from "./price-provenance";
+import { isUsableMediaUrl, normalizeTownName, repairTextEncoding, townKeyOf } from "./extraction-quality-gate";
+export { isUsableMediaUrl };
 
 export type FactSlot =
   | "name" | "sector" | "location" | "audience" | "heroOffer"
   | "offerPrice" | "ctaContact" | "tone" | "media" | "category"
   | "description" | "placesReceipt" | "branch" | "other";
 export interface FactProvenance {
+  /** Owning brand: a fact bound to another brandId is foreign and
+   *  must never enter this brand's drafts (fresh f069237). */
+  brandId?: string;
   source: string;
   evidence: string;
   date?: string;
@@ -30,8 +35,11 @@ export interface FactProvenance {
   placeId?: string;
   channel?: string;
   town?: string;
+  /** Pre-save admission eval persisted in the receipt. */
+  admission?: { score: number; verdict: string; reasons: string[] };
 }
 export interface TypedFact {
+  brandId?: string;
   slot: FactSlot;
   /** The specific thing the value belongs to (dish, treatment,
    *  room, branch, photo subject) — never a different item. */
@@ -44,6 +52,18 @@ export interface TypedFact {
 export interface FactFieldLike {
   fieldKey: string; value: string; state?: string;
   evidenceQuote?: string; confirmedByAccountId?: string;
+  brandId?: string;
+}
+/** Reject foreign-brand facts: when a brandId is bound, facts
+ *  carrying a different brandId (or none, when strict) are out. */
+export function factsForBrand<T extends { brandId?: string }>(
+  facts: readonly T[], brandId: string, opts: { strict?: boolean } = {},
+): T[] {
+  return facts.filter((fact) => fact.brandId === brandId
+    || (!fact.brandId && !opts.strict));
+}
+export function isFactForBrand(fact: { brandId?: string }, brandId: string): boolean {
+  return fact.brandId === brandId;
 }
 
 const SLOT_BY_FIELD: Record<string, FactSlot> = {
@@ -103,28 +123,40 @@ export function parseTypedFactReceipt(receipt = ""): Partial<FactProvenance> & {
   if (item) out.item = item[1]!.trim();
   const place = receipt.match(/listing\s+([A-Za-z0-9_-]+)/i);
   if (place) out.placeId = place[1];
+  const admission = receipt.match(/admission\s+\w+\s+(\d{1,3})\/100\s+(admit|repair|ask-owner|block)(?:\s*\(([^)]*)\))?/i);
+  if (admission) {
+    out.admission = {
+      score: Number(admission[1]),
+      verdict: admission[2]!.toLowerCase(),
+      reasons: (admission[3] ?? "").split(",").map((r) => r.trim()).filter(Boolean),
+    };
+  }
   return out;
 }
 
 /** Derive the typed fact for a stored field. Confirmed state is
  *  owner confirmation (confirmed_by_account_id in Postgres);
  *  inferred/stale is Suggested with confirmedBy=null. */
-export function typedFactFromField(field: FactFieldLike): TypedFact {
+export function typedFactFromField(field: FactFieldLike, brandId?: string): TypedFact {
   const slot = slotForFieldKey(field.fieldKey);
   const parsed = parseTypedFactReceipt(field.evidenceQuote ?? "");
   const priceProv = slot === "offerPrice" ? parsePriceProvenance(field.value) : undefined;
   const confirmed = field.state === "confirmed";
+  const ownerBrandId = field.brandId ?? brandId;
   return {
+    ...(ownerBrandId ? { brandId: ownerBrandId } : {}),
     slot: parsed.slot ?? slot,
     item: parsed.item ?? (slot === "offerPrice" || slot === "heroOffer" ? itemFromValue(field.value) : ""),
     value: field.value,
     provenance: {
+      ...(ownerBrandId ? { brandId: ownerBrandId } : {}),
       source: parsed.attribution ? "google-places" : field.evidenceQuote ? "evidence-receipt" : "brand-field",
       evidence: field.evidenceQuote ?? "",
       ...(parsed.attribution ? { attribution: parsed.attribution } : {}),
       ...(parsed.matchScore !== undefined ? { matchScore: parsed.matchScore } : {}),
       ...(parsed.placeId ? { placeId: parsed.placeId } : {}),
       ...(parsed.town ? { town: parsed.town } : {}),
+      ...(parsed.admission ? { admission: parsed.admission } : {}),
       ...(priceProv ? { channel: priceProv.channel, date: priceProv.date } : {}),
     },
     confirmedBy: confirmed ? "owner" : null,
@@ -183,15 +215,17 @@ export const MALTA_TOWNS = [
   "Siggiewi", "Dingli", "Birzebbuga", "Victoria", "Xaghra", "Marsalforn",
   "Xlendi", "Gozo",
 ];
-const townKey = (s: string) => s.toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z' ]+/g, " ")
-  .replace(/\bst\.?\b/g, "st").replace(/\bsaint\b/g, "st").replace(/\s+/g, " ").trim();
+// Encoding-repaired, diacritic-insensitive town key: "San %C4%A0wann",
+  // "San Ġwann" and "San Gwann" are the same town (fresh f069237).
+  // OLD PATH DISABLED 2026-12-22: ASCII-only key, encoded towns missed.
+const townKey = (s: string) => townKeyOf(s);
 export function extractTown(address = "", locality?: string): string | undefined {
   const known = new Map(MALTA_TOWNS.map((t) => [townKey(t), t]));
   if (locality?.trim()) {
     const hit = known.get(townKey(locality));
     if (hit) return hit;
     // A non-Malta locality from Places is still the town.
-    if (!/^(?:malta|gozo)$/i.test(locality.trim())) return locality.trim();
+    if (!/^(?:malta|gozo)$/i.test(locality.trim())) return normalizeTownName(locality);
   }
   // Address segments: "…, St Julian's STJ 1234, Malta" / "…, Mosta, Malta"
   for (const segment of address.split(",").map((s) => s.trim()).filter(Boolean)) {
@@ -205,8 +239,9 @@ export function extractTown(address = "", locality?: string): string | undefined
   return undefined; // zero or ambiguous: never guess a branch town
 }
 export function geographyFromTown(town: string | undefined, country = ""): string | undefined {
-  const countryLabel = country === "MT" ? "Malta" : country;
-  if (town) return countryLabel && town !== countryLabel ? `${town}, ${countryLabel}` : town;
+  const countryLabel = country === "MT" ? "Malta" : repairTextEncoding(country);
+  const cleanTown = town ? normalizeTownName(town) : undefined;
+  if (cleanTown) return countryLabel && cleanTown !== countryLabel ? `${cleanTown}, ${countryLabel}` : cleanTown;
   return countryLabel || undefined;
 }
 
@@ -286,7 +321,7 @@ export function mediaRelevanceScore(
 export function rankMediaUrls(
   urls: readonly string[], context: { pack?: string; item?: string; headline?: string } = {},
 ): string[] {
-  return [...new Set(urls)]
+  return [...new Set(urls.filter((url) => isUsableMediaUrl(url)))]
     .map((url, i) => ({ url, i, score: mediaRelevanceScore(url, context) }))
     .filter((x) => x.score >= 0)
     .sort((a, b) => b.score - a.score || a.i - b.i)
@@ -358,7 +393,7 @@ export function encodePreviewMedia(
 ): string {
   const kept: PreviewMediaAsset[] = [];
   for (const asset of assets) {
-    if (!asset?.url) continue;
+    if (!asset?.url || !isUsableMediaUrl(asset.url)) continue;
     const next = [...kept, asset];
     if (JSON.stringify(next).length > limit && kept.length >= 1) break;
     kept.push(asset);
@@ -370,7 +405,8 @@ export function decodePreviewMedia(raw: string | undefined | null): PreviewMedia
   if (!raw) return [];
   const clean = (rows: unknown[]): PreviewMediaAsset[] => rows
     .filter((x): x is Record<string, unknown> =>
-      Boolean(x) && typeof x === "object" && typeof (x as Record<string, unknown>).url === "string")
+      Boolean(x) && typeof x === "object" && typeof (x as Record<string, unknown>).url === "string"
+      && isUsableMediaUrl(String((x as Record<string, unknown>).url)))
     .map((x) => ({
       id: String(x.id ?? x.url), url: String(x.url),
       attribution: String(x.attribution ?? "Licensed stock"),

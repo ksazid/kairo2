@@ -6,7 +6,8 @@
  * Hunter/writer input, template media) may bypass it.
  */
 import { applyExtractionGuardrails, isBlockedExtraction } from "./extraction-guardrails";
-import { cleanServiceList, isConcatenatedJunk, localitiesIn, normalizeFieldText, validateGeography } from "./extraction-quality-gate";
+import { cleanServiceList, deglueBrandName, isConcatenatedJunk, isUsableMediaUrl, localitiesIn, normalizeFieldText, normalizeTownName, validateGeography } from "./extraction-quality-gate";
+import { stripTestShaLabel } from "./brand-brain-wiring";
 
 export { applyExtractionGuardrails, isBlockedExtraction };
 export { isConcatenatedJunk };
@@ -78,13 +79,31 @@ export function projectBrainFields<T extends ShadowField>(fields: readonly T[]):
         // Confirmed copy wins; inferred duplicate is dropped, never
         // shown as a second Suggested location beside the typed town.
         if (field !== confirmedGeography) continue;
-        const value = field.value.replace(/[’‘]/g, "'").trim();
+        const value = normalizeTownName(field.value);
         out.push(value === field.value ? field : { ...field, value });
         continue;
       }
       const loc = parseLocation(field.value);
       if (!loc) continue;
       out.push(loc === field.value ? field : { ...field, value: loc });
+      continue;
+    }
+    // Read projection cleans stored rows too (fresh f069237):
+    // TEST labels, glued names and broken photo URLs in pre-gate
+    // rows never reach chips/drafts/media on reload.
+    if (field.fieldKey === "identity.name") {
+      const value = deglueBrandName(stripTestShaLabel(field.value));
+      out.push(value === field.value ? field : { ...field, value });
+      continue;
+    }
+    if (field.fieldKey === "content.brand-photos") {
+      const value = field.value.split(/\s+/).filter((url) => isUsableMediaUrl(url)).join(" ");
+      if (!value) continue;
+      out.push(value === field.value ? field : { ...field, value });
+      continue;
+    }
+    if (typeof field.value === "string" && /\bTEST\b\s+[0-9a-f]{7,40}\b/.test(field.value)) {
+      out.push({ ...field, value: stripTestShaLabel(field.value) });
       continue;
     }
     out.push(field);
