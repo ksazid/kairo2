@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { DomainValidationError } from "@kairo/domain";
+import { DomainValidationError, stripTestShaLabel } from "@kairo/domain";
 import {
   RESTAURANT_TEMPLATES, truthGate,
   type ConfirmedFacts, type ConfirmedOffer, type FilledVariant,
@@ -140,7 +140,7 @@ export function isSafeBrandPhotoUrl(raw: string): boolean {
     return true;
   } catch { return false; }
 }
-export const ASSET_FETCH_TIMEOUT_MS = 4_000;
+export const ASSET_FETCH_TIMEOUT_MS = 2_500;
 export const ASSET_FETCH_HEADERS = { "user-agent": "Mozilla/5.0 (compatible; KairoBrandMedia/1.0; +https://phanira.com)", accept: "image/*" } as const;
 /* Shared fetch/stock cache across the 3 draft saves (permanent
    regression save latency): one brand-photo fetch and one stock
@@ -194,6 +194,7 @@ export async function renderTemplateMedia(
   deps: TemplateRenderDeps = {},
 ): Promise<TemplateMediaResult> {
   if (!raw || typeof raw !== "object") throw new DomainValidationError("Template details are required.");
+  const renderStartedAt = Date.now(); // save-latency budget (final proof clinic 47s)
   const t = raw as Record<string, unknown>;
   const template = RESTAURANT_TEMPLATES.find((x) => x.id === t.id);
   if (!template) throw new DomainValidationError("Choose a known template.");
@@ -201,9 +202,9 @@ export async function renderTemplateMedia(
     if (typeof v !== "string" || !v.trim() || v.length > max) throw new DomainValidationError(`${label} is required.`);
     return v.trim();
   };
-  const brand = text(t.brandName, "Brand name", 120);
-  const headline = text(t.headline, "Headline", 240);
-  const body = typeof t.body === "string" ? t.body.slice(0, 300) : brand;
+  const brand = stripTestShaLabel(text(t.brandName, "Brand name", 120)) || "Your brand";
+  const headline = stripTestShaLabel(text(t.headline, "Headline", 240));
+  const body = typeof t.body === "string" ? stripTestShaLabel(t.body.slice(0, 300)) : brand;
   const cta = typeof t.cta === "string" && t.cta.trim() ? t.cta.trim().slice(0, 40) : "Visit us";
   const price = typeof t.price === "string" ? t.price.trim().slice(0, 24) : "";
   const imageSource = ["owner", "ai", "stock", "placeholder"].includes(String(t.imageSource))
@@ -327,14 +328,21 @@ export async function renderTemplateMedia(
   let designId: string | undefined;
   let fallbackReason: string | undefined;
   const canvixConfig = deps.canvixConfig === undefined ? canvixConfigFromEnv() : deps.canvixConfig;
-  if (canvixConfig) {
+  // Render budget: photo/stock legs already spent time; Canvix gets
+  // at most 6s and is skipped past 8s elapsed — Satori fallback is
+  // honest and bounded, a 47s save is not.
+  const elapsedMs = Date.now() - renderStartedAt;
+  if (canvixConfig && elapsedMs < 8_000) {
     try {
       const rendered = await (deps.renderCanvix ?? renderCanvixTemplateJpeg)(
-        variant, { palette, imageSource: source, photoBytes }, canvixConfig, deps.fetchImpl);
+        variant, { palette, imageSource: source, photoBytes },
+        { ...canvixConfig, timeoutMs: Math.min(canvixConfig.timeoutMs, 6_000) }, deps.fetchImpl);
       jpeg = rendered.jpeg; designId = rendered.designId; engine = "canvix";
     } catch (error) {
       fallbackReason = error instanceof Error ? error.message.slice(0, 200) : "Canvix render failed";
     }
+  } else if (canvixConfig) {
+    fallbackReason = "Canvix skipped: render budget exceeded, built-in renderer used";
   }
   if (!jpeg) jpeg = await render(variant, template.layout === "photo-hero" ? await loadPoppinsFonts() : await loadFonts(), { palette, photoDataUri, photoLabel: label });
   if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new Error("Template render did not produce a JPEG.");

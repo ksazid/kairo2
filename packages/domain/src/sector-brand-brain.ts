@@ -31,25 +31,25 @@ const COMMON: Array<[string, string, number]> = [
   ["location", "Which town are you in?", 1],
   ["audience", "Who are your customers?", 4],
   ["heroOffer", "What should we promote first?", 2],
-  ["offerPrice", "What does it cost, and where is that price shown?", 3],
+  ["offerPrice", "What is the current price/offer? Confirm or update it.", 3],
   ["ctaContact", "How should people book/contact you?", 5],
   ["tone", "Which tone sounds like you?", 7],
 ];
 export const SECTOR_TEMPLATES: Record<string, { label: string; extra: Array<[string, string, number]>; blocked: RegExp }> = {
   clinics: { label: "Clinics, dental & aesthetics", extra: [
     ["specialties", "Which treatments do you want more bookings for?", 2],
-    ["consultation", "Is the first consultation free or paid — how much?", 3],
+    ["consultation", "First consultation: free or paid? Confirm or update the price.", 3],
     ["branch", "Which clinic/branch should posts promote?", 1],
   ], blocked: /cure|guaranteed|best|leading|before.?after/i },
   "hotels-experiences": { label: "Hotels & experiences", extra: [
     ["roomTypes", "Which room/experience should we push?", 2],
     ["amenity", "What do guests love most here?", 2],
-    ["stayOffer", "Any current stay offer with dates?", 3],
+    ["stayOffer", "Current stay offer? Confirm or update price and dates.", 3],
   ], blocked: /star|award|steps from|best|top-rated/i },
   hospitality: { label: "Restaurants & cafés", extra: [
     ["cuisine", "What are you known for?", 2],
     ["services", "Lunch, dinner, or both?", 2],
-    ["setMenuPrice", "Set menu price per person, if you want it in posts?", 3],
+    ["setMenuPrice", "Set menu price per person? Confirm or update it.", 3],
   ], blocked: /michelin|guide|best|award/i },
   "real-estate": { label: "Real estate", extra: [
     ["focus", "Sales, lettings, or both?", 2],
@@ -58,12 +58,12 @@ export const SECTOR_TEMPLATES: Record<string, { label: string; extra: Array<[str
   ], blocked: /sold|let agreed|best|leading/i },
   "salons-spas": { label: "Salons, spas & fitness", extra: [
     ["treatments", "Which treatments should we fill first?", 2],
-    ["treatmentOffer", "Any treatment offer with a price and end date?", 3],
+    ["treatmentOffer", "Treatment offer? Confirm or update price and end date.", 3],
     ["bookingMode", "Walk-ins, appointments, or both?", 5],
   ], blocked: /guaranteed|results|best|leading/i },
   "fitness-coaching": { label: "Salons, spas & fitness", extra: [
     ["treatments", "Which classes/sessions should we fill first?", 2],
-    ["treatmentOffer", "Any offer with a price and end date?", 3],
+    ["treatmentOffer", "Current offer? Confirm or update price and end date.", 3],
     ["bookingMode", "Walk-ins, appointments, or both?", 5],
   ], blocked: /guaranteed|results|best|leading/i },
 };
@@ -163,4 +163,104 @@ export function sectorBrandBrainFromStraightPath(input: {
       ...(input.scrape.contact ? { ctaContact: { value: input.scrape.contact, receipt: receipt("tel:/mailto: contact literal in evidence") } } : {}),
     },
   });
+}
+
+/**
+ * Contract-first architecture (Sazid 2026-12-22): build the sector
+ * Brand Brain contract FIRST, then look only for relevant info on
+ * the website + Google location. Missing inference is Suggested
+ * with reason/receipt; owner confirms; Hunter uses Confirmed only.
+ */
+export type ContractSource = "website" | "google" | "owner" | "inference";
+export interface SectorContractSlot {
+  key: string; question: string; rank: number;
+  requirement: "required" | "optional";
+  sourcePriority: ContractSource[];
+  fetchField: string;
+}
+export interface SectorContract {
+  sector: string; label: string;
+  required: SectorContractSlot[]; optional: SectorContractSlot[];
+  blockedClaims: string;
+  fetchOnly: string[]; ownerQuestions: string[];
+  inferencePolicy: "suggested-with-reason-receipt-owner-confirm";
+  hunterPolicy: "confirmed-only";
+}
+const OPTIONAL_SLOTS = new Set(["name", "tone", "branch", "amenity", "listings", "bookingMode", "areas"]);
+const SOURCE_PRIORITY: Record<string, ContractSource[]> = {
+  name: ["website", "google", "owner"],
+  sector: ["website", "google", "inference", "owner"],
+  location: ["google", "website", "owner"],
+  branch: ["google", "website", "owner"],
+  audience: ["inference", "owner"],
+  heroOffer: ["owner", "website", "inference"],
+  specialties: ["website", "owner", "inference"],
+  cuisine: ["website", "owner", "inference"],
+  roomTypes: ["website", "owner"],
+  focus: ["website", "google", "owner"],
+  treatments: ["website", "owner", "inference"],
+  services: ["website", "owner"],
+  offerPrice: ["owner", "website"],
+  consultation: ["owner", "website"],
+  stayOffer: ["owner", "website"],
+  setMenuPrice: ["owner", "website"],
+  treatmentOffer: ["owner", "website"],
+  ctaContact: ["owner", "website", "google"],
+  tone: ["inference", "owner"],
+  amenity: ["website", "google", "owner"],
+  areas: ["website", "google", "owner"],
+  listings: ["owner", "website"],
+  bookingMode: ["owner", "google", "website"],
+};
+const FETCH_FIELD: Record<string, string> = {
+  name: "website:identity|google:name", sector: "website:identity|google:category",
+  location: "google:address|website:contact", branch: "google:address",
+  audience: "inference:audience", heroOffer: "owner:mainPush|website:services",
+  specialties: "website:services", cuisine: "website:services",
+  roomTypes: "website:services|website:photos", focus: "website:services|google:category",
+  treatments: "website:services", services: "website:services",
+  offerPrice: "owner:priceOffer", consultation: "owner:priceOffer",
+  stayOffer: "owner:priceOffer", setMenuPrice: "owner:priceOffer",
+  treatmentOffer: "owner:priceOffer", ctaContact: "owner:cta|website:contact|google:phone",
+  tone: "inference:tone", amenity: "website:services|google:ratingEvidence",
+  areas: "website:contact|google:address", listings: "owner:listings",
+  bookingMode: "owner:cta|google:hours",
+};
+export function sectorContract(sector: string): SectorContract | null {
+  const tpl = SECTOR_TEMPLATES[sector];
+  if (!tpl) return null;
+  const slots = [...COMMON, ...tpl.extra].map(([key, question, rank]): SectorContractSlot => ({
+    key, question, rank,
+    requirement: OPTIONAL_SLOTS.has(key) ? "optional" : "required",
+    sourcePriority: SOURCE_PRIORITY[key] ?? ["website", "owner", "inference"],
+    fetchField: FETCH_FIELD[key] ?? `website:${key}`,
+  }));
+  return {
+    sector, label: tpl.label,
+    required: slots.filter((s) => s.requirement === "required"),
+    optional: slots.filter((s) => s.requirement === "optional"),
+    blockedClaims: tpl.blocked.source,
+    fetchOnly: [...new Set(slots.flatMap((s) => s.fetchField.split("|")))],
+    ownerQuestions: slots.filter((s) => s.sourcePriority[0] === "owner").map((s) => s.question),
+    inferencePolicy: "suggested-with-reason-receipt-owner-confirm",
+    hunterPolicy: "confirmed-only",
+  };
+}
+/** Fetch plan from the contract: only contract fields, in source
+ *  priority order; known/confirmed slots are never refetched. */
+export function planContractFetch(sector: string, knownSlots: string[] = [], blocked = false) {
+  const contract = sectorContract(sector);
+  if (!contract) return { fetch: [] as string[], skip: [] as string[], ownerQuestions: [] as string[], inference: [] as string[] };
+  const known = new Set(knownSlots);
+  const fetch = new Set<string>(), skip = new Set<string>(["website:pricing-pages", "website:listings-pages"]);
+  const ownerQuestions: string[] = [], inference: string[] = [];
+  for (const slot of [...contract.required, ...contract.optional]) {
+    if (known.has(slot.key)) { skip.add(slot.fetchField); continue; }
+    if (slot.sourcePriority[0] === "owner") ownerQuestions.push(slot.question);
+    else if (slot.sourcePriority[0] === "inference") inference.push(slot.key);
+    else for (const f of slot.fetchField.split("|"))
+      if (blocked && f.startsWith("website:") && !/identity|services|photos|contact|socials/.test(f)) skip.add(f);
+      else fetch.add(f);
+  }
+  return { fetch: [...fetch], skip: [...skip], ownerQuestions, inference };
 }

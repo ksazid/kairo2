@@ -100,16 +100,16 @@ describe("gaps3 price/media + blocked alternate", () => {
     expect(media.kind).toBe("real");
     expect(media.url).toContain("hero");
   });
-  it("alternate paths price/media first, same-host, gallery/listings included", () => {
+  it("alternate paths targeted services/media first, same-host, no pricing/listings crawl", () => {
     const paths = blockedAlternatePaths("https://clinic.example.mt", [
       "https://clinic.example.mt/contact",
       "https://clinic.example.mt/gallery",
       "https://clinic.example.mt/pricing",
       "https://evil.example/pricing",
     ]);
-    expect(paths[0]).toContain("/pricing");
+    expect(paths.some((p) => p.endsWith("/pricing"))).toBe(false);
     expect(paths.some((p) => p.endsWith("/gallery"))).toBe(true);
-    expect(paths.some((p) => p.endsWith("/listings"))).toBe(true);
+    expect(paths.some((p) => p.endsWith("/listings"))).toBe(false);
     expect(paths.every((p) => p.startsWith("https://clinic.example.mt"))).toBe(true);
   });
 });

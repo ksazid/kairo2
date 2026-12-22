@@ -427,8 +427,8 @@ describe("offer product names", () => {
   });
 });
 
-describe("gaps3 subpage price/media enrichment", () => {
-  it("bounded same-host pricing/gallery subpages merge offers channel+date and real media", async () => {
+describe("targeted subpage enrichment (contract-first)", () => {
+  it("gallery/services fetched, pricing page never crawled, owner asked price", async () => {
     const pages: Record<string, string> = {
       "/": `<html lang="en"><head><title>Physio Clinic Malta</title>
         <meta property="og:image" content="https://physioclinic.example.mt/hero.webp"></head>
@@ -455,12 +455,11 @@ describe("gaps3 subpage price/media enrichment", () => {
       },
     });
     const reference = await reader.read("https://physioclinic.example.mt/");
-    expect(calls).toContain("/pricing");
-    expect(calls).not.toContain("https://evil.example/pricing");
-    expect(reference.extraction?.offers).toEqual(expect.arrayContaining([
-      expect.objectContaining({ amount: 50, currency: "EUR", channel: "website", observedAt: "2026-12-21T10:00:00.000Z" }),
+    expect(calls).toContain("/gallery");
+    expect(calls).not.toContain("/pricing");
+    expect(reference.extraction?.offers ?? []).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ amount: 50 }),
     ]));
-    expect(reference.excerpt).toContain("EUR 50.00 (website · 2026-12-21).");
     const imageUrls = (reference.extraction?.images ?? []).map((i) => i.url);
     expect(imageUrls[0]).toContain("hero.webp");
     expect(imageUrls.some((u) => u.includes("gallery/room.jpg"))).toBe(true);

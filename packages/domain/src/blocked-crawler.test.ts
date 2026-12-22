@@ -23,9 +23,10 @@ describe("blocked crawler diagnosis (golden 2026-12-21 proof brands)", () => {
     expect(sectorFromIdentity("Ta' Frenc", "https://www.tafrenc.mt")).toBe("generic");
     expect(sectorFromIdentity("Ursulino Valletta", "https://www.ursulinovalletta.com")).toBe("generic");
   });
-  it("blocked proposals Suggested sector/audience/tone, no invented offer/location/price", () => {
+  it("blocked proposals Suggested sector/cluster-offer/audience/tone, no invented location/price", () => {
     const p = blockedIdentityProposals("ProDent Care", "https://www.prodentcare.com.mt");
-    expect(p.map((x) => x.fieldKey)).toEqual(["identity.sector", "audience.primary", "voice.tone"]);
+    expect(p.map((x) => x.fieldKey)).toEqual(["identity.sector", "identity.products-services", "audience.primary", "voice.tone"]);
+    expect(p[1]!.value).toBe("Dental treatments");
     expect(p[0]!.value).toContain("Clinics");
     expect(p.every((x) => x.sourceIds.length === 0 && /owner must confirm/.test(x.evidenceQuote))).toBe(true);
     expect(blockedIdentityProposals("Ta' Frenc", "https://www.tafrenc.mt")).toEqual([]);
@@ -41,10 +42,10 @@ describe("blocked crawler diagnosis (golden 2026-12-21 proof brands)", () => {
     expect(salvageStructuredEvidence(prodent)).toContain("San Gwann");
     expect(salvageStructuredEvidence(challenge)).toBeUndefined();
   });
-  it("alternate paths same-host incl pricing/treatments", () => {
+  it("alternate paths same-host targeted services/treatments, no pricing crawl", () => {
     const paths = blockedAlternatePaths("https://www.prodentcare.com.mt", ["https://www.prodentcare.com.mt/treatments/implants", "https://evil.example/contact"]);
     expect(paths[0]).toContain("/treatments/implants");
-    expect(paths.some((p) => p.endsWith("/pricing"))).toBe(true);
+    expect(paths.some((p) => p.endsWith("/pricing"))).toBe(false);
     expect(paths.every((p) => p.startsWith("https://www.prodentcare.com.mt"))).toBe(true);
   });
 });

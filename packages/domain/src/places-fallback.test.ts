@@ -160,13 +160,14 @@ describe("bootstrap wiring: blocked-only places fallback", () => {
     expect(branch?.state).toBe("inferred");
     expect(repository.fields.filter((f) => f.state === "confirmed")).toEqual([]);
   });
-  it("disabled (default env): no places summary, blocked identity path unchanged", async () => {
+  it("disabled (default env): attempted status surfaced honestly, blocked identity path unchanged", async () => {
     const repository = repo("Hair Haven", "https://hairhaven.mt");
     const service = new BrandBrainBootstrapService(repository, undefined,
       { read: async () => { throw new Error("blocked 403"); } },
       placesFallbackFromEnv({}));
     const result = await service.build("a1", "b1", {});
-    expect(result.placesFallback).toBeUndefined();
+    expect(result.placesFallback).toMatchObject({ status: "disabled", mode: "disabled", attempted: true, attemptCount: 1, retryOf: "blocked-crawl" });
+    expect(repository.fields.find((f) => f.fieldKey === "identity.places-fallback")?.value).toBe("disabled|disabled|attempted");
     expect(repository.fields.find((f) => f.fieldKey === "identity.sector")?.value).toContain("Salons");
   });
 });

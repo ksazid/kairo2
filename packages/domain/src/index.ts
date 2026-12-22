@@ -413,3 +413,5 @@ export * from "./competitor-analysis";
 export * from "./sector-brand-brain";
 export * from "./brand-brain-wiring";
 export * from "./price-provenance";
+
+export * from "./targeted-field-contract";

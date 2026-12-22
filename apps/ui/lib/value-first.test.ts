@@ -487,7 +487,7 @@ describe("setup photo/offer/tone/headline round",()=>{
   expect(before.map(p=>p.headline+p.caption).join(" ")).not.toMatch(/Marsaskala|34\.90|TEST|69f6ff9/);
   expect(displayBrandName("TEST Restaurant — 69f6ff9 Tal-Familja")).toBe("Tal-Familja");
   // Answering confirms geography/offers -> drafts regenerate specific.
-  const answered=withConfirmedStepValues(f,new Map(qs.map(q=>[q.fieldKey,q.options[0]!])));
+  const answered=withConfirmedStepValues(f,new Map(qs.map(q=>[q.fieldKey,q.options[0]??"Message us on WhatsApp"])));
   const after=freePosts("TEST Restaurant — 69f6ff9 Tal-Familja",answered as never);
   expect(after).toHaveLength(3);
   expect(after[0]?.headline).toMatch(/Marsaskala/);
@@ -640,6 +640,6 @@ describe("gaps3 offer-first identity gate + branch pick", () => {
     expect(branchPickOptions([f("identity.branch-options", "San Gwann, Malta | Siggiewi, Malta")]).options)
       .toEqual(["San Gwann, Malta", "Siggiewi, Malta"]);
     expect(branchPickOptions([f("identity.geography", "Mosta, Malta", "confirmed")], places).options).toEqual([]);
-    expect(branchPickOptions([], { branchOptions: [places.branchOptions[0]!] }).options).toEqual([]);
+    expect(branchPickOptions([], { branchOptions: [places.branchOptions[0]!] }).options).toEqual(["Mosta, Malta"]); // single Places suggestion visible (final proof)
   });
 });

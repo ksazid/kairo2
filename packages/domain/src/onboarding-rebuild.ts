@@ -11,7 +11,7 @@ import { isBotShell, parseOfferPrices, straightAudienceSuggestion, type ParsedPr
 import { categoryExpertiseLabel, OWNER_TAP_DEFAULTS, SECTOR_SERVICE_LEXICON, straightLocationSuggestion, straightMediaAllowed, straightSectorPack, type DemoPack } from "./straight-path";
 import { claimReceipt, queryCitedFacts, type CitedFact } from "./cited-facts";
 import { sectorBrandBrainFromStraightPath } from "./sector-brand-brain";
-import { formatPriceProvenance, hasProvenancedPrice } from "./price-provenance";
+import { formatPriceProvenance, hasProvenancedPrice, priceContext, pricedOfferCompatible } from "./price-provenance";
 
 export interface StandardScrape {
   name?: string; location?: string; address?: string; contact?: string;
@@ -335,13 +335,20 @@ export function straightPathProposals(
   // treatments/listings pages carry name+amount+channel+date.
   // Listing prices isolated, never a Suggested offer price.
   // OLD PATH DISABLED: excerpt-text price only, typed offers dropped.
-  const typedOffer = real.flatMap((r) => r.extraction?.offers ?? [])
-    .find((o) => o.amount > 0 && o.amount < 20000 && o.channel && o.observedAt
+  const typedCandidates = real.flatMap((r) => r.extraction?.offers ?? [])
+    .filter((o) => o.amount > 0 && o.amount < 20000 && o.channel && o.observedAt
       && !/\b(?:penthouse|apartment|villa|maisonette|listing|for sale|bedroom)\b/i.test(`${o.name ?? ""} ${o.url ?? ""}`));
+  // Context-matched price first (hotel stay price beats set-menu
+  // price); a dining price keeps its own name, never inherits rooms.
+  const typedOffer = typedCandidates.find((o) =>
+      pricedOfferCompatible(`${o.name ?? ""} ${o.url ?? ""}`, s.offer.status === "Suggested" ? s.offer.value : "", s.pack)
+      && priceContext(`${o.name ?? ""} ${o.url ?? ""}`) !== "unknown")
+    ?? typedCandidates.find((o) => o.name)
+    ?? typedCandidates[0];
   const price = scrape.prices[0];
   if (typedOffer) out.push({
     section: "identity", fieldKey: "identity.offers",
-    value: `${typedOffer.name ?? (s.offer.status === "Suggested" ? s.offer.value : "Website price")} — ${typedOffer.currency} ${typedOffer.amount.toFixed(2)} ${formatPriceProvenance(typedOffer.channel, typedOffer.observedAt)}`,
+    value: `${typedOffer.name ?? "Website price"} — ${typedOffer.currency} ${typedOffer.amount.toFixed(2)} ${formatPriceProvenance(typedOffer.channel, typedOffer.observedAt)}`,
     sourceIds, evidence: "inferred",
     evidenceQuote: `Explicit price in evidence (${typedOffer.channel} · ${typedOffer.observedAt.slice(0, 10)}${typedOffer.url ? `; ${typedOffer.url}` : ""})`,
     confidence: "medium",
@@ -351,7 +358,7 @@ export function straightPathProposals(
     // Real explicit price flows even when no lexicon offer matched;
     // provenance channel+date always rides with it.
     // OLD PATH DISABLED 2026-12-21: price dropped unless offer Suggested.
-    value: `${s.offer.status === "Suggested" ? s.offer.value : "Website price"} — ${price.currency} ${price.amount.toFixed(2)} ${formatPriceProvenance(price.channel, price.observedDate)}`,
+    value: `${price.name ?? (s.offer.status === "Suggested" && pricedOfferCompatible(s.offer.value, s.offer.value, s.pack) && priceContext(s.offer.value) !== "unknown" ? s.offer.value : "Website price")} — ${price.currency} ${price.amount.toFixed(2)} ${formatPriceProvenance(price.channel, price.observedDate)}`,
     sourceIds, evidence: "inferred",
     evidenceQuote: `Explicit price in evidence (${price.channel} · ${price.observedDate})`,
     confidence: "medium",

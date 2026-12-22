@@ -48,7 +48,7 @@ describe("specificity wiring (shadow 25/25 first)", () => {
     const qs = residualQuestionsFromFields(blockedClinic, "clinics", DATE);
     expect(qs.map((q) => q.question)).toEqual([
       "Which town are you in?",
-      "Is the first consultation free or paid — how much?",
+      "What is the current price/offer?",
       // Generic confirmed hero never fills named-service slot.
       "Which treatments do you want more bookings for?",
     ]);
@@ -57,7 +57,7 @@ describe("specificity wiring (shadow 25/25 first)", () => {
   it("answering confirms geography/offers for draft regeneration", () => {
     let fields: WiringField[] = talFamilja;
     for (const q of residualQuestionsFromFields(fields, "hospitality", DATE))
-      fields = applyResidualAnswer(fields, q, q.options[0]!);
+      fields = applyResidualAnswer(fields, q, q.options[0] ?? "Message us on WhatsApp");
     expect(fields.find((f) => f.fieldKey === "identity.geography")?.state).toBe("confirmed");
     expect(fields.find((f) => f.fieldKey === "identity.offers")?.state).toBe("confirmed");
     expect(residualQuestionsFromFields(fields, "hospitality", DATE)).toEqual([]);
