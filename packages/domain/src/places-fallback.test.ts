@@ -171,3 +171,80 @@ describe("bootstrap wiring: blocked-only places fallback", () => {
     expect(repository.fields.find((f) => f.fieldKey === "identity.sector")?.value).toContain("Salons");
   });
 });
+
+describe("places two-pass billing (Pro identify, Enterprise contact only when needed)", () => {
+  it("identified + contact not needed = 1 Pro call, 0 Enterprise", async () => {
+    const provider = new MockPlacesProvider();
+    const svc = new PlacesFallbackService(resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true" }), provider);
+    const r = await svc.lookup({ brandName: "Ta' Frenc", websiteUrl: "https://www.tafrenc.mt" });
+    expect(r.status).toBe("suggested");
+    expect(r.usage).toMatchObject({ proCalls: 1, enterpriseCalls: 0, totalCalls: 1, enterpriseReason: "not-needed" });
+    expect(provider.contactCalls).toBe(0);
+    expect(svc.usage()).toMatchObject({ proCalls: 1, enterpriseCalls: 0 });
+  });
+  it("identified + contact needed/missing = 1 Pro + 1 Enterprise, placeId cached", async () => {
+    const provider = new MockPlacesProvider([
+      { placeId: "p1", name: "Acme Dental", category: "Dental clinic", address: "Birkirkara, Malta",
+        locality: "Birkirkara", country: "MT", website: "https://acme.example.mt", phone: "+356 2100 0000" }]);
+    const svc = new PlacesFallbackService(resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true" }), provider);
+    const r = await svc.lookup({ brandName: "Acme Dental", websiteUrl: "https://acme.example.mt", needContact: true });
+    expect(r.usage).toMatchObject({ proCalls: 1, enterpriseCalls: 1, enterpriseReason: "contact-missing" });
+    expect(r.placeId).toBe("p1");
+    expect(r.proposals.find((p) => p.fieldKey === "identity.contact")?.value).toBe("+356 2100 0000");
+    const again = await svc.lookup({ brandName: "Acme Dental", websiteUrl: "https://acme.example.mt", needContact: true });
+    expect(again.cacheHit).toBe(true);
+    expect(again.usage.totalCalls).toBe(0);
+    expect(provider.calls).toBe(1); expect(provider.contactCalls).toBe(1);
+  });
+  it("branch-pick = Pro only, Enterprise waits for owner pick", async () => {
+    const provider = new MockPlacesProvider();
+    const svc = new PlacesFallbackService(resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true" }), provider);
+    const r = await svc.lookup({ brandName: "ProDent Care", websiteUrl: "https://www.prodentcare.com.mt", needContact: true });
+    expect(r.status).toBe("branch-pick");
+    expect(r.usage).toMatchObject({ proCalls: 1, enterpriseCalls: 0, enterpriseReason: "branch-pick-awaiting-owner" });
+  });
+  it("identify fail with candidate = Enterprise verify rescores via website", async () => {
+    const provider = new MockPlacesProvider([
+      { placeId: "p2", name: "Zebra Widgets", category: "Local business", address: "Malta",
+        country: "MT", website: "https://zebra.example.mt" }]);
+    const svc = new PlacesFallbackService(resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true" }), provider);
+    const r = await svc.lookup({ brandName: "Zebra", websiteUrl: "https://zebra.example.mt" });
+    expect(r.usage.enterpriseReason).toBe("identify-verify");
+    expect(r.usage.enterpriseCalls).toBe(1);
+  });
+  it("enterprise daily cap blocks pass 2, Pro result still returns", async () => {
+    const provider = new MockPlacesProvider();
+    const svc = new PlacesFallbackService(resolvePlacesConfig(
+      { PLACES_FALLBACK_ENABLED: "true", PLACES_ENTERPRISE_DAILY_CAP: "0" }), provider);
+    const r = await svc.lookup({ brandName: "Ta' Frenc", websiteUrl: "https://www.tafrenc.mt", needContact: true });
+    expect(r.status).toBe("suggested");
+    expect(r.usage).toMatchObject({ enterpriseCalls: 0, enterpriseReason: "cap-exceeded" });
+    expect(provider.contactCalls).toBe(0);
+  });
+  it("concurrent duplicate lookups share one provider call", async () => {
+    const provider = new MockPlacesProvider();
+    const svc = new PlacesFallbackService(resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true" }), provider);
+    const [a, b] = await Promise.all([
+      svc.lookup({ brandName: "Hair Haven", websiteUrl: "https://hairhaven.mt" }),
+      svc.lookup({ brandName: "Hair Haven", websiteUrl: "https://hairhaven.mt" })]);
+    expect(a.status).toBe(b.status);
+    expect(provider.calls).toBe(1);
+  });
+  it("live masks: pass1 Pro only, pass2 Enterprise contact only", async () => {
+    const masks: string[] = [];
+    const fetchFn = async (url: string, init?: RequestInit) => {
+      masks.push(String((init?.headers as Record<string, string>)["x-goog-fieldmask"]));
+      return { ok: true, json: async () => url.includes("searchText")
+        ? { places: [{ id: "gp1", displayName: { text: "Acme Dental" },
+            primaryTypeDisplayName: { text: "Dental clinic" }, formattedAddress: "Birkirkara, Malta",
+            addressComponents: [{ types: ["locality"], longText: "Birkirkara" }, { types: ["country"], shortText: "MT" }] }] }
+        : { websiteUri: "https://acme.example.mt", nationalPhoneNumber: "+356 2100 0000", rating: 4.8, userRatingCount: 10 } };
+    };
+    const svc = placesFallbackFromEnv(
+      { PLACES_FALLBACK_ENABLED: "true", GOOGLE_PLACES_API_KEY: "test" }, fetchFn as never);
+    const r = await svc.lookup({ brandName: "Acme Dental", websiteUrl: "https://acme.example.mt", needContact: true });
+    expect(masks[0]).not.toMatch(/websiteUri|nationalPhoneNumber|rating|OpeningHours|photos/);
+    expect(masks[1]).toMatch(/websiteUri.*nationalPhoneNumber.*rating/);
+    expect(r.usage).toMatchObject({ proCalls: 1, enterpriseCalls: 1, totalCalls: 2 });
+  });
+});

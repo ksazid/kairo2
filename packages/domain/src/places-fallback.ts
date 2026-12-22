@@ -52,20 +52,36 @@ export interface PlacesFallbackResult {
   autoConfirmed: [];
   manualContinues: true;
   cacheHit: boolean;
+  /** Billing usage for THIS lookup (cache hit = 0 provider calls). */
+  usage: PlacesUsage;
+  placeId?: string;
+}
+export interface PlacesUsage {
+  date: string; proCalls: number; enterpriseCalls: number;
+  cacheHits: number; totalCalls: number;
+  /** Why Enterprise pass did/did not run for this lookup. */
+  enterpriseReason?: "identify-verify" | "contact-missing" | "not-needed"
+    | "branch-pick-awaiting-owner" | "no-candidate" | "cap-exceeded" | "error";
 }
 export interface PlacesProvider {
   readonly mode: "mock-shadow" | "live";
+  /** Pass 1: Text Search Pro fields only (id/name/category/address). */
   search(query: PlacesQuery): Promise<PlaceCandidate[]>;
+  /** Pass 2: Place Details Enterprise contact fields for one cached placeId. */
+  contact?(placeId: string): Promise<Partial<PlaceCandidate> | undefined>;
 }
 export interface PlacesConfig {
   enabled: boolean; mode: "disabled" | "mock-shadow" | "live";
   cacheTtlMs: number; dailyCap: number;
+  /** Enterprise SKU cap/day (default 33 ~= 1000 free/month). */
+  enterpriseDailyCap: number;
 }
 const DAY_MS = 86_400_000;
 export function resolvePlacesConfig(env: Record<string, string | undefined>): PlacesConfig {
   const enabled = env.PLACES_FALLBACK_ENABLED === "true";
   const ttlHours = Number(env.PLACES_FALLBACK_CACHE_TTL_HOURS ?? 24);
   const cap = Number(env.PLACES_FALLBACK_DAILY_CAP ?? 50);
+  const enterpriseCap = Number(env.PLACES_ENTERPRISE_DAILY_CAP ?? 33);
   return {
     enabled,
     // No key => mock/shadow only. A key alone never enables: the
@@ -73,6 +89,7 @@ export function resolvePlacesConfig(env: Record<string, string | undefined>): Pl
     mode: !enabled ? "disabled" : env.GOOGLE_PLACES_API_KEY ? "live" : "mock-shadow",
     cacheTtlMs: Math.min(Math.max(Number.isFinite(ttlHours) ? ttlHours : 24, 0), 24 * 30) * 3_600_000,
     dailyCap: Math.max(Number.isFinite(cap) ? Math.floor(cap) : 50, 0),
+    enterpriseDailyCap: Math.max(Number.isFinite(enterpriseCap) ? Math.floor(enterpriseCap) : 33, 0),
   };
 }
 /* OLD PATH DISABLED 2026-12-22: "Source: Google Places — owner
@@ -256,15 +273,24 @@ export const MOCK_PLACES_CATALOG: PlaceCandidate[] = [
 ];
 export class MockPlacesProvider implements PlacesProvider {
   readonly mode = "mock-shadow" as const;
-  calls = 0;
+  calls = 0; contactCalls = 0;
   constructor(private readonly catalog: PlaceCandidate[] = MOCK_PLACES_CATALOG) {}
   async search(query: PlacesQuery): Promise<PlaceCandidate[]> {
     this.calls += 1; // fixture lookup only — no network, no spend
     const qTokens = new Set(norm(`${query.brandName} ${query.domain ?? ""}`).split(" ").filter((t) => t.length > 2));
+    // Pass 1 Pro only: strip Enterprise contact fields so tests
+    // prove identification does not depend on them. Domain match
+    // uses catalog truth internally (query domain is owner input).
     return this.catalog.filter((p) => {
       if (query.domain && hostOf(p.website) === query.domain) return true;
       return norm(p.name).split(" ").some((t) => qTokens.has(t));
-    });
+    }).map(({ website, phone, hours, rating, ratingCount, photoCount, ...pro }) => pro);
+  }
+  async contact(placeId: string): Promise<Partial<PlaceCandidate> | undefined> {
+    this.contactCalls += 1;
+    const hit = this.catalog.find((p) => p.placeId === placeId);
+    return hit ? { website: hit.website, phone: hit.phone, hours: hit.hours,
+      rating: hit.rating, ratingCount: hit.ratingCount } : undefined;
   }
 }
 /** Live Places API (New) text search. Constructed ONLY when enabled
@@ -279,7 +305,11 @@ export class GooglePlacesProvider implements PlacesProvider {
       method: "POST",
       headers: {
         "content-type": "application/json", "x-goog-api-key": this.apiKey,
-        "x-goog-fieldmask": "places.id,places.displayName,places.primaryTypeDisplayName,places.formattedAddress,places.addressComponents,places.websiteUri,places.nationalPhoneNumber,places.regularOpeningHours.weekdayDescriptions,places.rating,places.userRatingCount,places.photos",
+        // Pass 1 Text Search Pro SKU only. OLD PATH DISABLED
+        // 2026-12-22: Enterprise fields (website/phone/hours/
+        // rating/photos) on every search burned the 1000/month
+        // Enterprise free tier on identification alone.
+        "x-goog-fieldmask": "places.id,places.displayName,places.primaryTypeDisplayName,places.formattedAddress,places.addressComponents",
       },
       body: JSON.stringify({ textQuery: query.text, pageSize: 5,
         ...(query.country ? { regionCode: query.country } : {}) }),
@@ -305,66 +335,145 @@ export class GooglePlacesProvider implements PlacesProvider {
         placeId: String(p.id ?? ""), name: String(p.displayName?.text ?? ""),
         category: String(p.primaryTypeDisplayName?.text ?? "Local business"),
         address, locality,
-        country: comp("country") ?? "", website: p.websiteUri, phone: p.nationalPhoneNumber,
-        hours: p.regularOpeningHours?.weekdayDescriptions, rating: p.rating,
-        ratingCount: p.userRatingCount, photoCount: Array.isArray(p.photos) ? p.photos.length : undefined,
+        country: comp("country") ?? "",
       };
     }).filter((p) => p.placeId && p.name);
+  }
+  /** Pass 2 Place Details Enterprise SKU, one cached placeId. */
+  async contact(placeId: string): Promise<Partial<PlaceCandidate> | undefined> {
+    const res = await this.fetchFn(
+      `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
+        headers: { "x-goog-api-key": this.apiKey,
+          "x-goog-fieldmask": "websiteUri,nationalPhoneNumber,regularOpeningHours.weekdayDescriptions,rating,userRatingCount" },
+      });
+    if (!res.ok) throw new Error(`Google Places contact lookup failed (${res.status})`);
+    const p = await res.json() as Record<string, any>;
+    return { website: p.websiteUri, phone: p.nationalPhoneNumber,
+      hours: p.regularOpeningHours?.weekdayDescriptions, rating: p.rating,
+      ratingCount: p.userRatingCount };
   }
 }
 
 export class PlacesFallbackService {
   private readonly cache = new Map<string, { at: number; result: PlacesFallbackResult }>();
-  private day = ""; private spentToday = 0;
+  /** placeId -> Enterprise contact fields, fetched at most once. */
+  private readonly contactCache = new Map<string, Partial<PlaceCandidate>>();
+  /** In-flight dedupe: concurrent/retry lookups share one call. */
+  private readonly inflight = new Map<string, Promise<PlacesFallbackResult>>();
+  private day = ""; private spentToday = 0; private enterpriseToday = 0;
+  private usageTotals = { proCalls: 0, enterpriseCalls: 0, cacheHits: 0 };
   constructor(private readonly config: PlacesConfig,
     private readonly provider?: PlacesProvider,
     private readonly now: () => number = Date.now) {}
   get mode() { return this.config.mode; }
+  /** Cumulative usage counter (per process/day; caps enforced pre-call). */
+  usage(): PlacesUsage {
+    return { date: this.day, proCalls: this.usageTotals.proCalls,
+      enterpriseCalls: this.usageTotals.enterpriseCalls,
+      cacheHits: this.usageTotals.cacheHits,
+      totalCalls: this.usageTotals.proCalls + this.usageTotals.enterpriseCalls };
+  }
+  private rollDay() {
+    const today = new Date(this.now()).toISOString().slice(0, 10);
+    if (today !== this.day) { this.day = today; this.spentToday = 0;
+      this.enterpriseToday = 0; this.usageTotals = { proCalls: 0, enterpriseCalls: 0, cacheHits: 0 }; }
+    return today;
+  }
 
-  async lookup(input: { brandName: string; websiteUrl?: string; country?: string; phone?: string }): Promise<PlacesFallbackResult> {
+  async lookup(input: { brandName: string; websiteUrl?: string; country?: string; phone?: string;
+    /** Contact (phone/website/hours) is a required contract slot. */
+    needContact?: boolean; knownPhone?: string }): Promise<PlacesFallbackResult> {
     const query = buildPlacesQuery(input.brandName, input.websiteUrl ?? "", input.country, input.phone);
+    const key = `${norm(query.text)}|${input.needContact ? "contact" : "identify"}`;
+    const pending = this.inflight.get(key);
+    if (pending) return pending; // no duplicate provider call on retry
+    const run = this.lookupOnce(query, input, key);
+    this.inflight.set(key, run);
+    try { return await run; } finally { this.inflight.delete(key); }
+  }
+
+  private async lookupOnce(query: PlacesQuery,
+    input: { needContact?: boolean; knownPhone?: string }, key: string): Promise<PlacesFallbackResult> {
+    const today = this.rollDay();
+    const usage: PlacesUsage = { date: today, proCalls: 0, enterpriseCalls: 0, cacheHits: 0, totalCalls: 0 };
     const base = { mode: this.config.mode, query: query.text, attribution: placesAttribution(this.config.mode),
       candidates: [] as ScoredPlace[], branchOptions: [] as PlacesFallbackResult["branchOptions"],
       proposals: [] as PlacesProposal[], typedFacts: [] as TypedFact[],
-      autoConfirmed: [] as [], manualContinues: true as const, cacheHit: false };
+      autoConfirmed: [] as [], manualContinues: true as const, cacheHit: false, usage };
     if (!this.config.enabled || !this.provider) return { ...base, status: "disabled" };
-    const key = norm(query.text);
     const hit = this.cache.get(key);
-    if (hit && this.now() - hit.at < this.config.cacheTtlMs)
-      return { ...hit.result, cacheHit: true };
-    const today = new Date(this.now()).toISOString().slice(0, 10);
-    if (today !== this.day) { this.day = today; this.spentToday = 0; }
+    if (hit && this.now() - hit.at < this.config.cacheTtlMs) {
+      this.usageTotals.cacheHits += 1;
+      return { ...hit.result, cacheHit: true,
+        usage: { date: today, proCalls: 0, enterpriseCalls: 0, cacheHits: 1, totalCalls: 0 } };
+    }
     if (this.spentToday >= this.config.dailyCap) return { ...base, status: "cap-exceeded" };
-    this.spentToday += 1; // one provider call = one cost unit, capped pre-call
+    // Pass 1: Text Search Pro (name/address/category identify).
+    this.spentToday += 1; usage.proCalls += 1; this.usageTotals.proCalls += 1;
     let found: PlaceCandidate[] = [];
     try { found = await this.provider.search(query); } catch { found = []; }
-    const candidates = found.map((p) => scorePlace(query, p))
-      .sort((a, b) => b.score - a.score);
-    const accepted = candidates.filter((c) => isAcceptedPlace(query, c));
+    let candidates = found.map((p) => scorePlace(query, p)).sort((a, b) => b.score - a.score);
+    let accepted = candidates.filter((c) => isAcceptedPlace(query, c));
+    const branchPick = accepted.length > 1 && accepted[0]!.score - accepted[1]!.score < 15;
+    // Pass 2 Enterprise ONLY when: identify failed but a candidate
+    // exists to verify (website/phone rescore), or identified and
+    // contact is needed + missing. Branch-pick waits for owner.
+    const contactTarget = branchPick ? undefined
+      : accepted.length === 1
+        ? (input.needContact && !input.knownPhone && !accepted[0]!.place.phone ? accepted[0] : undefined)
+        : candidates.find((c) => !c.rejected);
+    usage.enterpriseReason = branchPick ? "branch-pick-awaiting-owner"
+      : !candidates.length ? "no-candidate"
+      : contactTarget ? (accepted.length === 1 ? "contact-missing" : "identify-verify")
+      : "not-needed";
+    if (contactTarget && this.provider.contact) {
+      const cachedContact = this.contactCache.get(contactTarget.place.placeId);
+      if (cachedContact) {
+        Object.assign(contactTarget.place, cachedContact);
+      } else if (this.enterpriseToday >= this.config.enterpriseDailyCap
+        || this.spentToday >= this.config.dailyCap) {
+        usage.enterpriseReason = "cap-exceeded";
+      } else {
+        this.enterpriseToday += 1; this.spentToday += 1;
+        usage.enterpriseCalls += 1; this.usageTotals.enterpriseCalls += 1;
+        try {
+          const contact = await this.provider.contact(contactTarget.place.placeId);
+          if (contact) {
+            this.contactCache.set(contactTarget.place.placeId, contact);
+            Object.assign(contactTarget.place, contact);
+          }
+        } catch { usage.enterpriseReason = "error"; /* no retry duplicate */ }
+      }
+      candidates = candidates.map((c) => scorePlace(query, c.place)).sort((a, b) => b.score - a.score);
+      accepted = candidates.filter((c) => isAcceptedPlace(query, c));
+    }
+    usage.totalCalls = usage.proCalls + usage.enterpriseCalls;
     let result: PlacesFallbackResult;
-    if (!accepted.length) result = { ...base, status: "no-match", candidates };
+    if (!accepted.length) result = { ...base, status: "no-match", candidates, usage };
     else if (accepted.length > 1 && accepted[0]!.score - accepted[1]!.score < 15) {
-      // Branches of one brand (ProDent San Gwann/Siggiewi): owner
-      // picks; nothing is suggested for a branch not yet chosen.
-      result = { ...base, status: "branch-pick", candidates,
-        matchScore: accepted[0]!.score,
+      result = { ...base, status: "branch-pick", candidates, usage,
+        matchScore: accepted[0]!.score, placeId: accepted[0]!.place.placeId,
         branchOptions: accepted.map((c) => ({ placeId: c.place.placeId, name: c.place.name,
           address: c.place.address, locality: c.place.locality, town: townFromPlace(c.place),
           country: c.place.country, category: c.place.category, score: c.score })) };
     } else {
       const top = accepted[0]!;
       const proposals = placesProposals(top.place, top.score, this.config.mode);
-      result = { ...base, status: "suggested", candidates, proposals,
+      result = { ...base, status: "suggested", candidates, proposals, usage,
         typedFacts: proposals.map((x) => x.typedFact),
-        matchScore: top.score, town: townFromPlace(top.place) };
+        matchScore: top.score, town: townFromPlace(top.place), placeId: top.place.placeId };
     }
     if (this.config.cacheTtlMs > 0) this.cache.set(key, { at: this.now(), result });
     return result;
   }
-  /** Owner branch pick -> Suggested cited proposals for that branch. */
+  /** Owner branch pick -> Suggested cited proposals for that branch.
+   *  Contact fields only if already cached for that placeId (no
+   *  surprise Enterprise call on pick; contact asked/confirmed). */
   proposalsForPick(result: PlacesFallbackResult, placeId: string): PlacesProposal[] {
     const hit = result.candidates.find((c) => c.place.placeId === placeId && !c.rejected);
-    return hit ? placesProposals(hit.place, hit.score, this.config.mode) : [];
+    if (!hit) return [];
+    const contact = this.contactCache.get(placeId);
+    return placesProposals(contact ? { ...hit.place, ...contact } : hit.place, hit.score, this.config.mode);
   }
 }
 /** Env factory: disabled by default; mock/shadow without a key;

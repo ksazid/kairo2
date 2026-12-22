@@ -353,7 +353,7 @@ export class BrandBrainBootstrapService {
       // Attempt is always recorded (final proof: Places enabled but
       // no retry/status was visible — attempted state was discarded).
       try {
-        placesResult = await this.placesFallback.lookup({ brandName: brand.name, websiteUrl: fallbackUrl ?? "" });
+        placesResult = await this.placesFallback.lookup({ brandName: brand.name, websiteUrl: fallbackUrl ?? "", needContact: true });
       } catch { placesResult = undefined; placesAttemptError = true; /* manual continues */ }
     }
     const placesSummary = syntheticFallback ? {
@@ -365,6 +365,8 @@ export class BrandBrainBootstrapService {
       ...(placesResult?.matchScore !== undefined ? { matchScore: placesResult.matchScore } : {}),
       ...(placesResult?.town ? { town: placesResult.town } : {}),
       ...(placesResult?.typedFacts?.length ? { typedFacts: placesResult.typedFacts } : {}),
+      ...(placesResult?.usage ? { usage: placesResult.usage } : {}),
+      ...(placesResult?.placeId ? { placeId: placesResult.placeId } : {}),
       autoConfirmed: [] as [], manualContinues: true as const,
       attempted: true, attemptCount: 1, retryOf: "blocked-crawl" as const,
       reason: placesAttemptError ? "api-error" as const

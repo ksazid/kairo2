@@ -135,6 +135,11 @@ export interface BrandBrainBuildResponse {
     /** Top accepted Places match + extracted town (additive). */
     matchScore?: number;
     town?: string;
+    placeId?: string;
+    /** Places billing usage this onboarding: Pro identify +
+     *  Enterprise contact only when needed (cache hit = 0). */
+    usage?: { date: string; proCalls: number; enterpriseCalls: number;
+      cacheHits: number; totalCalls: number; enterpriseReason?: string };
     typedFacts?: NonNullable<BrandBrainFieldDto["typedFact"]>[];
     autoConfirmed: [];
     manualContinues: true;
