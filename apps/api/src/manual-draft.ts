@@ -63,7 +63,11 @@ export class ManualDraftService {
        claim, price garble, cross-brand) never saves, deterministic
        repairs apply, receipt persists in the draft intent.
        OLD PATH DISABLED 2026-12-22: caption saved as sent. */
-    const admission = evaluateDraftAdmission({ title, caption, cta: typeof raw.cta === "string" ? raw.cta : undefined }, { brandId });
+    const admission = evaluateDraftAdmission(
+      { title, caption, cta: typeof raw.cta === "string" ? raw.cta : undefined },
+      { brandId,
+        geography: typeof raw.__geography === "string" ? raw.__geography : undefined,
+        sectorPack: typeof raw.__sectorPack === "string" ? raw.__sectorPack : undefined });
     if (admission.verdict === "block") {
       const reasons = admission.slots.filter((slot) => slot.verdict === "block")
         .flatMap((slot) => slot.reasons).join(", ");

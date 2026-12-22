@@ -347,11 +347,14 @@ export async function renderTemplateMedia(
       }
     } catch { /* fall through to sector search */ }
   }
-  // Save budget (live hotel 41s): optional stock search is
-  // skipped once photo legs already spent 5s — labelled
-  // placeholder beats stacking search+fetch+Canvix+Satori.
-  // OLD PATH DISABLED: every leg ran regardless of elapsed.
-  if (!photoDataUri && (stockConfig || pexelsConfig) && Date.now() - renderStartedAt < 5_000) {
+  // Save budget (live hotel 41s) vs blank media (fresh 1df7f11):
+  // brand-photo + preview-stock fetches alone can spend the old
+  // 5s, so sector stock was skipped and the draft saved blank
+  // while claiming "stock". Search is shared/cached and each
+  // query fetch is capped; allow it up to 9s (route deadline 12s,
+  // Canvix already budget-skipped past 5s, Satori is local).
+  // OLD PATH DISABLED: stock search skipped at >=5s elapsed.
+  if (!photoDataUri && (stockConfig || pexelsConfig) && Date.now() - renderStartedAt < 9_000) {
     // Suggested sector pack is enough for labelled sample media;
     // confirmed-only pack left blocked brands placeholder on reload.
     const pack = packFromFields(brandFields, brand);
@@ -361,11 +364,20 @@ export async function renderTemplateMedia(
       const queries = mediaQueriesForItem(pack, item).length
         ? mediaQueriesForItem(pack, item)
         : clinicStockQueries(brand, brandFields) ?? sectorMediaQueries(pack);
-      const { assets } = await sharedStockSearch<{ assets: Array<{ url: string; attribution?: string; photographer?: string; downloadLocation?: string }> }>(
-        `${sector}|${stockConfig ? "unsplash" : "pexels"}|${(queries ?? []).join(",")}`,
-        () => stockConfig
-          ? (deps.searchStock ?? searchSectorUnsplash)(sector, 3, stockConfig, undefined, queries)
-          : searchSectorStock(sector, 3, pexelsConfig, undefined, queries));
+      type StockAsset = { url: string; attribution?: string; photographer?: string; downloadLocation?: string };
+      const search = (provider: "unsplash" | "pexels", q?: string[]) =>
+        sharedStockSearch<{ assets: StockAsset[] }>(
+          `${sector}|${provider}|${(q ?? []).join(",")}`,
+          () => provider === "unsplash"
+            ? (deps.searchStock ?? searchSectorUnsplash)(sector, 3, stockConfig!, undefined, q)
+            : searchSectorStock(sector, 3, pexelsConfig!, undefined, q));
+      let { assets } = await search(stockConfig ? "unsplash" : "pexels", queries);
+      // Item-bound queries alt-locked to empty: sector-generic
+      // queries, then the other provider, before any placeholder
+      // (fresh 1df7f11 blank media). OLD PATH DISABLED: one search.
+      if (!assets.length) ({ assets } = await search(stockConfig ? "unsplash" : "pexels", sectorMediaQueries(pack)));
+      if (!assets.length && stockConfig && pexelsConfig)
+        ({ assets } = await search("pexels", sectorMediaQueries(pack)));
       const asset = assets[hashIndex(brandId + headline, assets.length)];
       if (asset) {
         const fetched = await sharedAssetFetch(asset.url, deps.fetchAsset ?? fetch);
@@ -381,13 +393,18 @@ export async function renderTemplateMedia(
       }
     } catch { /* honest placeholder below, never fake */ }
   }
+  // Honest source (fresh 1df7f11): a claimed imageSource with no
+  // actual photo is a labelled sample placeholder, never "stock"
+  // over a blank rect. OLD PATH DISABLED: payload imageSource
+  // ("stock" hardcoded by the panel) won even with no photo bytes,
+  // so blank artwork was labelled Sample imagery · Licensed stock.
   const source = photoDataUri && stockAttribution ? "stock"
     : brandPhotoUsed ? "owner"
-    : imageSource ?? (photoDataUri ? "owner" : "placeholder");
+    : photoDataUri ? (imageSource ?? "owner") : "placeholder";
   const label = brandPhotoUsed ? "Your photo"
     : stockAttribution ? `Sample imagery · ${stockAttribution}`
     : source === "ai" ? "AI image" : source === "owner" ? "Owner photo"
-    : source === "stock" ? "Sample imagery · Licensed stock" : "Add your photo";
+    : "Sample imagery · add your photo";
   const variant: FilledVariant = {
     templateId: template.id, format: template.format, variant: 1, layout: template.layout,
     media: { source: source === "ai" ? "placeholder" : source as FilledVariant["media"]["source"], label },

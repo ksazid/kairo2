@@ -230,6 +230,10 @@ export function sectorMediaQueries(pack: string): string[] {
     hospitality: ["restaurant table plated food", "cafe coffee pastry", "chef plating dish"],
     "real-estate": ["modern apartment interior", "mediterranean house exterior", "living room sea view"],
     "salons-spas": ["hair salon styling", "spa massage treatment", "barber haircut salon"],
+    // Fresh 1df7f11 (F45): fitness missing from this pool, so the
+    // sector-stock fallback had no queries and media stayed blank.
+    // OLD PATH DISABLED: five packs only.
+    "fitness-coaching": ["gym training workout", "pilates studio class", "yoga studio practice"],
   };
   return pool[pack] ?? [];
 }
