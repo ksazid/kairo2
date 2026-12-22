@@ -160,7 +160,13 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  // specific-list and offer phrase — price-list garble in captions.
  // Price rides the offer phrase once, with provenance. OLD PATH
  // DISABLED: foreign-fragment suppression only on product parts.
- const products=productsRaw.split(/[,;]/).map(v=>suppressPriceFragments(cleanCopy(stripTestShaLabel(v.trim())),null).replace(/\s*[—–/-]\s*$/,"").trim()).filter(v=>v&&!isPriceGarble(v)&&!isBlockedClaimCopy(v)&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
+ // Garble check BEFORE price-stripping the part (recurrence
+ // 2026-12-23): "Whitening — EUR 997 whiteni" / "Website price —
+ // EUR 998" price-stripped into clean-looking fragments
+ // ("Whitening whiteni", "Website price") that entered copy.
+ // A garble part drops whole; a clean priced part keeps its name.
+ // OLD PATH DISABLED: strip price first, garble-check remainder.
+ const products=productsRaw.split(/[,;]/).map(v=>cleanCopy(stripTestShaLabel(v.trim()))).filter(v=>v&&!isPriceGarble(v)).map(v=>suppressPriceFragments(v,null).replace(/\s*[—–/-]\s*$/,"").trim()).filter(v=>v&&!isPriceGarble(v)&&!isBlockedClaimCopy(v)&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
  const specific=specificServiceNames(products.join(", "));
  // Whole-category expertise (gaps3): confirmed "Nails, barbering
  // and grooming" for a barber brand leads with barbering, never

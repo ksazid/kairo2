@@ -208,7 +208,16 @@ export function confirmedOfferCopy(
     value = suppressGarbleClauses(value, opts.expectedCurrency);
   // Garbled priced splice never reaches copy even if companion-
   // confirmed before this gate existed (fresh 7ddd4ce fitness).
-  if (isPriceGarble(value)) return { phrase: "", price: "", receipt: "", blocked: "price-garble-suppressed" };
+  // Clause-aware (recurrence 2026-12-23): whole-value isPriceGarble
+  // re-blocked a clean remainder whose sentences each carry one
+  // bound price (legit EUR 65 beside a foreign-suppressed clause),
+  // losing the legit price. A remaining garble CLAUSE blocks; a
+  // single-clause garble value blocks; clean clauses pass.
+  // OLD PATH DISABLED: whole-value isPriceGarble after suppression.
+  if (hasGarbleClause(value)
+    || (value.split(/(?<=[.!?])\s+|\n+/).filter(Boolean).length <= 1
+      && isPriceGarble(value)))
+    return { phrase: "", price: "", receipt: "", blocked: "price-garble-suppressed" };
   // Nav/tagline junk never reaches copy even if previously
   // confirmed (fresh f069237 offer defect).
   if (isTaglineOrNavJunk(stripTestShaLabel(value))) return { phrase: "", price: "", receipt: "", blocked: "tagline-nav-suppressed" };

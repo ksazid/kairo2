@@ -40,6 +40,32 @@ describe("extra-batch garble captions (UI generation)", () => {
     // Legit provenanced price still reaches captions.
     expect(posts.some((p) => p.caption.includes("EUR 65"))).toBe(true);
   });
+  it("semicolon splice + lowercase urgency never reach captions", () => {
+    for (const offers of [
+      "Implants EUR 800; crowns EUR 400; whitening EUR 200 (website · 2026-12-22)",
+      "50% off today only book now (website · 2026-12-22)",
+    ]) {
+      const posts = freePosts("Acme Dental", fields(
+        offers, "Dental implants, orthodontics"));
+      expect(posts).toHaveLength(3);
+      for (const p of posts) {
+        expect(p.caption).not.toMatch(/EUR (?:800|400|200)|50% off|today only/i);
+        expect(hasGarbleClause(p.caption), p.caption).toBe(false);
+      }
+    }
+  });
+  it("garble product part drops whole, never price-stripped into a fragment", () => {
+    const posts = freePosts("Acme Dental", fields(
+      "Dental consultation — EUR 65 (website · 2026-12-22)",
+      "Whitening — EUR 997 whiteni, Website price — EUR 998, Dental implants"));
+    expect(posts).toHaveLength(3);
+    for (const p of posts) {
+      expect(p.caption).not.toMatch(/whiteni(?!ng)|Website price|EUR 99[78]/);
+      expect(p.headline).not.toMatch(/whiteni(?!ng)|Website price/);
+      expect(hasGarbleClause(p.caption), p.caption).toBe(false);
+    }
+    expect(posts.some((p) => p.caption.includes("EUR 65"))).toBe(true);
+  });
   it("caps/ellipsis garble offer suppressed, drafts still generated clean", () => {
     const posts = freePosts("Acme Dental", fields(
       "50% OFF TODAY ONLY BOOK NOW (website · 2026-12-22)",

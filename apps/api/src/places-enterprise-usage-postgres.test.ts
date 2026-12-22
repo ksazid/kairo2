@@ -80,19 +80,21 @@ describePostgres("PgPlacesEnterpriseCounter (real PostgreSQL)", () => {
       .resolves.toEqual({ monthCalls: 900, dayCalls: 1 });
   });
 
-  it("daily cap 32 binds even with monthly headroom; restart keeps counts", async () => {
+  it("no daily cap: day crosses 32 freely; restart keeps counts", async () => {
     await pool.query(
       "insert into places_enterprise_daily_usage(day, calls) values ('2026-12-22', 31)");
     await expect(counter.reserve({ date: "2026-12-22", month: "2026-12", ...caps }))
       .resolves.toMatchObject({ allowed: true, dayCalls: 32 });
-    // "Restart": new pool + counter over the same database.
+    // "Restart": new pool + counter over the same database. No
+    // daily cap (Sazid 2026-12-22): the 33rd call today is allowed
+    // under the monthly 900 guard; counts survive the restart.
     const pool2 = new Pool({ connectionString });
     try {
       const restarted = new PgPlacesEnterpriseCounter(pool2);
       await expect(restarted.reserve({ date: "2026-12-22", month: "2026-12", ...caps }))
-        .resolves.toMatchObject({ allowed: false, reason: "daily-cap-exceeded", dayCalls: 32 });
+        .resolves.toMatchObject({ allowed: true, dayCalls: 33 });
       await expect(restarted.snapshot({ date: "2026-12-22", month: "2026-12" }))
-        .resolves.toEqual({ monthCalls: 32, dayCalls: 32 });
+        .resolves.toEqual({ monthCalls: 33, dayCalls: 33 });
     } finally { await pool2.end(); }
   });
 
