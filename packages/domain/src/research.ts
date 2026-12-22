@@ -33,6 +33,10 @@ export interface EvidenceReference {
 
 export interface Claim {
   id: string;
+  /** Owning brand, stamped from the dossier at creation; a claim
+   *  carrying another brandId is foreign and rejected
+   *  (fresh f069237 cross-brand claims). */
+  brandId?: string;
   text: string;
   classification: ClaimClassification;
   confidence: number;
@@ -129,7 +133,12 @@ export function createResearchDossier(input: CreateResearchDossierInput): Resear
   const evidenceIds = new Set(evidence.map((item) => item.id));
   if (evidenceIds.size !== evidence.length) throw new DomainValidationError("Evidence IDs must be unique");
 
-  const claims = input.claims.map((claim) => normalizeClaim(claim, evidenceIds));
+  const claims = input.claims.map((claim) => {
+    if (claim.brandId && claim.brandId !== input.brandId) {
+      throw new DomainValidationError("Cross-brand claim rejected: claim belongs to another brand");
+    }
+    return { ...normalizeClaim(claim, evidenceIds), brandId: input.brandId };
+  });
   const claimIds = new Set(claims.map((item) => item.id));
   if (claimIds.size !== claims.length) throw new DomainValidationError("Claim IDs must be unique");
 
@@ -146,6 +155,13 @@ export function createResearchDossier(input: CreateResearchDossierInput): Resear
     createdAt: timestamp(input.createdAt, "createdAt"),
     ...(input.runtimeProvenance ? { runtimeProvenance: normalizeRuntimeProvenance(input.runtimeProvenance) } : {}),
   };
+}
+
+/** Claims bound to one brand only: foreign/unbound claims are
+ *  rejected for draft use, never pooled across brands. */
+export function claimsForBrand(dossier: ResearchDossier, brandId: string): Claim[] {
+  if (dossier.brandId !== brandId) return [];
+  return dossier.claims.filter((claim) => !claim.brandId || claim.brandId === brandId);
 }
 
 export function selectAngle<T extends Angle>(angles: readonly T[], angleId: string): T[] {

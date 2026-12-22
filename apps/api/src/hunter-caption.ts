@@ -3,7 +3,12 @@
  * generic CTA and stock attribution. Audience/offer/premise text is never
  * spliced in, so garbled offer fragments cannot leak into the caption.
  * No prices, proof, results or offers invented. */
-export interface HunterCaptionInput { title: string; audience?: string; cta?: string; attribution?: string; locality?: string; sector?: string; brandName?: string; offer?: string }
+import { deglueBrandName, normalizeTownName } from "@kairo/domain/extraction-quality-gate";
+import { stripTestShaLabel } from "@kairo/domain/brand-brain-wiring";
+export interface HunterCaptionInput { title: string; audience?: string; cta?: string; attribution?: string; locality?: string; sector?: string; brandName?: string; offer?: string;
+  /** Other brands' names: a caption mentioning one is cross-brand
+   *  leakage and rebuilds deterministically (fresh f069237). */
+  foreignBrandNames?: string[] }
 
 const BRIEF_LABEL = /^(creative brief|concept brief|format|visual direction|audience|objective|angle|framing|reason|premise|source|input|supporting claims?|hook direction|channel|topic|evidence|reference|via|according to)\s*:/i;
 // Offer/premise splice fragments seen in provider captions, e.g.
@@ -154,7 +159,12 @@ export function polishHunterCaption(content: string, input: HunterCaptionInput):
     if (/https?:\/\//i.test(line) || /^according to\b/i.test(line)) continue;
     kept.push(line.replace(/^#{1,6}\s+/, "").replace(/\*\*([^*]+)\*\*/g, "$1"));
   }
-  const body = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const body = stripTestShaLabel(deglueBrandName(kept.join("\n"))).replace(/\n{3,}/g, "\n\n").trim();
+  const foreignLeak = (input.foreignBrandNames ?? []).some((name) => {
+    const foreign = clean(name);
+    return foreign.length >= 3 && foreign.toLowerCase() !== clean(input.brandName ?? "").toLowerCase()
+      && body.toLowerCase().includes(foreign.toLowerCase());
+  });
   // Brief echo, too thin, or garbled offer splice: rebuild from clean title only.
   const titleWords = cleanHunterTitle(input.title).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
   const bodyLower = body.toLowerCase();
@@ -166,7 +176,7 @@ export function polishHunterCaption(content: string, input: HunterCaptionInput):
   const topicWords = topicPhrase.split(/[^a-z]+/).filter((w) => w.length > 3 && !["your","explained","simply","worth","slowing","shared","fits","life"].includes(w));
   const topicAligned = !topicWords.length || topicWords.some((w) => bodyLower.includes(w));
   const crossTopic = TOPICS.some(([re, phrase]) => phrase.toLowerCase() !== topicPhrase && re.test(bodyLower) && !re.test(topicPhrase));
-  if (body.length < 40 || BRIEF_ECHO.test(body) || GARBLE.test(body) || /(?:…|\.\.\.)/.test(body) || overlap >= 0.6 || properLeak || !topicAligned || crossTopic) {
+  if (foreignLeak || body.length < 40 || BRIEF_ECHO.test(body) || GARBLE.test(body) || /(?:…|\.\.\.)/.test(body) || overlap >= 0.6 || properLeak || !topicAligned || crossTopic) {
     return deterministicHunterCaption({ ...input, attribution });
   }
   return withAttribution(withLocality(body, input.locality), attribution);
@@ -175,7 +185,7 @@ export function polishHunterCaption(content: string, input: HunterCaptionInput):
 /** Confirmed locality only (truth-gated by caller): drafts mention
  * where the brand is. Never invents or repeats a locality in copy. */
 function withLocality(body: string, locality?: string): string {
-  const place = clean(locality ?? "").replace(/\.$/, "");
+  const place = normalizeTownName(clean(locality ?? "")).replace(/\.$/, "");
   const head = place.split(",")[0]!.trim().toLowerCase();
   if (!place || (head && body.toLowerCase().includes(head))) return body;
   return `${body.trim()}\n\n📍 ${place}`;
@@ -200,7 +210,10 @@ function withAttribution(body: string, attribution?: string): string {
   return cleanAttr ? `${body.trim()}\n\nSample imagery · ${cleanAttr}` : body.trim();
 }
 function clean(value: string): string {
-  return value.replace(/\s+/g, " ").replace(/\.{3,}$/, "").trim();
+  // Every caption/headline/CTA input passes the TEST-label strip,
+  // name de-glue and encoding repair (fresh f069237).
+  // OLD PATH DISABLED 2026-12-22: whitespace cleanup only.
+  return deglueBrandName(stripTestShaLabel(value)).replace(/\s+/g, " ").replace(/\.{3,}$/, "").trim();
 }
 function sentence(value: string): string {
   const v = clean(value);

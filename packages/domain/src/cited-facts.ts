@@ -9,6 +9,10 @@
  * modules or content used (PolyForm Noncommercial / CC BY-NC).
  */
 export interface CitedFact {
+  /** Owning brand id: claims bind to brandId, not display name —
+   *  another brand's confirmed fact never supports this brand's
+   *  draft (fresh f069237 cross-brand claims). */
+  brandId?: string;
   subject: string; predicate: string; value: string;
   source: string; evidence: string;
   status: "Suggested" | "Confirmed" | "Blocked" | "Stale";
@@ -17,11 +21,16 @@ export interface CitedFact {
 export interface BrainFieldLike {
   fieldKey: string; value: string; state: string;
   source?: string; snippet?: string; version?: number;
+  brandId?: string;
 }
 const BLOCKED_CLAIM = /\b(cure[sd]?|guaranteed|best in malta|number one|#1|miracle|permanent results?)\b/i;
 
-export function factsFromBrandFields(brand: string, fields: BrainFieldLike[]): CitedFact[] {
-  return fields.filter((f) => f.value?.trim()).map((f) => ({
+export function factsFromBrandFields(brand: string, fields: BrainFieldLike[], brandId?: string): CitedFact[] {
+  return fields
+    // Foreign-brand fields are dropped at binding time, never pooled.
+    .filter((f) => f.value?.trim() && (!brandId || !f.brandId || f.brandId === brandId))
+    .map((f) => ({
+    ...((f.brandId ?? brandId) ? { brandId: f.brandId ?? brandId } : {}),
     subject: brand, predicate: f.fieldKey, value: f.value.trim(),
     source: f.source ?? "brand-brain", evidence: f.snippet ?? f.value.trim(),
     status: BLOCKED_CLAIM.test(f.value) ? "Blocked"
@@ -33,9 +42,11 @@ export function factsFromBrandFields(brand: string, fields: BrainFieldLike[]): C
 
 /** Deterministic retrieval: confirmed only, sorted, same query =>
  *  same answer. Suggested/Blocked/Stale never retrievable. */
-export function queryCitedFacts(facts: CitedFact[], predicatePrefix = ""): CitedFact[] {
+export function queryCitedFacts(facts: CitedFact[], predicatePrefix = "", brandId?: string): CitedFact[] {
   return facts
-    .filter((f) => f.status === "Confirmed" && f.predicate.startsWith(predicatePrefix))
+    .filter((f) => f.status === "Confirmed" && f.predicate.startsWith(predicatePrefix)
+      // Bound retrieval is strict: unbound/foreign facts are out.
+      && (!brandId || f.brandId === brandId))
     .sort((a, b) => a.predicate.localeCompare(b.predicate) || a.value.localeCompare(b.value));
 }
 
@@ -44,10 +55,13 @@ export interface ClaimReceipt {
 }
 /** Claim gate with receipts: every specific claim needs a confirmed
  *  cited fact literally supporting it; otherwise blocked, no guessing. */
-export function claimReceipt(claim: string, facts: CitedFact[]): ClaimReceipt {
+export function claimReceipt(claim: string, facts: CitedFact[], brandId?: string): ClaimReceipt {
   if (BLOCKED_CLAIM.test(claim))
     return { claim, allowed: false, citations: [], reason: "Blocked claim pattern (cure/guaranteed/best)" };
-  const confirmed = queryCitedFacts(facts);
+  const confirmed = queryCitedFacts(facts, "", brandId);
+  if (brandId && !confirmed.length && queryCitedFacts(facts).length) {
+    return { claim, allowed: false, citations: [], reason: "Cross-brand claim rejected: supporting facts belong to another brand" };
+  }
   const words = claim.toLowerCase().split(/[^a-z0-9€]+/).filter((w) => w.length > 3);
   const supporting = confirmed.filter((f) =>
     words.some((w) => `${f.value} ${f.evidence}`.toLowerCase().includes(w)));
@@ -60,8 +74,8 @@ export function claimReceipt(claim: string, facts: CitedFact[]): ClaimReceipt {
 }
 
 /** Ask deterministic answer: cited confirmed facts or Unknown. */
-export function askCitedFacts(question: string, facts: CitedFact[]): { answer: string; citations: string[] } {
-  const receipt = claimReceipt(question, facts);
+export function askCitedFacts(question: string, facts: CitedFact[], brandId?: string): { answer: string; citations: string[] } {
+  const receipt = claimReceipt(question, facts, brandId);
   if (!receipt.allowed) return { answer: "Unknown — no confirmed cited fact yet. Owner confirm first.", citations: [] };
   return { answer: receipt.citations.join("; "), citations: receipt.citations };
 }

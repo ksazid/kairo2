@@ -33,7 +33,19 @@ export class ResearchService {
   }
 
   listIdeas(accountId: string, brandId: string): Promise<Idea[]> { return this.repository.listIdeas(accountId, brandId); }
-  getIdea(accountId: string, brandId: string, ideaId: string): Promise<IdeaBundle | null> { return this.repository.getIdeaBundle(accountId, brandId, ideaId); }
+  async getIdea(accountId: string, brandId: string, ideaId: string): Promise<IdeaBundle | null> {
+    const bundle = await this.repository.getIdeaBundle(accountId, brandId, ideaId);
+    if (!bundle) return null;
+    // Cross-brand gate (fresh f069237): a bundle whose idea,
+    // dossier/claims or angles belong to another brand is foreign
+    // as a whole — never partially pooled into this brand's drafts.
+    // OLD PATH DISABLED 2026-12-22: bundle returned unchecked.
+    if (bundle.idea.brandId !== brandId) return null;
+    if (bundle.research && bundle.research.brandId !== brandId) return null;
+    if (bundle.research?.claims.some((claim) => claim.brandId && claim.brandId !== brandId)) return null;
+    if (bundle.angles.some((angle) => angle.brandId !== brandId)) return null;
+    return bundle;
+  }
   selectAngle(accountId: string, brandId: string, ideaId: string, angleId: string, expectedVersion: number): Promise<Angle[]> {
     if (!Number.isInteger(expectedVersion) || expectedVersion < 1) throw new DomainValidationError("expectedVersion must be a positive integer");
     return this.repository.selectAngle(accountId, brandId, ideaId, angleId, expectedVersion);

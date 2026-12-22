@@ -1,0 +1,240 @@
+/**
+ * Pre-save admission eval (fresh f069237 follow-up).
+ *
+ * Root cause class: junk reached Confirmed/saved state because each
+ * layer cleaned one surface; no single gate scored a value before
+ * it was saved as Brand Brain fact or draft copy. This eval runs
+ * at the Brand Brain write gate AND the draft save gate, per slot:
+ * garble / name / town / media / price / claims (+ offer /
+ * audience / sector). Each slot scores 0-100 with reason codes;
+ * verdict admit / repair / ask-owner / block.
+ *
+ * - repair: only deterministic safe fixes (name spacing, TEST
+ *   strip, town mojibake/percent/entity decode, broken media ->
+ *   labelled stock fallback).
+ * - ask-owner: ambiguous / low-score; never auto-confirmed.
+ * - block: junk; never saved as Confirmed — downgraded to
+ *   Suggested/Unknown with the reason in the receipt.
+ * Suggested never auto-confirms; admission never confirms either:
+ * it only decides whether a value may be saved, and as what.
+ */
+import {
+  cleanServiceList, deglueBrandName, isGluedNameGarble, isPriceGarble,
+  isTaglineOrNavJunk, isUsableMediaUrl, normalizeFieldText, normalizeTownName,
+  validateGeography,
+} from "./extraction-quality-gate";
+import { hasTestShaLabel, stripTestShaLabel } from "./brand-brain-wiring";
+import { hasProvenancedPrice } from "./price-provenance";
+import { sanitizeAudienceValue, slotForFieldKey } from "./typed-fact";
+
+export type AdmissionVerdict = "admit" | "repair" | "ask-owner" | "block";
+export interface SlotAdmission {
+  slot: string;
+  fieldKey: string;
+  score: number;
+  verdict: AdmissionVerdict;
+  reasons: string[];
+  /** Deterministic safe repair, present only on verdict=repair. */
+  repairedValue?: string;
+  /** Media repair: broken photo replaced by labelled stock. */
+  mediaFallback?: "labelled-stock";
+}
+export interface AdmissionEval {
+  score: number;
+  verdict: AdmissionVerdict;
+  slots: SlotAdmission[];
+  receipt: string;
+}
+export interface AdmissionField {
+  fieldKey: string;
+  value: string;
+  state?: string;
+  brandId?: string;
+}
+
+const BLOCKED_CLAIM = /\b(cure[sd]?|guaranteed|best in malta|number one|#1|miracle|permanent results?)\b/i;
+const PRICE_TOKEN = /(?:EUR|€|GBP|£|USD|\$)\s?\d/;
+const KNOWN_PACKS = new Set([
+  "clinics", "hotels-experiences", "hospitality", "real-estate", "salons-spas",
+  "fitness-coaching", "generic",
+]);
+
+function verdictFor(score: number, repairable: boolean): AdmissionVerdict {
+  if (score >= 85) return repairable ? "repair" : "admit";
+  if (score >= 40) return repairable ? "repair" : "ask-owner";
+  return "block";
+}
+
+function evaluateField(field: AdmissionField, brandId?: string): SlotAdmission {
+  const slot = slotForFieldKey(field.fieldKey);
+  const raw = field.value ?? "";
+  const reasons: string[] = [];
+  let score = 100;
+  let repaired: string | undefined;
+  let mediaFallback: SlotAdmission["mediaFallback"];
+
+  // Cross-brand binding is absolute: foreign facts never admit.
+  if (brandId && field.brandId && field.brandId !== brandId) {
+    return { slot, fieldKey: field.fieldKey, score: 0, verdict: "block", reasons: ["cross-brand"] };
+  }
+  if (!raw.trim()) {
+    return { slot, fieldKey: field.fieldKey, score: 0, verdict: "block", reasons: ["empty"] };
+  }
+  // TEST/workspace label: deterministic strip repair.
+  let value = raw;
+  if (hasTestShaLabel(raw) || /\bTEST\b\s+[0-9a-f]{7,40}\b/.test(raw)) {
+    value = stripTestShaLabel(raw);
+    reasons.push("test-label");
+    score -= 15;
+    repaired = value;
+    if (!value) score = 0;
+  }
+  // Encoding garble in any slot.
+  const normalized = normalizeFieldText(value);
+  if (/�|&[a-z]+;|%[0-9a-f]{2}/i.test(raw) && normalized !== value) {
+    reasons.push("encoding");
+    score -= 10;
+    repaired = normalized;
+    value = normalized;
+  }
+
+  switch (slot) {
+    case "name": {
+      const deglued = deglueBrandName(value).trim();
+      if (deglued !== value.trim()) {
+        reasons.push("name-glued");
+        score -= 20;
+        repaired = deglued;
+        value = deglued;
+      }
+      if (isGluedNameGarble(value)) { reasons.push("name-garble"); score -= 70; repaired = undefined; }
+      if (value.trim().split(/\s+/).length > 6) { reasons.push("name-too-long"); score -= 40; }
+      break;
+    }
+    case "location": {
+      const town = normalizeTownName(value);
+      if (town !== value.trim()) {
+        reasons.push("town-encoding");
+        score -= 15;
+        repaired = town;
+        value = town;
+      }
+      const geo = validateGeography(value);
+      if (!geo.ok) { reasons.push(`town-${geo.reason ?? "invalid"}`); score -= 65; repaired = undefined; }
+      else if (/^malta$/i.test(value.trim())) { reasons.push("town-missing"); score -= 45; }
+      break;
+    }
+    case "heroOffer": {
+      if (isTaglineOrNavJunk(value)) { reasons.push("offer-tagline-nav"); score -= 80; }
+      const cleaned = cleanServiceList(value);
+      if (cleaned.unknown) { reasons.push("offer-junk"); score -= 70; }
+      else if (cleaned.rejected.length) {
+        reasons.push("offer-partial-junk");
+        score -= 25;
+        repaired = cleaned.services.join(", ");
+      }
+      break;
+    }
+    case "offerPrice": {
+      if (isPriceGarble(value)) { reasons.push("price-garble"); score -= 85; }
+      else if (isTaglineOrNavJunk(value)) { reasons.push("offer-tagline-nav"); score -= 80; }
+      else if (PRICE_TOKEN.test(value) && !hasProvenancedPrice(value)) {
+        reasons.push("price-no-provenance");
+        score -= 50;
+      }
+      break;
+    }
+    case "audience": {
+      if (!sanitizeAudienceValue(value)) { reasons.push("audience-not-segment"); score -= 70; }
+      break;
+    }
+    case "sector": {
+      const pack = value.trim().toLowerCase();
+      if (field.fieldKey === "identity.sector-pack-id" && !KNOWN_PACKS.has(pack)) {
+        // Non-demo packs are legitimate routing, just unproven here.
+        reasons.push("sector-non-demo");
+        score -= 20;
+      }
+      break;
+    }
+    case "media": {
+      const urls = value.split(/\s+/).filter(Boolean);
+      const usable = urls.filter((url) => isUsableMediaUrl(url));
+      if (!usable.length) {
+        reasons.push("media-broken");
+        score -= 55;
+        // Deterministic safe repair: labelled sector stock fills,
+        // never a broken image labelled "Your photo".
+        mediaFallback = "labelled-stock";
+        repaired = "";
+      } else if (usable.length < urls.length) {
+        reasons.push("media-partial-broken");
+        score -= 20;
+        repaired = usable.join(" ");
+      }
+      break;
+    }
+    default: {
+      const deglued = deglueBrandName(value);
+      if (deglued !== value) { reasons.push("name-glued"); score -= 15; repaired = deglued; value = deglued; }
+      if (BLOCKED_CLAIM.test(value)) { reasons.push("claim-blocked"); score -= 90; }
+      if (PRICE_TOKEN.test(value) && isPriceGarble(value)) { reasons.push("price-garble"); score -= 70; }
+      break;
+    }
+  }
+  // Claims slot by field key, whatever the typed slot is.
+  if (/claims|description|value-proposition/.test(field.fieldKey) && BLOCKED_CLAIM.test(value)) {
+    if (!reasons.includes("claim-blocked")) { reasons.push("claim-blocked"); score -= 90; }
+  }
+  score = Math.max(0, Math.min(100, score));
+  const repairable = repaired !== undefined && score >= 40;
+  const verdict = verdictFor(score, repairable);
+  return {
+    slot, fieldKey: field.fieldKey, score, verdict, reasons,
+    ...(verdict === "repair" && repaired !== undefined ? { repairedValue: repaired } : {}),
+    ...(mediaFallback && verdict === "repair" ? { mediaFallback } : {}),
+  };
+}
+
+/** Evaluate a set of fields/draft slots before saving. Overall
+ *  verdict is the worst slot verdict (block > ask-owner > repair
+ *  > admit); overall score is the minimum slot score. */
+export function evaluateAdmission(
+  fields: readonly AdmissionField[],
+  opts: { brandId?: string } = {},
+): AdmissionEval {
+  const slots = fields.map((field) => evaluateField(field, opts.brandId));
+  const rank: Record<AdmissionVerdict, number> = { admit: 0, repair: 1, "ask-owner": 2, block: 3 };
+  const verdict = slots.reduce<AdmissionVerdict>(
+    (worst, slot) => (rank[slot.verdict] > rank[worst] ? slot.verdict : worst), "admit");
+  const score = slots.length ? Math.min(...slots.map((slot) => slot.score)) : 0;
+  const receipt = slots
+    .map((slot) => `admission ${slot.slot} ${slot.score}/100 ${slot.verdict}${slot.reasons.length ? ` (${slot.reasons.join(",")})` : ""}`)
+    .join(" · ")
+    .slice(0, 320);
+  return { score, verdict, slots, receipt };
+}
+
+/** Admission for one Brand Brain field save. */
+export function evaluateFieldAdmission(
+  fieldKey: string, value: string, opts: { brandId?: string; fieldBrandId?: string } = {},
+): SlotAdmission {
+  return evaluateAdmission(
+    [{ fieldKey, value, ...(opts.fieldBrandId ? { brandId: opts.fieldBrandId } : {}) }],
+    { brandId: opts.brandId },
+  ).slots[0]!;
+}
+
+/** Admission for a draft save (title/caption/CTA as copy slots). */
+export function evaluateDraftAdmission(
+  draft: { title?: string; caption?: string; cta?: string },
+  opts: { brandId?: string } = {},
+): AdmissionEval {
+  const fields: AdmissionField[] = [];
+  if (draft.title) fields.push({ fieldKey: "content.headline", value: draft.title });
+  if (draft.caption) fields.push({ fieldKey: "content.caption", value: draft.caption });
+  if (draft.cta) fields.push({ fieldKey: "identity.contact", value: draft.cta });
+  // Caption copy: TEST/glue/encoding are repairs, blocked claims
+  // and price garble block; ordinary owner copy admits.
+  return evaluateAdmission(fields, opts);
+}

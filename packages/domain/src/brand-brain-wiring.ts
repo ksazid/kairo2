@@ -12,7 +12,8 @@ import { evaluateSectorBrandBrain, type SectorBrandBrain } from "./sector-brand-
 import { isUnevidencedClusterOffer } from "./straight-path";
 import { formatPriceProvenance, normalizePriceProvenance, parsePriceProvenance, stripPriceProvenance } from "./price-provenance";
 import { parseTypedFactReceipt, sanitizeAudienceValue } from "./typed-fact";
-import { isPriceGarble } from "./extraction-quality-gate";
+import { deglueBrandName, isGluedNameGarble, isPriceGarble, isTaglineOrNavJunk, normalizeTownName, repairTextEncoding } from "./extraction-quality-gate";
+export { deglueBrandName, isTaglineOrNavJunk, normalizeTownName };
 export { isPriceGarble };
 export { sanitizeAudienceValue } from "./typed-fact";
 export { formatPriceProvenance, hasProvenancedPrice, normalizePriceProvenance, parsePriceProvenance, priceContext, pricedOfferCompatible, type PriceContext } from "./price-provenance";
@@ -21,6 +22,9 @@ export { categoryExpertiseLabel, identityFirstOfferOptions, primaryOfferCluster 
 export interface WiringField {
   fieldKey: string; value: string; state: string; section?: string; version?: number;
   evidenceQuote?: string;
+  /** Owning brand when known: foreign-brand fields are rejected
+   *  by draft/residual consumers (fresh f069237 cross-brand). */
+  brandId?: string;
 }
 
 /** Slot -> live field. Hero/service slots share products-services;
@@ -60,21 +64,37 @@ const PRICE_SLOT: Record<string, string> = {
 /** Proof/workspace test labels never reach customer copy:
  *  "TEST Clinic — 69f6ff9 The Dental Practice" -> "The Dental Practice". */
 const TEST_SHA_TOKEN = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/gi;
-/** Strip proof/workspace labels wherever they sit (final proof
- *  0c90a25: "0c90a25 Clinic - GiltHealth" leaked into draft copy —
- *  hyphen separator + SHA-first order beat the em-dash-only regex).
- *  OLD PATH DISABLED 2026-12-22: ^TEST.*?—<sha> prefix only. */
+const SECTOR_LABEL = "(?:Clinics?(?:,?\\s*(?:Dental|&|and)\\s*Aesthetics?)?|Dental(?:\\s*&\\s*Aesthetics?)?|Hotels?(?:\\s*(?:&|and|/)\\s*Experiences?)?|Restaurants?(?:\\s*(?:&|and|/)\\s*Caf[eé]s?)?|Caf[eé]s?|Real\\s+Estate|Salons?(?:,?\\s*(?:Spas?|&|and)\\s*(?:Fitness|Barbers?))?|Spas?|Fitness(?:\\s*(?:&|and)\\s*Coaching)?|Sector|Brand)";
+/** Strip proof/workspace labels wherever they sit, in every layer
+ *  (display, headline, caption, CTA, offer): "TEST <sha> Sector -
+ *  Name" and "<sha> Sector - Name" mid-sentence included (fresh
+ *  f069237: TEST prefix leaked into captions because only the
+ *  display name was stripped, and only at string start).
+ *  Uppercase TEST only: a lowercase "blood test" is real copy.
+ *  OLD PATH DISABLED 2026-12-22: case-insensitive TEST anywhere +
+ *  sector strip anchored at ^ only. */
 export function stripTestShaLabel(value = ""): string {
-  return value
-    .replace(/\bTEST\b/gi, " ")
+  return repairTextEncoding(value)
+    .replace(new RegExp(`\\bTEST\\b\\s+(?:[0-9a-f]{7,40}\\s+)?${SECTOR_LABEL}\\s*[-—–:]\\s*`, "gi"), " ")
+    .replace(new RegExp(`\\b[0-9a-f]{7,40}\\s+${SECTOR_LABEL}\\s*[-—–:]\\s*`, "gi"), " ")
+    .replace(/\bTEST\b(?!\s+DRAFT\b)\s*[-—–:]\s*/g, " ")
+    .replace(/\bTEST\b(?!\s+DRAFT\b)(?=\s+[0-9a-f]{7,40}\b)/g, " ")
     .replace(TEST_SHA_TOKEN, " ")
     .replace(/^\s*(?:Clinic|Hotel|Restaurant|Real Estate|Salon|Fitness)\s*[-—–:]\s*/i, "")
-    .replace(/\s*[-—–:]\s*$/,"")
-    .replace(/^\s*[-—–:]\s*/,"")
-    .replace(/\s{2,}/g, " ").trim();
+    .replace(/[ \t]+[-—–:][ \t]*$/,"")
+    .replace(/^[ \t]*[-—–:][ \t]*/,"")
+    // Paragraph breaks preserved; only inline runs collapse.
+    .replace(/[ \t]{2,}/g, " ").trim();
+}
+/** True when copy still carries a proof/workspace label. */
+export function hasTestShaLabel(value = ""): boolean {
+  return /\bTEST\b\s+(?:[0-9a-f]{7,40}\b|[-—–:])/.test(value)
+    || /\bTEST\b\s+[0-9a-f]{7,40}\s+\w+\s*[-—–:]/.test(value);
 }
 export function displayBrandName(name = ""): string {
-  const cleaned = stripTestShaLabel(name);
+  // Deglue extraction-concatenated names at display too, so a stored
+  // "GeorgeHotel" never renders/captions glued (fresh f069237).
+  const cleaned = deglueBrandName(stripTestShaLabel(name)).trim();
   return cleaned || name;
 }
 const live = (fields: readonly WiringField[], fieldKey: string) =>
@@ -142,6 +162,9 @@ export function isJunkSuggestion(value = "", opts: { pack?: string; evidence?: s
   if (/["“”]/.test(value) && !sanitizeAudienceValue(value)) return true;
   if (/\b(?:cooking|baking) for\b/.test(t)) return true;
   if (/^people \w+ing for (?:property|sale|rent|baker)/.test(t)) return true;
+  // Offer = nav/tagline junk, glued-name garble (fresh f069237).
+  if (isTaglineOrNavJunk(value)) return true;
+  if (isGluedNameGarble(value)) return true;
   if (/^(?:follow us|christmas wishes|home|about(?: us)?|contact(?: us)?)\b/.test(t)) return true;
   return false;
 }
@@ -155,6 +178,9 @@ export function confirmedOfferCopy(value = "", opts: { allowListing?: boolean } 
   // Garbled priced splice never reaches copy even if companion-
   // confirmed before this gate existed (fresh 7ddd4ce fitness).
   if (isPriceGarble(value)) return { phrase: "", price: "", receipt: "", blocked: "price-garble-suppressed" };
+  // Nav/tagline junk never reaches copy even if previously
+  // confirmed (fresh f069237 offer defect).
+  if (isTaglineOrNavJunk(stripTestShaLabel(value))) return { phrase: "", price: "", receipt: "", blocked: "tagline-nav-suppressed" };
   const prov = parsePriceProvenance(value);
   // Suppress not-stated clauses from copy (receipt/Unknown stays in
   // Brand Brain, not in drafts). A provenanced price clause beside
@@ -263,9 +289,27 @@ export interface ResidualQuestion {
  *  confirmation (that tap is what lets it into drafts); Unknown
  *  slots ask the sector question for a typed answer. Confirmed
  *  slots are never re-asked. */
+/** Persisted residual-skip state (fresh f069237): skipping was
+ *  component-local state only, so reload/remount re-asked every
+ *  skipped residual. Skips now persist as an owner field
+ *  (content.residual-skipped, comma-separated slots) and are
+ *  honoured on every read. OLD PATH DISABLED 2026-12-22:
+ *  useState<Set> in the panel, lost on reload. */
+export const RESIDUAL_SKIPPED_FIELD = "content.residual-skipped";
+export function skippedResidualSlots(fields: readonly WiringField[]): Set<string> {
+  const raw = fields.find((f) => f.fieldKey === RESIDUAL_SKIPPED_FIELD && f.state !== "stale")?.value ?? "";
+  return new Set(raw.split(/[,;\s]+/).map((slot) => slot.trim()).filter(Boolean));
+}
+export function residualSkippedValue(fields: readonly WiringField[], slot: string): string {
+  const slots = skippedResidualSlots(fields);
+  slots.add(slot);
+  return [...slots].join(",");
+}
+
 export function residualQuestionsFromFields(
   fields: readonly WiringField[], pack: string, observedDate: string,
 ): ResidualQuestion[] {
+  const skipped = skippedResidualSlots(fields);
   const brain = brandBrainFromFields(fields, pack, observedDate);
   const bySlot = new Map(brain.slots.map((s) => [s.key, s]));
   const out: ResidualQuestion[] = [];
@@ -279,7 +323,7 @@ export function residualQuestionsFromFields(
   const geoField = live(fields, "identity.geography");
   const geoValue = geoField?.value.trim() ?? "";
   const townMissing = !geoValue || /^malta$/i.test(geoValue);
-  if (townMissing) {
+  if (townMissing && !skipped.has("location")) {
     out.push({
       slot: "location", label: "Location",
       fieldKey: "identity.geography", section: "identity",
@@ -293,6 +337,7 @@ export function residualQuestionsFromFields(
   const slots = ["location", PRICE_SLOT[pack] ?? "offerPrice",
     ...(SERVICE_SLOT[pack] ? [SERVICE_SLOT[pack]!] : []), "ctaContact"];
   for (const slot of slots) {
+    if (skipped.has(slot)) continue; // owner skipped: never re-ask
     if (slot === "location" && townMissing) continue; // typed town question above
     const mapped = SLOT_FIELD_MAP[slot];
     const brainSlot = bySlot.get(slot);
@@ -351,10 +396,11 @@ export function applyResidualAnswer<T extends WiringField>(
   const answer = question.fieldKey === "identity.offers"
     ? stampOwnerProvenance(value, date)
     : question.fieldKey === "identity.geography"
-      // Typed town wins verbatim (curly apostrophe normalised);
-      // multi-location "Across Malta" is preserved, never collapsed.
-      ? value.replace(/[’‘]/g, "'").trim()
-      : value.trim();
+      // Typed town wins; encoding repaired + canonicalised
+      // ("San %C4%A0wann" -> "San Gwann"); multi-location
+      // "Across Malta" preserved, never collapsed.
+      ? normalizeTownName(stripTestShaLabel(value))
+      : stripTestShaLabel(value).trim();
   // Service/offer residual merges behind the confirmed hero offer so
   // the Offer header is never overwritten by the last answer.
   // OLD PATH DISABLED 2026-12-21: replace field with residual answer.

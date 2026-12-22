@@ -17,6 +17,8 @@ import type {
 import { BRAND_SECTOR_FIELD_KEY, isCanonicalSectorPackId } from "./brand-sector";
 import { projectBrainFields } from "./shadow-core";
 import { typedFactFromField } from "./typed-fact";
+import { evaluateAdmission } from "./admission-eval";
+export * from "./admission-eval";
 
 export class DomainValidationError extends Error {
   readonly code = "validation_error";
@@ -335,6 +337,41 @@ export class KairoService {
       throw new DomainValidationError("Choose a supported Brand sector");
     }
     const expectedVersion = input.expectedVersion === 0 ? 0 : normalizeExpectedVersion(input.expectedVersion);
+    /* Pre-save admission eval (fresh f069237): junk never saves as
+       Confirmed. Deterministic repairs save repaired; block
+       downgrades to Suggested (inferred + receipt) or Unknown
+       (rejected when no source can carry the suggestion);
+       ask-owner is resolved by this owner tap itself.
+       OLD PATH DISABLED 2026-12-22: owner tap confirmed any value,
+       including nav/tagline/garble junk. Owner-state fields
+       (residual skips, preview selection, palette, prohibited
+       wording) are not facts and are exempt. */
+    const admissionExempt = /^(?:content\.(?:residual-skipped|preview-media|color-direction)|boundaries\.|voice\.prohibited-wording)/.test(fieldKey);
+    if (!admissionExempt) {
+      const admission = evaluateAdmission([{ fieldKey, value }], { brandId });
+      const slot = admission.slots[0]!;
+      if (slot.verdict === "block" || (slot.verdict === "repair" && !slot.repairedValue?.trim())) {
+        const sources = await this.repository.listKnowledgeSources(accountId, brandId).catch(() => []);
+        if (sources[0]?.id) {
+          return this.repository.recordInferredBrandBrainField(accountId, brandId, {
+            section, fieldKey, value,
+            sourceIds: [sources[0].id],
+            evidenceQuote: `${admission.receipt} · downgraded: junk never saved Confirmed`.slice(0, 320),
+            confidence: "low",
+            ...(expectedVersion ? { expectedVersion } : {}),
+          });
+        }
+        throw new DomainValidationError(
+          `That value looks like junk (${slot.reasons.join(", ") || "low admission score"}), so it was not saved as confirmed. Edit it or leave it unknown.`);
+      }
+      if (slot.verdict === "repair" && slot.repairedValue) {
+        return this.repository.putConfirmedBrandBrainField(accountId, brandId, fieldKey, {
+          section,
+          value: slot.repairedValue,
+          ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+        });
+      }
+    }
     return this.repository.putConfirmedBrandBrainField(accountId, brandId, fieldKey, {
       section,
       value,
@@ -359,6 +396,10 @@ export class KairoService {
       fieldKey,
       value,
       sourceIds,
+      // Receipt (incl. admission eval) persists in evidence_quote.
+      // OLD PATH DISABLED 2026-12-22: evidenceQuote dropped here.
+      ...(input.evidenceQuote ? { evidenceQuote: input.evidenceQuote.slice(0, 320) } : {}),
+      ...(input.confidence ? { confidence: input.confidence } : {}),
       ...(expectedVersion ? { expectedVersion } : {}),
     });
   }

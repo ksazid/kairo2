@@ -6,11 +6,11 @@ export { blockedFallbackSuggestion, pickSectorMedia, straightCategorySuggestion,
 import { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts } from "@kairo/domain/cited-facts";
 export { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts };
 /** Hunter/writer/Ask retrieval: confirmed cited facts only. */
-export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>){return queryCitedFacts(factsFromBrandFields(brand,fields));}
+export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>,brandId?:string){return queryCitedFacts(factsFromBrandFields(brand,fields,brandId),"",brandId);}
 import { decodePreviewMedia, packFromFields, parseTypedFactReceipt, rankMediaUrls, sanitizeAudienceValue } from "@kairo/domain/typed-fact";
 export { decodePreviewMedia, packFromFields, rankMediaUrls, sanitizeAudienceValue };
-import { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, hasProvenancedPrice, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isUnanchoredPropertyTown, normalizePriceProvenance, priceContext, pricedOfferCompatible, residualQuestionsFromFields, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
-export { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isUnanchoredPropertyTown, priceContext, pricedOfferCompatible, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion };
+import { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, hasProvenancedPrice, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizePriceProvenance, normalizeTownName, priceContext, pricedOfferCompatible, residualQuestionsFromFields, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
+export { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizeTownName, priceContext, pricedOfferCompatible, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion };
 /** Specificity wiring (2026-12-21, shadow 25/25): named residual
  *  questions (max 3) from sector Brand Brain slots mapped to live
  *  fields. Answering confirms geography/offers/services, so
@@ -68,7 +68,7 @@ export function stableRequestId(signature:string){
  const s=raw.join("");
  return `${s.slice(0,8)}-${s.slice(8,12)}-${s.slice(12,16)}-${s.slice(16,20)}-${s.slice(20)}`;
 }
-export interface BrainFieldLike{fieldKey:string;value:string;state:string;section?:string;version?:number;evidenceQuote?:string}
+export interface BrainFieldLike{fieldKey:string;value:string;state:string;section?:string;version?:number;evidenceQuote?:string;brandId?:string}
 export interface FreePost{
  template:string;label:string;format:string;day:string;headline:string;caption:string;
  /** Why this post, grounded only in confirmed fields — never invented proof. */
@@ -124,10 +124,13 @@ export function clampHeadline(headline:string,fields:Array<BrainFieldLike>,brand
  if(headline.length<=60)return headline;
  return phrase??`Start with ${brand}`.slice(0,60);
 }
-export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost[]{
+export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:string):FreePost[]{
  // TEST/workspace label guard: proof prefix never reaches copy.
  const brand=displayBrandName(rawBrand);
- const confirmed=fields.filter(f=>f.state==="confirmed");
+ // Cross-brand gate (fresh f069237): fields bound to another
+ // brandId never enter this brand's drafts. OLD PATH DISABLED
+ // 2026-12-22: every confirmed field pooled by display name.
+ const confirmed=fields.filter(f=>f.state==="confirmed"&&(!brandId||!f.brandId||f.brandId===brandId));
  // Price/offer garble never reaches captions even if previously
  // confirmed (fresh 35013b5). OLD PATH DISABLED 2026-12-22: junk/
  // not-stated filter only, garble product became headline/caption.
@@ -159,7 +162,8 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost
     price (channel+date in identity.offers) enter drafts; Suggested/
     unconfirmed never does. OLD PATH DISABLED: generic copy with no
     location/price/service specifics. */
- const geography=confirmed.find(f=>f.fieldKey==="identity.geography")?.value?.replace(/[’‘]/g,"'").replace(/, Malta$/,"");
+ const geographyRaw=confirmed.find(f=>f.fieldKey==="identity.geography")?.value;
+ const geography=geographyRaw?normalizeTownName(stripTestShaLabel(geographyRaw)).replace(/, Malta$/,""):undefined;
  // Multi-location typed geography ("Across Malta") reads as-is.
  const where=geography?(/^(?:across|throughout)\s/i.test(geography)?` ${geography.charAt(0).toLowerCase()+geography.slice(1)}`:` in ${geography}`):"";
  // Draft-writer fix (shadow 9/9): confirmed offer PHRASE enters copy,
@@ -392,6 +396,7 @@ export const OFFER_PACKS:Record<string,string[]> = {
 /** Scraped nav/shop/address junk is never an offer (restaurant fresh
  *  proof: collections/gifting/hours/address fragments as Offer). */
 export function isJunkOfferSuggestion(value:string):boolean{
+ if(isTaglineOrNavJunk(value))return true;
  return /\b(?:collections?|gifting|gift cards?|vouchers?|our collection|shop now|checkout|cart|wishlist|opening hours|closed on|get directions|online booking|book a table online|reserve online|what they say|testimonials?|reviews?|follow us|newsletter|subscribe|privacy|terms|cookies?|login|sign in|register|address:|find us|where to find|contact info|headings?:|festive menus?|christmas|new year|valentine)\b/i.test(value)
   || /(?:\+\d{3}[\s-]?\d{4}[\s-]?\d{4}|\b\d{1,4}\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s+(?:Street|Road|Avenue|Triq)\b)/.test(value)
   ;

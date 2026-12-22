@@ -15,6 +15,7 @@
 import type { BrandBrainProposal } from "./brand-brain-bootstrap";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
 import { canonicalFieldForKey, validateCanonicalValue } from "./evidence-ladder";
+import { deglueBrandName } from "./extraction-quality-gate";
 
 export const MEDIUM_INFERRED_FIELDS = new Set([
   "audience.primary", "audience.pains", "audience.motivations", "audience.sophistication",
@@ -849,9 +850,10 @@ export function stripNoise(value: string): string | undefined {
  * only when it looks like a name (short, no product-list verbs).
  */
 export function normaliseBrandName(ownerName: string | undefined, title: string | undefined): string | undefined {
-  const owner = ownerName?.replace(/\s+/g, " ").trim().replace(/\s+Test(?:\s*\d+)?$/i, "").trim();
+  const owner = ownerName ? deglueBrandName(ownerName.replace(/\s+Test(?:\s*\d+)?$/i, "")) : undefined;
   if (owner && owner.length >= 2 && owner.length <= 60) return owner;
-  const first = title?.split(/[|·–—]/)[0]?.trim();
+  const firstRaw = title?.split(/[|·–—]/)[0]?.trim();
+  const first = firstRaw ? deglueBrandName(firstRaw) : undefined;
   if (first && first.length <= 40 && !/\b(?:handcrafted|handmade|shop|buy|best|official site|home)\b/i.test(first)
     && first.split(" ").length <= 5) return first;
   return undefined;
