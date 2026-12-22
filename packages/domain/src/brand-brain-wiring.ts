@@ -443,7 +443,7 @@ export function residualQuestionsFromFields(
       && !(slot === "location" && isUnanchoredPropertyTown(pack, suggestedRaw, f?.evidenceQuote ?? ""))
       ? suggestedRaw : undefined;
     out.push({
-      slot, label: slot === "location" ? "Location" : mapped.fieldKey === "identity.offers" ? "Offer" : "Services",
+      slot, label: slot === "location" ? "Location" : slot === "ctaContact" ? "Contact" : mapped.fieldKey === "identity.offers" ? "Offer" : "Services",
       fieldKey: mapped.fieldKey, section: mapped.section,
       question: mapped.fieldKey === "identity.offers"
         ? (suggested ? "Confirm this price/offer, or update it — prices go stale."
@@ -451,6 +451,10 @@ export function residualQuestionsFromFields(
         : slot === "ctaContact" ? "How should people book or contact you?"
         : brainSlot.question,
       options: suggested ? [suggested] : [],
+      // Contact receipt even when Unknown (fresh 5d3e78): explicit
+      // no-contact-found line, never a missing/generic receipt.
+      ...(slot === "ctaContact" && !suggested
+        ? { receipt: "No contact found on your site or Google listing — type it or skip" } : {}),
       ...(suggested && brainSlot.receipt
         ? { receipt: (() => {
             const parsed = parseTypedFactReceipt(f?.evidenceQuote ?? "");

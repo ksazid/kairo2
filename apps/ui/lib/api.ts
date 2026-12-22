@@ -206,6 +206,20 @@ function emptyHomeData(authenticated: boolean, requestedBrandId?: string): HomeD
   };
 }
 
+/** Lightweight identity for setup/brand pages (fresh 5d3e78 Step-2
+ *  crash 5/5): directory only, never the four Home endpoints.
+ *  OLD PATH DISABLED: getBrandBrainData rode getHomeData, so any
+ *  Home 500/non-JSON crashed /setup for every fresh brand. */
+export async function getBrandIdentity(requestedBrandId?: string): Promise<{ authenticated: boolean; brandId?: string; brandName: string }> {
+  const token = await accessToken();
+  if (!token) return { authenticated: false, brandName: "Preview Brand" };
+  const directory = await loadAccessibleBrandDirectory({ token, apiBase: apiBase() });
+  if (!directory.authenticated) return { authenticated: false, brandName: "Preview Brand" };
+  const brand = resolveAccessibleBrand(directory.brands, requestedBrandId);
+  if (!brand) return { authenticated: true, brandName: requestedBrandId ? "Brand unavailable" : "Choose Brand" };
+  return { authenticated: true, brandId: brand.id, brandName: brand.name };
+}
+
 export async function getHomeData(requestedBrandId?: string): Promise<HomeData> {
   const token = await accessToken();
   if (!token) return emptyHomeData(false, requestedBrandId);
@@ -217,25 +231,29 @@ export async function getHomeData(requestedBrandId?: string): Promise<HomeData> 
   if (!brand) return emptyHomeData(true, requestedBrandId);
 
   const base = `/api/v1/brands/${encodeURIComponent(brand.id)}`;
+  const safeApi = (path: string) => api(token, path).catch(() => null);
+  const safeJson = async <T,>(response: Response | null, fallback: T): Promise<T> =>
+    response?.ok ? await response.json().catch(() => fallback) as T : fallback;
   const [opportunitiesResponse, campaignsResponse, ideasResponse, learningsResponse] = await Promise.all([
-    api(token, `${base}/opportunities`),
-    api(token, `${base}/campaigns`),
-    api(token, `${base}/ideas`),
-    api(token, `${base}/learnings`),
+    safeApi(`${base}/opportunities`),
+    safeApi(`${base}/campaigns`),
+    safeApi(`${base}/ideas`),
+    safeApi(`${base}/learnings`),
   ]);
-  const rawOpportunities = opportunitiesResponse.ok ? await opportunitiesResponse.json() as HomeOpportunity[] : [];
+  const rawOpportunities = await safeJson<HomeOpportunity[]>(opportunitiesResponse, []);
   const opportunities = await Promise.all(rawOpportunities.map(async (opportunity) => {
     if (!opportunity.conceptMockup) return opportunity;
-    const assetsResponse = await api(token, `${base}/opportunities/${encodeURIComponent(opportunity.id)}/concept-assets`);
-    if (!assetsResponse.ok) return opportunity;
-    const assets = await assetsResponse.json() as NonNullable<ConceptMockupView["assets"]>;
+    const assetsResponse = await safeApi(`${base}/opportunities/${encodeURIComponent(opportunity.id)}/concept-assets`);
+    if (!assetsResponse?.ok) return opportunity;
+    const assets = await safeJson<NonNullable<ConceptMockupView["assets"]> | null>(assetsResponse, null);
+    if (!assets) return opportunity;
     return { ...opportunity, conceptMockup: { ...opportunity.conceptMockup, assets } };
   }));
-  const campaigns = campaignsResponse.ok ? await campaignsResponse.json() as CampaignSummary[] : [];
-  const ideas = ideasResponse.ok ? await ideasResponse.json() as IdeaSummary[] : [];
-  const learnings = learningsResponse.ok ? await learningsResponse.json() as Array<{ statement: string; interpretation?: string; status: string; createdAt: string }> : [];
+  const campaigns = await safeJson<CampaignSummary[]>(campaignsResponse, []);
+  const ideas = await safeJson<IdeaSummary[]>(ideasResponse, []);
+  const learnings = await safeJson<Array<{ statement: string; interpretation?: string; status: string; createdAt: string }>>(learningsResponse, []);
   const learning = learnings.filter((item) => item.status === "accepted").sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-  const homeLoadFailed = !opportunitiesResponse.ok || !campaignsResponse.ok || !ideasResponse.ok;
+  const homeLoadFailed = !opportunitiesResponse?.ok || !campaignsResponse?.ok || !ideasResponse?.ok;
   return {
     authenticated: true,
     brandId: brand.id,

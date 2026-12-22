@@ -2074,8 +2074,20 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
     const place = /\bmalta\b/i.test(diveText) ? " in Malta" : "";
     return `${brandName ?? "The dive centre"} is a ${(diveCategoryFromEvidence(diveText) ?? "dive centre").toLowerCase()}${place} offering ${list} for beginners and certified divers.`;
   }
+  const salonText = `${sourceText} ${evidenceText}`;
+  const salonCategory = salonCategoryFromEvidence(salonText);
+  if (salonCategory && /hair|barber|nail|salon/i.test(salonCategory) && /\b(?:hotel|guest stays|boutique hotel|welcoming guests|fashion|dresses|collections?|craft|handmade|homeware|bakery|bistro|restaurant|dining|menus?)\b/i.test(text)
+    && !/\b(?:salon|spa|barbershop|aesthetic clinic)\b/i.test(text.replace(new RegExp((brandName ?? "$^").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " "))) {
+    const services = salonServicesFromEvidence(salonText).slice(0, 4);
+    const serviceList = services.length > 1
+      ? `${services.slice(0, -1).join(", ")} and ${services.at(-1)}` : services[0] ?? "hair and beauty treatments";
+    return `${brandName ?? "The salon"} is a ${salonCategory.toLowerCase()} offering ${serviceList} for clients and guests.`;
+  }
   const hotelText = `${sourceText} ${evidenceText}`;
-  if (hasHotelEvidence(hotelText)
+  const hotelSalonCategory = salonCategoryFromEvidence(hotelText);
+  const primarySalonIdentity = hotelSalonCategory && /hair|barber|beauty salon/i.test(hotelSalonCategory)
+    && /\b(?:hair salon|barbershop|beauty salon|hairdress\w*|blow[-\s]?dry)\b/i.test(hotelText);
+  if (!primarySalonIdentity && hasHotelEvidence(hotelText)
     && (/\b(?:fashion|dresses|collections?|craft|handmade|homeware|brunch|sushi|sell products|products and services on its website)\b/i.test(text)
       || !/\b(?:hotel|suites?|rooms?|guests?|stay)\b/i.test(text.replace(new RegExp((brandName ?? "$^").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " ")))) {
     const category = (hotelCategoryFromEvidence(hotelText) ?? "Hotel").toLowerCase();
@@ -2091,15 +2103,6 @@ function cleanPositioning(value: string, brandName: string | undefined, evidence
     const list = services.length > 1 ? `${services.slice(0, -1).join(", ")} and ${services.at(-1)}` : services[0] ?? "personal training and coaching";
     const since = evidencedFacts(fitnessText).since;
     return `${brandName ?? "The studio"} is a ${(fitnessCategoryFromEvidence(fitnessText) ?? "fitness studio").toLowerCase()} offering ${list} for clients and members${since ? `, ${since}` : ""}.`;
-  }
-  const salonText = `${sourceText} ${evidenceText}`;
-  const salonCategory = salonCategoryFromEvidence(salonText);
-  if (salonCategory && /\b(?:fashion|dresses|collections?|craft|handmade|homeware|bakery|bistro|restaurant|dining|menus?)\b/i.test(text)
-    && !/\b(?:salon|spa|barbershop|aesthetic clinic)\b/i.test(text.replace(new RegExp((brandName ?? "$^").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " "))) {
-    const services = salonServicesFromEvidence(salonText).slice(0, 4);
-    const serviceList = services.length > 1
-      ? `${services.slice(0, -1).join(", ")} and ${services.at(-1)}` : services[0] ?? "hair and beauty treatments";
-    return `${brandName ?? "The salon"} is a ${salonCategory.toLowerCase()} offering ${serviceList} for clients and guests.`;
   }
   const restaurantCategory = restaurantCategoryFromEvidence(`${sourceText} ${evidenceText}`);
   if (restaurantCategory && /\b(?:baker|bakery|bistro)\b/i.test(text) && !/\brestaurant\b/i.test(text)) {
@@ -2211,7 +2214,11 @@ function cleanCategory(value: string, fieldKey: string, evidenceText: string): s
     }
     if (pattern.test(evidenceText) && pattern.test(text)) return text;
   }
-  const hotelCategory = hotelCategoryFromEvidence(evidenceText);
+  const primarySalonCategory = salonCategoryFromEvidence(evidenceText);
+  const primarySalon = primarySalonCategory && /hair|barber|beauty salon/i.test(primarySalonCategory)
+    && /\b(?:hair salon|barbershop|beauty salon|hairdress\w*|blow[-\s]?dry)\b/i.test(evidenceText)
+    ? primarySalonCategory : undefined;
+  const hotelCategory = primarySalon ? undefined : hotelCategoryFromEvidence(evidenceText);
   if (hotelCategory) {
     if (fieldKey === "identity.sector" && !/hotels?|experiences/i.test(text)) return HOTEL_SECTOR_LABEL;
     if (fieldKey === "identity.subsector" && !/hotel|guesthouse|accommodation|resort/i.test(text)) return hotelCategory;
@@ -2226,7 +2233,7 @@ function cleanCategory(value: string, fieldKey: string, evidenceText: string): s
   // Salon service evidence beats a fashion/retail/craft/food label,
   // but never a hotel: spa/facial amenities on suites are secondary
   // (Domus Zamittello category was overwritten Hotel -> Beauty salon).
-  const salonCategory = hasHotelEvidence(evidenceText) ? undefined : salonCategoryFromEvidence(evidenceText);
+  const salonCategory = primarySalon ?? (hasHotelEvidence(evidenceText) ? undefined : salonCategoryFromEvidence(evidenceText));
   if (salonCategory) {
     if (fieldKey === "identity.sector" && !/salons?\s*\/\s*spas?|beauty/i.test(text)) return SALON_SECTOR_LABEL;
     if (fieldKey === "identity.subsector" && !/hair|beauty|aesthetic|salon|spa|barber/i.test(text)) {
@@ -2496,6 +2503,8 @@ export function cleanBrandFieldProposals(
   // sector-default tone never become Brand DNA — the field stays unknown
   // for the owner Yes/No residual instead of being guessed.
   const sectorHint = hasDiveEvidence(evidenceText) ? "dive"
+    : (salonCategoryFromEvidence(evidenceText) && /hair|barber|beauty salon/i.test(salonCategoryFromEvidence(evidenceText)!)
+      && /\b(?:hair salon|barbershop|beauty salon|hairdress\w*|blow[-\s]?dry)\b/i.test(evidenceText)) ? "salon"
     : hasHotelEvidence(evidenceText) ? "hotel"
     : hasSalonEvidence(evidenceText) ? "salon"
     : hasFitnessEvidence(evidenceText) ? "fitness"

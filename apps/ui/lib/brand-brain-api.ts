@@ -1,6 +1,6 @@
 import type { BrandDto, BrandBrainBuildResponse, KnowledgeSourceDto } from "@kairo/contracts";
 import { cookies } from "next/headers";
-import { getHomeData } from "./api";
+import { getBrandIdentity } from "./api";
 import type { BrandBrainRuntimeData } from "./brand-brain-runtime";
 import { instagramConnectionStatus, type InstagramChannelLike, type InstagramConnectionStatus } from "./instagram-connection-status";
 import type { InstagramAnalysisSummary } from "./instagram-refresh";
@@ -12,11 +12,9 @@ import { suggestedSectorPack } from "./value-first";
  *  from live fields. Suggested stays Suggested; owner answer via
  *  edit-field confirms geography/offers/services for draft regen. */
 export function enrichActivation(data: BrandBrainRuntimeData): BrandBrainRuntimeData {
-  const fields = (data.brain ?? []).map((f) => ({
-    fieldKey: f.fieldKey, value: f.value, state: f.state,
-    ...(f.section ? { section: f.section } : {}),
-    ...(f.version ? { version: f.version } : {}),
-  }));
+  // Preserve evidenceQuote/brandId (fresh 5d3e78): stripping them
+  // lost Places/contact typed-fact receipts for activation consumers.
+  const fields = (data.brain ?? []).map((f) => ({ ...f }));
   const pack = data.sectorClassification?.sectorPackId ?? suggestedSectorPack(fields);
   const date = new Date().toISOString().slice(0, 10);
   return {
@@ -58,7 +56,7 @@ async function bodyOrError<T>(response: Response, fallback: string): Promise<T> 
 }
 
 export async function getBrandBrainData(requestedBrandId?: string, includeRecoveryLink = false): Promise<BrandBrainPageData> {
-  const identity = await getHomeData(requestedBrandId);
+  const identity = await getBrandIdentity(requestedBrandId);
   if (!identity.authenticated || !identity.brandId) return { authenticated: identity.authenticated, brandName: identity.brandName };
   const [activation, publicSourceUrl, instagram, instagramAnalysis] = await Promise.all([
     readBrandDiscoveryActivation(identity.authenticated, identity.brandId),

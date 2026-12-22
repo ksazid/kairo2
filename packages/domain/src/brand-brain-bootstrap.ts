@@ -2042,6 +2042,13 @@ function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKin
   // Dive before hotel: a dive centre inside a resort hotel is a dive
   // business, not the hotel (Divewise Malta).
   if (hasDiveEvidence(text)) return "dive";
+  // Primary hair/barber/beauty salon before hotel (fresh 5d3e78):
+  // a salon mentioning partner-hotel guests is not a hotel. Spa-only
+  // amenity evidence stays hotel-eligible (Domus Zamittello).
+  // OLD PATH DISABLED: hotel checked before salon despite comment.
+  const primarySalon = salonCategoryFromEvidence(text);
+  if (primarySalon && /hair|barber|beauty salon/i.test(primarySalon)
+    && /\b(?:hair salon|barbershop|beauty salon|hairdress\w*|blow[-\s]?dry)\b/i.test(text)) return "salon";
   // Hotel: boutique hotel + suites/stay beats fashion "boutique"
   // and stray brunch/sushi food words (Casa Ellul).
   if (hasHotelEvidence(text)) return "hotel";

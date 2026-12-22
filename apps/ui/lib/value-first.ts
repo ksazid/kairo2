@@ -178,10 +178,27 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  // offers ("initial consultation €50") with no parenthetical.
  const offerCopy=confirmedOfferCopy(confirmed.find(f=>f.fieldKey==="identity.offers")?.value??"",{allowListing:suggestedSectorPack(fields)==="real-estate"});
  const offerCtx=priceContext(offerCopy.phrase);
- const offerPhrase=offerCopy.phrase&&offerCopy.phrase.toLowerCase()!==String(rawProduct).toLowerCase()
+ // Whole-caption price preflight (fresh 5d3e78): EUR product +
+ // GBP offer individually clean, composed caption garbled and save
+ // blocked 0/3. Suppress foreign/garble price clause, keep phrase.
+ // OLD PATH DISABLED: per-field suppression only, no composition check.
+ const geographyForCurrency=confirmed.find(f=>f.fieldKey==="identity.geography")?.value??"";
+ const expectedCurrency=/\bmalta\b/i.test(geographyForCurrency)?"EUR":/\b(?:uk|united kingdom|london)\b/i.test(geographyForCurrency)?"GBP":undefined;
+ const cleanPriceClause=(phrase:string)=>phrase
+   .replace(/\s*[—–-]\s*(?:EUR|€|GBP|£|USD|\$|AED|INR|₹)\s?[\d,]+(?:\.\d{2})?(?:\s*\/\s*(?:EUR|€|GBP|£|USD|\$|AED|INR|₹)?\s?[\d,]+(?:\.\d{2})?)?(?:\s+per\s+\w+)?/gi,"")
+   .replace(/\s*[—–-]\s*[\d,]+(?:\.\d{2})?\s?(?:EUR|GBP|USD|AED|INR)\b(?:\s*\/\s*[\d,]+(?:\.\d{2})?\s?(?:EUR|GBP|USD|AED|INR))?(?:\s+per\s+\w+)?/gi,"")
+   .replace(/\s+/g," ").trim();
+ const offerPhraseRaw=offerCopy.phrase;
+ const offerCurrencies=[...offerPhraseRaw.matchAll(/\b(EUR|GBP|USD|AED|INR)\b|([€£$₹])/g)].map(m=>m[1]??({ "€":"EUR","£":"GBP","$":"USD","₹":"INR" } as Record<string,string>)[m[2]!]);
+ const productCurrencies=[...String(rawProduct??"").matchAll(/\b(EUR|GBP|USD|AED|INR)\b|([€£$₹])/g)].map(m=>m[1]??({ "€":"EUR","£":"GBP","$":"USD","₹":"INR" } as Record<string,string>)[m[2]!]);
+ const composedGarble=isPriceGarble(`${rawProduct??""} ${offerPhraseRaw}`)
+   || new Set([...offerCurrencies,...productCurrencies]).size>=2
+   || (expectedCurrency!==undefined&&offerCurrencies.some(c=>c!==expectedCurrency));
+ const offerPhraseClean=composedGarble?cleanPriceClause(offerPhraseRaw):offerPhraseRaw;
+ const offerPhrase=offerPhraseClean&&offerPhraseClean.toLowerCase()!==String(rawProduct).toLowerCase()
   ?(pricedOfferCompatible(offerCopy.phrase,String(rawProduct??""),suggestedSectorPack(fields))
-    ?` ${offerCopy.phrase.charAt(0).toUpperCase()+offerCopy.phrase.slice(1)}.`
-    :` ${offerCtx==="dining"?"Dining":offerCtx==="stay"?"Stay":"Also"}: ${offerCopy.phrase}.`):"";
+    ?` ${offerPhraseClean.charAt(0).toUpperCase()+offerPhraseClean.slice(1)}.`
+    :` ${offerCtx==="dining"?"Dining":offerCtx==="stay"?"Stay":"Also"}: ${offerPhraseClean}.`):"";
  const price="";
  const offerReceipt=offerCopy.receipt?` Receipt: confirmed offer (${offerCopy.receipt}).`:"";
  const specificCta=(()=>{const pack=confirmed.find(f=>f.fieldKey==="identity.sector-pack-id")?.value;
