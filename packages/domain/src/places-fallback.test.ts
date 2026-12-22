@@ -229,7 +229,8 @@ describe("places two-pass billing (Pro identify, Enterprise contact only when ne
     const r = await svc.lookup({ brandName: "Acme Dental", websiteUrl: "https://acme.example.mt", needContact: true });
     expect(r.usage).toMatchObject({ proCalls: 1, enterpriseCalls: 1, enterpriseReason: "contact-missing" });
     expect(r.placeId).toBe("p1");
-    expect(r.proposals.find((p) => p.fieldKey === "identity.contact")?.value).toBe("+356 2100 0000");
+    // Phone + website both surface as the Suggested contact (fresh 9133129).
+    expect(r.proposals.find((p) => p.fieldKey === "identity.contact")?.value).toBe("+356 2100 0000 · https://acme.example.mt");
     const again = await svc.lookup({ brandName: "Acme Dental", websiteUrl: "https://acme.example.mt", needContact: true });
     expect(again.cacheHit).toBe(true);
     expect(again.usage.totalCalls).toBe(0);

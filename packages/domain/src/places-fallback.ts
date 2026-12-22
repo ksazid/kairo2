@@ -23,6 +23,7 @@
  * / manual onboarding still returns. Mock/shadow (no spend) uses
  * an in-memory counter so caps/receipts behave identically.
  */
+import type { BrandBrainSection } from "@kairo/contracts";
 import { primaryOfferCluster, straightSectorPack, type DemoPack } from "./straight-path";
 import {
   AUDIENCE_BY_PACK, extractTown, geographyFromTown, typedFactReceipt,
@@ -39,7 +40,7 @@ export interface PlaceCandidate {
 export interface PlacesQuery { text: string; brandName: string; domain?: string; country?: string; phone?: string }
 export interface ScoredPlace { place: PlaceCandidate; score: number; reasons: string[]; rejected?: string }
 export interface PlacesProposal {
-  section: string; fieldKey: string; value: string; sourceIds: string[];
+  section: BrandBrainSection; fieldKey: string; value: string; sourceIds: string[];
   evidence: "inferred"; evidenceQuote: string; confidence: "medium";
   /** Typed fact binding: slot/item/value/provenance/confirmedBy. */
   typedFact: TypedFact;
@@ -359,7 +360,7 @@ export function placesProposals(place: PlaceCandidate, score: number, mode: Plac
     + `${place.rating ? `; rating evidence ${place.rating} (${place.ratingCount ?? 0} reviews, receipt only)` : ""}`
     + `${place.hours?.length ? `; hours evidence ${place.hours[0]}` : ""}`
     + `${place.photoCount ? `; ${place.photoCount} Google photos exist (not copied; owner/sample media used)` : ""}.`;
-  const mk = (section: string, fieldKey: string, slot: TypedFact["slot"], item: string, value: string): PlacesProposal => {
+  const mk = (section: BrandBrainSection, fieldKey: string, slot: TypedFact["slot"], item: string, value: string): PlacesProposal => {
     const typedFact: TypedFact = {
       slot, item, value,
       provenance: {
@@ -385,7 +386,15 @@ export function placesProposals(place: PlaceCandidate, score: number, mode: Plac
     ...(categoryOffer ? [mk("identity", "identity.products-services", "heroOffer", categoryOffer, categoryOffer)] : []),
     ...(pack !== "generic" && AUDIENCE_BY_PACK[pack]
       ? [mk("audience", "audience.primary", "audience", place.name, AUDIENCE_BY_PACK[pack]!)] : []),
-    ...(place.phone ? [mk("identity", "identity.contact", "ctaContact", place.name, place.phone)] : []),
+    // Enterprise contact = phone and/or website as ONE Suggested
+    // typed fact (owner tap confirms; never auto-confirmed).
+    // OLD PATH DISABLED (fresh 9133129): phone only — a website-only
+    // Enterprise result surfaced no contact at all, and the
+    // national-format phone was then dropped by guardrail G8.
+    ...((place.phone || place.website)
+      ? [mk("identity", "identity.contact", "ctaContact", place.name,
+          [place.phone, place.website].filter(Boolean).join(" · "))]
+      : []),
     mk("identity", "identity.description", "description", place.name,
       `${place.name} — ${place.category}${town ? ` in ${town}` : ""}`),
   ];

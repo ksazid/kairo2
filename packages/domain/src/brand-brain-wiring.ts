@@ -466,7 +466,13 @@ export function residualQuestionsFromFields(
       ...(slot === "ctaContact" && !suggested
         ? { receipt: "No contact found on your site or Google listing — type it or skip" } : {}),
       ...(suggested && brainSlot.receipt
-        ? { receipt: (() => {
+        ? { receipt: slot === "ctaContact"
+            // Contact question carries the same persisted-field
+            // receipt as the panel line (Suggested contact +
+            // Powered by Google), never a bare "Suggested value".
+            // OLD PATH DISABLED: generic suggested-value receipt.
+            ? contactReceiptFromFields(fields).receipt
+            : (() => {
             const parsed = parseTypedFactReceipt(f?.evidenceQuote ?? "");
             return [parsed.attribution,
               parsed.matchScore !== undefined ? `match ${parsed.matchScore}/100` : undefined,
@@ -491,9 +497,10 @@ export function residualQuestionsFromFields(
         fieldKey: "identity.contact", section: "identity",
         question: "How should people book or contact you?",
         options: suggested ? [suggested] : [],
-        receipt: suggested
-          ? `Suggested value · ${observedDate}`
-          : "No contact found on your site or Google listing — type it or skip",
+        // Same persisted-field receipt (attribution included);
+        // OLD PATH DISABLED: `Suggested value · ${observedDate}`
+        // dropped Powered by Google on generic-pack brands.
+        receipt: contactReceiptFromFields(fields).receipt,
         ...(contact?.version ? { version: contact.version } : {}),
       });
     }
@@ -511,12 +518,25 @@ export function contactReceiptFromFields(
   fields: readonly WiringField[],
 ): { status: "confirmed" | "suggested" | "unknown" | "skipped"; receipt: string } {
   const contact = live(fields, "identity.contact");
-  if (contact?.state === "confirmed" && contact.value.trim())
-    return { status: "confirmed", receipt: `Contact confirmed: ${contact.value.trim()}` };
+  // Places attribution rides the receipt in every state it sourced
+  // (fresh 9133129: receipt existed but carried no Powered by
+  // Google, and the panel suppressed it when asked/confirmed, so
+  // setup showed a contact receipt on 0/5 brands).
+  // OLD PATH DISABLED: bare value, no attribution/match.
+  const parsed = parseTypedFactReceipt(contact?.evidenceQuote ?? "");
+  const attribution = [parsed.attribution,
+    parsed.matchScore !== undefined ? `match ${parsed.matchScore}/100` : undefined,
+  ].filter(Boolean).join(" · ");
+  const suffix = attribution ? ` · ${attribution}` : "";
+  const usable = contact?.value.trim() && !isJunkSuggestion(contact.value)
+    ? contact.value.trim() : undefined;
+  if (contact?.state === "confirmed" && usable)
+    return { status: "confirmed", receipt: `Contact confirmed: ${usable}${suffix}` };
   if (skippedResidualSlots(fields).has("ctaContact"))
     return { status: "skipped", receipt: "Contact skipped — no contact shown in posts until you add one" };
-  if (contact?.value.trim())
-    return { status: "suggested", receipt: `Suggested contact (not confirmed): ${contact.value.trim()}` };
+  if (usable)
+    return { status: "suggested",
+      receipt: `Suggested contact (not confirmed): ${usable}${suffix} · Suggested — owner must confirm` };
   return { status: "unknown", receipt: "No contact found on your site or Google listing — type it or skip" };
 }
 

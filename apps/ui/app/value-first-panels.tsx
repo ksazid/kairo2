@@ -6,36 +6,25 @@ import {
   type BrainFieldLike, type FreePost, type PlacesBranchFallback, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
+import { saveDraftWithRetry, type DraftSaveRetryInfo } from "../lib/draft-save";
 import { monogram } from "../lib/template-studio";
 import { TemplateStudio, type StudioInitial, type StudioPhoto, type StudioSavePayload } from "./template-studio";
 import { WhatsAppIntake } from "./whatsapp-intake";
 import { useStockPhotos, type StockPhoto } from "../lib/stock-photos";
 
-async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;cta?:string;price?:string;imageSource?:string;brandPhotoUrl?:string;stockPhotoUrl?:string;stockAttribution?:string;photoMediaId?:string;palette?:{bg:string;fg:string;accent:string}}}){
+async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;cta?:string;price?:string;imageSource?:string;brandPhotoUrl?:string;stockPhotoUrl?:string;stockAttribution?:string;photoMediaId?:string;palette?:{bg:string;fg:string;accent:string}}},onRetry?:(info:DraftSaveRetryInfo)=>void){
  const format=manualDraftFormat(input.format);
  const signature=JSON.stringify([input.brandId,input.title,input.caption,format,input.intent??"",input.template??null]);
  const payload=JSON.stringify({brandId:input.brandId,title:truncateDisplayText(input.title,240),caption:input.caption,intent:input.intent??"",audience:"",cta:"",format,mediaAssetIds:[],...(input.template?{template:input.template}:{}),requestId:stableRequestId(signature)});
- /* One automatic retry with the SAME stable requestId on
-    transient failure (cold API/render timeout, 502/503): the
-    endpoint is idempotent by requestId, so a first attempt that
-    actually saved returns the same draft instead of failing the
-    owner (Pillars save fail-first, manual retry ok).
-    OLD PATH DISABLED: single attempt, owner had to retry. */
- let lastError:Error|undefined;
- for(let attempt=0;attempt<2;attempt++){
-  try{
-   const response=await fetch("/api/content/manual-draft",{method:"POST",signal:AbortSignal.timeout(30_000),headers:{"content-type":"application/json"},body:payload});
-   const body=await response.json().catch(()=>null) as {destination?:string;error?:string;templateMedia?:{engine?:string;fallbackReason?:string}}|null;
-   if(response.ok&&body?.destination?.startsWith("/content/"))
-    return {destination:body.destination,engine:body.templateMedia?.engine,fallbackReason:body.templateMedia?.fallbackReason};
-   lastError=new Error(body?.error||"The save could not be confirmed. Retry to check the same draft.");
-   if(response.status!==502&&response.status!==503)throw lastError;
-  }catch(failure){
-   if(failure===lastError&&lastError)throw failure;
-   lastError=failure instanceof Error?failure:new Error("The save could not be confirmed. Retry to check the same draft.");
-  }
- }
- throw lastError??new Error("The save could not be confirmed. Retry to check the same draft.");
+ /* Bounded auto-retry with backoff on workspace-unavailable /
+    500 / 502 / 503 / 504 / timeout, byte-identical payload so
+    the stable requestId keeps the endpoint idempotent (same
+    draft, never a duplicate), inside one overall save deadline
+    (fresh 9133129 first-save 0/3 on a workspace transient,
+    manual retry saved). See lib/draft-save.
+    OLD PATH DISABLED 2026-12-20: one immediate retry on
+    502/503 only, no backoff, upstream 500 never retried. */
+ return saveDraftWithRetry(payload,{onRetry});
 }
 
 /** Designed artwork preview for a first-week card: the brand's own name,
@@ -160,6 +149,9 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
  const [saving,setSaving]=useState<ReadonlySet<string>>(new Set());
  const [saved,setSaved]=useState<Record<string,string>>({});
  const [errors,setErrors]=useState<Record<string,string>>({});
+ // Honest save status while auto-retry rides out a transient:
+ // never a silent spinner, never a false "saved".
+ const [retryStatus,setRetryStatus]=useState<Record<string,string>>({});
  const [saveAllState,setSaveAllState]=useState<"idle"|"saving"|"done">("idle");
  const [saveAllMs,setSaveAllMs]=useState<number|null>(null);
  const inFlight=useRef<Set<string>>(new Set());
@@ -224,13 +216,15 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
        // Labelled sample placeholder: server searches sector stock
        // at save; never claim stock with no photo (fresh 1df7f11).
        // OLD PATH DISABLED: imageSource:"stock" with no URL.
-       :{imageSource:"placeholder"})}});
+       :{imageSource:"placeholder"})}},
+    info=>setRetryStatus(s=>({...s,[p.template]:`${info.reason} — retrying the same draft (attempt ${info.attempt+1} of ${info.maxAttempts})…`})));
    setSaved(s=>({...s,[p.template]:engine?`${destination}&engine=${engine}`:destination}));
   }catch(failure){
    setErrors(e=>({...e,[p.template]:failure instanceof Error?failure.message:"The draft could not be saved."}));
    throw failure;
   }finally{
    inFlight.current.delete(p.template);
+   setRetryStatus(s=>{const next={...s};delete next[p.template];return next;});
    setSaving(s=>{const next=new Set(s);next.delete(p.template);return next;});
   }
  }
@@ -300,18 +294,17 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
       and the drafts below regenerate immediately with the specifics.
       OLD PATH DISABLED 2026-12-21: unnamed residual count only. */}
   {(()=>{const contact=contactReceiptFromFields(effectiveFields);
-   const asked=residualQuestions(effectiveFields,{brandName:brand,websiteUrl})
-    .some(q=>q.slot==="ctaContact"&&!skippedResidual.has(q.slot));
-   // Contact receipt persisted+shown (fresh 1df7f11): derived from
-   // persisted fields, so skip/unknown survives reload and shows
-   // even when the question is skipped or ranked out. The open
-   // question already carries its receipt — no duplicate line.
-   return !asked&&contact.status!=="confirmed"
-    ?<div className="value-first-audience-question"><strong>Contact</strong><small>{skippedResidual.has("ctaContact")?"Contact skipped — no contact shown in posts until you add one":contact.receipt}</small></div>
-    :null;})()}
+   /* Contact receipt ALWAYS rendered from persisted fields, every
+      brand, every state (confirmed/suggested/skipped/unknown):
+      fresh 9133129 proof showed it 0/5 because the old condition
+      suppressed it exactly when the contact question was asked
+      (the common post-tap state) or contact was confirmed, and
+      the question's own small print carried no contact receipt.
+      OLD PATH DISABLED: !asked && status!=="confirmed" gate. */
+   return <div className="value-first-audience-question"><strong>Contact</strong><small>{skippedResidual.has("ctaContact")&&contact.status!=="confirmed"?"Contact skipped — no contact shown in posts until you add one":contact.receipt}</small></div>;})()}
   {residualQuestions(effectiveFields,{brandName:brand,websiteUrl}).filter(q=>!skippedResidual.has(q.slot)).map(q=><div key={q.slot} className="value-first-audience-question">
    <strong>{q.question}</strong>
-   <small title={q.receipt}>{q.receipt?`Found: ${cardDisplayText(q.receipt,180)}. Tap only if it is right — that confirms it and updates your posts.`:"Kairo could not find this on your site, so it will not guess. Your answer confirms it and updates your posts."}</small>
+   <small title={q.receipt}>{q.slot==="ctaContact"?(q.options.length?"Tap only if it is right — that confirms it and updates your posts.":"Type it, or skip for now — your answer confirms it and updates your posts."):q.receipt?`Found: ${cardDisplayText(q.receipt,180)}. Tap only if it is right — that confirms it and updates your posts.`:"Kairo could not find this on your site, so it will not guess. Your answer confirms it and updates your posts."}</small>
    <div className="value-first-chips">
     {q.options.map(option=><button key={option} type="button" disabled={confirming!==null} title={option}
       onClick={()=>void confirmStep({label:q.label,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>{cardDisplayText(option,240)}</button>)}
@@ -338,8 +331,9 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
      {brandId?<a href={changeDesignHref(brandId,p,{replaceImage:true})}>Replace image</a>:null}
      {saved[p.template]?<a href={saved[p.template]}>Saved ✓ Open draft</a>
       :<button type="button" disabled={!brandId||saving.has(p.template)} aria-busy={saving.has(p.template)}
-        onClick={()=>void savePost(p).catch(()=>{})}>{saving.has(p.template)?"Saving…":"Save as draft"}</button>}
+        onClick={()=>void savePost(p).catch(()=>{})}>{saving.has(p.template)?retryStatus[p.template]?"Retrying…":"Saving…":"Save as draft"}</button>}
     </div>
+    {retryStatus[p.template]?<p role="status">{retryStatus[p.template]}</p>:null}
     {errors[p.template]?<p role="alert">{errors[p.template]}</p>:null}
    </article>)}</div>
    <div className="value-first-chips">
