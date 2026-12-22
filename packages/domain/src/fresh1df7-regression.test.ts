@@ -60,7 +60,7 @@ describe("generation-time price suppression", () => {
 });
 
 describe("admission consistency", () => {
-  it("same garble, same verdict in every draft slot", () => {
+  it("same garble, same verdict in every draft slot (fresh6322: repair, not block)", () => {
     for (const caption of [
       "Dental implants — EUR 800 / USD 900 at DentalUnit in Malta.",
       "Start with dental implants — EUR 800 / USD 900.",
@@ -68,15 +68,15 @@ describe("admission consistency", () => {
     ]) {
       const ev = evaluateDraftAdmission(
         { title: "Implants", caption }, { geography: "Valletta, Malta" });
-      expect(ev.verdict).toBe("block");
+      expect(ev.verdict).toBe("repair");
       expect(ev.slots.flatMap((s) => s.reasons)).toContain("price-garble");
     }
   });
-  it("Malta single foreign price is ask-owner, never admit", () => {
+  it("Malta single foreign price repairs out, never admits as-is", () => {
     const ev = evaluateDraftAdmission(
       { title: "Implants", caption: "Dental implants — USD 900 at DentalUnit." },
       { geography: "Valletta, Malta" });
-    expect(ev.verdict).toBe("ask-owner");
+    expect(ev.verdict).toBe("repair");
     expect(ev.slots.flatMap((s) => s.reasons)).toContain("currency-country-mismatch");
   });
   it("legit EUR caption admits", () => {

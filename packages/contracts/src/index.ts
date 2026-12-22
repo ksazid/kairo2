@@ -154,7 +154,7 @@ export interface BrandBrainBuildResponse {
     manualContinues: true;
     attempted: boolean;
     attemptCount: number;
-    retryOf: "blocked-crawl";
+    retryOf: "blocked-crawl" | "contact-missing";
     reason?: "no-match" | "api-error" | "cap-exceeded";
   };
 }

@@ -51,7 +51,7 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    body.__sectorPack=admissionFields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale")?.value;
    if(body.template!==undefined){
      if(!d.homeMedia) return r.status(503).send({detail:"Template media rendering is unavailable: private media storage is not configured."});
-     const brandFields=await core.listBrandBrain(a.id,brand.id).catch(()=>[]);
+     const brandFields=admissionFields;
      // Whole saved draft enters the truth gate (title+caption), not
      // only template body. OLD PATH DISABLED: template payload alone.
      const template={...(body.template as Record<string,unknown>),caption:body.caption,title:body.title};
@@ -66,12 +66,12 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
      try{
        rendered=await Promise.race([
          renderTemplateMedia(d.homeMedia,a.id,brand.workspaceId,brand.id,template,String(body.requestId??""),undefined,brandFields),
-         new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error("render-deadline")),12_000)),
+         new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error("render-deadline")),8_000)),
        ]);
      }catch(e){
        const msg=e instanceof Error?e.message:"";
        if(/truth gate|Choose a known template|is required|previously rendered|Photo-hero/.test(msg))throw e;
-       renderFallback=msg==="render-deadline"?"Artwork render exceeded 12s deadline; draft saved without artwork, retry to render.":`Artwork render failed (${msg.slice(0,120)}); draft saved without artwork.`;
+       renderFallback=msg==="render-deadline"?"Artwork render exceeded 8s deadline; draft saved without artwork, retry to render.":`Artwork render failed (${msg.slice(0,120)}); draft saved without artwork.`;
      }
      body.mediaAssetIds=rendered?.mediaAssetIds??[]; delete body.template;
      if(rendered?.stockAttribution&&typeof body.caption==="string"&&!body.caption.includes(rendered.stockAttribution))body.caption=`${body.caption.trim()}\n\nSample imagery · ${rendered.stockAttribution}`;

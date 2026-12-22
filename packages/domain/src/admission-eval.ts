@@ -21,7 +21,7 @@
 import {
   cleanServiceList, currenciesIn, deglueBrandName, expectedCurrencyForGeography,
   isConcatenatedJunk, isGluedNameGarble, isNavMenuGarble, isPriceGarble,
-  isTaglineOrNavJunk, isUsableMediaUrl, normalizeFieldText, normalizeTownName,
+  isTaglineOrNavJunk, isUsableMediaUrl, normalizeFieldText, normalizeTownName, suppressPriceFragments,
   validateGeography,
 } from "./extraction-quality-gate";
 export { expectedCurrencyForGeography };
@@ -108,6 +108,28 @@ function evaluateField(field: AdmissionField, brandId?: string, context: { geogr
     value = normalized;
   }
 
+  /* Price-garble repair (fresh 632279a Zeris 1/3): generated copy
+     with a converter splice blocked at save even though the clean
+     remainder is deterministic — suppress foreign/garble fragments
+     and save the repaired copy with receipt, never block the owner
+     for Kairo's own composition. Unrepairable garble still blocks.
+     OLD PATH DISABLED: price-garble = block -70/-85, 2 of 3 drafts
+     unsaved. */
+  const expectedCurrencyEarly = expectedCurrencyForGeography(context.geography);
+  const priceRepair = (v: string): string | undefined => {
+    // Draft copy only: Brand Brain field admission still blocks /
+    // ask-owner on garble (never silently rewrite a fact).
+    if (!/^content\.(headline|caption)$/.test(field.fieldKey)) return undefined;
+    // Foreign fragments first; if the garble is same-currency
+    // splice, drop every price fragment — copy without a price
+    // beats an unsaved draft.
+    let clean = suppressPriceFragments(v, expectedCurrencyEarly ?? undefined);
+    if ((!clean || clean === v || isPriceGarble(clean)) && isPriceGarble(v))
+      clean = suppressPriceFragments(v, null);
+    return clean && clean !== v && !isPriceGarble(clean)
+      && !(expectedCurrencyEarly && currenciesIn(clean).some((c) => c !== expectedCurrencyEarly))
+      ? clean : undefined;
+  };
   switch (slot) {
     case "name": {
       const deglued = deglueBrandName(value).trim();
@@ -146,7 +168,12 @@ function evaluateField(field: AdmissionField, brandId?: string, context: { geogr
       break;
     }
     case "offerPrice": {
-      if (isPriceGarble(value)) { reasons.push("price-garble"); score -= 85; }
+      if (isPriceGarble(value)) {
+        const clean = priceRepair(value);
+        reasons.push("price-garble");
+        if (clean) { score -= 30; repaired = clean; value = clean; }
+        else score -= 85;
+      }
       else if (isTaglineOrNavJunk(value)) { reasons.push("offer-tagline-nav"); score -= 80; }
       else if (PRICE_TOKEN.test(value) && !hasProvenancedPrice(value)) {
         reasons.push("price-no-provenance");
@@ -196,10 +223,18 @@ function evaluateField(field: AdmissionField, brandId?: string, context: { geogr
         if (isConcatenatedJunk(value) || isGluedNameGarble(value)) {
           reasons.push("claims-garble"); score -= 80; repaired = undefined;
         }
-        if (isPriceGarble(value)) { reasons.push("price-garble"); score -= 70; repaired = undefined; }
+        if (isPriceGarble(value)) {
+          const clean = priceRepair(value);
+          reasons.push("price-garble");
+          if (clean) { score -= 30; repaired = clean; value = clean; }
+          else { score -= 70; repaired = undefined; }
+        }
       } else if (isBlockedClaimCopy(value)) { reasons.push("claim-blocked"); score -= 90; }
       if (PRICE_TOKEN.test(value) && isPriceGarble(value) && !reasons.includes("price-garble")) {
-        reasons.push("price-garble"); score -= 70;
+        const clean = priceRepair(value);
+        reasons.push("price-garble");
+        if (clean) { score -= 30; repaired = clean; value = clean; }
+        else score -= 70;
       }
       break;
     }
@@ -211,7 +246,10 @@ function evaluateField(field: AdmissionField, brandId?: string, context: { geogr
   const expectedCurrency = expectedCurrencyForGeography(context.geography);
   if (expectedCurrency && currenciesIn(value).some((c) => c !== expectedCurrency)
     && !reasons.includes("price-garble")) {
-    reasons.push("currency-country-mismatch"); score -= 45; repaired = undefined;
+    const clean = priceRepair(value);
+    reasons.push("currency-country-mismatch");
+    if (clean) { score -= 30; repaired = clean; value = clean; }
+    else { score -= 45; repaired = undefined; }
   }
   // Salon positioning = hotel (fresh 5d3e78): positioning naming a
   // different demo sector than the pack never admits silently.

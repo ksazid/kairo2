@@ -61,6 +61,21 @@ export function validateAndDeduplicateBrandBrainProposals(
     // Placeholder/template fallback and synthetic (unreadable-source) values
     // are not evidence: never emit them source-backed. Source-required
     // fields drop the placeholder entirely instead of inventing provenance.
+    /* Cited Places facts (fresh 632279a readable contact): Suggested
+       with Powered by Google + owner-must-confirm receipt, no fake
+       knowledge-source provenance — exempt from requireSource on
+       readable brands too, not only synthetic fallback.
+       OLD PATH DISABLED: readable Places contact threw
+       "require active source provenance", whole bootstrap failed. */
+    const placesCited = [
+      "identity.sector", "identity.sector-pack-id", "identity.products-services",
+      "identity.geography", "identity.category", "audience.primary",
+      "identity.contact", "identity.description",
+      "identity.branch-options", "identity.places-fallback",
+    ].includes(fieldKey)
+      && raw.evidence === "inferred"
+      && /Powered by Google|Google Places/.test(raw.evidenceQuote ?? "")
+      && /owner must confirm/.test(raw.evidenceQuote ?? "");
     if (options.syntheticFallback || raw.evidence === "template" || isPlaceholderBrandValue(value)) {
       /* OLD PATH DISABLED 2026-12-21: source-required fields all
          dropped on synthetic fallback, so blocked brands got
@@ -82,19 +97,11 @@ export function validateAndDeduplicateBrandBrainProposals(
       // OLD PATH DISABLED: sector/pack/offer only — the Places
       // town (identity.geography) was not admitted, so residual
       // town re-asked typed-only on every blocked brand.
-      const placesSector = [
-        "identity.sector", "identity.sector-pack-id", "identity.products-services",
-        "identity.geography", "identity.category", "audience.primary",
-        "identity.contact", "identity.description",
-        "identity.branch-options", "identity.places-fallback",
-      ].includes(fieldKey)
-        && raw.evidence === "inferred"
-        && /Powered by Google|Google Places/.test(raw.evidenceQuote ?? "")
-        && /owner must confirm/.test(raw.evidenceQuote ?? "");
+      const placesSector = placesCited;
       if (options.sourceRequiredFields.has(fieldKey) && !blockedIdentitySector && !placesSector) continue;
       sourceIds = [];
     }
-    const requireSource = !options.syntheticFallback && raw.evidence !== "template" && !isPlaceholderBrandValue(value);
+    const requireSource = !options.syntheticFallback && !placesCited && raw.evidence !== "template" && !isPlaceholderBrandValue(value);
 
     if (requireSource && sourceIds.length === 0) {
       throw new DomainValidationError("Source-backed Brand Brain proposals require active source provenance");

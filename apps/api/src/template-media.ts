@@ -354,7 +354,7 @@ export async function renderTemplateMedia(
   // query fetch is capped; allow it up to 9s (route deadline 12s,
   // Canvix already budget-skipped past 5s, Satori is local).
   // OLD PATH DISABLED: stock search skipped at >=5s elapsed.
-  if (!photoDataUri && (stockConfig || pexelsConfig) && Date.now() - renderStartedAt < 9_000) {
+  if (!photoDataUri && (stockConfig || pexelsConfig) && Date.now() - renderStartedAt < 5_000) {
     // Suggested sector pack is enough for labelled sample media;
     // confirmed-only pack left blocked brands placeholder on reload.
     const pack = packFromFields(brandFields, brand);
@@ -423,11 +423,11 @@ export async function renderTemplateMedia(
   // OLD PATH DISABLED: 6s Canvix allowed at 8s elapsed, then
   // Satori + upload stacked past the UI timeout.
   const elapsedMs = Date.now() - renderStartedAt;
-  if (canvixConfig && elapsedMs < 5_000) {
+  if (canvixConfig && elapsedMs < 3_500) {
     try {
       const rendered = await (deps.renderCanvix ?? renderCanvixTemplateJpeg)(
         variant, { palette, imageSource: source, photoBytes },
-        { ...canvixConfig, timeoutMs: Math.min(canvixConfig.timeoutMs, 4_000) }, deps.fetchImpl);
+        { ...canvixConfig, timeoutMs: Math.min(canvixConfig.timeoutMs, 3_000) }, deps.fetchImpl);
       jpeg = rendered.jpeg; designId = rendered.designId; engine = "canvix";
     } catch (error) {
       fallbackReason = error instanceof Error ? error.message.slice(0, 200) : "Canvix render failed";

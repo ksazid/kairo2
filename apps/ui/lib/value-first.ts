@@ -366,6 +366,20 @@ export function withConfirmedSteps<T extends BrainFieldLike>(fields:Array<T>,con
 export async function saveAllInParallel<T,R>(items:readonly T[],save:(item:T)=>Promise<R>):Promise<Array<PromiseSettledResult<R>>>{
  return Promise.allSettled(items.map(item=>save(item)));
 }
+/** Sequential save-all (fresh 632279a save unconfirmed 0/3):
+    3 parallel renders on the free API instance contended for CPU,
+    every attempt timed out unconfirmed and retries re-rendered.
+    One at a time: each save confirms inside its budget; total is
+    bounded by the render deadline per draft.
+    OLD PATH DISABLED: saveAllInParallel in setup save-all. */
+export async function saveAllSequential<T,R>(items:readonly T[],save:(item:T)=>Promise<R>):Promise<Array<PromiseSettledResult<R>>>{
+ const results:Array<PromiseSettledResult<R>>=[];
+ for(const item of items){
+  try{results.push({status:"fulfilled",value:await save(item)});}
+  catch(reason){results.push({status:"rejected",reason});}
+ }
+ return results;
+}
 
 /** One targeted residual question when audience evidence is missing or
  *  borderline-rejected (Phoenicia "discerning travellers"): tap options

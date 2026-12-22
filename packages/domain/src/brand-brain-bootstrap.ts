@@ -348,15 +348,27 @@ export class BrandBrainBootstrapService {
        Preserved recoverable; places proposals now lead, identity fills gaps. */
     let placesResult: PlacesFallbackResult | undefined;
     let placesAttemptError = false;
-    if (syntheticFallback) {
-      // Blocked-only: readable brands never trigger a places lookup.
-      // Attempt is always recorded (final proof: Places enabled but
-      // no retry/status was visible — attempted state was discarded).
+    /* Contact-missing trigger (fresh 632279a contact 1/5): straight
+       path never emits identity.contact, so readable brands got no
+       contact and no Places lookup (blocked-only) — Spinola/Zeris/
+       MaterDei/HSBC etc. all contactless. Contract-first: contact
+       is a required slot; if website evidence left it missing,
+       fetch only that slot from Places (Suggested, owner confirms).
+       Quota guard: a persisted places receipt means this brand was
+       already attempted — never re-burn Enterprise on re-analyze
+       (proof burned 8->21/32 across attempts).
+       OLD PATH DISABLED: blocked-only lookup, readable = no contact. */
+    const existingContact = existingByKey.get("identity.contact");
+    const contactMissing = !existingContact || existingContact.state === "stale"
+      || !existingContact.value.trim();
+    const placesAlreadyAttempted = Boolean(existingByKey.get("identity.places-fallback")?.value.trim());
+    const placesNeeded = syntheticFallback || (contactMissing && !placesAlreadyAttempted && Boolean(fallbackHost));
+    if (placesNeeded) {
       try {
         placesResult = await this.placesFallback.lookup({ brandName: brand.name, websiteUrl: fallbackUrl ?? "", needContact: true });
       } catch { placesResult = undefined; placesAttemptError = true; /* manual continues */ }
     }
-    const placesSummary = syntheticFallback ? {
+    const placesSummary = placesNeeded ? {
       status: placesAttemptError ? "api-error" as const : placesResult!.status,
       mode: (placesResult?.mode ?? "disabled") as "mock-shadow" | "live" | "disabled",
       query: placesResult?.query ?? brand.name,
@@ -368,7 +380,7 @@ export class BrandBrainBootstrapService {
       ...(placesResult?.usage ? { usage: placesResult.usage } : {}),
       ...(placesResult?.placeId ? { placeId: placesResult.placeId } : {}),
       autoConfirmed: [] as [], manualContinues: true as const,
-      attempted: true, attemptCount: 1, retryOf: "blocked-crawl" as const,
+      attempted: true, attemptCount: 1, retryOf: syntheticFallback ? "blocked-crawl" as const : "contact-missing" as const,
       reason: placesAttemptError ? "api-error" as const
         : placesResult!.status === "no-match" ? "no-match" as const
         : placesResult!.status === "cap-exceeded" ? "cap-exceeded" as const : undefined,
@@ -434,9 +446,47 @@ export class BrandBrainBootstrapService {
       ...blockedIdentityProposals(brand.name, fallbackUrl ?? "")
         .filter((p) => !(placesResult?.proposals ?? []).some((q) => q.fieldKey === p.fieldKey)),
     ] as BrandBrainProposal[] : [];
+    /* Readable + contact-missing: merge ONLY the missing slots
+       (contact, geography if straight lacks it, places receipt)
+       from Places — website evidence stays authoritative for
+       sector/offer/audience. Suggested only, never auto-confirmed. */
+    const placesContactProposals: BrandBrainProposal[] = !syntheticFallback && placesSummary && placesSummary.mode !== "disabled" ? [
+      ...(placesResult?.proposals ?? []).filter((proposal) =>
+        proposal.fieldKey === "identity.contact" || proposal.fieldKey === "identity.geography"),
+      {
+        section: "identity", fieldKey: "identity.places-fallback",
+        value: [placesSummary.status, placesSummary.mode, "attempted",
+          placesSummary.town ?? "", placesSummary.matchScore ?? "",
+          ...(placesSummary.usage?.receipt?.enterpriseMonthCalls != null
+            && placesSummary.usage.receipt.enterpriseDayCalls != null
+            ? [`${placesSummary.usage.receipt.enterpriseMonthCalls}/${placesSummary.usage.receipt.enterpriseMonthlyCap}`,
+               `${placesSummary.usage.receipt.enterpriseDayCalls}/${placesSummary.usage.receipt.enterpriseDailyCap}`,
+               placesSummary.usage.receipt.reason]
+            : placesSummary.usage?.receipt?.reason === "counter-unavailable"
+              ? ["", "", "counter-unavailable"] : [])]
+          .join("|").replace(/\|+$/, ""),
+        sourceIds: [], evidence: "inferred" as const,
+        evidenceQuote: `${placesSummary.attribution} · Google Places contact lookup (website contact missing): ${placesSummary.status}`
+          + `${placesSummary.matchScore !== undefined ? ` · match ${placesSummary.matchScore}/100` : ""}`
+          + `${placesSummary.town ? ` · town ${placesSummary.town}` : ""}`
+          + `${placesSummary.usage?.receipt?.enterpriseMonthCalls != null
+            ? ` · Enterprise ${placesSummary.usage.receipt.enterpriseMonthCalls}/${placesSummary.usage.receipt.enterpriseMonthlyCap} mo · ${placesSummary.usage.receipt.enterpriseDayCalls}/${placesSummary.usage.receipt.enterpriseDailyCap} day (${placesSummary.usage.receipt.reason})`
+            : ""}`
+          + ` · slot placesReceipt · Suggested — owner must confirm.`.slice(0, 320),
+        confidence: "medium" as const,
+      },
+    ] as BrandBrainProposal[] : [];
+    const coreProposals = (): BrandBrainProposal[] => {
+      if (syntheticFallback) return blockedProposals;
+      const straight = this.straight(successfulReferences, brand.name);
+      const straightKeys = new Set(straight.map((proposal) => proposal.fieldKey));
+      return [...straight,
+        ...placesContactProposals.filter((proposal) =>
+          proposal.fieldKey === "identity.places-fallback" || !straightKeys.has(proposal.fieldKey))];
+    };
 
     if (!this.generator) {
-      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? blockedProposals : this.straight(successfulReferences, brand.name));
+      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), coreProposals());
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
@@ -461,7 +511,7 @@ export class BrandBrainBootstrapService {
         references: successfulReferences,
       }), BOOTSTRAP_GENERATOR_TIMEOUT_MS, "Brand Brain generator");
     } catch {
-      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? blockedProposals : this.straight(successfulReferences, brand.name));
+      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), coreProposals());
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
@@ -477,9 +527,9 @@ export class BrandBrainBootstrapService {
       const authoritative = new Set(evidenced.map((proposal) => proposal.fieldKey));
       proposals = [...proposals.filter((proposal) => !authoritative.has(proposal.fieldKey)), ...evidenced];
     }
-    proposals = mergeStraightPathProposals(proposals, syntheticFallback ? blockedProposals : this.straight(successfulReferences, brand.name));
+    proposals = mergeStraightPathProposals(proposals, coreProposals());
     if (!proposals.length) {
-      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), syntheticFallback ? blockedProposals : this.straight(successfulReferences, brand.name));
+      const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), coreProposals());
       const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
       return {
         brain,
@@ -507,7 +557,7 @@ export class BrandBrainBootstrapService {
         throw new DomainValidationError("Brand Brain proposal provenance is invalid");
       }
     }
-    proposals = mergeStraightPathProposals(mergeDeepProposals(proposals, successfulReferences, brand.name), syntheticFallback ? blockedProposals : this.straight(successfulReferences, brand.name));
+    proposals = mergeStraightPathProposals(mergeDeepProposals(proposals, successfulReferences, brand.name), coreProposals());
     const gatedProposals = validateAndDeduplicateBrandBrainProposals(proposals, {
       inspectedSourceIds: inspectedSources,
       syntheticFallback,
