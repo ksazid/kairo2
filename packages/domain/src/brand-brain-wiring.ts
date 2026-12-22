@@ -12,6 +12,8 @@ import { evaluateSectorBrandBrain, type SectorBrandBrain } from "./sector-brand-
 import { isUnevidencedClusterOffer } from "./straight-path";
 import { formatPriceProvenance, normalizePriceProvenance, parsePriceProvenance, stripPriceProvenance } from "./price-provenance";
 import { parseTypedFactReceipt, sanitizeAudienceValue } from "./typed-fact";
+import { isPriceGarble } from "./extraction-quality-gate";
+export { isPriceGarble };
 export { sanitizeAudienceValue } from "./typed-fact";
 export { formatPriceProvenance, hasProvenancedPrice, normalizePriceProvenance, parsePriceProvenance, priceContext, pricedOfferCompatible, type PriceContext } from "./price-provenance";
 export { categoryExpertiseLabel, identityFirstOfferOptions, primaryOfferCluster } from "./straight-path";
@@ -109,6 +111,7 @@ export function isNotStatedPhrase(value = ""): boolean {
 export function isJunkSuggestion(value = "", opts: { pack?: string; evidence?: string } = {}): boolean {
   const t = value.trim().toLowerCase();
   if (!t) return true;
+  if (isPriceGarble(value)) return true;
   if (isNotStatedPhrase(t)) return true;
   if (/^(?:restaurant menu|menu|menus|our menu|main menu|food menu|drink menu)$/.test(t)) return true;
   if (/^restaurant dining(?: and menus?)?$/.test(t) && opts.pack && opts.pack !== "hospitality") return true;
@@ -149,6 +152,9 @@ export interface ConfirmedOfferCopy { phrase: string; price: string; receipt: st
  *  (website tap or owner stamp); listing prices isolated, never
  *  offer copy; unprovenanced price stripped, phrase kept. */
 export function confirmedOfferCopy(value = "", opts: { allowListing?: boolean } = {}): ConfirmedOfferCopy {
+  // Garbled priced splice never reaches copy even if companion-
+  // confirmed before this gate existed (fresh 7ddd4ce fitness).
+  if (isPriceGarble(value)) return { phrase: "", price: "", receipt: "", blocked: "price-garble-suppressed" };
   const prov = parsePriceProvenance(value);
   // Suppress not-stated clauses from copy (receipt/Unknown stays in
   // Brand Brain, not in drafts). A provenanced price clause beside
@@ -230,6 +236,22 @@ export function brandBrainFromFields(
   return evaluateSectorBrandBrain({ sector: pack, confirmed, suggested });
 }
 
+
+/** Real-estate town gate (fresh 7ddd4ce Shortletsmalta): a property
+ *  area mentioned in listings ("Sliema") is not the office town
+ *  (Naxxar). Suggested town needs an address anchor (street/postcode/
+ *  office/address wording) in its evidence; otherwise typed answer.
+ *  OLD PATH DISABLED: any locality mention became the Yes town. */
+export function isUnanchoredPropertyTown(pack: string, suggested: string, evidenceQuote = ""): boolean {
+  if (pack !== "real-estate") return false;
+  const town = suggested.replace(/,\s*Malta$/i, "").trim();
+  if (!town || /^malta$/i.test(town)) return false;
+  const ev = evidenceQuote;
+  const anchored = /\b(?:street|road|triq|avenue|lane|square|office|address|head office|based in|located in)\b/i.test(ev)
+    || /\b[A-Z]{3}\s?\d{4}\b/.test(ev) || /^\d+\s/.test(ev.trim());
+  return !anchored;
+}
+
 export interface ResidualQuestion {
   slot: string; fieldKey: string; section: string; question: string; label: string;
   /** Tap option when evidence suggested a value; empty = typed answer. */
@@ -272,6 +294,7 @@ export function residualQuestionsFromFields(
     const suggestedRaw = brainSlot.status === "Suggested" && brainSlot.value
       ? brainSlot.value : undefined;
     const suggested = suggestedRaw && !isJunkSuggestion(suggestedRaw, { pack, evidence })
+      && !(slot === "location" && isUnanchoredPropertyTown(pack, suggestedRaw, f?.evidenceQuote ?? ""))
       ? suggestedRaw : undefined;
     out.push({
       slot, label: slot === "location" ? "Location" : mapped.fieldKey === "identity.offers" ? "Offer" : "Services",

@@ -8,7 +8,7 @@ import { sanitizeAudienceValue } from "./typed-fact";
 import {
   checkSectorCategoryConsistency,
   crossSectorTemplateLeak,
-  cleanServiceList,
+  cleanServiceList, isPriceGarble,
   normalizeFieldText,
   reconcileAudience,
   reconcileLocalityMentions,
@@ -143,6 +143,7 @@ function applyExtractionQualityGate(allProposals: BrandBrainProposal[]): BrandBr
 
   const result: BrandBrainProposal[] = [];
   for (const proposal of proposals) {
+    if (proposal.fieldKey === "identity.offers" && isPriceGarble(proposal.value)) continue;
     if (proposal.fieldKey === "identity.offers" && hasProvenancedPrice(proposal.value)) {
       // Priced Suggested offer survives verbatim (canonical provenance);
       // cleanServiceList must never strip its price. OLD PATH DISABLED:

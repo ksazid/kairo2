@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
+export const maxDuration = 30;
+
 export async function GET(request: Request) {
   const brandId = new URL(request.url).searchParams.get("brandId")?.trim();
   if (!brandId || brandId.length > 200) return NextResponse.json({ error: "Choose a Brand first." }, { status: 400 });
@@ -27,7 +29,7 @@ export async function POST(request: Request) {
   const base = (process.env.KAIRO_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
   try {
     const response = await fetch(`${base}/api/v1/brands/${encodeURIComponent(brandId)}/manual-drafts`, {
-      method: "POST", cache: "no-store",
+      method: "POST", cache: "no-store", signal: AbortSignal.timeout(25_000),
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(input),
     });

@@ -401,7 +401,7 @@ export async function renderTemplateMedia(
   }
   if (!jpeg) jpeg = await render(variant, template.layout === "photo-hero" ? await loadPoppinsFonts() : await loadFonts(), { palette, photoDataUri, photoLabel: label });
   if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new Error("Template render did not produce a JPEG.");
-  const id = `template-${createHash("sha256").update(JSON.stringify([brandId, requestId, template.id, headline, palette, photoMediaId, template.layout, engine])).digest("hex").slice(0, 40)}`;
+  const id = `template-${createHash("sha256").update(JSON.stringify([brandId, requestId, template.id, headline, palette, photoMediaId, template.layout])).digest("hex").slice(0, 40)}`;
   const saved = await homeMedia.saveGeneratedImage(accountId, workspaceId, brandId, {
     id, name: `${template.name} — ${headline}.jpg`.slice(0, 240), mimeType: "image/jpeg", bytes: jpeg,
   });

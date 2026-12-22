@@ -110,6 +110,36 @@ export interface CleanedServiceList {
   unknown: boolean;
 }
 
+
+/** Price/offer garble (fresh 7ddd4ce fitness): scraped heading splices
+ *  ("TO WHAT ONE SEEKS — EUR 50… TH — EUR 290") persisted into copy.
+ *  Signals: mostly ALL-CAPS words, truncated 1-2 letter tail before a
+ *  price, multiple prices spliced with fragments, entity garble.
+ *  A clean priced offer ("Group classes — EUR 50 (website · date)")
+ *  never trips this. OLD PATH DISABLED: provenanced price bypassed
+ *  every quality check in cleanServiceList. */
+export function isPriceGarble(value: string): boolean {
+  const text = normalizeFieldText(value);
+  if (!text) return true;
+  if (/&[a-z]+;|�/.test(value)) return true;
+  const words = text.replace(/\([^)]*\)/g, " ").split(/\s+/).filter((w) => /[A-Za-z]/.test(w));
+  const caps = words.filter((w) => w.length >= 2 && w === w.toUpperCase() && !/^(?:EUR|GBP|USD)$/.test(w.replace(/[^A-Z]/g, "")));
+  if (words.length >= 3 && caps.length / words.length >= 0.6) return true;
+  // Truncated fragment immediately before a price: "… TH — EUR 290"
+  if (/\b[A-Z]{1,2}\s*[—–-]\s*(?:EUR|€|GBP|£|USD|\$)\s?\d/.test(text)) return true;
+  // Two+ prices where any price segment is a fragment, not an item name
+  const prices = text.match(/(?:EUR|€|GBP|£|USD|\$)\s?\d[\d,]*(?:\.\d{2})?/g) ?? [];
+  if (prices.length >= 2) {
+    const segments = text.split(/[—–;]/).map((x) => x.trim()).filter(Boolean);
+    const fragment = segments.some((seg) => {
+      const clean = seg.replace(/(?:EUR|€|GBP|£|USD|\$)\s?\d[\d,]*(?:\.\d{2})?/g, "").replace(/\([^)]*\)/g, "").trim();
+      return clean.length > 0 && clean.split(/\s+/).length <= 2 && (clean === clean.toUpperCase() || clean.length <= 2) && !/^(?:set menu|menu|consultation|membership|classes?|room|suite|stay|treatment|session|pass|plan)$/i.test(clean);
+    });
+    if (fragment) return true;
+  }
+  return false;
+}
+
 export function cleanServiceList(value: string): CleanedServiceList {
   const decoded = normalizeFieldText(value);
   /* Priced offer with channel+date provenance (either format) is one
@@ -117,6 +147,7 @@ export function cleanServiceList(value: string): CleanedServiceList {
      OLD PATH DISABLED 2026-12-21 (permanent regression): price token
      stripped, provenance parenthesis removed, priced offer destroyed
      by the write gate. Unprovenanced prices still clean as before. */
+  if (isPriceGarble(decoded)) return { services: [], rejected: [decoded], unknown: true };
   if (hasProvenancedPrice(decoded) && !isReviewSnippet(decoded)) {
     return { services: [normalizePriceProvenance(decoded)], rejected: [], unknown: false };
   }
