@@ -62,6 +62,8 @@ describe("contract typed facts: exact proof brands", () => {
     expect(sanitizeAudienceValue('"OPA brings the best of Greece to Malta, welcome to our restaurant"')).toBeUndefined();
     expect(sanitizeAudienceValue("We welcome you to experience authentic Greek dining with us")).toBeUndefined();
     expect(sanitizeAudienceValue("Local diners")).toBe("Local diners");
+    // People-led segment without a listed noun suffix (e2e first-week).
+    expect(sanitizeAudienceValue("Cake lovers in Malta")).toBe("Cake lovers in Malta");
     expect(buildPlacesQuery("OPA", "https://opamalta.com").country).toBe("MT");
     const priced = pricedFactsFromValue("Set menu — EUR 25/45 (website · 2026-12-22)");
     expect(priced.map((p) => [p.item, p.price])).toEqual([
