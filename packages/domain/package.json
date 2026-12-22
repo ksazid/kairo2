@@ -96,7 +96,8 @@
     "./places-fallback": "./src/places-fallback.ts",
     "./sector-brand-brain": "./src/sector-brand-brain.ts",
     "./brand-brain-wiring": "./src/brand-brain-wiring.ts",
-    "./price-provenance": "./src/price-provenance.ts"
+    "./price-provenance": "./src/price-provenance.ts",
+    "./typed-fact": "./src/typed-fact.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

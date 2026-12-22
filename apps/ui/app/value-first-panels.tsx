@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
-  askLaterQuestions, audienceQuestionOptions, branchPickOptions, displayBrandName, offerQuestionOptions, placesAttemptStatus, pricedOfferCompanion, residualQuestions, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
+  askLaterQuestions, audienceQuestionOptions, branchPickOptions, displayBrandName, offerQuestionOptions, packFromFields, placesAttemptStatus, pricedOfferCompanion, rankMediaUrls, residualQuestions, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
   type BrainFieldLike, type FreePost, type PlacesBranchFallback, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
@@ -11,7 +11,7 @@ import { TemplateStudio, type StudioInitial, type StudioPhoto, type StudioSavePa
 import { WhatsAppIntake } from "./whatsapp-intake";
 import { useStockPhotos, type StockPhoto } from "../lib/stock-photos";
 
-async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;cta?:string;price?:string;imageSource?:string;brandPhotoUrl?:string;photoMediaId?:string;palette?:{bg:string;fg:string;accent:string}}}){
+async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;cta?:string;price?:string;imageSource?:string;brandPhotoUrl?:string;stockPhotoUrl?:string;stockAttribution?:string;photoMediaId?:string;palette?:{bg:string;fg:string;accent:string}}}){
  const format=manualDraftFormat(input.format);
  const signature=JSON.stringify([input.brandId,input.title,input.caption,format,input.intent??"",input.template??null]);
  const response=await fetch("/api/content/manual-draft",{method:"POST",headers:{"content-type":"application/json"},
@@ -66,9 +66,16 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
  // sample stock; stock remains fallback only.
  const brandPhotoUrls=(effectiveFields.find(f=>f.fieldKey==="content.brand-photos"&&f.state!=="stale")?.value??"")
   .split(/\s+/).filter(u=>/^https?:\/\//.test(u)&&!/logo|icon|sprite|pixel|favicon/i.test(u));
- const previewPhoto=(index:number):StockPhoto|undefined=>brandPhotoUrls.length
-  ?{id:`brand-photo-${index}`,url:brandPhotoUrls[index%brandPhotoUrls.length]!,attribution:"Your photo"}
-  :stock.assets[index%Math.max(1,stock.assets.length)];
+ // Media binds to sector+post item: irrelevant brand photos (clinic
+ // pool/person) are excluded per post, labelled sample fills instead.
+ // OLD PATH DISABLED: index cycling through every brand photo.
+ const previewPhoto=(index:number):StockPhoto|undefined=>{
+  const post=posts[index];
+  const relevant=rankMediaUrls(brandPhotoUrls,{pack:packFromFields(effectiveFields,brand),headline:post?.headline,item:post?.headline});
+  return relevant.length
+   ?{id:`brand-photo-${index}`,url:relevant[index%relevant.length]!,attribution:"Your photo"}
+   :stock.assets[index%Math.max(1,stock.assets.length)];
+ };
  const dd=doDont(effectiveFields);
  const [saving,setSaving]=useState<ReadonlySet<string>>(new Set());
  const [saved,setSaved]=useState<Record<string,string>>({});
@@ -131,7 +138,9 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
     intent:`Free post preview · ${p.template} · Why: ${p.why}`,
     template:{id:p.template,brandName:brand,headline:p.headline,body:p.caption,cta:p.cta,palette:p.palette,
      ...(priceMatch?{price:priceMatch}:{}),
-     ...(brandPhotoUrl?{imageSource:"owner",brandPhotoUrl}:{imageSource:"stock"})}});
+     ...(brandPhotoUrl?{imageSource:"owner",brandPhotoUrl}
+       :previewStock?{imageSource:"stock",stockPhotoUrl:previewStock.url,stockAttribution:previewStock.attribution}
+       :{imageSource:"stock"})}});
    setSaved(s=>({...s,[p.template]:engine?`${destination}&engine=${engine}`:destination}));
   }catch(failure){
    setErrors(e=>({...e,[p.template]:failure instanceof Error?failure.message:"The draft could not be saved."}));

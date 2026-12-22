@@ -4,6 +4,7 @@ import { isPlaceholderBrandValue } from "./brand-placeholder";
 import { isNoiseText } from "./brand-field-cleanup";
 import { applyExtractionGuardrails } from "./extraction-guardrails";
 import { hasProvenancedPrice, normalizePriceProvenance } from "./price-provenance";
+import { sanitizeAudienceValue } from "./typed-fact";
 import {
   checkSectorCategoryConsistency,
   crossSectorTemplateLeak,
@@ -67,9 +68,13 @@ export function validateAndDeduplicateBrandBrainProposals(
       // Stage 2: cited Google Places (mock/shadow or live) sector may
       // be Suggested on synthetic fallback; quote carries placeId +
       // attribution + owner-must-confirm, sourceIds stripped below.
-      const placesSector = fieldKey === "identity.sector"
+      // Typed Places facts (sector/pack/offer) are Suggested with
+      // Powered by Google + match + town receipt; they survive the
+      // synthetic gate so blocked brands are not generic.
+      // OLD PATH DISABLED: identity.sector only, offer/pack dropped.
+      const placesSector = ["identity.sector", "identity.sector-pack-id", "identity.products-services"].includes(fieldKey)
         && raw.evidence === "inferred"
-        && /Google Places/.test(raw.evidenceQuote ?? "")
+        && /Powered by Google|Google Places/.test(raw.evidenceQuote ?? "")
         && /owner must confirm/.test(raw.evidenceQuote ?? "");
       if (options.sourceRequiredFields.has(fieldKey) && !blockedIdentitySector && !placesSector) continue;
       sourceIds = [];
@@ -158,6 +163,9 @@ function applyExtractionQualityGate(allProposals: BrandBrainProposal[]): BrandBr
     }
     if (proposal.fieldKey === "identity.category" && consistency.educationContamination) continue;
     if (proposal.fieldKey === "audience.primary") {
+      // Website quote/sentence is evidence, never an audience
+      // segment (OPA proof): drop it, sector-pack suggestion fills.
+      if (!sanitizeAudienceValue(proposal.value)) continue;
       const reconciled = reconcileAudience(
         proposal.value,
         geographyOk ? geography?.value : undefined,

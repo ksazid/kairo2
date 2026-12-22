@@ -7,6 +7,8 @@ import { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts } fr
 export { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts };
 /** Hunter/writer/Ask retrieval: confirmed cited facts only. */
 export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>){return queryCitedFacts(factsFromBrandFields(brand,fields));}
+import { packFromFields, parseTypedFactReceipt, rankMediaUrls, sanitizeAudienceValue } from "@kairo/domain/typed-fact";
+export { packFromFields, rankMediaUrls, sanitizeAudienceValue };
 import { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, hasProvenancedPrice, isJunkSuggestion, isNotStatedPhrase, normalizePriceProvenance, priceContext, pricedOfferCompatible, residualQuestionsFromFields, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
 export { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isJunkSuggestion, isNotStatedPhrase, priceContext, pricedOfferCompatible, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion };
 /** Specificity wiring (2026-12-21, shadow 25/25): named residual
@@ -66,7 +68,7 @@ export function stableRequestId(signature:string){
  const s=raw.join("");
  return `${s.slice(0,8)}-${s.slice(8,12)}-${s.slice(12,16)}-${s.slice(16,20)}-${s.slice(20)}`;
 }
-export interface BrainFieldLike{fieldKey:string;value:string;state:string;section?:string;version?:number}
+export interface BrainFieldLike{fieldKey:string;value:string;state:string;section?:string;version?:number;evidenceQuote?:string}
 export interface FreePost{
  template:string;label:string;format:string;day:string;headline:string;caption:string;
  /** Why this post, grounded only in confirmed fields — never invented proof. */
@@ -144,8 +146,9 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost
  const product=(rawProduct&&(rawProduct.length>42||rawProduct.split(/\s+/).length>6)
   ?(SECTOR_HEADLINES[suggestedSectorPack(fields)]??rawProduct.split(/\s+/).slice(0,5).join(" ")):rawProduct)
   ??(productFallback||undefined);
- const audienceRaw=confirmed.find(f=>/audience/.test(f.fieldKey))?.value;
- const audience=audienceRaw&&!isJunkSuggestion(audienceRaw)?stripTestShaLabel(audienceRaw):undefined;
+ const audienceRaw=confirmed.find(f=>f.fieldKey==="audience.primary")?.value;
+ // Website quote never enters copy, even if previously confirmed.
+ const audience=audienceRaw?sanitizeAudienceValue(stripTestShaLabel(audienceRaw)):undefined;
  if(!product)return[];
  /* Specificity (2026-12-21 shadow): confirmed location + evidenced
     price (channel+date in identity.offers) enter drafts; Suggested/
@@ -277,6 +280,7 @@ export function yesRightSteps(fields:Array<BrainFieldLike>,context?:SectorSugges
    &&!(label==="Offer"&&x.state!=="confirmed"&&isContaminatedOfferSuggestion(x.value,pack))
    // Quality gate: junk (generic nav, unevidenced café/brunch/bakery,
    // scraped audience verb-phrase, not-stated) is never Yes-confirmable.
+   &&!(label==="Audience"&&!sanitizeAudienceValue(x.value))
    &&!(x.state!=="confirmed"&&isJunkSuggestion(x.value,{pack,evidence})))).find(Boolean);
   return f?{label,value:cleanSuggestionValue(f.value)!,confirmed:f.state==="confirmed",fieldKey:f.fieldKey,section:f.section??section,...(f.version?{version:f.version}:{})}:null;
  };
@@ -749,16 +753,21 @@ export function offerQuestionOptions(fields:Array<BrainFieldLike>,context?:Secto
  *  confirmed geography hides the pick. Mock/shadow attribution is
  *  shown verbatim so fixture data is never passed off as live. */
 export interface PlacesBranchFallback{
- status?:string;mode?:string;attribution?:string;
- branchOptions?:Array<{placeId?:string;name?:string;address?:string;locality?:string;category?:string;score?:number}>;
+ status?:string;mode?:string;attribution?:string;matchScore?:number;town?:string;
+ branchOptions?:Array<{placeId?:string;name?:string;address?:string;locality?:string;town?:string;country?:string;category?:string;score?:number}>;
 }
 export function branchPickOptions(fields:Array<BrainFieldLike>,placesFallback?:PlacesBranchFallback):{options:string[];attribution?:string}{
  if(fields.some(f=>f.fieldKey==="identity.geography"&&f.state==="confirmed"&&f.value.trim()))return {options:[]};
- const fromProp=(placesFallback?.branchOptions??[]).map(b=>b.locality?`${b.locality}, Malta`:b.address??"").filter(Boolean);
+ const fromProp=(placesFallback?.branchOptions??[]).map(b=>b.town?`${b.town}${b.country==="MT"||!b.country?", Malta":`, ${b.country}`}`:b.locality?`${b.locality}, Malta`:b.address??"").filter(Boolean);
  const field=fields.find(f=>f.fieldKey==="identity.branch-options"&&f.state!=="stale"&&f.state!=="confirmed");
  const fromField=field?field.value.split("|").map(v=>v.trim()).filter(Boolean):[];
  const options=[...new Set(fromProp.length?fromProp:fromField)];
- return options.length?{options,attribution:placesFallback?.attribution}:{options:[]};
+ // Attribution persists in the field receipt after reload; live
+ // Places always shows Powered by Google (proof: missing anywhere).
+ const attribution=placesFallback?.attribution
+  ??parseTypedFactReceipt(field?.evidenceQuote??"").attribution
+  ??(placesFallback?.mode==="live"?"Powered by Google":undefined);
+ return options.length?{options,attribution}:{options:[]};
 }
 export interface AskLaterQuestion{fieldKey:string;section:string;label:string;question:string;options:string[];optionLabels?:string[];version?:number}
 export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):AskLaterQuestion[]{
@@ -783,7 +792,7 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSu
   const clean=fields.map(f=>f.fieldKey==="audience.primary"&&isContaminatedAudienceSuggestion(f.value,pack)?{...f,value:""}:f);
   const s=clean.find(f=>f.fieldKey==="audience.primary"&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value));
   const rawSuggestion=s?cleanSuggestionValue(s.value):undefined;
-  const suggestion=rawSuggestion&&!isJunkSuggestion(rawSuggestion,{pack,evidence:evidenceExcludingOfferSuggestion(fields,`${context?.brandName??""} ${context?.websiteUrl??""}`)})?rawSuggestion:undefined;
+  const suggestion=rawSuggestion&&sanitizeAudienceValue(rawSuggestion)&&!isJunkSuggestion(rawSuggestion,{pack,evidence:evidenceExcludingOfferSuggestion(fields,`${context?.brandName??""} ${context?.websiteUrl??""}`)})?sanitizeAudienceValue(rawSuggestion):undefined;
   const fallback=audienceQuestionOptions(fields,context);
   out.push({fieldKey:"audience.primary",section:"audience",label:"Audience",question:"Who is this mainly for?",
    options:[...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())].slice(0,4),...(s?.version?{version:s.version}:{})});
@@ -803,15 +812,21 @@ const fallback=[tonePack[pack]??"Warm and welcoming","Expert and clear","Playful
 /** Places attempt receipt for setup: persisted identity.places-fallback
  *  field or bootstrap prop. Honest status + retry surface, Suggested
  *  only — mock-shadow is labelled, never passed off as live. */
-export function placesAttemptStatus(fields:Array<BrainFieldLike>,placesFallback?:PlacesBranchFallback&{status?:string;mode?:string;attempted?:boolean}):{attempted:boolean;status:string;mode:string;label:string}|undefined{
+export function placesAttemptStatus(fields:Array<BrainFieldLike>,placesFallback?:PlacesBranchFallback&{status?:string;mode?:string;attempted?:boolean}):{attempted:boolean;status:string;mode:string;label:string;attribution?:string;matchScore?:number;town?:string}|undefined{
  const field=fields.find(f=>f.fieldKey==="identity.places-fallback"&&f.state!=="stale");
- const [fStatus,fMode]=field?field.value.split("|"):[undefined,undefined];
+ const [fStatus,fMode,,fTown,fMatch]=field?field.value.split("|"):[];
  const status=placesFallback?.status??fStatus; if(!status)return undefined;
  const mode=placesFallback?.mode??fMode??"mock-shadow";
- const label=status==="branch-pick"?"Places found possible branches — pick yours below (Suggested, not confirmed)."
+ const parsed=parseTypedFactReceipt(field?.evidenceQuote??"");
+ const attribution=placesFallback?.attribution??parsed.attribution
+  ??(mode==="live"?"Powered by Google":mode==="mock-shadow"?"Powered by Google (mock/shadow fixture, not live data)":undefined);
+ const matchScore=placesFallback?.matchScore??parsed.matchScore??(fMatch?Number(fMatch):undefined);
+ const town=placesFallback?.town??parsed.town??(fTown||undefined);
+ const receipt=[attribution,matchScore!==undefined&&Number.isFinite(matchScore)?`match ${matchScore}/100`:undefined,town?`town ${town}`:undefined].filter(Boolean).join(" · ");
+ const base=status==="branch-pick"?"Places found possible branches — pick yours below (Suggested, not confirmed)."
   :status==="suggested"?"Places suggested details below — confirm only if right."
   :status==="disabled"?"Places fallback is not enabled — retry reading or add details manually."
   :status==="api-error"?"Places lookup failed — retry reading or add details manually."
   :`Places checked (${mode==="live"?"live":"mock/shadow, not live data"}) and found no match — retry reading or add details manually.`;
- return {attempted:true,status,mode,label};
+ return {attempted:true,status,mode,label:receipt?`${base} ${receipt}.`:base,attribution,matchScore,town};
 }

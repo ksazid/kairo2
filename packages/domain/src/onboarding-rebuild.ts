@@ -12,6 +12,7 @@ import { categoryExpertiseLabel, OWNER_TAP_DEFAULTS, SECTOR_SERVICE_LEXICON, str
 import { claimReceipt, queryCitedFacts, type CitedFact } from "./cited-facts";
 import { sectorBrandBrainFromStraightPath } from "./sector-brand-brain";
 import { formatPriceProvenance, hasProvenancedPrice, priceContext, pricedOfferCompatible } from "./price-provenance";
+import { rankMediaUrls, sanitizeAudienceValue } from "./typed-fact";
 
 export interface StandardScrape {
   name?: string; location?: string; address?: string; contact?: string;
@@ -369,12 +370,16 @@ export function straightPathProposals(
     ...real.flatMap((r) => (r.extraction?.images ?? []).map((i) => i.url)),
     ...real.flatMap((r) => [...r.excerpt.matchAll(/Brand photos:\s*([^\n]+)/gi)]
       .flatMap((m) => m[1]!.match(/https?:\/\/[^\s"']+/g) ?? [])),
-  ])].filter((url) => !/logo|icon|sprite|pixel|favicon/i.test(url))
-    // og/hero/gallery real media before generic uploads/sample.
-    .sort((a, b) => mediaRank(a) - mediaRank(b)).slice(0, 6);
-  if (brandPhotos.length) out.push({
+  ])].filter((url) => !/logo|icon|sprite|pixel|favicon/i.test(url));
+  // Media binds to sector+item: cross-sector subjects (clinic pool/
+  // person) are excluded, relevant real photos first (Medina proof).
+  // OLD PATH DISABLED: og/hero/gallery rank only, subject ignored.
+  const brandPhotosRanked = rankMediaUrls(brandPhotos, {
+    pack: s.pack, item: s.offer.status === "Suggested" ? s.offer.value : "",
+  }).slice(0, 6);
+  if (brandPhotosRanked.length) out.push({
     section: "content-strategy", fieldKey: "content.brand-photos",
-    value: brandPhotos.join("\n"), sourceIds, evidence: "inferred",
+    value: brandPhotosRanked.join("\n"), sourceIds, evidence: "inferred",
     evidenceQuote: "Real brand images extracted from the brand website (not logo/icon)",
     confidence: "medium",
   });
@@ -425,6 +430,10 @@ export function mergeStraightPathProposals<T extends { fieldKey: string }>(
      // sector-locked tone (-led) may not.
      ...(/-led/i.test((straight.find((q) => q.fieldKey === "voice.tone") as { value?: string } | undefined)?.value ?? "") ? [] : ["voice.tone"])].includes(p.fieldKey)
     && !wrongOffer((p as { value?: string }).value ?? "")
+    // Longer is not richer for audience: a website quote/sentence
+    // never overrides the sector-pack/Places audience (OPA proof).
+    // OLD PATH DISABLED: audience length > 25 won by length alone.
+    && (p.fieldKey !== "audience.primary" || Boolean(sanitizeAudienceValue((p as { value?: string }).value ?? "")))
     && ((p as { value?: string }).value ?? "").length > (p.fieldKey === "voice.tone" ? 15 : p.fieldKey === "identity.geography" ? 6 : 25)
     && !junk.test((p as { value?: string }).value ?? "")).map((p) => p.fieldKey));
   const kept = proposals.filter((p) => !authoritative.has(p.fieldKey) || p === priced || richer.has(p.fieldKey));

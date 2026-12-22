@@ -5,6 +5,7 @@
  * price without channel+date and any claim word not present in confirmed
  * facts. Media priority: owner photo > licensed stock > labelled placeholder.
  */
+import { pricedFactsFromValue } from "./typed-fact";
 export type TemplateFormat = "post" | "carousel" | "reel";
 export type SlotKind = "headline" | "body" | "price" | "cta" | "photo" | "brand" | "badge";
 export type TemplateLayout = "full-bleed" | "split" | "editorial" | "price-badge" | "carousel-list" | "quote"
@@ -135,15 +136,20 @@ export function truthGate(text: string, facts: ConfirmedFacts): { pass: boolean;
       && !/(review|testimonial|rated|star|\u2605|quote)/.test(hay)) reasons.push("proof/testimonial without evidence");
   if (/\d+%\s*off/.test(low) && !(facts.offers ?? []).some((o) => o.channel && o.observedDate))
     reasons.push("discount without channel+date provenance");
-  const priceMatch = text.match(/(?:€|\$|£|EUR|USD|GBP)\s?\d/);
-  if (priceMatch) {
-    /* Currency-code/symbol equivalence anywhere in copy (permanent
-       regression: "EUR 50.00" in a headline never matched the confirmed
-       "€50.00" offer because only a leading code was normalised).
-       OLD PATH DISABLED: ^EUR/^USD/^GBP anchored replace. */
-    const norm = (v: string) => v.replace(/\s/g, "").replace(/EUR/gi, "€").replace(/USD/gi, "$").replace(/GBP/gi, "£");
-    const ok = (facts.offers ?? []).some((o) => o.channel && o.observedDate && norm(text).includes(norm(o.price)));
-    if (!ok) reasons.push("price without channel+date provenance");
+  /* Every price token binds to its own provenanced priced fact.
+     OLD PATH DISABLED 2026-12-22: any one provenanced price in the
+     text passed the whole copy, so "EUR 25/45" with only EUR 25
+     confirmed let EUR 45 through (and the reverse pairing failed
+     unpredictably by template). Currency equivalence is handled
+     by pricedFactsFromValue normalising to EUR/GBP/USD amounts. */
+  const textPrices = pricedFactsFromValue(text);
+  if (textPrices.length) {
+    const provenanced = new Set((facts.offers ?? [])
+      .filter((o) => o.channel && o.observedDate)
+      .flatMap((o) => pricedFactsFromValue(`${o.name} ${o.price}`).map((x) => `${x.currency}:${x.amount}`)));
+    const unbound = textPrices.filter((x) => !provenanced.has(`${x.currency}:${x.amount}`));
+    if (unbound.length)
+      reasons.push(`price without channel+date provenance: ${[...new Set(unbound.map((x) => x.price))].join(", ")}`);
   }
   return { pass: reasons.length === 0, reasons };
 }

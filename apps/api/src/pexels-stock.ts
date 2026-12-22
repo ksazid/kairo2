@@ -77,10 +77,11 @@ export async function searchSectorStock(
   sector: DemoSector, count: number,
   config: PexelsConfig | null = pexelsConfigFromEnv(),
   fetchImpl: FetchImpl = fetch as never,
+  queries?: string[],
 ): Promise<{ assets: StockAsset[]; disabled?: string }> {
   if (!config) return { assets: [], disabled: "KAIRO_PEXELS_API_KEY not set — stock supply disabled, use owner photo or labelled AI sample" };
   const assets: StockAsset[] = [];
-  for (const query of SECTOR_STOCK_QUERIES[sector]) {
+  for (const query of (queries?.length ? queries : SECTOR_STOCK_QUERIES[sector])) {
     if (assets.length >= count) break;
     const url = `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=10&orientation=portrait`;
     const res = await fetchImpl(url, { headers: { Authorization: config.apiKey } });

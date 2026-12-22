@@ -18,6 +18,9 @@ const SECTOR_LEXICON: Record<Exclude<DemoPack, "generic">, Array<[RegExp, number
     [/\b(dental|dentist|dent|implants?|orthodont\w*|teeth whitening)\b/i, 5],
     [/\b(clinic|medical|healthcare|hospital|physiotherapy|dermatolog\w*|treatments?)\b/i, 3]],
   "hotels-experiences": [[/\b(hotel|resort|guest ?house|boutique stay)\b/i, 5],
+    // Boutique-hotel identity beats its own restaurant/dining
+    // mentions (PR350 hotel-lock); a restaurant alone has no hotel.
+    [/\bboutique hotel\b/i, 3],
     [/\b(rooms? and suites?|accommodation|check-in|stay with us)\b/i, 3]],
   hospitality: [[/\b(restaurant|trattoria|pizzeria|bistro|eatery)\b/i, 5],
     [/\b(caf[eé]|bakery|brunch|menus?|dining|chef|kitchen)\b/i, 3]],
@@ -25,7 +28,12 @@ const SECTOR_LEXICON: Record<Exclude<DemoPack, "generic">, Array<[RegExp, number
     [/\b(property sales|lettings?|rentals?|properties for sale|valuations?|property management)\b/i, 3]],
   "salons-spas": [[/\b(salon|barber|barbershop|hairdresser|hair studio|nail studio)\b/i, 5],
     [/\b(hair styling|hair colour|hair color|manicure|pedicure|barbering|beauty treatments?)\b/i, 3],
-    [/\b(spa|massage|beauty)\b/i, 1]],
+    // Soul Solutions Spa proof: spa/massage is a primary sector
+    // signal (3, identity-weighted double), beauty alone stays weak
+    // so a dental clinic mentioning beauty never flips to salon.
+    // OLD PATH DISABLED 2026-12-22: [/\b(spa|massage|beauty)\b/i, 1]
+    // left spa brands generic; 5 flipped clinic/hotel locks.
+    [/\b(spa|massage)\b/i, 3], [/\bbeauty\b/i, 1]],
   "fitness-coaching": [[/\b(gym|fitness|personal training|pilates|yoga studio)\b/i, 5]],
 };
 
