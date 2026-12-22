@@ -14,11 +14,28 @@ import { useStockPhotos, type StockPhoto } from "../lib/stock-photos";
 async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;cta?:string;price?:string;imageSource?:string;brandPhotoUrl?:string;stockPhotoUrl?:string;stockAttribution?:string;photoMediaId?:string;palette?:{bg:string;fg:string;accent:string}}}){
  const format=manualDraftFormat(input.format);
  const signature=JSON.stringify([input.brandId,input.title,input.caption,format,input.intent??"",input.template??null]);
- const response=await fetch("/api/content/manual-draft",{method:"POST",signal:AbortSignal.timeout(30_000),headers:{"content-type":"application/json"},
-  body:JSON.stringify({brandId:input.brandId,title:truncateDisplayText(input.title,240),caption:input.caption,intent:input.intent??"",audience:"",cta:"",format,mediaAssetIds:[],...(input.template?{template:input.template}:{}),requestId:stableRequestId(signature)})});
- const body=await response.json().catch(()=>null) as {destination?:string;error?:string;templateMedia?:{engine?:string;fallbackReason?:string}}|null;
- if(!response.ok||!body?.destination?.startsWith("/content/"))throw new Error(body?.error||"The save could not be confirmed. Retry to check the same draft.");
- return {destination:body.destination,engine:body.templateMedia?.engine,fallbackReason:body.templateMedia?.fallbackReason};
+ const payload=JSON.stringify({brandId:input.brandId,title:truncateDisplayText(input.title,240),caption:input.caption,intent:input.intent??"",audience:"",cta:"",format,mediaAssetIds:[],...(input.template?{template:input.template}:{}),requestId:stableRequestId(signature)});
+ /* One automatic retry with the SAME stable requestId on
+    transient failure (cold API/render timeout, 502/503): the
+    endpoint is idempotent by requestId, so a first attempt that
+    actually saved returns the same draft instead of failing the
+    owner (Pillars save fail-first, manual retry ok).
+    OLD PATH DISABLED: single attempt, owner had to retry. */
+ let lastError:Error|undefined;
+ for(let attempt=0;attempt<2;attempt++){
+  try{
+   const response=await fetch("/api/content/manual-draft",{method:"POST",signal:AbortSignal.timeout(30_000),headers:{"content-type":"application/json"},body:payload});
+   const body=await response.json().catch(()=>null) as {destination?:string;error?:string;templateMedia?:{engine?:string;fallbackReason?:string}}|null;
+   if(response.ok&&body?.destination?.startsWith("/content/"))
+    return {destination:body.destination,engine:body.templateMedia?.engine,fallbackReason:body.templateMedia?.fallbackReason};
+   lastError=new Error(body?.error||"The save could not be confirmed. Retry to check the same draft.");
+   if(response.status!==502&&response.status!==503)throw lastError;
+  }catch(failure){
+   if(failure===lastError&&lastError)throw failure;
+   lastError=failure instanceof Error?failure:new Error("The save could not be confirmed. Retry to check the same draft.");
+  }
+ }
+ throw lastError??new Error("The save could not be confirmed. Retry to check the same draft.");
 }
 
 /** Designed artwork preview for a first-week card: the brand's own name,
@@ -63,6 +80,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
  const [confirmError,setConfirmError]=useState("");const [manualOffer,setManualOffer]=useState("");
  const [residualDrafts,setResidualDrafts]=useState<Record<string,string>>({});
  const [localSkippedResidual,setSkippedResidual]=useState<ReadonlySet<string>>(new Set());
+ const skipQueue=useRef<Promise<void>>(Promise.resolve());
  const [brokenMedia,setBrokenMedia]=useState<ReadonlySet<string>>(new Set());
  // Derived union, not mount-time initializer: fields can arrive
  // after first render, and a useState snapshot of persisted skips
@@ -78,11 +96,17 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
   // never silently local-only. OLD PATH DISABLED: unchecked
   // fetch, snapshot value, swallowed catch.
   const extra=[...skippedResidual,...[...skippedAsk].map(x=>`ask:${x}`)];
-  try{
-   const res=await fetch("/api/brain",{method:"POST",headers:{"content-type":"application/json"},
-    body:JSON.stringify({action:"edit-field",brandId,fieldKey:RESIDUAL_SKIPPED_FIELD,section:"content-strategy",value:residualSkippedValue(effectiveFields,slot,extra)})});
-   if(!res.ok)throw new Error("skip not saved");
-  }catch{setConfirmError("Skip could not be saved — it may reappear after reload. Try again.");}
+  // Serialized: rapid skip taps must not race stale snapshots
+  // (server also union-merges). OLD PATH DISABLED: parallel fetches.
+  const run=async()=>{
+   try{
+    const res=await fetch("/api/brain",{method:"POST",headers:{"content-type":"application/json"},
+     body:JSON.stringify({action:"edit-field",brandId,fieldKey:RESIDUAL_SKIPPED_FIELD,section:"content-strategy",value:residualSkippedValue(effectiveFields,slot,extra)})});
+    if(!res.ok)throw new Error("skip not saved");
+   }catch{setConfirmError("Skip could not be saved — it may reappear after reload. Try again.");}
+  };
+  skipQueue.current=skipQueue.current.then(run,run);
+  await skipQueue.current;
  }
  // Apply locally-confirmed Yes steps on top of the parent snapshot so the
  // cards and gate reflect the Yes immediately, not after a refetch.

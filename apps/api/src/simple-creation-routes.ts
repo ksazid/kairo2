@@ -93,7 +93,14 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    // reachability-checked below and replaced by labelled stock
    // when dead. OLD PATH DISABLED 2026-12-22: persisted returned
    // unchecked, broken image rendered as "Your photo".
-   if(persisted.length&&persisted.every(asset=>asset.attribution!=="Your photo"))
+   // Persisted selection revalidated against the CURRENT pack:
+   // a wrong-sector selection persisted earlier (combined
+   // salons/fitness pool) must not win forever after the sector
+   // is confirmed. OLD PATH DISABLED: persisted sample returned
+   // unchecked for every pack.
+   const persistedPack=packFromFields(fields,brand.name);
+   if(persisted.length&&persisted.every(asset=>asset.attribution!=="Your photo")
+     &&rankMediaUrls(persisted.map(asset=>asset.url),{pack:persistedPack}).length===persisted.length)
      return{connected:true,provider:"persisted",assets:persisted,persisted:true};
    const pack = packFromFields(fields,brand.name);
    const count0 = Math.min(6, Math.max(1, Number(q.query.count)||3));
@@ -115,7 +122,7 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
      }catch{/* persistence best-effort; assets still returned */}
      return{connected:true,provider:"brand",assets,persisted:true};
    }
-   const map:Record<string,DemoSector>={clinics:"clinics","dental-aesthetics":"clinics",healthcare:"clinics",hotels:"hotels","hotels-experiences":"hotels",hospitality:"restaurants",restaurants:"restaurants","restaurants-cafes":"restaurants","real-estate":"real-estate","salons-spas":"salons-spas-fitness","fitness-coaching":"salons-spas-fitness",salons:"salons-spas-fitness"};
+   const map:Record<string,DemoSector>={clinics:"clinics","dental-aesthetics":"clinics",healthcare:"clinics",hotels:"hotels","hotels-experiences":"hotels",hospitality:"restaurants",restaurants:"restaurants","restaurants-cafes":"restaurants","real-estate":"real-estate","salons-spas":"salons-spas","fitness-coaching":"fitness-coaching",salons:"salons-spas"};
    const sector = map[pack]; if(!sector) return {connected:true,provider:"unsplash",assets:[],detail:"Sector unknown — no sample photo guessed"};
    const count = Math.min(6, Math.max(1, Number(q.query.count)||3));
    const item=fields.find(f=>f.fieldKey==="identity.products-services"&&f.state==="confirmed")?.value??"";

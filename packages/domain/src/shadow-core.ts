@@ -172,8 +172,8 @@ const MEDIA_FORBIDDEN: Record<string, RegExp> = {
   "hotels-experiences": /dental|dentist|clinic|hair salon|chef plating|gym/i,
   hospitality: /dental|dentist|clinic|hair salon|hotel room|gym|spa massage|swimming pool/i,
   "real-estate": /dental|dentist|restaurant|hair salon|gym|spa/i,
-  "salons-spas": /dental|dentist|clinic|restaurant|chef|hotel pool|apartment/i,
-  "fitness-coaching": /dental|dentist|restaurant|hotel room|hair salon/i,
+  "salons-spas": /dental|dentist|clinic|restaurant|chef|hotel pool|apartment|gym|fitness|training|workout|pilates|yoga/i,
+  "fitness-coaching": /dental|dentist|restaurant|hotel room|hair salon|salon|nails|manicure|beauty|massage|facial|barber/i,
 };
 
 /** Sector-locked sample media: a dental image never illustrates a

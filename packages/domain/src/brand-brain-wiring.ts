@@ -154,6 +154,11 @@ export function isJunkSuggestion(value = "", opts: { pack?: string; evidence?: s
     if (lettingsEv && !salesEv && /\b(?:sales|sellers?)\b/.test(t)) return true;
     if (salesEv && !lettingsEv && /\b(?:lettings?|rentals?|tenants?|landlords?)\b/.test(t)) return true;
   }
+  // Cross-sector cleaning junk (fresh proof Pillars real-estate):
+  // a cleaning add-on/cluster on an agency site is not the offer.
+  // Dental cleaning in clinics is a real service and stays.
+  if (opts.pack && opts.pack !== "home-services" && opts.pack !== "generic"
+    && /\bcleaning\b/.test(t) && !/\bdental cleaning\b/.test(t)) return true;
   if (opts.pack === "salons-spas" && /\bbarber(?:ing|shop)?\b/.test(ev)
     && /\b(?:treatments?|hair styling|facials?|waxing|manicures?|pedicures?|nails?)\b/.test(t)
     && !/\bbarber/.test(t)) return true;

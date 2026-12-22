@@ -2029,8 +2029,13 @@ function websiteAudienceKind(title: string, excerpt: string): WebsiteAudienceKin
   // Cleaning before real estate/hotel: landlords, Airbnb hosts and
   // property managers are cleaning customers (Tidy Malta). An agency
   // with a cleaning add-on keeps real estate via its agency label.
-  if (hasCleaningEvidence(text)
-    && !/\b(?:estate agents?|estate agency|real estate (?:agency|agents?))\b/i.test(text)) return "cleaning";
+  // OLD PATH DISABLED: narrow agency-label regex only — an agency
+  // evidenced by sales/lettings cluster (no literal "estate agency")
+  // with a cleaning add-on was classified cleaning (Pillars proof).
+  // hasRealEstateEvidence needs agency label or sales/lettings
+  // cluster, so a cleaning company serving landlords (Tidy Malta)
+  // still wins cleaning below.
+  if (hasCleaningEvidence(text) && !hasRealEstateEvidence(text)) return "cleaning";
   // Real estate before hotel: an agency listing hotel properties is
   // not a hotel (Perry Estate Agents read as boutique-hotel guests).
   if (hasRealEstateEvidence(text)) return "realestate";

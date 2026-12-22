@@ -49,8 +49,8 @@ const SECTOR_MAP: Record<string, DemoSector> = {
   clinics: "clinics", "dental-aesthetics": "clinics", healthcare: "clinics",
   hotels: "hotels", "hotels-experiences": "hotels", hospitality: "restaurants",
   restaurants: "restaurants", "restaurants-cafes": "restaurants",
-  "real-estate": "real-estate", "salons-spas": "salons-spas-fitness",
-  "fitness-coaching": "salons-spas-fitness", salons: "salons-spas-fitness",
+  "real-estate": "real-estate", "salons-spas": "salons-spas",
+  "fitness-coaching": "fitness-coaching", salons: "salons-spas",
 };
 
 export type BrandField = { fieldKey: string; value: string; state: string; brandId?: string };

@@ -21,6 +21,8 @@ describe("PgPlacesEnterpriseCounter (fake pool)", () => {
       .resolves.toEqual({ allowed: true, monthCalls: 900, dayCalls: 32 });
     expect(queries[0]).toBe("begin");
     expect(queries[1]).toContain("pg_advisory_xact_lock");
+    // 0065 self-ensure: table created if absent before counting.
+    expect(queries[2]).toContain("create table if not exists places_enterprise_daily_usage");
     expect(queries.some((q) => q.includes("insert into places_enterprise_daily_usage"))).toBe(true);
     expect(queries.at(-1)).toBe("commit");
     expect(release).toHaveBeenCalled();

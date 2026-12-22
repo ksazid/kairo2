@@ -21,8 +21,10 @@ describe("unsplash stock supply", () => {
     expect(a.downloadLocation).toContain("/download");
     expect(pickDistinctUnsplash(assets, 3)).toHaveLength(1);
   });
-  it("all 5 demo sectors have queries; search uses Client-ID auth", async () => {
-    expect(Object.keys(SECTOR_STOCK_QUERIES)).toHaveLength(5);
+  it("all 6 demo sectors have queries (salon/fitness split + legacy combined); search uses Client-ID auth", async () => {
+    expect(Object.keys(SECTOR_STOCK_QUERIES)).toHaveLength(7);
+    expect(SECTOR_STOCK_QUERIES["salons-spas"]).toBeTruthy();
+    expect(SECTOR_STOCK_QUERIES["fitness-coaching"]).toBeTruthy();
     let auth = ""; let url = "";
     const r = await searchSectorUnsplash("clinics", 1, { accessKey: "test-key" }, async (u, init) => {
       url = u; auth = init?.headers?.Authorization ?? "";
