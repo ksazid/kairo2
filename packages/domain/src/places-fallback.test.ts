@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildPlacesQuery, countryFromDomain, MockPlacesProvider, placesFallbackFromEnv,
-  PlacesFallbackService, resolvePlacesConfig, scorePlace,
+  buildPlacesQuery, countryFromDomain, InMemoryPlacesEnterpriseCounter,
+  MockPlacesProvider, placesFallbackFromEnv, PlacesFallbackService,
+  resolvePlacesConfig, scorePlace, type PlacesEnterpriseCounter,
+  type PlacesProvider, type PlacesQuery,
 } from "./places-fallback";
 import { BrandBrainBootstrapService } from "./brand-brain-bootstrap";
 import { validateAndDeduplicateBrandBrainProposals } from "./brand-brain-write-gate";
@@ -144,6 +146,16 @@ describe("bootstrap wiring: blocked-only places fallback", () => {
     expect(sector?.state).toBe("inferred");
     expect(repository.fields.find((f) => f.fieldKey === "identity.geography")?.value).toBe("Xaghra, Malta");
     expect(repository.fields.filter((f) => f.state === "confirmed")).toEqual([]);
+    // Enterprise usage receipt persists for the UI after reload.
+    expect(result.placesFallback?.usage?.receipt).toMatchObject({
+      enterpriseMonthCalls: 1, enterpriseMonthlyCap: 900,
+      enterpriseDayCalls: 1, enterpriseDailyCap: 32,
+      enterpriseMonthRemaining: 899, enterpriseDayRemaining: 31,
+      reason: "contact-missing", counter: "in-memory" });
+    expect(repository.fields.find((f) => f.fieldKey === "identity.places-fallback")?.value)
+      .toMatch(/\|1\/900\|1\/32\|contact-missing$/);
+    expect(repository.fields.find((f) => f.fieldKey === "identity.places-fallback")?.evidenceQuote)
+      .toContain("Enterprise 1/900 mo · 1/32 day (contact-missing)");
   });
   it("blocked ProDent exposes branch-pick options, geography not guessed", async () => {
     const repository = repo("ProDent Care", "https://www.prodentcare.com.mt");
@@ -159,6 +171,33 @@ describe("bootstrap wiring: blocked-only places fallback", () => {
     expect(branch?.value).toBe("San Gwann, Malta | Siggiewi, Malta");
     expect(branch?.state).toBe("inferred");
     expect(repository.fields.filter((f) => f.state === "confirmed")).toEqual([]);
+  });
+  it("counter down in bootstrap: Pro/manual continues, blocked reason persists for reload", async () => {
+    const repository = repo("Ta' Frenc", "https://www.tafrenc.mt");
+    let contactCalls = 0;
+    const provider: PlacesProvider = {
+      mode: "live",
+      search: async () => [{ placeId: "gp1", name: "Ta' Frenc", category: "Restaurant",
+        address: "Xaghra, Gozo, Malta", locality: "Xaghra", country: "MT" }],
+      contact: async () => { contactCalls += 1; return { phone: "+356 2155 0000" }; },
+    };
+    const down: PlacesEnterpriseCounter = {
+      kind: "persistent",
+      reserve: async () => { throw new Error("db down"); },
+      snapshot: async () => { throw new Error("db down"); },
+    };
+    const places = new PlacesFallbackService(
+      resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true", GOOGLE_PLACES_API_KEY: "test" }),
+      provider, Date.now, down);
+    const service = new BrandBrainBootstrapService(repository, undefined,
+      { read: async () => { throw new Error("blocked 403"); } }, places);
+    const result = await service.build("a1", "b1", {});
+    expect(result.placesFallback).toMatchObject({ status: "suggested", manualContinues: true });
+    expect(result.placesFallback?.usage).toMatchObject({ enterpriseCalls: 0,
+      enterpriseReason: "counter-unavailable" });
+    expect(contactCalls).toBe(0);
+    expect(repository.fields.find((f) => f.fieldKey === "identity.places-fallback")?.value)
+      .toMatch(/\|\|\|counter-unavailable$/);
   });
   it("disabled (default env): attempted status surfaced honestly, blocked identity path unchanged", async () => {
     const repository = repo("Hair Haven", "https://hairhaven.mt");
@@ -218,7 +257,9 @@ describe("places two-pass billing (Pro identify, Enterprise contact only when ne
       { PLACES_FALLBACK_ENABLED: "true", PLACES_ENTERPRISE_DAILY_CAP: "0" }), provider);
     const r = await svc.lookup({ brandName: "Ta' Frenc", websiteUrl: "https://www.tafrenc.mt", needContact: true });
     expect(r.status).toBe("suggested");
-    expect(r.usage).toMatchObject({ enterpriseCalls: 0, enterpriseReason: "cap-exceeded" });
+    expect(r.usage).toMatchObject({ enterpriseCalls: 0, enterpriseReason: "daily-cap-exceeded" });
+    expect(r.usage.receipt).toMatchObject({ enterpriseDailyCap: 0, enterpriseMonthlyCap: 900,
+      enterpriseMonthCalls: 0, enterpriseDayCalls: 0, reason: "daily-cap-exceeded" });
     expect(provider.contactCalls).toBe(0);
   });
   it("concurrent duplicate lookups share one provider call", async () => {
@@ -240,11 +281,158 @@ describe("places two-pass billing (Pro identify, Enterprise contact only when ne
             addressComponents: [{ types: ["locality"], longText: "Birkirkara" }, { types: ["country"], shortText: "MT" }] }] }
         : { websiteUri: "https://acme.example.mt", nationalPhoneNumber: "+356 2100 0000", rating: 4.8, userRatingCount: 10 } };
     };
+    // Live requires an injected persistent counter (apps/api DB);
+    // in-memory here only to exercise the masks without network.
     const svc = placesFallbackFromEnv(
-      { PLACES_FALLBACK_ENABLED: "true", GOOGLE_PLACES_API_KEY: "test" }, fetchFn as never);
+      { PLACES_FALLBACK_ENABLED: "true", GOOGLE_PLACES_API_KEY: "test" }, fetchFn as never,
+      new InMemoryPlacesEnterpriseCounter());
     const r = await svc.lookup({ brandName: "Acme Dental", websiteUrl: "https://acme.example.mt", needContact: true });
     expect(masks[0]).not.toMatch(/websiteUri|nationalPhoneNumber|rating|OpeningHours|photos/);
     expect(masks[1]).toMatch(/websiteUri.*nationalPhoneNumber.*rating/);
     expect(r.usage).toMatchObject({ proCalls: 1, enterpriseCalls: 1, totalCalls: 2 });
+  });
+});
+
+describe("places Enterprise cost guard (900/month + 32/day persistent counter)", () => {
+  // Live-mode config + stub provider: no network, contact counted.
+  class StubProvider implements PlacesProvider {
+    readonly mode = "live" as const;
+    contactCalls = 0;
+    async search(query: PlacesQuery) {
+      return [{ placeId: `place-${query.brandName}`, name: query.brandName,
+        category: "Dental clinic", address: "Birkirkara, Malta",
+        locality: "Birkirkara", country: "MT" }];
+    }
+    async contact() { this.contactCalls += 1; return { phone: "+356 2100 0000" }; }
+  }
+  const DEC_22 = Date.UTC(2026, 11, 22, 12);
+  const liveService = (counter?: PlacesEnterpriseCounter, now = DEC_22,
+    env: Record<string, string> = {}) => {
+    const provider = new StubProvider();
+    const svc = new PlacesFallbackService(
+      resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true", GOOGLE_PLACES_API_KEY: "test", ...env }),
+      provider, () => now, counter);
+    return { svc, provider };
+  };
+  const lookup = (svc: PlacesFallbackService, name = "Acme Dental") =>
+    svc.lookup({ brandName: name, websiteUrl: "https://acme.example.mt", needContact: true });
+
+  it("hard caps: defaults 900/32, env may only lower (33/day gap closed)", () => {
+    const c = resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true",
+      PLACES_ENTERPRISE_DAILY_CAP: "33", PLACES_ENTERPRISE_MONTHLY_CAP: "5000" });
+    expect(c.enterpriseDailyCap).toBe(32);
+    expect(c.enterpriseMonthlyCap).toBe(900);
+    expect(32 * 31).toBe(992); // daily alone exceeds 900: monthly cap is the binding guard
+    const lowered = resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true",
+      PLACES_ENTERPRISE_DAILY_CAP: "5", PLACES_ENTERPRISE_MONTHLY_CAP: "100" });
+    expect(lowered.enterpriseDailyCap).toBe(5);
+    expect(lowered.enterpriseMonthlyCap).toBe(100);
+    const dflt = resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true" });
+    expect(dflt.enterpriseDailyCap).toBe(32);
+    expect(dflt.enterpriseMonthlyCap).toBe(900);
+  });
+
+  it("monthly boundary: 899 -> 900th allowed, next denied, Pro result/manual continues", async () => {
+    const backing = new Map([["2026-12-01", 899]]);
+    const { svc, provider } = liveService(new InMemoryPlacesEnterpriseCounter(backing));
+    const first = await lookup(svc);
+    expect(first.usage.enterpriseCalls).toBe(1);
+    expect(first.usage.receipt).toMatchObject({ month: "2026-12", date: "2026-12-22",
+      enterpriseMonthCalls: 900, enterpriseMonthlyCap: 900, enterpriseMonthRemaining: 0,
+      enterpriseDayCalls: 1, enterpriseDailyCap: 32, enterpriseDayRemaining: 31,
+      reason: "contact-missing" });
+    const second = await lookup(svc, "Beta Dental");
+    expect(second.status).toBe("suggested"); // Pro result still returns
+    expect(second.manualContinues).toBe(true);
+    expect(second.usage).toMatchObject({ proCalls: 1, enterpriseCalls: 0,
+      enterpriseReason: "monthly-cap-exceeded" });
+    expect(second.usage.receipt).toMatchObject({ enterpriseMonthCalls: 900,
+      enterpriseMonthRemaining: 0, reason: "monthly-cap-exceeded" });
+    expect(second.proposals.find((p) => p.fieldKey === "identity.contact")).toBeUndefined();
+    expect(provider.contactCalls).toBe(1); // no Enterprise call when cap hit
+  });
+
+  it("daily boundary: 31 -> 32nd allowed, next denied that day", async () => {
+    const backing = new Map([["2026-12-22", 31]]);
+    const { svc, provider } = liveService(new InMemoryPlacesEnterpriseCounter(backing));
+    const first = await lookup(svc);
+    expect(first.usage.receipt).toMatchObject({ enterpriseDayCalls: 32, enterpriseDayRemaining: 0 });
+    const second = await lookup(svc, "Beta Dental");
+    expect(second.status).toBe("suggested");
+    expect(second.usage.enterpriseReason).toBe("daily-cap-exceeded");
+    expect(second.usage.receipt.reason).toBe("daily-cap-exceeded");
+    expect(provider.contactCalls).toBe(1);
+  });
+
+  it("month rollover (UTC): December at cap does not block January", async () => {
+    const backing = new Map([["2026-12-01", 900], ["2026-12-31", 32]]);
+    const { svc, provider } = liveService(
+      new InMemoryPlacesEnterpriseCounter(backing), Date.UTC(2027, 0, 1, 0, 0, 1));
+    const r = await lookup(svc);
+    expect(r.usage.enterpriseCalls).toBe(1);
+    expect(r.usage.receipt).toMatchObject({ month: "2027-01", date: "2027-01-01",
+      enterpriseMonthCalls: 1, enterpriseDayCalls: 1, enterpriseMonthRemaining: 899 });
+    expect(provider.contactCalls).toBe(1);
+  });
+
+  it("restart persistence: new service over same store sees prior count", async () => {
+    const backing = new Map<string, number>();
+    const first = liveService(new InMemoryPlacesEnterpriseCounter(backing),
+      DEC_22, { PLACES_ENTERPRISE_MONTHLY_CAP: "1" });
+    expect((await lookup(first.svc)).usage.enterpriseCalls).toBe(1);
+    // "Restart": brand-new service + counter instance, same backing store.
+    const second = liveService(new InMemoryPlacesEnterpriseCounter(backing),
+      DEC_22, { PLACES_ENTERPRISE_MONTHLY_CAP: "1" });
+    const r = await lookup(second.svc, "Beta Dental");
+    expect(r.usage.enterpriseReason).toBe("monthly-cap-exceeded");
+    expect(r.usage.receipt.enterpriseMonthCalls).toBe(1);
+    expect(second.provider.contactCalls).toBe(0);
+  });
+
+  it("concurrent lookups race for the last monthly slot: exactly one Enterprise call", async () => {
+    const backing = new Map([["2026-12-01", 899]]);
+    const { svc, provider } = liveService(new InMemoryPlacesEnterpriseCounter(backing));
+    const results = await Promise.all(
+      ["A Dental", "B Dental", "C Dental", "D Dental", "E Dental"].map((n) => lookup(svc, n)));
+    expect(results.every((r) => r.status === "suggested" && r.manualContinues)).toBe(true);
+    expect(results.reduce((sum, r) => sum + r.usage.enterpriseCalls, 0)).toBe(1);
+    expect(results.filter((r) => r.usage.enterpriseReason === "monthly-cap-exceeded")).toHaveLength(4);
+    expect(provider.contactCalls).toBe(1);
+    expect(backing.get("2026-12-22")).toBe(1);
+  });
+
+  it("counter unavailable: Enterprise fails closed, Pro result/manual continues", async () => {
+    const down: PlacesEnterpriseCounter = {
+      kind: "persistent",
+      reserve: async () => { throw new Error("db down"); },
+      snapshot: async () => { throw new Error("db down"); },
+    };
+    const { svc, provider } = liveService(down);
+    const r = await lookup(svc);
+    expect(r.status).toBe("suggested");
+    expect(r.manualContinues).toBe(true);
+    expect(r.usage).toMatchObject({ proCalls: 1, enterpriseCalls: 0,
+      enterpriseReason: "counter-unavailable" });
+    expect(r.usage.receipt).toMatchObject({ enterpriseMonthCalls: null,
+      enterpriseDayCalls: null, enterpriseMonthRemaining: null,
+      reason: "counter-unavailable", counter: "unavailable" });
+    expect(provider.contactCalls).toBe(0);
+  });
+
+  it("live without injected persistent counter fails closed (no in-memory reset gap)", async () => {
+    const { svc, provider } = liveService(undefined);
+    const r = await lookup(svc);
+    expect(r.status).toBe("suggested");
+    expect(r.usage.enterpriseReason).toBe("counter-unavailable");
+    expect(provider.contactCalls).toBe(0);
+  });
+
+  it("receipt reports shared counts even when Enterprise not needed", async () => {
+    const backing = new Map([["2026-12-22", 7], ["2026-12-01", 100]]);
+    const { svc } = liveService(new InMemoryPlacesEnterpriseCounter(backing));
+    const r = await svc.lookup({ brandName: "Acme Dental", websiteUrl: "https://acme.example.mt" });
+    expect(r.usage.enterpriseReason).toBe("not-needed");
+    expect(r.usage.receipt).toMatchObject({ enterpriseMonthCalls: 107, enterpriseDayCalls: 7,
+      enterpriseMonthRemaining: 793, enterpriseDayRemaining: 25, reason: "not-needed" });
   });
 });

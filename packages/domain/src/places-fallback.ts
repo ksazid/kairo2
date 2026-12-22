@@ -13,6 +13,15 @@
  * 30 days (Places content caching limit), daily cost cap enforced
  * before any provider call. Old blocked-identity-only path is
  * preserved commented in the bootstrap caller, not deleted.
+ *
+ * Enterprise cost guard (2026-12-22): hard caps 900/month and
+ * 32/day (UTC) — 33/day x 31 days = 1023 exceeded the 1000/month
+ * free tier, and the old in-memory counter reset on restart.
+ * Live Enterprise calls must first reserve against a shared
+ * persistent counter (DB, injected by apps/api); no counter or a
+ * counter error fails closed for Enterprise only — the Pro result
+ * / manual onboarding still returns. Mock/shadow (no spend) uses
+ * an in-memory counter so caps/receipts behave identically.
  */
 import { primaryOfferCluster, straightSectorPack, type DemoPack } from "./straight-path";
 import {
@@ -56,12 +65,66 @@ export interface PlacesFallbackResult {
   usage: PlacesUsage;
   placeId?: string;
 }
+export type PlacesEnterpriseReason = "identify-verify" | "contact-missing" | "not-needed"
+  | "branch-pick-awaiting-owner" | "no-candidate" | "cap-exceeded" | "error"
+  | "monthly-cap-exceeded" | "daily-cap-exceeded" | "counter-unavailable";
+/** Enterprise usage receipt: shared month/day counts vs hard caps.
+ *  Counts are null only when the counter could not be read (live
+ *  Enterprise then fails closed; Pro/manual continues). */
+export interface PlacesUsageReceipt {
+  /** UTC month key YYYY-MM and day key YYYY-MM-DD. */
+  month: string; date: string;
+  enterpriseMonthCalls: number | null; enterpriseDayCalls: number | null;
+  enterpriseMonthlyCap: number; enterpriseDailyCap: number;
+  enterpriseMonthRemaining: number | null; enterpriseDayRemaining: number | null;
+  /** Why Enterprise did/did not run (or cache-hit/disabled). */
+  reason: string;
+  counter: "persistent" | "in-memory" | "unavailable";
+}
 export interface PlacesUsage {
   date: string; proCalls: number; enterpriseCalls: number;
   cacheHits: number; totalCalls: number;
   /** Why Enterprise pass did/did not run for this lookup. */
-  enterpriseReason?: "identify-verify" | "contact-missing" | "not-needed"
-    | "branch-pick-awaiting-owner" | "no-candidate" | "cap-exceeded" | "error";
+  enterpriseReason?: PlacesEnterpriseReason;
+  receipt: PlacesUsageReceipt;
+}
+/** Shared Enterprise counter port. reserve() must atomically
+ *  check month+day caps and increment (one reservation = one
+ *  Enterprise call, counted before the call, never refunded on
+ *  provider error — Google may still have billed the attempt). */
+export interface PlacesEnterpriseCounter {
+  readonly kind: "persistent" | "in-memory";
+  reserve(input: { date: string; month: string; dailyCap: number; monthlyCap: number }):
+    Promise<{ allowed: boolean; monthCalls: number; dayCalls: number;
+      reason?: "monthly-cap-exceeded" | "daily-cap-exceeded" }>;
+  snapshot(input: { date: string; month: string }):
+    Promise<{ monthCalls: number; dayCalls: number }>;
+}
+/** In-memory counter for mock/shadow only (no spend). The backing
+ *  map is injectable so tests can prove counts survive a new
+ *  service instance ("restart") over the same store. Check +
+ *  increment run synchronously, so concurrent reserves in one
+ *  process cannot both take the last slot. */
+export class InMemoryPlacesEnterpriseCounter implements PlacesEnterpriseCounter {
+  readonly kind = "in-memory" as const;
+  constructor(private readonly byDay: Map<string, number> = new Map()) {}
+  private counts(date: string, month: string) {
+    let monthCalls = 0;
+    for (const [day, calls] of this.byDay) if (day.startsWith(`${month}-`)) monthCalls += calls;
+    return { monthCalls, dayCalls: this.byDay.get(date) ?? 0 };
+  }
+  async reserve(input: { date: string; month: string; dailyCap: number; monthlyCap: number }) {
+    const counts = this.counts(input.date, input.month);
+    if (counts.monthCalls >= input.monthlyCap)
+      return { allowed: false, ...counts, reason: "monthly-cap-exceeded" as const };
+    if (counts.dayCalls >= input.dailyCap)
+      return { allowed: false, ...counts, reason: "daily-cap-exceeded" as const };
+    this.byDay.set(input.date, counts.dayCalls + 1);
+    return { allowed: true, monthCalls: counts.monthCalls + 1, dayCalls: counts.dayCalls + 1 };
+  }
+  async snapshot(input: { date: string; month: string }) {
+    return this.counts(input.date, input.month);
+  }
 }
 export interface PlacesProvider {
   readonly mode: "mock-shadow" | "live";
@@ -70,18 +133,23 @@ export interface PlacesProvider {
   /** Pass 2: Place Details Enterprise contact fields for one cached placeId. */
   contact?(placeId: string): Promise<Partial<PlaceCandidate> | undefined>;
 }
+export const PLACES_ENTERPRISE_MONTHLY_HARD_CAP = 900;
+export const PLACES_ENTERPRISE_DAILY_HARD_CAP = 32;
 export interface PlacesConfig {
   enabled: boolean; mode: "disabled" | "mock-shadow" | "live";
   cacheTtlMs: number; dailyCap: number;
-  /** Enterprise SKU cap/day (default 33 ~= 1000 free/month). */
+  /** Enterprise SKU hard caps (UTC): 900/month, 32/day. Env may
+   *  only lower them. OLD: 33/day in-memory = 1023/31d > 1000 free. */
   enterpriseDailyCap: number;
+  enterpriseMonthlyCap: number;
 }
 const DAY_MS = 86_400_000;
 export function resolvePlacesConfig(env: Record<string, string | undefined>): PlacesConfig {
   const enabled = env.PLACES_FALLBACK_ENABLED === "true";
   const ttlHours = Number(env.PLACES_FALLBACK_CACHE_TTL_HOURS ?? 24);
   const cap = Number(env.PLACES_FALLBACK_DAILY_CAP ?? 50);
-  const enterpriseCap = Number(env.PLACES_ENTERPRISE_DAILY_CAP ?? 33);
+  const enterpriseCap = Number(env.PLACES_ENTERPRISE_DAILY_CAP ?? PLACES_ENTERPRISE_DAILY_HARD_CAP);
+  const enterpriseMonthlyCap = Number(env.PLACES_ENTERPRISE_MONTHLY_CAP ?? PLACES_ENTERPRISE_MONTHLY_HARD_CAP);
   return {
     enabled,
     // No key => mock/shadow only. A key alone never enables: the
@@ -89,7 +157,8 @@ export function resolvePlacesConfig(env: Record<string, string | undefined>): Pl
     mode: !enabled ? "disabled" : env.GOOGLE_PLACES_API_KEY ? "live" : "mock-shadow",
     cacheTtlMs: Math.min(Math.max(Number.isFinite(ttlHours) ? ttlHours : 24, 0), 24 * 30) * 3_600_000,
     dailyCap: Math.max(Number.isFinite(cap) ? Math.floor(cap) : 50, 0),
-    enterpriseDailyCap: Math.max(Number.isFinite(enterpriseCap) ? Math.floor(enterpriseCap) : 33, 0),
+    enterpriseDailyCap: Math.min(Math.max(Number.isFinite(enterpriseCap) ? Math.floor(enterpriseCap) : PLACES_ENTERPRISE_DAILY_HARD_CAP, 0), PLACES_ENTERPRISE_DAILY_HARD_CAP),
+    enterpriseMonthlyCap: Math.min(Math.max(Number.isFinite(enterpriseMonthlyCap) ? Math.floor(enterpriseMonthlyCap) : PLACES_ENTERPRISE_MONTHLY_HARD_CAP, 0), PLACES_ENTERPRISE_MONTHLY_HARD_CAP),
   };
 }
 /* OLD PATH DISABLED 2026-12-22: "Source: Google Places — owner
@@ -423,23 +492,59 @@ export class PlacesFallbackService {
   private readonly contactCache = new Map<string, Partial<PlaceCandidate>>();
   /** In-flight dedupe: concurrent/retry lookups share one call. */
   private readonly inflight = new Map<string, Promise<PlacesFallbackResult>>();
-  private day = ""; private spentToday = 0; private enterpriseToday = 0;
+  private day = ""; private spentToday = 0;
   private usageTotals = { proCalls: 0, enterpriseCalls: 0, cacheHits: 0 };
+  /** Enterprise counter: injected persistent (DB) in live mode;
+   *  in-memory default only for mock/shadow + disabled (no spend).
+   *  Live without an injected counter => undefined => Enterprise
+   *  fails closed (counter-unavailable), Pro/manual continues. */
+  private readonly enterpriseCounter?: PlacesEnterpriseCounter;
   constructor(private readonly config: PlacesConfig,
     private readonly provider?: PlacesProvider,
-    private readonly now: () => number = Date.now) {}
+    private readonly now: () => number = Date.now,
+    enterpriseCounter?: PlacesEnterpriseCounter) {
+    this.enterpriseCounter = enterpriseCounter
+      ?? (config.mode === "live" ? undefined : new InMemoryPlacesEnterpriseCounter());
+  }
   get mode() { return this.config.mode; }
-  /** Cumulative usage counter (per process/day; caps enforced pre-call). */
+  private receipt(date: string, counts: { monthCalls: number; dayCalls: number } | null,
+    reason: string): PlacesUsageReceipt {
+    return {
+      month: date.slice(0, 7), date,
+      enterpriseMonthCalls: counts?.monthCalls ?? null,
+      enterpriseDayCalls: counts?.dayCalls ?? null,
+      enterpriseMonthlyCap: this.config.enterpriseMonthlyCap,
+      enterpriseDailyCap: this.config.enterpriseDailyCap,
+      enterpriseMonthRemaining: counts
+        ? Math.max(0, this.config.enterpriseMonthlyCap - counts.monthCalls) : null,
+      enterpriseDayRemaining: counts
+        ? Math.max(0, this.config.enterpriseDailyCap - counts.dayCalls) : null,
+      reason,
+      counter: counts ? (this.enterpriseCounter?.kind ?? "unavailable") : "unavailable",
+    };
+  }
+  /** Best-effort counts for the receipt; null when unreadable. */
+  private async snapshot(date: string) {
+    if (!this.enterpriseCounter) return null;
+    try {
+      return await this.enterpriseCounter.snapshot({ date, month: date.slice(0, 7) });
+    } catch { return null; }
+  }
+  /** Cumulative usage counter (per process/day; Enterprise month/
+   *  day counts in each result receipt come from the shared
+   *  counter, not this process). */
   usage(): PlacesUsage {
-    return { date: this.day, proCalls: this.usageTotals.proCalls,
+    const date = this.day || new Date(this.now()).toISOString().slice(0, 10);
+    return { date, proCalls: this.usageTotals.proCalls,
       enterpriseCalls: this.usageTotals.enterpriseCalls,
       cacheHits: this.usageTotals.cacheHits,
-      totalCalls: this.usageTotals.proCalls + this.usageTotals.enterpriseCalls };
+      totalCalls: this.usageTotals.proCalls + this.usageTotals.enterpriseCalls,
+      receipt: this.receipt(date, null, "process-totals") };
   }
   private rollDay() {
-    const today = new Date(this.now()).toISOString().slice(0, 10);
+    const today = new Date(this.now()).toISOString().slice(0, 10); // UTC day/month keys
     if (today !== this.day) { this.day = today; this.spentToday = 0;
-      this.enterpriseToday = 0; this.usageTotals = { proCalls: 0, enterpriseCalls: 0, cacheHits: 0 }; }
+      this.usageTotals = { proCalls: 0, enterpriseCalls: 0, cacheHits: 0 }; }
     return today;
   }
 
@@ -459,23 +564,34 @@ export class PlacesFallbackService {
     input: { brandName?: string; websiteUrl?: string; country?: string; phone?: string;
       needContact?: boolean; knownPhone?: string }, key: string): Promise<PlacesFallbackResult> {
     const today = this.rollDay();
-    const usage: PlacesUsage = { date: today, proCalls: 0, enterpriseCalls: 0, cacheHits: 0, totalCalls: 0 };
+    const usage: PlacesUsage = { date: today, proCalls: 0, enterpriseCalls: 0, cacheHits: 0, totalCalls: 0,
+      receipt: this.receipt(today, null, "pending") };
     const base = { mode: this.config.mode, query: query.text, attribution: placesAttribution(this.config.mode),
       candidates: [] as ScoredPlace[], branchOptions: [] as PlacesFallbackResult["branchOptions"],
       proposals: [] as PlacesProposal[], typedFacts: [] as TypedFact[],
       autoConfirmed: [] as [], manualContinues: true as const, cacheHit: false, usage };
-    if (!this.config.enabled || !this.provider) return { ...base, status: "disabled" };
+    if (!this.config.enabled || !this.provider) {
+      // No lookup happened: counts stay null so the persisted
+      // receipt value keeps its pre-counter shape when disabled.
+      usage.receipt = this.receipt(today, null, "disabled");
+      return { ...base, status: "disabled" };
+    }
     const hit = this.cache.get(key);
     if (hit && this.now() - hit.at < this.config.cacheTtlMs) {
       this.usageTotals.cacheHits += 1;
       return { ...hit.result, cacheHit: true,
-        usage: { date: today, proCalls: 0, enterpriseCalls: 0, cacheHits: 1, totalCalls: 0 } };
+        usage: { date: today, proCalls: 0, enterpriseCalls: 0, cacheHits: 1, totalCalls: 0,
+          receipt: this.receipt(today, await this.snapshot(today), "cache-hit") } };
     }
-    if (this.spentToday >= this.config.dailyCap) return { ...base, status: "cap-exceeded" };
+    if (this.spentToday >= this.config.dailyCap) {
+      usage.enterpriseReason = "cap-exceeded";
+      usage.receipt = this.receipt(today, await this.snapshot(today), "cap-exceeded");
+      return { ...base, status: "cap-exceeded" };
+    }
     /* Pass 1: Text Search Pro identify, query variants in order
        (cleaned name -> domain-derived -> sector token) until an
        accepted set; each variant one Pro call under the daily cap,
-       Enterprise below still at most once (cap 33/day preserved).
+       Enterprise below still at most once (900/month + 32/day caps).
        OLD PATH DISABLED 2026-12-22: single raw-name query, no-match
        ended the lookup with town silently missing. */
     const variants = placesQueryVariants(input.brandName ?? query.brandName,
@@ -510,22 +626,55 @@ export class PlacesFallbackService {
       const cachedContact = this.contactCache.get(contactTarget.place.placeId);
       if (cachedContact) {
         Object.assign(contactTarget.place, cachedContact);
-      } else if (this.enterpriseToday >= this.config.enterpriseDailyCap
-        || this.spentToday >= this.config.dailyCap) {
+        usage.receipt = this.receipt(today, await this.snapshot(today), "contact-cache-hit");
+      } else if (this.spentToday >= this.config.dailyCap) {
+        // Overall daily cap: no Enterprise call, Pro result returns.
         usage.enterpriseReason = "cap-exceeded";
+        usage.receipt = this.receipt(today, await this.snapshot(today), "cap-exceeded");
       } else {
-        this.enterpriseToday += 1; this.spentToday += 1;
-        usage.enterpriseCalls += 1; this.usageTotals.enterpriseCalls += 1;
+        // Reserve against the shared persistent counter BEFORE the
+        // Enterprise call. Cap hit / counter down / live without a
+        // counter => no Enterprise call; Pro result + manual
+        // continue unchanged (manualContinues, proposals below).
+        let reservation: Awaited<ReturnType<PlacesEnterpriseCounter["reserve"]>> | undefined;
         try {
-          const contact = await this.provider.contact(contactTarget.place.placeId);
-          if (contact) {
-            this.contactCache.set(contactTarget.place.placeId, contact);
-            Object.assign(contactTarget.place, contact);
+          reservation = await this.enterpriseCounter?.reserve({
+            date: today, month: today.slice(0, 7),
+            dailyCap: this.config.enterpriseDailyCap,
+            monthlyCap: this.config.enterpriseMonthlyCap,
+          });
+        } catch { reservation = undefined; }
+        if (!reservation) {
+          usage.enterpriseReason = "counter-unavailable";
+          usage.receipt = this.receipt(today, null, "counter-unavailable");
+        } else if (!reservation.allowed) {
+          usage.enterpriseReason = reservation.reason ?? "cap-exceeded";
+          usage.receipt = this.receipt(today, reservation, usage.enterpriseReason);
+        } else {
+          this.spentToday += 1;
+          usage.enterpriseCalls += 1; this.usageTotals.enterpriseCalls += 1;
+          usage.receipt = this.receipt(today, reservation, usage.enterpriseReason ?? "contact-missing");
+          try {
+            const contact = await this.provider.contact(contactTarget.place.placeId);
+            if (contact) {
+              this.contactCache.set(contactTarget.place.placeId, contact);
+              Object.assign(contactTarget.place, contact);
+            }
+          } catch {
+            usage.enterpriseReason = "error"; /* reservation stands, no retry duplicate */
+            usage.receipt = { ...usage.receipt, reason: "error" };
           }
-        } catch { usage.enterpriseReason = "error"; /* no retry duplicate */ }
+        }
       }
       candidates = candidates.map((c) => scorePlace(query, c.place)).sort((a, b) => b.score - a.score);
       accepted = candidates.filter((c) => isAcceptedPlace(query, c));
+    } else {
+      // No Enterprise needed/possible: receipt still reports the
+      // shared counts (null + counter-unavailable if unreadable;
+      // Pro result is unaffected either way).
+      const counts = await this.snapshot(today);
+      usage.receipt = this.receipt(today, counts,
+        counts ? (usage.enterpriseReason ?? "not-needed") : "counter-unavailable");
     }
     usage.totalCalls = usage.proCalls + usage.enterpriseCalls;
     let result: PlacesFallbackResult;
@@ -561,11 +710,14 @@ export class PlacesFallbackService {
 export function placesFallbackFromEnv(
   env: Record<string, string | undefined> = process.env,
   fetchFn?: typeof fetch,
+  enterpriseCounter?: PlacesEnterpriseCounter,
 ): PlacesFallbackService {
   const config = resolvePlacesConfig(env);
   const provider = config.mode === "live"
     ? new GooglePlacesProvider(env.GOOGLE_PLACES_API_KEY!, fetchFn)
     : config.mode === "mock-shadow" ? new MockPlacesProvider() : undefined;
-  return new PlacesFallbackService(config, provider);
+  // Live callers must inject the persistent DB counter (apps/api);
+  // without it Enterprise fails closed, Pro/manual still works.
+  return new PlacesFallbackService(config, provider, Date.now, enterpriseCounter);
 }
 export { DAY_MS as PLACES_DAY_MS };

@@ -7,7 +7,9 @@ import {
   type PublicBrandReferenceReader,
 } from "@kairo/domain/brand-brain-bootstrap";
 import { SanitizingPublicBrandReferenceReader } from "@kairo/domain/brand-brain-sanitizing-reader";
-import { placesFallbackFromEnv } from "@kairo/domain/places-fallback";
+import { placesFallbackFromEnv, type PlacesEnterpriseCounter } from "@kairo/domain/places-fallback";
+import type { Pool } from "pg";
+import { PgPlacesEnterpriseCounter } from "./places-enterprise-usage-postgres";
 import type { IdentityVerifier } from "./auth";
 import { SourceIntelligenceBrandReferenceReader } from "./source-intelligence";
 import { withAgentReachOnboardingResearch } from "./onboarding-agent-reach";
@@ -17,6 +19,11 @@ export function registerGuidedBrandBrainRoutes(app: FastifyInstance, options: {
   identityVerifier: IdentityVerifier;
   generator?: BrandBrainProposalGenerator;
   referenceReader?: PublicBrandReferenceReader;
+  /** Shared DB pool for the persistent Places Enterprise counter
+   *  (900/month + 32/day hard caps). Without it, live Enterprise
+   *  fails closed and Pro/manual onboarding continues. */
+  pool?: Pool;
+  placesEnterpriseCounter?: PlacesEnterpriseCounter;
 }) {
   const core = new KairoService(options.store);
   const service = new BrandBrainBootstrapService(
@@ -27,7 +34,11 @@ export function registerGuidedBrandBrainRoutes(app: FastifyInstance, options: {
     ),
     // Stage 2: blocked-only places fallback, env-gated; without
     // GOOGLE_PLACES_API_KEY this is the mock/shadow provider.
-    placesFallbackFromEnv(process.env),
+    // Live Enterprise reserves against the shared persistent DB
+    // counter first (migration 0065); no pool => fail closed.
+    placesFallbackFromEnv(process.env, undefined,
+      options.placesEnterpriseCounter
+        ?? (options.pool ? new PgPlacesEnterpriseCounter(options.pool) : undefined)),
   );
 
   app.post<{ Params: { brandId: string }; Body: BuildBrandBrainRequest }>(

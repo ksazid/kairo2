@@ -48,7 +48,7 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
      // only template body. OLD PATH DISABLED: template payload alone.
      const template={...(body.template as Record<string,unknown>),caption:body.caption,title:body.title};
      // Save deadline (fresh 7ddd4ce: save-all failed at 67.6s, retry
-     // ok): render gets 18s; on timeout/failure the TEXT draft still
+     // ok; live hotel save 41s): render gets 12s; on timeout/failure the TEXT draft still
      // saves under the same requestId with honest artwork fallback —
      // render failure degrades artwork, never the save. Truth-gate
      // validation errors still reject (copy must not bypass gate).
@@ -58,12 +58,12 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
      try{
        rendered=await Promise.race([
          renderTemplateMedia(d.homeMedia,a.id,brand.workspaceId,brand.id,template,String(body.requestId??""),undefined,brandFields),
-         new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error("render-deadline")),18_000)),
+         new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error("render-deadline")),12_000)),
        ]);
      }catch(e){
        const msg=e instanceof Error?e.message:"";
        if(/truth gate|Choose a known template|is required|previously rendered|Photo-hero/.test(msg))throw e;
-       renderFallback=msg==="render-deadline"?"Artwork render exceeded 18s deadline; draft saved without artwork, retry to render.":`Artwork render failed (${msg.slice(0,120)}); draft saved without artwork.`;
+       renderFallback=msg==="render-deadline"?"Artwork render exceeded 12s deadline; draft saved without artwork, retry to render.":`Artwork render failed (${msg.slice(0,120)}); draft saved without artwork.`;
      }
      body.mediaAssetIds=rendered?.mediaAssetIds??[]; delete body.template;
      if(rendered?.stockAttribution&&typeof body.caption==="string"&&!body.caption.includes(rendered.stockAttribution))body.caption=`${body.caption.trim()}\n\nSample imagery · ${rendered.stockAttribution}`;
@@ -107,8 +107,11 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    const rankedBrandPhotos=(await reachableMediaUrls(rankMediaUrls(brandPhotoUrls,{pack}).slice(0,count0+2))).slice(0,count0);
    if(rankedBrandPhotos.length){
      const assets=rankedBrandPhotos.map((url,i)=>({id:`brand-photo-${i}`,url,attribution:"Your photo"}));
+     // Owner-state persistence: no knowledge source required.
+     // OLD PATH DISABLED: skipped silently when no source row,
+     // reload re-searched and placeholder returned.
      try{const sources=await core.listKnowledgeSources(a.id,brand.id).catch(()=>[]);
-       if(sources[0]?.id)await core.recordInferredBrandBrainField(a.id,brand.id,{section:"content-strategy",fieldKey:"content.preview-media",value:encodePreviewMedia(assets),sourceIds:[sources[0].id]});
+       await core.recordInferredBrandBrainField(a.id,brand.id,{section:"content-strategy",fieldKey:"content.preview-media",value:encodePreviewMedia(assets),sourceIds:sources[0]?.id?[sources[0].id]:[]});
      }catch{/* persistence best-effort; assets still returned */}
      return{connected:true,provider:"brand",assets,persisted:true};
    }
@@ -136,7 +139,7 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    // shows the exact preview media the owner saw. encode drops
    // trailing assets to fit; never slice-truncate JSON.
    try{const sources=await core.listKnowledgeSources(a.id,brand.id).catch(()=>[]);
-     if(sources[0]?.id)await core.recordInferredBrandBrainField(a.id,brand.id,{section:"content-strategy",fieldKey:"content.preview-media",value:encodePreviewMedia(assets.map(x=>({id:String(x.id),url:x.url,attribution:x.attribution,...(x.photographer?{photographer:x.photographer}:{})}))),sourceIds:[sources[0].id]});
+     await core.recordInferredBrandBrainField(a.id,brand.id,{section:"content-strategy",fieldKey:"content.preview-media",value:encodePreviewMedia(assets.map(x=>({id:String(x.id),url:x.url,attribution:x.attribution,...(x.photographer?{photographer:x.photographer}:{})}))),sourceIds:sources[0]?.id?[sources[0].id]:[]});
    }catch{/* persistence best-effort; assets still returned */}
    return {connected:true,provider,sector,assets};
  });

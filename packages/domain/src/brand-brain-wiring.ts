@@ -169,6 +169,15 @@ export function isJunkSuggestion(value = "", opts: { pack?: string; evidence?: s
   return false;
 }
 
+/** Unverifiable superlative/cure claim copy. It belongs in
+ *  boundaries.claims-to-avoid (a warning list), never in draft
+ *  copy: a caption carrying it blocks at admission/truth gate and
+ *  the whole save fails (live restaurant 0/3). */
+export const BLOCKED_CLAIM_RE = /\b(cure[sd]?|guaranteed|best in malta|number one|#1|miracle|permanent results?)\b/i;
+export function isBlockedClaimCopy(value = ""): boolean {
+  return BLOCKED_CLAIM_RE.test(value);
+}
+
 export interface ConfirmedOfferCopy { phrase: string; price: string; receipt: string; blocked?: string }
 /** Confirmed identity.offers -> draft copy. Offer phrase enters
  *  headline/caption; price only with channel+date provenance
@@ -192,6 +201,14 @@ export function confirmedOfferCopy(value = "", opts: { allowListing?: boolean } 
     const kept = raw.split(/\s*[—–;]\s*|\s+-\s+/).filter((clause) => !isNotStatedPhrase(clause));
     raw = prov && PRICE_RE.test(kept.join(" ")) ? kept.join(" — ") : "";
     if (!raw.trim()) return { phrase: "", price: "", receipt: "", blocked: "not-stated-suppressed" };
+  }
+  // Blocked-claim clauses never reach copy even if previously
+  // confirmed; a clean priced clause beside one survives.
+  // OLD PATH DISABLED: claim phrase copied verbatim, save blocked.
+  if (isBlockedClaimCopy(raw)) {
+    const kept = raw.split(/\s*[—–;]\s*|\s+-\s+|,\s+(?!\d)/).filter((clause) => !isBlockedClaimCopy(clause));
+    raw = kept.join(" — ");
+    if (!raw.trim()) return { phrase: "", price: "", receipt: "", blocked: "claim-suppressed" };
   }
   const clean = stripTestShaLabel(stripPriceProvenance(raw)).replace(/\s+/g, " ").trim()
     .replace(/^(?:paid|offer)\s*[—-]\s*/i, "");
@@ -300,10 +317,64 @@ export function skippedResidualSlots(fields: readonly WiringField[]): Set<string
   const raw = fields.find((f) => f.fieldKey === RESIDUAL_SKIPPED_FIELD && f.state !== "stale")?.value ?? "";
   return new Set(raw.split(/[,;\s]+/).map((slot) => slot.trim()).filter(Boolean));
 }
-export function residualSkippedValue(fields: readonly WiringField[], slot: string): string {
+export function residualSkippedValue(
+  fields: readonly WiringField[], slot: string,
+  extraSlots: Iterable<string> = [],
+): string {
+  // Merge persisted + locally-skipped (this session) + new slot.
+  // OLD PATH DISABLED: persisted snapshot + new slot only — the
+  // panel's fields prop never refreshes after a skip write, so a
+  // second skip overwrote the first and it returned after reload.
   const slots = skippedResidualSlots(fields);
+  for (const extra of extraSlots) if (extra.trim()) slots.add(extra.trim());
   slots.add(slot);
   return [...slots].join(",");
+}
+
+/** Evidenced town options from Places receipts already persisted
+ *  on the brand (places-fallback town segment, branch options,
+ *  geography receipt). Suggested only: the owner tap confirms.
+ *  OLD PATH DISABLED: town-missing residual was typed-only even
+ *  when Places evidence with a town was already stored, so the
+ *  town question re-asked with no tap option on every brand. */
+export function placesTownOptions(fields: readonly WiringField[]): { options: string[]; receipt?: string } {
+  const options: string[] = [];
+  const add = (raw?: string) => {
+    const town = normalizeTownName(stripTestShaLabel(raw ?? "")).trim();
+    if (!town || /^malta$/i.test(town)) return;
+    const value = /,\s*malta$/i.test(town) ? town : `${town}, Malta`;
+    if (!options.some((o) => o.toLowerCase() === value.toLowerCase())) options.push(value);
+  };
+  let receipt: string | undefined;
+  const places = fields.find((f) => f.fieldKey === "identity.places-fallback" && f.state !== "stale");
+  if (places) {
+    // value: status|mode|attempted|town|matchScore
+    add(places.value.split("|")[3]);
+    const parsed = parseTypedFactReceipt(places.evidenceQuote ?? "");
+    add(parsed.town);
+    if (options.length) receipt = [parsed.attribution ?? "Powered by Google",
+      parsed.matchScore !== undefined ? `match ${parsed.matchScore}/100` : undefined,
+      "Suggested — owner must confirm"].filter(Boolean).join(" · ");
+  }
+  const branch = fields.find((f) => f.fieldKey === "identity.branch-options" && f.state !== "stale");
+  if (branch) {
+    for (const option of branch.value.split("|")) add(option);
+    if (options.length && !receipt) {
+      const parsed = parseTypedFactReceipt(branch.evidenceQuote ?? "");
+      receipt = [parsed.attribution ?? "Powered by Google", "Suggested branches — owner must confirm"].join(" · ");
+    }
+  }
+  const geo = fields.find((f) => f.fieldKey === "identity.geography" && f.state !== "stale");
+  if (geo?.evidenceQuote) {
+    const parsed = parseTypedFactReceipt(geo.evidenceQuote);
+    if (parsed.town) {
+      add(parsed.town);
+      if (!receipt && parsed.attribution) receipt = [parsed.attribution,
+        parsed.matchScore !== undefined ? `match ${parsed.matchScore}/100` : undefined,
+        "Suggested — owner must confirm"].filter(Boolean).join(" · ");
+    }
+  }
+  return { options: options.slice(0, 4), ...(receipt ? { receipt } : {}) };
 }
 
 export function residualQuestionsFromFields(
@@ -324,11 +395,16 @@ export function residualQuestionsFromFields(
   const geoValue = geoField?.value.trim() ?? "";
   const townMissing = !geoValue || /^malta$/i.test(geoValue);
   if (townMissing && !skipped.has("location")) {
+    // Places town evidence already on the brand becomes the tap
+    // option (Suggested, Powered by Google receipt); typed answer
+    // remains. Nothing auto-confirms.
+    const placesTown = placesTownOptions(fields);
     out.push({
       slot: "location", label: "Location",
       fieldKey: "identity.geography", section: "identity",
       question: "Which town are you in?",
-      options: [],
+      options: placesTown.options,
+      ...(placesTown.receipt ? { receipt: placesTown.receipt } : {}),
       ...(geoField?.version ? { version: geoField.version } : {}),
     });
   }

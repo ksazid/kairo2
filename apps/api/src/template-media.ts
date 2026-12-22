@@ -96,7 +96,16 @@ function prohibitedPhrases(brandFields: BrandField[]): string[] {
   return brandFields
     .filter((f) => f.state === "confirmed" &&
       ["voice.prohibited-wording", "boundaries.claims-to-avoid", "boundaries.excluded-topics"].includes(f.fieldKey))
-    .flatMap((f) => f.value.split(/[,;\n]/).map((v) => v.trim().toLowerCase()).filter((v) => v.length > 2));
+    .flatMap((f) => f.value
+      // Claims warning list: strip its header and keep whole
+      // claim phrases only. OLD PATH DISABLED: comma-split
+      // fragments ("best", "verify before repeating: best…")
+      // matched ordinary captions and truth-blocked every save.
+      .replace(/^verify before repeating:\s*/i, "")
+      .split(/[,;\n]/).map((v) => v.trim().toLowerCase())
+      .filter((v) => f.fieldKey === "boundaries.claims-to-avoid"
+        ? v.split(/\s+/).length >= 3 && v.length >= 12
+        : v.length > 2));
 }
 
 export interface TemplateRenderDeps {
@@ -338,7 +347,11 @@ export async function renderTemplateMedia(
       }
     } catch { /* fall through to sector search */ }
   }
-  if (!photoDataUri && (stockConfig || pexelsConfig)) {
+  // Save budget (live hotel 41s): optional stock search is
+  // skipped once photo legs already spent 5s — labelled
+  // placeholder beats stacking search+fetch+Canvix+Satori.
+  // OLD PATH DISABLED: every leg ran regardless of elapsed.
+  if (!photoDataUri && (stockConfig || pexelsConfig) && Date.now() - renderStartedAt < 5_000) {
     // Suggested sector pack is enough for labelled sample media;
     // confirmed-only pack left blocked brands placeholder on reload.
     const pack = packFromFields(brandFields, brand);
@@ -388,14 +401,16 @@ export async function renderTemplateMedia(
   let fallbackReason: string | undefined;
   const canvixConfig = deps.canvixConfig === undefined ? canvixConfigFromEnv() : deps.canvixConfig;
   // Render budget: photo/stock legs already spent time; Canvix gets
-  // at most 6s and is skipped past 8s elapsed — Satori fallback is
-  // honest and bounded, a 47s save is not.
+  // at most 4s and is skipped past 5s elapsed — Satori fallback is
+  // honest and bounded, a 41s save is not.
+  // OLD PATH DISABLED: 6s Canvix allowed at 8s elapsed, then
+  // Satori + upload stacked past the UI timeout.
   const elapsedMs = Date.now() - renderStartedAt;
-  if (canvixConfig && elapsedMs < 8_000) {
+  if (canvixConfig && elapsedMs < 5_000) {
     try {
       const rendered = await (deps.renderCanvix ?? renderCanvixTemplateJpeg)(
         variant, { palette, imageSource: source, photoBytes },
-        { ...canvixConfig, timeoutMs: Math.min(canvixConfig.timeoutMs, 6_000) }, deps.fetchImpl);
+        { ...canvixConfig, timeoutMs: Math.min(canvixConfig.timeoutMs, 4_000) }, deps.fetchImpl);
       jpeg = rendered.jpeg; designId = rendered.designId; engine = "canvix";
     } catch (error) {
       fallbackReason = error instanceof Error ? error.message.slice(0, 200) : "Canvix render failed";

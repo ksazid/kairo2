@@ -70,11 +70,19 @@ export function validateAndDeduplicateBrandBrainProposals(
       // Stage 2: cited Google Places (mock/shadow or live) sector may
       // be Suggested on synthetic fallback; quote carries placeId +
       // attribution + owner-must-confirm, sourceIds stripped below.
-      // Typed Places facts (sector/pack/offer) are Suggested with
-      // Powered by Google + match + town receipt; they survive the
-      // synthetic gate so blocked brands are not generic.
-      // OLD PATH DISABLED: identity.sector only, offer/pack dropped.
-      const placesSector = ["identity.sector", "identity.sector-pack-id", "identity.products-services"].includes(fieldKey)
+      // Typed Places facts are Suggested with Powered by Google +
+      // match + town receipt; they survive the synthetic gate so
+      // blocked brands are not generic. Geography/category/
+      // audience/contact/description/branch/receipt included:
+      // OLD PATH DISABLED: sector/pack/offer only — the Places
+      // town (identity.geography) was not admitted, so residual
+      // town re-asked typed-only on every blocked brand.
+      const placesSector = [
+        "identity.sector", "identity.sector-pack-id", "identity.products-services",
+        "identity.geography", "identity.category", "audience.primary",
+        "identity.contact", "identity.description",
+        "identity.branch-options", "identity.places-fallback",
+      ].includes(fieldKey)
         && raw.evidence === "inferred"
         && /Powered by Google|Google Places/.test(raw.evidenceQuote ?? "")
         && /owner must confirm/.test(raw.evidenceQuote ?? "");
@@ -90,8 +98,12 @@ export function validateAndDeduplicateBrandBrainProposals(
       throw new DomainValidationError("Brand Brain proposal provenance is invalid");
     }
 
+    // Long evidence quotes truncate, never throw the whole
+    // bootstrap (Places listing evidence routinely exceeds 320;
+    // attribution leads, so truncation keeps Powered by Google).
+    // OLD PATH DISABLED: sanitizeProposalValue(quote, 320) threw.
     const evidenceQuote = raw.evidenceQuote && !isNoiseText(raw.evidenceQuote)
-      ? sanitizeProposalValue(raw.evidenceQuote, 320) : undefined;
+      ? sanitizeProposalValue(raw.evidenceQuote.slice(0, 320), 320) : undefined;
     // Write-gate normalisation (fresh f069237): TEST label stripped
     // from every stored value, glued names de-glued, town encoding
     // canonicalised, unusable photo URLs dropped — at write time,
@@ -148,7 +160,11 @@ function applyAdmissionGate(proposals: BrandBrainProposal[]): BrandBrainProposal
     const value = slot.verdict === "repair" && slot.repairedValue !== undefined
       ? slot.repairedValue : proposal.value;
     if (!value.trim()) continue; // media repair -> labelled stock, no field
-    const receipt = `${admission.receipt}${proposal.evidenceQuote ? ` · ${proposal.evidenceQuote}` : ""}`.slice(0, 320);
+    // Evidence receipt FIRST: "Powered by Google" + match + town
+    // lead the quote and can never be sliced off by the admission
+    // prefix. OLD PATH DISABLED: admission receipt first, Places
+    // attribution truncated at 320 on long evidence quotes.
+    const receipt = `${proposal.evidenceQuote ? `${proposal.evidenceQuote} · ` : ""}${admission.receipt}`.slice(0, 320);
     out.push({ ...proposal, value, evidenceQuote: receipt });
   }
   return out;
