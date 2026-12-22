@@ -188,8 +188,11 @@ export function applyExtractionGuardrails<T extends GuardrailField>(
         fail(f, "G5", "CTA/seller/slogan/review offer, not a buyer offer");
         continue;
       }
-      // Price garble splice never survives, provenance or not.
-      if (OFFER_KEYS.has(f.fieldKey) && isPriceGarble(value)) { fail(f, "G11", "price garble splice"); continue; }
+      // Price garble splice never survives, provenance or not —
+      // services too (fresh 35013b5 clinic garble rode products-
+      // services into captions). OLD PATH DISABLED 2026-12-22:
+      // offers-only garble check.
+      if (isPriceGarble(value)) { fail(f, "G11", "price garble splice"); continue; }
       // Priced offers with channel+date provenance are legitimate (G12).
       if (OFFER_KEYS.has(f.fieldKey) && PRICE.test(value)
         && /\b(?:20\d{2}|website|in-store|online|menu|observed|source channel)\b/i.test(`${value} ${field.evidenceQuote ?? ""}`)) {

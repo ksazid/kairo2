@@ -6,6 +6,7 @@
  * facts. Media priority: owner photo > licensed stock > labelled placeholder.
  */
 import { pricedFactsFromValue } from "./typed-fact";
+import { currenciesIn } from "./extraction-quality-gate";
 export type TemplateFormat = "post" | "carousel" | "reel";
 export type SlotKind = "headline" | "body" | "price" | "cta" | "photo" | "brand" | "badge";
 export type TemplateLayout = "full-bleed" | "split" | "editorial" | "price-badge" | "carousel-list" | "quote"
@@ -142,6 +143,14 @@ export function truthGate(text: string, facts: ConfirmedFacts): { pass: boolean;
      confirmed let EUR 45 through (and the reverse pairing failed
      unpredictably by template). Currency equivalence is handled
      by pricedFactsFromValue normalising to EUR/GBP/USD amounts. */
+  /* Save truth gate (fresh 35013b5): multi-currency / truncated
+     price splice in the whole saved draft fails even when one
+     price is provenanced. OLD PATH DISABLED 2026-12-22: per-price
+     provenance binding only, EUR+GBP splice saved. */
+  if (currenciesIn(text).length >= 2)
+    reasons.push("price garble: multi-currency fragment in copy");
+  if (/\b[A-Z]{1,2}\s*[—–-]\s*(?:EUR|€|GBP|£|USD|\$)\s?\d/.test(text))
+    reasons.push("price garble: truncated fragment before price in copy");
   const textPrices = pricedFactsFromValue(text);
   if (textPrices.length) {
     const provenanced = new Set((facts.offers ?? [])

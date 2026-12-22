@@ -343,3 +343,46 @@ export function packFromFields(fields: readonly FactFieldLike[], brandName = "")
   if (/salon|barber|hair|beauty|spa|massage|nails/.test(core)) return "salons-spas";
   return "generic";
 }
+
+/* ── Preview-media persistence (fresh 35013b5) ───────────────────
+ * The persisted content.preview-media selection is what setup
+ * reload renders. OLD PATH DISABLED 2026-12-22:
+ * JSON.stringify(assets).slice(0, 4000) truncated mid-string, so
+ * JSON.parse failed on reload (API re-searched, UI fell back to
+ * placeholder initials) whenever 6 stock assets exceeded 4k. */
+export interface PreviewMediaAsset {
+  id: string; url: string; attribution: string; photographer?: string;
+}
+export function encodePreviewMedia(
+  assets: readonly PreviewMediaAsset[], limit = 4000,
+): string {
+  const kept: PreviewMediaAsset[] = [];
+  for (const asset of assets) {
+    if (!asset?.url) continue;
+    const next = [...kept, asset];
+    if (JSON.stringify(next).length > limit && kept.length >= 1) break;
+    kept.push(asset);
+    if (JSON.stringify(kept).length > limit) break;
+  }
+  return JSON.stringify(kept.slice(0, Math.max(1, kept.length)));
+}
+export function decodePreviewMedia(raw: string | undefined | null): PreviewMediaAsset[] {
+  if (!raw) return [];
+  const clean = (rows: unknown[]): PreviewMediaAsset[] => rows
+    .filter((x): x is Record<string, unknown> =>
+      Boolean(x) && typeof x === "object" && typeof (x as Record<string, unknown>).url === "string")
+    .map((x) => ({
+      id: String(x.id ?? x.url), url: String(x.url),
+      attribution: String(x.attribution ?? "Licensed stock"),
+      ...(x.photographer ? { photographer: String(x.photographer) } : {}),
+    }));
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) return clean(parsed);
+  } catch { /* legacy truncated row: salvage complete entries below */ }
+  const salvaged: unknown[] = [];
+  for (const match of raw.matchAll(/\{[^{}]*"url"\s*:\s*"[^"]+"[^{}]*\}/g)) {
+    try { salvaged.push(JSON.parse(match[0])); } catch { /* incomplete entry */ }
+  }
+  return clean(salvaged);
+}

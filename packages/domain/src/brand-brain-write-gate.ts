@@ -143,7 +143,10 @@ function applyExtractionQualityGate(allProposals: BrandBrainProposal[]): BrandBr
 
   const result: BrandBrainProposal[] = [];
   for (const proposal of proposals) {
-    if (proposal.fieldKey === "identity.offers" && isPriceGarble(proposal.value)) continue;
+    // Garble gate covers services as well as offers (fresh 35013b5).
+    // OLD PATH DISABLED 2026-12-22: offers-only.
+    if ((proposal.fieldKey === "identity.offers" || proposal.fieldKey === "identity.products-services")
+      && isPriceGarble(proposal.value)) continue;
     if (proposal.fieldKey === "identity.offers" && hasProvenancedPrice(proposal.value)) {
       // Priced Suggested offer survives verbatim (canonical provenance);
       // cleanServiceList must never strip its price. OLD PATH DISABLED:

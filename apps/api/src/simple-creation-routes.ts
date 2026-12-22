@@ -7,7 +7,7 @@ import{SimpleCreationService,type StartSimpleCreationInput}from"./simple-creatio
 import{renderTemplateMedia}from"./template-media";
 import{clinicStockQueries,searchSectorUnsplash,unsplashConfigFromEnv}from"./unsplash-stock";
 import{pexelsConfigFromEnv,searchSectorStock,type DemoSector}from"./pexels-stock";
-import{mediaQueriesForItem,packFromFields}from"@kairo/domain/typed-fact";
+import{decodePreviewMedia,encodePreviewMedia,mediaQueriesForItem,packFromFields,rankMediaUrls}from"@kairo/domain/typed-fact";
 
 export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
   coreStore:KairoRepository;
@@ -82,8 +82,29 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    // recomputed per reload and search/alt-lock returned empty).
    // OLD PATH DISABLED: Unsplash-only live search every reload.
    const persistedRaw=fields.find(f=>f.fieldKey==="content.preview-media"&&f.state!=="stale")?.value;
-   if(persistedRaw){try{const assets=JSON.parse(persistedRaw);if(Array.isArray(assets)&&assets.length)return{connected:true,provider:"persisted",assets,persisted:true};}catch{/* re-search below */}}
+   // decode salvages legacy slice-truncated rows (fresh 35013b5:
+   // JSON.stringify(assets).slice(0,4000) corrupted the selection,
+   // reload fell back to placeholder). OLD PATH DISABLED: raw
+   // JSON.parse, truncated row discarded.
+   const persisted=decodePreviewMedia(persistedRaw);
+   if(persisted.length)return{connected:true,provider:"persisted",assets:persisted,persisted:true};
    const pack = packFromFields(fields,brand.name);
+   const count0 = Math.min(6, Math.max(1, Number(q.query.count)||3));
+   // Real brand website photos first (fresh 35013b5 real media
+   // 0/5): ranked content.brand-photos become the persisted
+   // preview selection; labelled sector stock is fallback only.
+   // OLD PATH DISABLED 2026-12-22: stock search only, brand photos
+   // never persisted as the preview selection.
+   const brandPhotoUrls=(fields.find(f=>f.fieldKey==="content.brand-photos"&&f.state!=="stale")?.value??"")
+     .split(/\s+/).filter(u=>/^https?:\/\//.test(u)&&!/logo|icon|sprite|pixel|favicon/i.test(u));
+   const rankedBrandPhotos=rankMediaUrls(brandPhotoUrls,{pack}).slice(0,count0);
+   if(rankedBrandPhotos.length){
+     const assets=rankedBrandPhotos.map((url,i)=>({id:`brand-photo-${i}`,url,attribution:"Your photo"}));
+     try{const sources=await core.listKnowledgeSources(a.id,brand.id).catch(()=>[]);
+       if(sources[0]?.id)await core.recordInferredBrandBrainField(a.id,brand.id,{section:"content-strategy",fieldKey:"content.preview-media",value:encodePreviewMedia(assets),sourceIds:[sources[0].id]});
+     }catch{/* persistence best-effort; assets still returned */}
+     return{connected:true,provider:"brand",assets,persisted:true};
+   }
    const map:Record<string,DemoSector>={clinics:"clinics","dental-aesthetics":"clinics",healthcare:"clinics",hotels:"hotels","hotels-experiences":"hotels",hospitality:"restaurants",restaurants:"restaurants","restaurants-cafes":"restaurants","real-estate":"real-estate","salons-spas":"salons-spas-fitness","fitness-coaching":"salons-spas-fitness",salons:"salons-spas-fitness"};
    const sector = map[pack]; if(!sector) return {connected:true,provider:"unsplash",assets:[],detail:"Sector unknown — no sample photo guessed"};
    const count = Math.min(6, Math.max(1, Number(q.query.count)||3));
@@ -94,14 +115,21 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    const config = unsplashConfigFromEnv();
    if(config){try{const found=await searchSectorUnsplash(sector,count,config,undefined,queries);
      assets=found.assets.map(x=>({id:x.providerId,url:x.url,attribution:x.attribution,photographer:x.photographer}));}catch{/* Pexels fallback below */}}
+   // Item-bound queries alt-locked to empty: retry sector-generic
+   // queries before Pexels (fresh 35013b5 placeholder persists).
+   if(!assets.length&&config){try{const found=await searchSectorUnsplash(sector,count,config,undefined,undefined);
+     assets=found.assets.map(x=>({id:x.providerId,url:x.url,attribution:x.attribution,photographer:x.photographer}));}catch{/* Pexels fallback below */}}
    if(!assets.length){const pexels=pexelsConfigFromEnv();
      if(pexels){try{const found=await searchSectorStock(sector,count,pexels,undefined,queries);
+       assets=found.assets.map(x=>({id:x.providerId,url:x.url,attribution:`Licensed stock · ${x.photographer}`,photographer:x.photographer}));provider="pexels";}catch{/* honest empty below */}}
+     if(!assets.length&&pexels){try{const found=await searchSectorStock(sector,count,pexels,undefined,undefined);
        assets=found.assets.map(x=>({id:x.providerId,url:x.url,attribution:`Licensed stock · ${x.photographer}`,photographer:x.photographer}));provider="pexels";}catch{/* honest empty below */}}}
    if(!assets.length)return{connected:!!config||!!pexelsConfigFromEnv(),provider,assets:[],detail:"No sector-matched sample photo found — placeholder stays labelled"};
    // Persist selection (inferred, source-backed) so setup reload
-   // shows the exact preview media the owner saw.
+   // shows the exact preview media the owner saw. encode drops
+   // trailing assets to fit; never slice-truncate JSON.
    try{const sources=await core.listKnowledgeSources(a.id,brand.id).catch(()=>[]);
-     if(sources[0]?.id)await core.recordInferredBrandBrainField(a.id,brand.id,{section:"content-strategy",fieldKey:"content.preview-media",value:JSON.stringify(assets).slice(0,4000),sourceIds:[sources[0].id]});
+     if(sources[0]?.id)await core.recordInferredBrandBrainField(a.id,brand.id,{section:"content-strategy",fieldKey:"content.preview-media",value:encodePreviewMedia(assets.map(x=>({id:String(x.id),url:x.url,attribution:x.attribution,...(x.photographer?{photographer:x.photographer}:{})}))),sourceIds:[sources[0].id]});
    }catch{/* persistence best-effort; assets still returned */}
    return {connected:true,provider,sector,assets};
  });

@@ -74,6 +74,14 @@ export function parseOfferPrices(text: string, channel = "website", observedDate
       : rawAmount.replace(/,/g, ""));
     if (!amount || amount <= 0) continue;
     const ctx = text.slice(Math.max(0, (m.index ?? 0) - 90), (m.index ?? 0) + 90);
+    /* Multi-currency converter splice (fresh 35013b5 hotel EUR
+       1,200 / GBP 1,000): a second currency within 60 chars means
+       neither price is a bound offer. OLD PATH DISABLED
+       2026-12-22: both prices parsed, first rode into captions. */
+    const near = text.slice(Math.max(0, (m.index ?? 0) - 60), (m.index ?? 0) + 60);
+    const currencies = new Set([...near.matchAll(/(€|EUR|£|GBP|\$|USD)\s?\d/g)]
+      .map((x) => x[1] === "€" ? "EUR" : x[1] === "£" ? "GBP" : x[1] === "$" ? "USD" : x[1]));
+    if (currencies.size >= 2) continue;
     const listing = /\b(house|apartment|villa|penthouse|maisonette|garage|property for sale|bedroom|sqm|m²)\b/i.test(ctx)
       || amount >= 20000;
     // Truncation guard: €365 next to 365000 in same context is junk.
@@ -81,9 +89,24 @@ export function parseOfferPrices(text: string, channel = "website", observedDate
     const dedupeKey = `${symbol}:${amount}:${listing}`;
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
+    /* Item binding: preceding clause names the priced item
+       ("Dental exam €30" -> "Dental exam"). No clause item =>
+       name undefined and downstream suppresses the bare price
+       (never "Website price"). OLD PATH DISABLED 2026-12-22:
+       name never parsed. */
+    const before = text.slice(Math.max(0, (m.index ?? 0) - 90), m.index ?? 0);
+    const clause = (before.split(/[.;\n]/).pop() ?? "")
+      .split(/[,]/).pop() ?? "";
+    const nameWords = clause.replace(/^(?:and|or|with|from|only|now)\s+/i, "")
+      .replace(/[—–\-:]\s*$/, "").trim().split(/\s+/).filter(Boolean);
+    const name = nameWords.length >= 1 && nameWords.length <= 6
+      && nameWords.some((w) => /[A-Za-z]{3,}/.test(w))
+      && !nameWords.some((w) => /^(?:EUR|GBP|USD|€|£|\$)$/.test(w))
+      ? nameWords.join(" ").replace(/^[a-z]/, (c) => c.toUpperCase())
+      : undefined;
     out.push({
       amount, currency: symbol === "€" ? "EUR" : symbol === "£" ? "GBP" : symbol === "$" ? "USD" : symbol,
-      channel, observedDate, listing,
+      channel, observedDate, listing, ...(name ? { name } : {}),
     });
   }
   return out;

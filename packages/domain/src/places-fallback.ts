@@ -109,20 +109,73 @@ export function countryFromDomain(domain = ""): string | undefined {
   const cc = host.match(/\.([a-z]{2})$/)?.[1];
   return cc && !["com", "net", "org"].includes(cc) ? cc.toUpperCase() : undefined;
 }
+/** Proof/workspace labels never poison a Places query (fresh
+ *  35013b5: "TEST Clinic — 35013b5 MySmile" searched verbatim and
+ *  name scoring diluted below accept). OLD PATH DISABLED
+ *  2026-12-22: raw brand.name as query + scoring name. */
+export function cleanPlacesBrandName(brandName = ""): string {
+  return brandName
+    .replace(/\bTEST\b/gi, " ")
+    .replace(/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/gi, " ")
+    .replace(/^\s*(?:Clinic|Hotel|Restaurant|Real Estate|Salon|Fitness)\s*[-—–:]\s*/i, "")
+    .replace(/\s*[-—–:]\s*$/, "").replace(/^\s*[-—–:]\s*/, "")
+    .replace(/\s{2,}/g, " ").trim() || brandName.trim();
+}
+/** Domain-derived name tokens: mysmilemalta -> "mysmile malta",
+ *  ownersbest -> "ownersbest", crossfit356 -> "crossfit 356". */
+export function domainDerivedName(domain = ""): string {
+  const label = domain.replace(/^www\./, "").split(".")[0] ?? "";
+  return label
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/([a-zA-Z])(\d)/g, "$1 $2").replace(/(\d)([a-zA-Z])/g, "$1 $2")
+    .replace(/[-_]+/g, " ")
+    .replace(/(malta|clinic|dental|hotel|restaurant|realestate|fitness|gym|salon|spa)$/i, " $1")
+    .replace(/\s{2,}/g, " ").trim().toLowerCase();
+}
 export function buildPlacesQuery(brandName: string, websiteUrl = "", country?: string, phone?: string): PlacesQuery {
   let domain: string | undefined;
   try { domain = new URL(websiteUrl).hostname.replace(/^www\./, ""); } catch { /* name only */ }
+  const cleanName = cleanPlacesBrandName(brandName);
   // Literal "Malta" in the brand/domain is country evidence
   // (behotelmalta.com, opamalta.com are .com, so ccTLD gave no
   // region and Places searched worldwide). Never a Malta default:
   // no token, no hint.
-  const maltaToken = /malta/i.test(`${brandName} ${domain ?? ""}`) ? "MT" : undefined;
+  const maltaToken = /malta/i.test(`${cleanName} ${domain ?? ""}`) ? "MT" : undefined;
   const cc = country ?? (domain ? countryFromDomain(domain) : undefined) ?? maltaToken;
   return {
-    text: [brandName, domain, cc === "MT" ? "Malta" : cc].filter(Boolean).join(" "),
-    brandName, ...(domain ? { domain } : {}), ...(cc ? { country: cc } : {}),
+    text: [cleanName, domain, cc === "MT" ? "Malta" : cc].filter(Boolean).join(" "),
+    brandName: cleanName, ...(domain ? { domain } : {}), ...(cc ? { country: cc } : {}),
     ...(phone ? { phone } : {}),
   };
+}
+/** Query variants, Pro pass only, tried in order until an accepted
+ *  or branch-pick candidate set: cleaned name, domain-derived name,
+ *  cleaned name + sector token. Country/town hint rides every
+ *  variant when evidenced (ccTLD / Malta token / caller country);
+ *  never guessed. Billing: each variant is one Pro call under the
+ *  existing daily cap; Enterprise still runs at most once. */
+export function placesQueryVariants(brandName: string, websiteUrl = "", country?: string, phone?: string): PlacesQuery[] {
+  const base = buildPlacesQuery(brandName, websiteUrl, country, phone);
+  const hint = base.country === "MT" ? "Malta" : base.country;
+  const variants: PlacesQuery[] = [base];
+  const derived = base.domain ? domainDerivedName(base.domain) : "";
+  if (derived && derived.replace(/\s/g, "") !== base.brandName.toLowerCase().replace(/\s/g, "")) {
+    variants.push({ ...base, text: [derived, hint].filter(Boolean).join(" ") });
+  }
+  const sectorToken = `${base.brandName} ${base.domain ?? ""}`.toLowerCase();
+  const sector = /dental|clinic|smile|medical/.test(sectorToken) ? "dental clinic"
+    : /hotel|resort|palazzo/.test(sectorToken) ? "hotel"
+    : /restaurant|cafe|bistro|trattoria/.test(sectorToken) ? "restaurant"
+    : /real ?estate|property|owners/.test(sectorToken) ? "real estate agency"
+    : /crossfit|fitness|gym/.test(sectorToken) ? "gym"
+    : /salon|spa|beauty/.test(sectorToken) ? "salon" : undefined;
+  if (sector) variants.push({ ...base, text: [base.brandName, sector, hint].filter(Boolean).join(" ") });
+  const seen = new Set<string>();
+  return variants.filter((v) => {
+    const key = v.text.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key); return true;
+  }).slice(0, 3);
 }
 
 const norm = (s = "") => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
@@ -167,8 +220,16 @@ export function scorePlace(query: PlacesQuery, place: PlaceCandidate): ScoredPla
   else if (query.domain && placeHost) reasons.push("domain differs +0");
   if (query.phone && place.phone && digits(query.phone) === digits(place.phone)) { score += 25; reasons.push("phone exact +25"); }
   const qName = norm(query.brandName), pName = norm(place.name);
+  // Squashed compare: OwnersBest == "Owners Best", CrossFit356 ==
+  // "CrossFit 356", MySmile in "My Smile Dental" (fresh 35013b5
+  // no-match). OLD PATH DISABLED 2026-12-22: spaced compare only.
+  const qSquash = qName.replace(/\s/g, ""), pSquash = pName.replace(/\s/g, "");
   if (qName && pName === qName) { score += 30; reasons.push("name exact +30"); }
-  else if (qName && (pName.includes(qName) || qName.includes(pName))) { score += 24; reasons.push("name contained +24"); }
+  else if (qSquash && qSquash === pSquash) { score += 30; reasons.push("name squashed exact +30"); }
+  else if (qName && (pName.includes(qName) || qName.includes(pName)
+    || (qSquash.length >= 5 && (pSquash.includes(qSquash) || qSquash.includes(pSquash))))) {
+    score += 24; reasons.push("name contained +24");
+  }
   else {
     const qTokens = qName.split(" ").filter((t) => t.length > 2);
     const shared = qTokens.filter((t) => pName.split(" ").includes(t));
@@ -197,7 +258,9 @@ export function isAcceptedPlace(query: PlacesQuery, scored: ScoredPlace): boolea
   if (scored.rejected) return false;
   if (scored.score >= PLACES_ACCEPT_SCORE) return true;
   const qName = norm(query.brandName), pName = norm(scored.place.name);
-  const nameStrong = Boolean(qName && (pName === qName || pName.includes(qName) || qName.includes(pName)));
+  const qSquash = qName.replace(/\s/g, ""), pSquash = pName.replace(/\s/g, "");
+  const nameStrong = Boolean(qName && (pName === qName || pName.includes(qName) || qName.includes(pName)
+    || (qSquash.length >= 5 && (pSquash.includes(qSquash) || qSquash.includes(pSquash)))));
   const identityPack = straightSectorPack(`${query.brandName} ${query.domain ?? ""}`, "");
   const categoryPack = packFromPlacesCategory(scored.place.category, scored.place.name);
   const categoryAgrees = categoryPack !== "generic"
@@ -393,7 +456,8 @@ export class PlacesFallbackService {
   }
 
   private async lookupOnce(query: PlacesQuery,
-    input: { needContact?: boolean; knownPhone?: string }, key: string): Promise<PlacesFallbackResult> {
+    input: { brandName?: string; websiteUrl?: string; country?: string; phone?: string;
+      needContact?: boolean; knownPhone?: string }, key: string): Promise<PlacesFallbackResult> {
     const today = this.rollDay();
     const usage: PlacesUsage = { date: today, proCalls: 0, enterpriseCalls: 0, cacheHits: 0, totalCalls: 0 };
     const base = { mode: this.config.mode, query: query.text, attribution: placesAttribution(this.config.mode),
@@ -408,12 +472,28 @@ export class PlacesFallbackService {
         usage: { date: today, proCalls: 0, enterpriseCalls: 0, cacheHits: 1, totalCalls: 0 } };
     }
     if (this.spentToday >= this.config.dailyCap) return { ...base, status: "cap-exceeded" };
-    // Pass 1: Text Search Pro (name/address/category identify).
-    this.spentToday += 1; usage.proCalls += 1; this.usageTotals.proCalls += 1;
-    let found: PlaceCandidate[] = [];
-    try { found = await this.provider.search(query); } catch { found = []; }
-    let candidates = found.map((p) => scorePlace(query, p)).sort((a, b) => b.score - a.score);
-    let accepted = candidates.filter((c) => isAcceptedPlace(query, c));
+    /* Pass 1: Text Search Pro identify, query variants in order
+       (cleaned name -> domain-derived -> sector token) until an
+       accepted set; each variant one Pro call under the daily cap,
+       Enterprise below still at most once (cap 33/day preserved).
+       OLD PATH DISABLED 2026-12-22: single raw-name query, no-match
+       ended the lookup with town silently missing. */
+    const variants = placesQueryVariants(input.brandName ?? query.brandName,
+      input.websiteUrl ?? "", input.country, input.phone);
+    let candidates: ScoredPlace[] = [];
+    let accepted: ScoredPlace[] = [];
+    for (const variant of variants) {
+      if (this.spentToday >= this.config.dailyCap) break;
+      this.spentToday += 1; usage.proCalls += 1; this.usageTotals.proCalls += 1;
+      let found: PlaceCandidate[] = [];
+      try { found = await this.provider.search(variant); } catch { found = []; }
+      const scored = found.map((p) => scorePlace(query, p)).sort((a, b) => b.score - a.score);
+      if (scored.length && (!candidates.length || (scored[0]?.score ?? 0) > (candidates[0]?.score ?? 0))) {
+        candidates = scored;
+      }
+      accepted = candidates.filter((c) => isAcceptedPlace(query, c));
+      if (accepted.length) break;
+    }
     const branchPick = accepted.length > 1 && accepted[0]!.score - accepted[1]!.score < 15;
     // Pass 2 Enterprise ONLY when: identify failed but a candidate
     // exists to verify (website/phone rescore), or identified and
