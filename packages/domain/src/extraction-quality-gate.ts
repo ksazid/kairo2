@@ -133,7 +133,7 @@ export function isPriceGarble(value: string): boolean {
     const segments = text.split(/[—–;]/).map((x) => x.trim()).filter(Boolean);
     const fragment = segments.some((seg) => {
       const clean = seg.replace(/(?:EUR|€|GBP|£|USD|\$)\s?\d[\d,]*(?:\.\d{2})?/g, "").replace(/\([^)]*\)/g, "").trim();
-      return clean.length > 0 && clean.split(/\s+/).length <= 2 && !/^(?:set menu|menu|consultation|membership|classes?|room|suite|stay|treatment|session|pass|plan)$/i.test(clean);
+      return clean.length > 0 && clean.split(/\s+/).length <= 2 && (clean === clean.toUpperCase() || clean.length <= 2) && !/^(?:set menu|menu|consultation|membership|classes?|room|suite|stay|treatment|session|pass|plan)$/i.test(clean);
     });
     if (fragment) return true;
   }

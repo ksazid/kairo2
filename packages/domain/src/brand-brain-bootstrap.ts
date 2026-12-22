@@ -1850,7 +1850,11 @@ function deriveWebsiteAudience(title: string, excerpt: string): string {
   }
   if (kind === "attraction") { const place = /\bmalta\b/i.test(`${title} ${excerpt}`) ? " in Malta" : ""; return `Visitors, families and tourists looking for a day out and things to see${place}`; }
   if (kind === "education") { const services = educationServicesFromEvidence(`${title} ${excerpt}`).slice(0, 3); const place = /\bmalta\b/i.test(`${title} ${excerpt}`) ? " in Malta" : ""; return `Students and learners looking for ${services.length ? services.map((s) => s.toLowerCase()).join(", ") : "courses and lessons"}${place}`; }
-  if (kind === "hotel") { const place = /\bvalletta\b/i.test(`${title} ${excerpt}`) ? " in Valletta" : /\bmalta\b/i.test(`${title} ${excerpt}`) ? " in Malta" : ""; return `Guests, travellers and couples looking for a boutique hotel stay${place}`; }
+  if (kind === "hotel") { const ev = `${title} ${excerpt}`; const place = /\bvalletta\b/i.test(ev) ? " in Valletta" : /\bmalta\b/i.test(ev) ? " in Malta" : "";
+    // Resort evidence beats boutique template (Qawra Palace Resort).
+    if (/\bresort\b/i.test(ev.replace(/\bresort wear\b/gi, " "))) return `Families, couples and leisure travellers looking for a resort stay${place}`;
+    if (/\bboutique\b/i.test(ev)) return `Guests, travellers and couples looking for a boutique hotel stay${place}`;
+    return `Guests, travellers and couples looking for a hotel stay${place}`; }
   if (kind === "fitness") { const services = fitnessServicesFromEvidence(`${title} ${excerpt}`).slice(0, 3); return `Clients and members looking for ${services.length ? services.join(", ") : "personal training and coaching"}`; }
   if (kind === "salon") { const services = salonServicesFromEvidence(`${title} ${excerpt}`).slice(0, 3); return `Clients and guests looking for ${services.length ? services.join(", ") : "hair, beauty and aesthetic treatments"}`; }
   if (kind === "cleaning") { const text = `${title} ${excerpt}`; const segments = ["Homeowners and households"]; if (/\b(?:commercial|office|business)/i.test(text)) segments.push("businesses"); if (/\b(?:airbnb|short[- ]let|holiday let)/i.test(text)) segments.push("Airbnb and short-let hosts"); else if (/\blandlords?\b/i.test(text)) segments.push("landlords"); const place = /\bmalta\b/i.test(text) ? " in Malta" : ""; return `${segments.join(", ")} looking for professional cleaning${place}`; }
