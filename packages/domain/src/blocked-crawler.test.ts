@@ -23,9 +23,10 @@ describe("blocked crawler diagnosis (golden 2026-12-21 proof brands)", () => {
     expect(sectorFromIdentity("Ta' Frenc", "https://www.tafrenc.mt")).toBe("generic");
     expect(sectorFromIdentity("Ursulino Valletta", "https://www.ursulinovalletta.com")).toBe("generic");
   });
-  it("blocked proposals Suggested sector/audience/tone, no invented offer/location/price", () => {
+  it("blocked proposals Suggested sector/cluster-offer/audience/tone, no invented location/price", () => {
     const p = blockedIdentityProposals("ProDent Care", "https://www.prodentcare.com.mt");
-    expect(p.map((x) => x.fieldKey)).toEqual(["identity.sector", "audience.primary", "voice.tone"]);
+    expect(p.map((x) => x.fieldKey)).toEqual(["identity.sector", "identity.products-services", "audience.primary", "voice.tone"]);
+    expect(p[1]!.value).toBe("Dental treatments");
     expect(p[0]!.value).toContain("Clinics");
     expect(p.every((x) => x.sourceIds.length === 0 && /owner must confirm/.test(x.evidenceQuote))).toBe(true);
     expect(blockedIdentityProposals("Ta' Frenc", "https://www.tafrenc.mt")).toEqual([]);

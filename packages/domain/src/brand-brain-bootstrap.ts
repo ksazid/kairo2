@@ -106,6 +106,9 @@ const PROPOSAL_FIELDS = new Map<string, BrandBrainSection>([
   // Places branch-pick options (Suggested, owner pick only): the
   // panel renders these as branch chips; picking confirms geography.
   ["identity.branch-options", "identity"],
+  // Places attempt status (Suggested receipt, never a fact): setup
+  // shows retry/no-match honestly after navigation.
+  ["identity.places-fallback", "identity"],
   ["positioning.value-proposition", "positioning"],
   ["positioning.differentiation", "positioning"],
   ["positioning.market-position", "positioning"],
@@ -337,16 +340,26 @@ export class BrandBrainBootstrapService {
        syntheticFallback ? blockedIdentityProposals(brand.name, fallbackUrl ?? "") : this.straight(...)
        Preserved recoverable; places proposals now lead, identity fills gaps. */
     let placesResult: PlacesFallbackResult | undefined;
+    let placesAttemptError = false;
     if (syntheticFallback) {
       // Blocked-only: readable brands never trigger a places lookup.
+      // Attempt is always recorded (final proof: Places enabled but
+      // no retry/status was visible — attempted state was discarded).
       try {
         placesResult = await this.placesFallback.lookup({ brandName: brand.name, websiteUrl: fallbackUrl ?? "" });
-      } catch { placesResult = undefined; /* manual continues */ }
+      } catch { placesResult = undefined; placesAttemptError = true; /* manual continues */ }
     }
-    const placesSummary = placesResult && placesResult.status !== "disabled" ? {
-      status: placesResult.status, mode: placesResult.mode as "mock-shadow" | "live", query: placesResult.query, // disabled excluded above
-      attribution: placesResult.attribution, branchOptions: placesResult.branchOptions,
-      autoConfirmed: placesResult.autoConfirmed, manualContinues: placesResult.manualContinues,
+    const placesSummary = syntheticFallback ? {
+      status: placesAttemptError ? "api-error" as const : placesResult!.status,
+      mode: (placesResult?.mode ?? "disabled") as "mock-shadow" | "live" | "disabled",
+      query: placesResult?.query ?? brand.name,
+      attribution: placesResult?.attribution ?? "Google Places lookup failed — retry analysis or add details manually.",
+      branchOptions: placesResult?.branchOptions ?? [],
+      autoConfirmed: [] as [], manualContinues: true as const,
+      attempted: true, attemptCount: 1, retryOf: "blocked-crawl" as const,
+      reason: placesAttemptError ? "api-error" as const
+        : placesResult!.status === "no-match" ? "no-match" as const
+        : placesResult!.status === "cap-exceeded" ? "cap-exceeded" as const : undefined,
     } : undefined;
     const analysisState = scopedReadFailed
       ? { analysis: "unavailable" as const, analysisRetry: true as const,
@@ -357,6 +370,15 @@ export class BrandBrainBootstrapService {
         : { analysis: "analyzed" as const, analysisRetry: false as const };
     const blockedProposals: BrandBrainProposal[] = syntheticFallback ? [
       ...(placesResult?.proposals ?? []),
+      // Persist Places attempt receipt so setup (fields-driven, after
+      // redirect) can show retry + honest no-match/mock status.
+      ...(placesSummary ? [{
+        section: "identity", fieldKey: "identity.places-fallback",
+        value: `${placesSummary.status}|${placesSummary.mode}|attempted`,
+        sourceIds: [], evidence: "inferred" as const,
+        evidenceQuote: `Google Places ${placesSummary.mode === "live" ? "" : "mock/shadow "}fallback attempted after blocked crawl: ${placesSummary.status}. ${placesSummary.attribution} Owner must confirm before use.`.slice(0, 320),
+        confidence: "medium" as const,
+      }] : []),
       // Branch-pick: persist Suggested branch options so the existing
       // panel (fields-driven) can expose the owner pick after
       // navigation. Nothing auto-confirms; pick confirms geography.

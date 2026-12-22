@@ -46,3 +46,30 @@ export const PRICE_TOKEN_RE = /(?:EUR|€|GBP|£|USD|\$)\s?[\d,]+(?:\.\d{2})?/;
 export function hasProvenancedPrice(value = ""): boolean {
   return PRICE_TOKEN_RE.test(value) && Boolean(parsePriceProvenance(value));
 }
+
+/** Price/offer subject context: a set-menu price is dining, never a
+ *  room price (Grand Hotel Gozo EUR 33 mispaired with Family Suite). */
+export type PriceContext = "dining" | "stay" | "treatment" | "consultation" | "listing" | "service" | "unknown";
+export function priceContext(value = ""): PriceContext {
+  const t = value.toLowerCase();
+  if (/\b(?:set menu|tasting menu|menu|dining|dinner|lunch|brunch|breakfast|restaurant|chef|per person|pp)\b/.test(t)) return "dining";
+  if (/\b(?:rooms?|suites?|stay|stays|night|nights|accommodation|check-in|per night)\b/.test(t)) return "stay";
+  if (/\b(?:penthouse|apartment|villa|maisonette|listing|for sale|to let|bedrooms?)\b/.test(t)) return "listing";
+  if (/\b(?:consultation|appointment|check-up|health check)\b/.test(t)) return "consultation";
+  if (/\b(?:treatment|treatments|facial|massage|therapy|session|class|membership)\b/.test(t)) return "treatment";
+  return "unknown";
+}
+export function pricedOfferCompatible(offerValue = "", productValue = "", pack = ""): boolean {
+  const ctx = priceContext(offerValue);
+  if (ctx === "unknown" || ctx === "service") return true;
+  const productCtx = priceContext(productValue);
+  if (productCtx !== "unknown") return ctx === productCtx
+    || (ctx === "consultation" && productCtx === "treatment")
+    || (ctx === "treatment" && productCtx === "consultation");
+  if (pack === "hotels-experiences") return ctx === "stay";
+  if (pack === "hospitality") return ctx === "dining";
+  if (pack === "clinics" || pack === "salons-spas" || pack === "fitness-coaching")
+    return ctx === "treatment" || ctx === "consultation";
+  if (pack === "real-estate") return ctx === "listing";
+  return true;
+}

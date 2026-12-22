@@ -6,7 +6,7 @@
  * listing / authorised Instagram evidence enters owner-confirmed.
  * Old paths preserved commented in callers, not deleted.
  */
-import { straightSectorPack, OWNER_TAP_DEFAULTS, type DemoPack } from "./straight-path";
+import { primaryOfferCluster, straightSectorPack, OWNER_TAP_DEFAULTS, type DemoPack } from "./straight-path";
 import { straightAudienceSuggestion } from "./final-fix";
 
 export type BlockedKind = "http-403" | "http-429" | "http-503" | "js-challenge"
@@ -141,8 +141,13 @@ export function blockedIdentityProposals(brandName: string, websiteUrl: string):
     ({ section, fieldKey, value, sourceIds: [], evidence: "inferred", evidenceQuote: quote, confidence: "medium" });
   const audience = pack === "fitness-coaching" || pack === "salons-spas"
     ? OWNER_TAP_DEFAULTS[pack]?.audience : straightAudienceSuggestion(pack, `${brandName} ${websiteUrl}`);
+  // Identity cluster offer (final proof): The Barber Room blocked ->
+  // "Barbering and grooming" Suggested, never generic hair treatments;
+  // Pro Lets -> "Rentals and lettings", never sales. Suggested only.
+  const clusterOffer = primaryOfferCluster(pack, `${brandName} ${websiteUrl}`)?.label;
   return [
     mk("identity", "identity.sector", PACK_LABEL[pack]!),
+    ...(clusterOffer ? [mk("identity", "identity.products-services", clusterOffer)] : []),
     ...(audience ? [mk("audience", "audience.primary", audience)] : []),
     ...(OWNER_TAP_DEFAULTS[pack]?.tone ? [mk("voice", "voice.tone", OWNER_TAP_DEFAULTS[pack]!.tone)] : []),
   ];

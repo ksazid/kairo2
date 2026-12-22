@@ -61,7 +61,7 @@ export function validateAndDeduplicateBrandBrainProposals(
       */
       // Blocked-site identity inference (name/domain token) may
       // suggest sector only, labelled inferred, owner tap confirms.
-      const blockedIdentitySector = fieldKey === "identity.sector"
+      const blockedIdentitySector = (fieldKey === "identity.sector" || fieldKey === "identity.products-services")
         && raw.evidence === "inferred"
         && /Blocked-site identity inference/.test(raw.evidenceQuote ?? "");
       // Stage 2: cited Google Places (mock/shadow or live) sector may

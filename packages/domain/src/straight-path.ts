@@ -22,8 +22,8 @@ const SECTOR_LEXICON: Record<Exclude<DemoPack, "generic">, Array<[RegExp, number
   hospitality: [[/\b(restaurant|trattoria|pizzeria|bistro|eatery)\b/i, 5],
     [/\b(caf[eé]|bakery|brunch|menus?|dining|chef|kitchen)\b/i, 3]],
   "real-estate": [[/\b(real estate|estate agency|realty)\b/i, 5],
-    [/\b(property sales|lettings?|properties for sale|valuations?|property management)\b/i, 3]],
-  "salons-spas": [[/\b(salon|barbershop|hairdresser|hair studio|nail studio)\b/i, 5],
+    [/\b(property sales|lettings?|rentals?|properties for sale|valuations?|property management)\b/i, 3]],
+  "salons-spas": [[/\b(salon|barber|barbershop|hairdresser|hair studio|nail studio)\b/i, 5],
     [/\b(hair styling|hair colour|hair color|manicure|pedicure|barbering|beauty treatments?)\b/i, 3],
     [/\b(spa|massage|beauty)\b/i, 1]],
   "fitness-coaching": [[/\b(gym|fitness|personal training|pilates|yoga studio)\b/i, 5]],
@@ -35,6 +35,7 @@ const SECTOR_LEXICON: Record<Exclude<DemoPack, "generic">, Array<[RegExp, number
 export function tokeniseIdentity(text: string): string {
   return text
     .replace(/hairhaven/gi, "hair salon").replace(/prodent/gi, "dental")
+    .replace(/prolets?/gi, "lettings").replace(/\bpro\s?lets?\b/gi, "lettings").replace(/\blets\b/gi, "lettings")
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/(prodent|dentcare|dental|dentist|hairhaven|hair|salon|barber|restaurant|bistro|hotel|resort|realestate|realty|clinic|aesthetic|fitness|gym|cafe|kitchen|spa|physio)(?=[a-z])/gi, "$1 ")
     .replace(/(?<=[a-z])(dentcare|dental|dentist|haven|salon|barber|restaurant|bistro|hotel|resort|realty|clinic|aesthetic|fitness|kitchen)(?=\b|[.\s/-])/gi, " $1");
@@ -93,6 +94,10 @@ export const OFFER_CLUSTERS: Record<string, OfferCluster[]> = {
   hospitality: [
     { key: "restaurant", label: "Restaurant dining and menus", strong: /\b(?:restaurant|trattoria|pizzeria|bistro|eatery|fine dining|dining)\b/i },
     { key: "cafe", label: "Café, brunch and bakery", strong: /\b(?:caf[eé]|coffee shop|bakery|patisserie|boulangerie)\b/i, weak: /\b(?:brunch|coffee|pastries|croissants?)\b/i },
+  ],
+  "real-estate": [
+    { key: "lettings", label: "Rentals and lettings", strong: /\b(?:lettings?|rentals?|tenants?|landlords?|to let|pro\s?lets?)\b/i },
+    { key: "sales", label: "Property sales", strong: /\b(?:property sales|residential sales|commercial sales|for sale|sellers?)\b/i },
   ],
   "salons-spas": [
     { key: "barber", label: "Barbering and grooming", strong: /\b(?:barber(?:ing|shop)?|beard trims?|hot towel shaves?)\b/i },
@@ -174,6 +179,9 @@ export function categoryExpertiseLabel(category = "", identity = ""): string | u
     if (present.length < 2 && !exact) continue;
     const primary = primaryOfferCluster(pack, identity);
     if (primary && present.some((c) => c.key === primary.key)) return primary.label;
+    // Both modes evidenced in the category itself: compound label,
+    // never single-mode (Sotheby's sales+lettings).
+    if (pack === "real-estate" && present.length > 1) return "Property sales and lettings";
     if (present.length > 1 || whole.includes(",")) {
       return present
         .map((c) => ({ c, at: Math.min(firstIndex(c.strong, whole), c.weak ? firstIndex(c.weak, whole) : Number.POSITIVE_INFINITY) }))
@@ -196,7 +204,7 @@ export function straightOfferSuggestion(value: string | undefined, pack: string,
   // by its first word. OLD PATH DISABLED 2026-12-21: lexicon order
   // (nails before barber) decided the first tap.
   const expertise = categoryExpertiseLabel(value, identity);
-  if (expertise && value.includes(",")) return expertise;
+  if (expertise && value.includes(",") && pack !== "real-estate") return expertise; // RE specifics (residential sales…) win over cluster label
   const low = value.toLowerCase();
   // Evidenced order, not lexicon order: earliest phrase in the value
   // leads (physio evidence never yields dental first, etc.).

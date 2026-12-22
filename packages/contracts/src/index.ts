@@ -115,13 +115,17 @@ export interface BrandBrainBuildResponse {
   /** Stage 2 blocked-only Google Places fallback summary (additive;
    *  absent when disabled/readable). Suggested only, never confirmed. */
   placesFallback?: {
-    status: "no-match" | "branch-pick" | "suggested" | "cap-exceeded";
-    mode: "mock-shadow" | "live";
+    status: "disabled" | "no-match" | "branch-pick" | "suggested" | "cap-exceeded" | "api-error";
+    mode: "mock-shadow" | "live" | "disabled";
     query: string;
     attribution: string;
     branchOptions: Array<{ placeId: string; name: string; address: string; locality?: string; category: string; score: number }>;
     autoConfirmed: [];
     manualContinues: true;
+    attempted: boolean;
+    attemptCount: number;
+    retryOf: "blocked-crawl";
+    reason?: "no-match" | "api-error" | "cap-exceeded";
   };
 }
 

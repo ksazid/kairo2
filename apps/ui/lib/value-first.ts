@@ -7,8 +7,8 @@ import { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts } fr
 export { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts };
 /** Hunter/writer/Ask retrieval: confirmed cited facts only. */
 export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>){return queryCitedFacts(factsFromBrandFields(brand,fields));}
-import { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, hasProvenancedPrice, isJunkSuggestion, isNotStatedPhrase, normalizePriceProvenance, residualQuestionsFromFields, specificServiceNames, stampOwnerProvenance, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
-export { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isJunkSuggestion, isNotStatedPhrase, specificServiceNames, stampOwnerProvenance, type ResidualQuestion };
+import { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, hasProvenancedPrice, isJunkSuggestion, isNotStatedPhrase, normalizePriceProvenance, priceContext, pricedOfferCompatible, residualQuestionsFromFields, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
+export { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isJunkSuggestion, isNotStatedPhrase, priceContext, pricedOfferCompatible, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion };
 /** Specificity wiring (2026-12-21, shadow 25/25): named residual
  *  questions (max 3) from sector Brand Brain slots mapped to live
  *  fields. Answering confirms geography/offers/services, so
@@ -126,7 +126,7 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost
  // TEST/workspace label guard: proof prefix never reaches copy.
  const brand=displayBrandName(rawBrand);
  const confirmed=fields.filter(f=>f.state==="confirmed");
- const products=(confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value??"").split(/[,;]/).map(v=>v.trim()).filter(v=>v&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
+ const products=(confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value??"").split(/[,;]/).map(v=>stripTestShaLabel(v.trim())).filter(v=>v&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
  const specific=specificServiceNames(products.join(", "));
  // Whole-category expertise (gaps3): confirmed "Nails, barbering
  // and grooming" for a barber brand leads with barbering, never
@@ -145,7 +145,7 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost
   ?(SECTOR_HEADLINES[suggestedSectorPack(fields)]??rawProduct.split(/\s+/).slice(0,5).join(" ")):rawProduct)
   ??(productFallback||undefined);
  const audienceRaw=confirmed.find(f=>/audience/.test(f.fieldKey))?.value;
- const audience=audienceRaw&&!isJunkSuggestion(audienceRaw)?audienceRaw:undefined;
+ const audience=audienceRaw&&!isJunkSuggestion(audienceRaw)?stripTestShaLabel(audienceRaw):undefined;
  if(!product)return[];
  /* Specificity (2026-12-21 shadow): confirmed location + evidenced
     price (channel+date in identity.offers) enter drafts; Suggested/
@@ -159,8 +159,11 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost
  // DISABLED 2026-12-21: price-token-only regex dropped typed residual
  // offers ("initial consultation €50") with no parenthetical.
  const offerCopy=confirmedOfferCopy(confirmed.find(f=>f.fieldKey==="identity.offers")?.value??"",{allowListing:suggestedSectorPack(fields)==="real-estate"});
+ const offerCtx=priceContext(offerCopy.phrase);
  const offerPhrase=offerCopy.phrase&&offerCopy.phrase.toLowerCase()!==String(rawProduct).toLowerCase()
-  ?` ${offerCopy.phrase.charAt(0).toUpperCase()+offerCopy.phrase.slice(1)}.`:"";
+  ?(pricedOfferCompatible(offerCopy.phrase,String(rawProduct??""),suggestedSectorPack(fields))
+    ?` ${offerCopy.phrase.charAt(0).toUpperCase()+offerCopy.phrase.slice(1)}.`
+    :` ${offerCtx==="dining"?"Dining":offerCtx==="stay"?"Stay":"Also"}: ${offerCopy.phrase}.`):"";
  const price="";
  const offerReceipt=offerCopy.receipt?` Receipt: confirmed offer (${offerCopy.receipt}).`:"";
  const specificCta=(()=>{const pack=confirmed.find(f=>f.fieldKey==="identity.sector-pack-id")?.value;
@@ -262,14 +265,14 @@ export function isTappableSuggestion(value:string|undefined):boolean{
  return true;
 }
 export interface YesRightStep{label:string;value:string;confirmed:boolean;fieldKey:string;section:string;version?:number}
-export function yesRightSteps(fields:Array<BrainFieldLike>):YesRightStep[]{
+export function yesRightSteps(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):YesRightStep[]{
  // Exact fields only: audience.motivations (why-choose copy) must never
  // be relabelled Audience when audience.primary is missing (Vallettina).
  const placeholder=/\b(?:to be confirmed|not yet confirmed|not known yet|primary audience to be confirmed)\b/i;
  const pick=(keys:string[],label:string,section:string)=>{
-  const pack=suggestedSectorPack(fields);
+  const pack=suggestedSectorPack(fields,context);
   // Evidence excludes the offer suggestion itself everywhere.
-  const evidence=evidenceExcludingOfferSuggestion(fields.filter(x=>!keys.includes(x.fieldKey)));
+  const evidence=evidenceExcludingOfferSuggestion(fields.filter(x=>!keys.includes(x.fieldKey)),`${context?.brandName??""} ${context?.websiteUrl??""}`);
   const f=keys.map(k=>fields.find(x=>x.fieldKey===k&&cleanSuggestionValue(x.value)&&x.state!=="stale"&&!placeholder.test(x.value)
    &&!(label==="Offer"&&x.state!=="confirmed"&&isContaminatedOfferSuggestion(x.value,pack))
    // Quality gate: junk (generic nav, unevidenced café/brunch/bakery,
@@ -279,7 +282,11 @@ export function yesRightSteps(fields:Array<BrainFieldLike>):YesRightStep[]{
  };
  const audience=pick(["audience.primary"],"Audience","audience")
   ?? {label:"Audience",value:"Not known yet — add who you serve before confirming.",confirmed:false,fieldKey:"audience.primary",section:"audience"};
- const offer=pick(["identity.products-services","offerings.products","identity.offerings"],"Offer","identity");
+ const offer=pick(["identity.products-services","offerings.products","identity.offerings"],"Offer","identity")
+  ?? (()=>{const pack=suggestedSectorPack(fields,context);
+    const evidence=evidenceExcludingOfferSuggestion(fields,`${context?.brandName??""} ${context?.websiteUrl??""}`);
+    const cluster=primaryOfferCluster(pack,evidence);
+    return cluster?{label:"Offer",value:cluster.label,confirmed:false,fieldKey:"identity.products-services",section:"identity"}:null;})();
  // cleanSuggestionValue already rejects concat junk; a long evidenced
  // service list is a valid offer step even if not a short tappable chip.
  return [audience,offer].filter(Boolean) as YesRightStep[];
@@ -290,9 +297,13 @@ export function yesRightSteps(fields:Array<BrainFieldLike>):YesRightStep[]{
  *  no extra residual tap. OLD PATH DISABLED: Offer tap confirmed
  *  products-services only, priced offer stayed Suggested forever.
  *  Listing prices and junk/not-stated never ride along. */
-export function pricedOfferCompanion(fields:Array<BrainFieldLike>):YesRightStep|undefined{
+export function pricedOfferCompanion(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):YesRightStep|undefined{
  const f=fields.find(x=>x.fieldKey==="identity.offers"&&x.state!=="stale"&&x.state!=="confirmed"&&x.value.trim());
  if(!f||!hasProvenancedPrice(f.value)||isJunkSuggestion(f.value)||isNotStatedPhrase(f.value))return undefined;
+ // Price-subject pairing (Grand Hotel Gozo): a set-menu price never
+ // companion-confirms on a rooms tap; it stays Suggested residual.
+ const product=fields.find(x=>/identity\.(products-services|offerings)/.test(x.fieldKey)&&x.state!=="stale")?.value??"";
+ if(!pricedOfferCompatible(f.value,product,suggestedSectorPack(fields,context)))return undefined;
  if(/\b(?:penthouse|apartment|villa|maisonette|listing|for sale|bedroom)\b/i.test(f.value))return undefined;
  return {label:"Offer",value:normalizePriceProvenance(f.value.trim()),confirmed:false,fieldKey:"identity.offers",section:f.section??"identity",...(f.version?{version:f.version}:{})};
 }
@@ -426,6 +437,8 @@ export function audienceQuestionOptions(fields:Array<BrainFieldLike>,context?:Se
  if(pack==="clinics"&&cluster==="aesthetic")return ["Local aesthetics clients","Professionals nearby","Clients booking a first consultation"];
  if(pack==="hospitality"&&cluster==="cafe")return ["Local café regulars","Remote workers and students","Families and groups"];
  if(pack==="salons-spas"&&cluster==="barber")return ["Local barber clients","Regulars booking ahead","New clients trying us first"];
+ if(pack==="real-estate"&&cluster==="lettings")return ["Landlords and tenants","Families moving home","Professionals relocating"];
+ if(pack==="real-estate"&&cluster==="sales")return ["Buyers and sellers","Families moving home","Property investors"];
  if(pack==="fitness-coaching"&&/pilates|yoga/i.test(demoCore))return ["Beginners getting started","Regular class members","Local clients improving mobility"];
  if(pack==="hotels-experiences"&&/\b(resort|all[- ]inclusive|family|kids|children|spa resort)\b/i.test(demoCore))return ["Families visiting Malta","Couples and leisure travellers","Business travellers"];
  if(pack!=="generic"&&AUDIENCE_PACKS[pack])return AUDIENCE_PACKS[pack]!;
@@ -722,7 +735,7 @@ export function offerQuestionOptions(fields:Array<BrainFieldLike>,context?:Secto
  // generic offer never beats the evidenced cluster option.
  const coreText=evidence;
  const subsector:RegExp|undefined=/resort|hotel|guest ?house/i.test(coreText)&&pack==="hotels-experiences"?/hotel stays|rooms/i
-  :/letting|rental|tenant/i.test(coreText)&&pack==="real-estate"?/rentals|lettings/i
+  :/letting|rental|tenant|\blets\b|pro\s?lets/i.test(coreText)&&pack==="real-estate"?/rentals|lettings/i
   :/pilates|yoga/i.test(coreText)&&pack==="fitness-coaching"?/pilates|yoga/i:undefined;
  const generic=/^(?:clinic appointments|services|products|experiences|general|healthcare services|medical services|beauty services|hospitality services)\b/i;
  const primaryLabel=primaryOfferCluster(pack,evidence)?.label;
@@ -745,7 +758,7 @@ export function branchPickOptions(fields:Array<BrainFieldLike>,placesFallback?:P
  const field=fields.find(f=>f.fieldKey==="identity.branch-options"&&f.state!=="stale"&&f.state!=="confirmed");
  const fromField=field?field.value.split("|").map(v=>v.trim()).filter(Boolean):[];
  const options=[...new Set(fromProp.length?fromProp:fromField)];
- return options.length>1?{options,attribution:placesFallback?.attribution}:{options:[]};
+ return options.length?{options,attribution:placesFallback?.attribution}:{options:[]};
 }
 export interface AskLaterQuestion{fieldKey:string;section:string;label:string;question:string;options:string[];optionLabels?:string[];version?:number}
 export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSuggestionContext):AskLaterQuestion[]{
@@ -785,4 +798,20 @@ const fallback=[tonePack[pack]??"Warm and welcoming","Expert and clear","Playful
  const cleanGeo=geo?straightLocationSuggestion(geo.value):undefined; if(cleanGeo)out.push({fieldKey:"identity.geography",section:"identity",label:"Location",question:"Is this your location?",options:[cleanGeo],...(geo!.version?{version:geo!.version}:{})});
  if(!confirmed("goals.objectives"))out.push({fieldKey:"goals.objectives",section:"goals",label:"Objective",question:"What should posts mainly drive?",...withSuggestion("goals.objectives",["Bookings and enquiries","Visits and footfall","Online orders"])});
  return out;
+}
+
+/** Places attempt receipt for setup: persisted identity.places-fallback
+ *  field or bootstrap prop. Honest status + retry surface, Suggested
+ *  only — mock-shadow is labelled, never passed off as live. */
+export function placesAttemptStatus(fields:Array<BrainFieldLike>,placesFallback?:PlacesBranchFallback&{status?:string;mode?:string;attempted?:boolean}):{attempted:boolean;status:string;mode:string;label:string}|undefined{
+ const field=fields.find(f=>f.fieldKey==="identity.places-fallback"&&f.state!=="stale");
+ const [fStatus,fMode]=field?field.value.split("|"):[undefined,undefined];
+ const status=placesFallback?.status??fStatus; if(!status)return undefined;
+ const mode=placesFallback?.mode??fMode??"mock-shadow";
+ const label=status==="branch-pick"?"Places found possible branches — pick yours below (Suggested, not confirmed)."
+  :status==="suggested"?"Places suggested details below — confirm only if right."
+  :status==="disabled"?"Places fallback is not enabled — retry reading or add details manually."
+  :status==="api-error"?"Places lookup failed — retry reading or add details manually."
+  :`Places checked (${mode==="live"?"live":"mock/shadow, not live data"}) and found no match — retry reading or add details manually.`;
+ return {attempted:true,status,mode,label};
 }

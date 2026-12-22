@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
-  askLaterQuestions, audienceQuestionOptions, branchPickOptions, displayBrandName, offerQuestionOptions, pricedOfferCompanion, residualQuestions, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
+  askLaterQuestions, audienceQuestionOptions, branchPickOptions, displayBrandName, offerQuestionOptions, placesAttemptStatus, pricedOfferCompanion, residualQuestions, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
   type BrainFieldLike, type FreePost, type PlacesBranchFallback, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
@@ -60,7 +60,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
  // Apply locally-confirmed Yes steps on top of the parent snapshot so the
  // cards and gate reflect the Yes immediately, not after a refetch.
  const effectiveFields=withConfirmedStepValues(withConfirmedSteps(fields,confirmedKeys),confirmedValues);
- const steps=yesRightSteps(effectiveFields);
+ const steps=yesRightSteps(effectiveFields,{brandName:brand,websiteUrl});
  const posts=freePosts(brand,effectiveFields);
  // Real brand images extracted from the brand site beat labelled
  // sample stock; stock remains fallback only.
@@ -99,7 +99,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
       OLD PATH DISABLED: products-services only. */
    const companion=!opts?.skipPricedCompanion
     &&["identity.products-services","offerings.products","identity.offerings"].includes(step.fieldKey)
-    ?pricedOfferCompanion(effectiveFields):undefined;
+    ?pricedOfferCompanion(effectiveFields,{brandName:brand,websiteUrl}):undefined;
    if(companion){
     const companionOk=onConfirmStep?await onConfirmStep(companion):true;
     if(companionOk){next.add(companion.fieldKey);values.set(companion.fieldKey,companion.value);}
@@ -157,6 +157,10 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
  const allSaved=posts.length>0&&posts.every(p=>saved[p.template]);
  return <section className="value-first" aria-label="Value first onboarding">
   <header><strong>Get 3 free posts</strong><small>No card. No connect yet. Confirm what we found, see posts, then connect.</small></header>
+  {(()=>{const places=placesAttemptStatus(effectiveFields,placesFallback);return places?<div className="value-first-audience-question">
+   <strong>Website reading blocked — Places checked</strong>
+   <small>{places.label} {brandId?<a href={`/brand?brand=${encodeURIComponent(brandId)}&section=sources&setup=created-needs-enrichment`}>Retry reading</a>:null}</small>
+  </div>:null;})()}
   {(()=>{const branch=branchPickOptions(effectiveFields,placesFallback);return branch.options.length?<div className="value-first-audience-question">
    <strong>Which branch should posts promote?</strong>
    <small>Suggested branches{branch.attribution?` — ${branch.attribution}`:" — owner must confirm before use."} Tap your branch only if it is right; nothing counts as fact until you tap.</small>

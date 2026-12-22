@@ -398,7 +398,7 @@ describe("BrandBrainBootstrapService", () => {
       "goals.objectives": "Grow audience",
       "boundaries.owner-directive": "Never glorify dangerous public-road riding.",
     });
-    expect(result).toMatchObject({ generatorStatus: "generated", proposedCount: 1, sourceIds: [] });
+    expect(result).toMatchObject({ generatorStatus: "generated", proposedCount: 2, sourceIds: [] }); // + Places attempt receipt
     expect(repository.fields.find((field) => field.fieldKey === "positioning.market-position")).toMatchObject({
       state: "inferred",
       sourceIds: [],

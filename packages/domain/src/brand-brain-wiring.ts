@@ -11,7 +11,7 @@
 import { evaluateSectorBrandBrain, type SectorBrandBrain } from "./sector-brand-brain";
 import { isUnevidencedClusterOffer } from "./straight-path";
 import { formatPriceProvenance, normalizePriceProvenance, parsePriceProvenance, stripPriceProvenance } from "./price-provenance";
-export { formatPriceProvenance, hasProvenancedPrice, normalizePriceProvenance, parsePriceProvenance } from "./price-provenance";
+export { formatPriceProvenance, hasProvenancedPrice, normalizePriceProvenance, parsePriceProvenance, priceContext, pricedOfferCompatible, type PriceContext } from "./price-provenance";
 export { categoryExpertiseLabel, identityFirstOfferOptions, primaryOfferCluster } from "./straight-path";
 
 export interface WiringField {
@@ -54,18 +54,24 @@ const PRICE_SLOT: Record<string, string> = {
 
 /** Proof/workspace test labels never reach customer copy:
  *  "TEST Clinic — 69f6ff9 The Dental Practice" -> "The Dental Practice". */
+const TEST_SHA_TOKEN = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/gi;
+/** Strip proof/workspace labels wherever they sit (final proof
+ *  0c90a25: "0c90a25 Clinic - GiltHealth" leaked into draft copy —
+ *  hyphen separator + SHA-first order beat the em-dash-only regex).
+ *  OLD PATH DISABLED 2026-12-22: ^TEST.*?—<sha> prefix only. */
+export function stripTestShaLabel(value = ""): string {
+  return value
+    .replace(/\bTEST\b/gi, " ")
+    .replace(TEST_SHA_TOKEN, " ")
+    .replace(/^\s*(?:Clinic|Hotel|Restaurant|Real Estate|Salon|Fitness)\s*[-—–:]\s*/i, "")
+    .replace(/\s*[-—–:]\s*$/,"")
+    .replace(/^\s*[-—–:]\s*/,"")
+    .replace(/\s{2,}/g, " ").trim();
+}
 export function displayBrandName(name = ""): string {
-  const cleaned = name
-    .replace(/^TEST\b.*?—\s*[0-9a-f]{6,}\s+/i, "")
-    .replace(/^TEST\s+(?:Clinic|Hotel|Restaurant|Real Estate|Salon|Fitness)\s*—\s*/i, "")
-    .replace(/^TEST\s*—\s*/i, "")
-    .replace(/^TEST\s+/i, "").replace(/^[—-]\s*/, "").trim();
+  const cleaned = stripTestShaLabel(name);
   return cleaned || name;
 }
-
-/** Confirmed duplicate wins over an inferred duplicate of the same
- *  field (cf87cff proof: town answered + in drafts, yet "still to
- *  confirm: Which town" persisted from the inferred copy). */
 const live = (fields: readonly WiringField[], fieldKey: string) =>
   fields.find((f) => f.fieldKey === fieldKey && f.state === "confirmed" && f.value?.trim())
   ?? fields.find((f) => f.fieldKey === fieldKey && f.state !== "stale" && f.value?.trim());
@@ -112,6 +118,19 @@ export function isJunkSuggestion(value = "", opts: { pack?: string; evidence?: s
   // barber never "Nails…". Evidence excludes the suggestion itself.
   if (opts.pack && opts.evidence !== undefined
     && isUnevidencedClusterOffer(value, opts.pack, opts.evidence)) return true;
+  // Final-proof taxonomy gates: identity evidence decides mutually
+  // exclusive service modes. Pro Lets (lettings) never sales/sellers;
+  // a barber never hair-styling/treatments/facials/waxing.
+  const ev = (opts.evidence ?? "").toLowerCase();
+  if (opts.pack === "real-estate" && ev) {
+    const lettingsEv = /\b(?:lettings?|rentals?|tenants?|landlords?|to let|pro\s?lets?)\b/.test(ev);
+    const salesEv = /\b(?:property sales|residential sales|commercial sales|for sale|sellers?)\b/.test(ev);
+    if (lettingsEv && !salesEv && /\b(?:sales|sellers?)\b/.test(t)) return true;
+    if (salesEv && !lettingsEv && /\b(?:lettings?|rentals?|tenants?|landlords?)\b/.test(t)) return true;
+  }
+  if (opts.pack === "salons-spas" && /\bbarber(?:ing|shop)?\b/.test(ev)
+    && /\b(?:treatments?|hair styling|facials?|waxing|manicures?|pedicures?|nails?)\b/.test(t)
+    && !/\bbarber/.test(t)) return true;
   if (/\b(?:cooking|baking) for\b/.test(t)) return true;
   if (/^people \w+ing for (?:property|sale|rent|baker)/.test(t)) return true;
   if (/^(?:follow us|christmas wishes|home|about(?: us)?|contact(?: us)?)\b/.test(t)) return true;
@@ -136,7 +155,7 @@ export function confirmedOfferCopy(value = "", opts: { allowListing?: boolean } 
     raw = prov && PRICE_RE.test(kept.join(" ")) ? kept.join(" — ") : "";
     if (!raw.trim()) return { phrase: "", price: "", receipt: "", blocked: "not-stated-suppressed" };
   }
-  const clean = stripPriceProvenance(raw).replace(/\s+/g, " ").trim()
+  const clean = stripTestShaLabel(stripPriceProvenance(raw)).replace(/\s+/g, " ").trim()
     .replace(/^(?:paid|offer)\s*[—-]\s*/i, "");
   const price = clean.match(PRICE_RE)?.[0] ?? "";
   const listing = /\b(?:penthouse|apartment|house|villa|maisonette|listing|for sale)\b/i.test(clean)

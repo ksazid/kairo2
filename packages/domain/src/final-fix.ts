@@ -146,7 +146,13 @@ export function straightAudienceSuggestion(pack: string, evidence: string): stri
   }
   if (pack === "clinics") return /dental|dentist/.test(e) ? "Local dental patients" : "Local patients";
   if (pack === "hospitality") return "Local diners";
-  if (pack === "real-estate") return "Buyers, sellers, landlords and tenants";
+  if (pack === "real-estate") {
+    const lettings = /\b(?:lettings?|rentals?|tenants?|landlords?|pro\s?lets?)\b/.test(e);
+    const sales = /\b(?:property sales|residential sales|for sale|sellers?)\b/.test(e);
+    if (lettings && !sales) return "Landlords and tenants";
+    if (sales && !lettings) return "Buyers and sellers";
+    return "Buyers, sellers, landlords and tenants";
+  }
   if (pack === "salons-spas") return "Local clients";
   return "People nearby";
 }

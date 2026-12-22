@@ -138,10 +138,16 @@ async function searchSectorUnsplashUncached(
   queries?: string[],
 ): Promise<{ assets: UnsplashStockAsset[]; disabled?: string }> {
   const assets: UnsplashStockAsset[] = [];
+  // Overall deadline across queries (final proof clinic save 47s:
+  // 3 sequential 4s query timeouts stacked per render). One slow
+  // query must not multiply; placeholder/sample honesty beats hang.
+  const deadline = Date.now() + STOCK_SEARCH_TIMEOUT_MS;
   for (const query of (sector==="clinics"&&queries?.length?queries:SECTOR_STOCK_QUERIES[sector])) {
     if (assets.length >= count) break;
+    const remaining = deadline - Date.now();
+    if (remaining <= 250) break;
     const url = `https://api.unsplash.com/search/photos?query=${encodeURIComponent(query)}&per_page=10&orientation=portrait&content_filter=high`;
-    const res = await fetchImpl(url, { headers: headers(config), signal: AbortSignal.timeout(STOCK_SEARCH_TIMEOUT_MS) });
+    const res = await fetchImpl(url, { headers: headers(config), signal: AbortSignal.timeout(remaining) });
     if (!res.ok) throw new Error(`Unsplash search failed (${res.status}) for "${query}"`);
     assets.push(...pickDistinctUnsplash(parseUnsplashPhotos(await res.json(), sector, query), count - assets.length, new Set(assets.map((a) => a.providerId))));
   }

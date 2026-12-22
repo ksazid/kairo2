@@ -177,3 +177,47 @@ describe("permanent regression: blocked scoped analyze falls through to Places",
     expect(fields.some((f) => f.fieldKey === "identity.branch-options")).toBe(true);
   });
 });
+
+describe("final proof 0c90a25 regression", () => {
+  it("TEST/SHA label stripped in every position/separator", async () => {
+    const { displayBrandName, stripTestShaLabel } = await import("./brand-brain-wiring");
+    expect(displayBrandName("TEST Clinic - 0c90a25 GiltHealth")).toBe("GiltHealth");
+    expect(displayBrandName("0c90a25 Clinic - GiltHealth")).toBe("GiltHealth");
+    expect(displayBrandName("TEST — 0c90a25 Grand Hotel Gozo")).toBe("Grand Hotel Gozo");
+    expect(stripTestShaLabel("Hotel stays at TEST 0c90a25 Grand Hotel Gozo")).not.toMatch(/TEST|0c90a25/);
+    expect(displayBrandName("1926 Le Soleil")).toBe("1926 Le Soleil");
+  });
+  it("set-menu price never pairs with rooms; stay price preferred", async () => {
+    const { priceContext, pricedOfferCompatible } = await import("./price-provenance");
+    expect(priceContext("Set Menu — EUR 33.00")).toBe("dining");
+    expect(pricedOfferCompatible("Set Menu — EUR 33.00 (website · 2026-12-22)", "Hotel stays and rooms", "hotels-experiences")).toBe(false);
+    expect(pricedOfferCompatible("Family Suite — EUR 120.00 (website · 2026-12-22)", "Hotel stays and rooms", "hotels-experiences")).toBe(true);
+    const proposals = straightPathProposals([{
+      url: "https://grandhotelmalta.example/", title: "Grand Hotel Gozo", sourceId: "s1",
+      excerpt: "Grand Hotel Gozo hotel rooms suites family suite dining set menu in Gozo Malta. ".repeat(6),
+      extraction: { offers: [
+        { name: "Set Menu", amount: 33, currency: "EUR", channel: "website", observedAt: "2026-12-22T00:00:00.000Z" },
+        { name: "Family Suite", amount: 120, currency: "EUR", channel: "website", observedAt: "2026-12-22T00:00:00.000Z" },
+      ], images: [] },
+    } as never], "Grand Hotel Gozo", "2026-12-22");
+    expect(proposals.find((p) => p.fieldKey === "identity.offers")?.value).toContain("Family Suite");
+  });
+  it("Pro Lets lettings identity: sales junk, lettings cluster; Barber treatments junk", async () => {
+    const { isJunkSuggestion } = await import("./brand-brain-wiring");
+    const { primaryOfferCluster } = await import("./straight-path");
+    expect(primaryOfferCluster("real-estate", "Pro Lets prolets.com.mt")?.label).toBe("Rentals and lettings");
+    expect(isJunkSuggestion("Property sales and lettings", { pack: "real-estate", evidence: "Pro Lets lettings rentals tenants" })).toBe(true);
+    expect(isJunkSuggestion("Buyers and sellers", { pack: "real-estate", evidence: "Pro Lets lettings" })).toBe(true);
+    expect(isJunkSuggestion("Rentals and lettings", { pack: "real-estate", evidence: "Pro Lets lettings" })).toBe(false);
+    expect(isJunkSuggestion("Hair styling and treatments", { pack: "salons-spas", evidence: "The Barber Room thebarberroom.mt" })).toBe(true);
+    expect(primaryOfferCluster("salons-spas", "The Barber Room thebarberroom.mt")?.label).toBe("Barbering and grooming");
+  });
+  it("blocked identity proposes cluster offer Suggested only", async () => {
+    const { blockedIdentityProposals } = await import("./blocked-crawler");
+    const barber = blockedIdentityProposals("The Barber Room", "https://thebarberroom.mt");
+    expect(barber.find((p) => p.fieldKey === "identity.products-services")?.value).toBe("Barbering and grooming");
+    const lets = blockedIdentityProposals("Pro Lets", "https://prolets.com.mt");
+    expect(lets.find((p) => p.fieldKey === "identity.products-services")?.value).toBe("Rentals and lettings");
+    expect(lets.find((p) => p.fieldKey === "audience.primary")?.value).not.toMatch(/sellers/i);
+  });
+});

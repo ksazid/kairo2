@@ -60,3 +60,38 @@ describe("permanent regression: Offer tap confirms priced Suggested offer", () =
     expect(posts.map((p) => p.caption).join(" ")).toContain("EUR 50.00");
   });
 });
+
+describe("final proof 0c90a25 regression (UI)", () => {
+  it("set-menu companion does not confirm on rooms tap; caption separates dining", async () => {
+    const { placesAttemptStatus } = await import("./value-first");
+    const fields = [
+      { fieldKey: "identity.sector-pack-id", value: "hotels-experiences", state: "inferred" },
+      { fieldKey: "identity.products-services", value: "Hotel stays and rooms", state: "inferred", version: 1 },
+      { fieldKey: "identity.offers", value: "Set Menu — EUR 33.00 (website · 2026-12-22)", state: "inferred", version: 2 },
+    ];
+    expect(pricedOfferCompanion(fields, { brandName: "Grand Hotel Gozo" })).toBeUndefined();
+    const posts = freePosts("TEST Hotel - 0c90a25 Grand Hotel Gozo", [
+      { fieldKey: "identity.sector-pack-id", value: "hotels-experiences", state: "confirmed" },
+      { fieldKey: "identity.products-services", value: "Hotel stays and rooms", state: "confirmed" },
+      { fieldKey: "identity.offers", value: "Set Menu — EUR 33.00 (website · 2026-12-22)", state: "confirmed" },
+    ]);
+    const copy = posts.map((p) => `${p.headline} ${p.caption}`).join(" ");
+    expect(copy).not.toMatch(/TEST|0c90a25/);
+    expect(copy).toContain("Dining: Set Menu");
+    expect(copy).not.toMatch(/rooms[^.]*EUR 33|Family Suite, EUR 33/i);
+    expect(placesAttemptStatus([{ fieldKey: "identity.places-fallback", value: "no-match|mock-shadow|attempted", state: "inferred" }])?.label)
+      .toMatch(/Places checked \(mock\/shadow/);
+  });
+  it("Pro Lets audience/offer lettings first; Barber yes-steps barbering with brand context", async () => {
+    const { audienceQuestionOptions, offerQuestionOptions } = await import("./value-first");
+    const lets = [{ fieldKey: "identity.sector-pack-id", value: "real-estate", state: "inferred" }];
+    expect(audienceQuestionOptions(lets, { brandName: "Pro Lets", websiteUrl: "https://prolets.com.mt" })[0]).toBe("Landlords and tenants");
+    expect(offerQuestionOptions(lets, { brandName: "Pro Lets", websiteUrl: "https://prolets.com.mt" })[0]).toMatch(/lettings/i);
+    const barber = [
+      { fieldKey: "identity.sector-pack-id", value: "salons-spas", state: "inferred" },
+      { fieldKey: "identity.products-services", value: "Hair styling and treatments", state: "inferred", version: 1 },
+    ];
+    const steps = yesRightSteps(barber, { brandName: "The Barber Room", websiteUrl: "https://thebarberroom.mt" });
+    expect(steps.find((s) => s.label === "Offer")?.value).not.toMatch(/treatments/i);
+  });
+});

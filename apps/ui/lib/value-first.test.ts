@@ -640,6 +640,6 @@ describe("gaps3 offer-first identity gate + branch pick", () => {
     expect(branchPickOptions([f("identity.branch-options", "San Gwann, Malta | Siggiewi, Malta")]).options)
       .toEqual(["San Gwann, Malta", "Siggiewi, Malta"]);
     expect(branchPickOptions([f("identity.geography", "Mosta, Malta", "confirmed")], places).options).toEqual([]);
-    expect(branchPickOptions([], { branchOptions: [places.branchOptions[0]!] }).options).toEqual([]);
+    expect(branchPickOptions([], { branchOptions: [places.branchOptions[0]!] }).options).toEqual(["Mosta, Malta"]); // single Places suggestion visible (final proof)
   });
 });
