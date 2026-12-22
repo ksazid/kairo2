@@ -278,3 +278,22 @@ describe("contract-first sector Brand Brain (2026-12-22)", () => {
     expect(brain.autoConfirmed).toEqual([]);
   });
 });
+
+describe("contract v2 budget/autofill (40-brand test)", () => {
+  it("question budget <=6, autofill metric, price 90d reconfirm, never-fetch", async () => {
+    const { QUESTION_BUDGET, NEVER_FETCH, autofillPct, priceNeedsReconfirm, GOOGLE_CATEGORY_OFFER } =
+      await import("./targeted-field-contract");
+    expect(QUESTION_BUDGET.typicalTotal).toBe(5);
+    expect(QUESTION_BUDGET.maxTotal).toBeLessThanOrEqual(6);
+    expect(NEVER_FETCH).toContain("blog");
+    expect(autofillPct([
+      { requirement: "required", status: "Suggested" },
+      { requirement: "required", status: "Confirmed" },
+      { requirement: "required", status: "Unknown" },
+      { requirement: "required", status: "Suggested" },
+    ])).toBe(75);
+    expect(priceNeedsReconfirm("2026-09-01", "2026-12-22")).toBe(true);
+    expect(priceNeedsReconfirm("2026-12-01", "2026-12-22")).toBe(false);
+    expect(GOOGLE_CATEGORY_OFFER["Barber shop"]).toBe("Barbering and grooming");
+  });
+});

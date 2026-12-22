@@ -55,3 +55,40 @@ export function planTargetedFetch(known: {
     }[field]));
   return { fetch, skip, ownerQuestions };
 }
+
+/** Contract v2 question budget (40-brand local test 2026-12-22:
+ *  autofill 80%, questions 5.13 typical 5 max 6, offer 40/40).
+ *  3 prefilled taps + 1 bundled confirm (town/mainPush/CTA) +
+ *  1 price confirm/update/skip; branch pick only if ambiguous. */
+export const QUESTION_BUDGET = {
+  taps: 3, bundledConfirm: 1, priceQuestion: 1, typicalTotal: 5, maxTotal: 6,
+  extraOnlyIf: ["branch ambiguous", "price ambiguous/conflicting"],
+} as const;
+export const NEVER_FETCH = ["pricing-pages", "listings-pages", "blog", "shop-products", "reviews-text", "competitor-pages"] as const;
+export const AUTOFILL_TARGET_PCT = 75;
+export const PRICE_RECONFIRM_DAYS = 90;
+export function priceNeedsReconfirm(confirmedDate: string, today: string): boolean {
+  const age = (Date.parse(today) - Date.parse(confirmedDate)) / 86_400_000;
+  return !(age >= 0 && age <= PRICE_RECONFIRM_DAYS);
+}
+/** Autofill = required slots prefilled Suggested/Confirmed before
+ *  owner answers; price counts only explicit+dated Suggested. */
+export function autofillPct(slots: Array<{ requirement: string; status: string }>): number {
+  const required = slots.filter((s) => s.requirement === "required");
+  if (!required.length) return 0;
+  const filled = required.filter((s) => s.status === "Suggested" || s.status === "Confirmed").length;
+  return Math.floor(100 * filled / required.length);
+}
+export const GOOGLE_CATEGORY_OFFER: Record<string, string> = {
+  "Dental clinic": "Dental treatments",
+  "Physiotherapist": "Physiotherapy and rehabilitation",
+  "Medical clinic": "Clinic appointments and health checks",
+  "Skin care clinic": "Aesthetic treatments",
+  "Hotel": "Hotel stays and rooms", "Resort": "Hotel stays and rooms",
+  "Restaurant": "Restaurant dining and menus",
+  "Cafe": "Café, brunch and bakery", "Bakery": "Café, brunch and bakery",
+  "Barber shop": "Barbering and grooming",
+  "Hair salon": "Hair and beauty treatments",
+  "Beauty salon": "Hair and beauty treatments",
+  "Gym": "Gym memberships and classes", "Spa": "Spa and massage treatments",
+};
