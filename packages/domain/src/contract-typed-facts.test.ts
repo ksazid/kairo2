@@ -10,6 +10,7 @@ import {
 import { truthGate } from "./restaurant-templates";
 import { blockedIdentityProposals, sectorFromIdentity } from "./blocked-crawler";
 import { evaluateSectorBrandBrain } from "./sector-brand-brain";
+import { straightSectorPack } from "./straight-path";
 
 /** Exact proof 2026-12-22 fixtures (labelled, not live data):
  *  Medina Healthcare, be.HOTEL Malta, OPA, DWL, Soul Solutions Spa.
@@ -113,6 +114,11 @@ describe("contract typed facts: exact proof brands", () => {
       .toBe("Spa and massage treatments");
     expect(proposals.find((p) => p.fieldKey === "audience.primary")?.value).toBe("Local clients");
     expect(mediaQueriesForItem("salons-spas", "Spa and massage treatments")[0]).toContain("spa massage");
+    // Sector locks: spa weight must not flip clinic/hotel identity.
+    expect(straightSectorPack("Dental clinic implants hair salon facial beauty Malta",
+      "Dental clinic implants hair salon facial beauty Malta")).toBe("clinics");
+    expect(straightSectorPack("Boutique hotel accommodation rooms dining restaurant menu Malta",
+      "Boutique hotel accommodation rooms dining restaurant menu Malta")).toBe("hotels-experiences");
   });
 
   it("Google provider: postal_town address component becomes locality/town", async () => {
