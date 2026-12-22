@@ -167,16 +167,19 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
     // Thin shells already went through alternate crawling above;
     // enrichment is for readable homepages missing price/media.
     if (ref.excerpt.trim().length < 120) return ref;
-    const offers = ref.extraction?.offers ?? [];
     const images = ref.extraction?.images ?? [];
-    if (offers.length && images.length >= 2) return ref;
+    // Targeted: enrich only missing services/photos evidence.
+    // Missing price never triggers a pricing crawl — owner is asked.
+    const hasServices = (ref.extraction?.products?.length ?? 0) > 0
+      || /\b(?:services|treatments|rooms|menu|dining)\b/i.test(ref.excerpt);
+    if (hasServices && images.length >= 2) return ref;
     const base = normalizeUrl(input);
     const paths = subpageEnrichmentPaths(input, ref.links ?? []);
     // Blind defaults only from the homepage root; a deep page with
     // no linked price/media subpage costs no extra fetches.
     const linked = (ref.links ?? []).some((link) => {
       try { return new URL(link, base).origin === base.origin
-        && /\/(pricing|prices|menu|treatments?|services?|listings?|gallery)/i.test(new URL(link, base).pathname); }
+        && /\/(menu|treatments?|services?|gallery|rooms?)/i.test(new URL(link, base).pathname); }
       catch { return false; }
     });
     if (!paths.length || (!linked && base.pathname !== "/")) return ref;
@@ -665,12 +668,11 @@ function sourceChannel(pageUrl: URL): string {
 export function subpageEnrichmentPaths(homepageUrl: string, links: string[] = []): string[] {
   let base: URL;
   try { base = new URL(homepageUrl); } catch { return []; }
-  const wanted = /\/(pricing|prices|price-list|fees|menu|menus|treatments?|services?|listings?|properties|gallery|photos|rooms?|rates?)([\w/-]*)$/i;
-  const rank = (path: string) => /pricing|prices|price-list|fees|rates/.test(path) ? 0
-    : /menu/.test(path) ? 1
-    : /treatments?|services?/.test(path) ? 2
-    : /listings?|properties/.test(path) ? 3
-    : /gallery|photos/.test(path) ? 4 : 5;
+  const wanted = /\/(treatments?|services?|gallery|photos|rooms?|menu|menus)([\w/-]*)$/i; // targeted: no pricing/listings crawl, owner confirms price
+  const rank = (path: string) => /treatments?|services?/.test(path) ? 0
+    : /gallery|photos/.test(path) ? 1
+    : /rooms?/.test(path) ? 2
+    : /menu/.test(path) ? 3 : 4;
   const linked = links.flatMap((link) => {
     try {
       const url = new URL(link, base);
@@ -678,7 +680,7 @@ export function subpageEnrichmentPaths(homepageUrl: string, links: string[] = []
         ? [cleanUrl(url.toString())] : [];
     } catch { return []; }
   }).sort((a, b) => rank(new URL(a).pathname) - rank(new URL(b).pathname));
-  const defaults = ["/pricing", "/menu", "/treatments", "/services", "/listings", "/gallery"]
+  const defaults = ["/services", "/treatments", "/gallery", "/rooms", "/menu"]
     .map((path) => new URL(path, base).toString());
   return [...new Set(linked.length ? linked : defaults)].slice(0, 6);
 }

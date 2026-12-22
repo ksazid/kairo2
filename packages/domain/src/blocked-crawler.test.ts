@@ -42,10 +42,10 @@ describe("blocked crawler diagnosis (golden 2026-12-21 proof brands)", () => {
     expect(salvageStructuredEvidence(prodent)).toContain("San Gwann");
     expect(salvageStructuredEvidence(challenge)).toBeUndefined();
   });
-  it("alternate paths same-host incl pricing/treatments", () => {
+  it("alternate paths same-host targeted services/treatments, no pricing crawl", () => {
     const paths = blockedAlternatePaths("https://www.prodentcare.com.mt", ["https://www.prodentcare.com.mt/treatments/implants", "https://evil.example/contact"]);
     expect(paths[0]).toContain("/treatments/implants");
-    expect(paths.some((p) => p.endsWith("/pricing"))).toBe(true);
+    expect(paths.some((p) => p.endsWith("/pricing"))).toBe(false);
     expect(paths.every((p) => p.startsWith("https://www.prodentcare.com.mt"))).toBe(true);
   });
 });

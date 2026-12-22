@@ -241,8 +241,10 @@ export function residualQuestionsFromFields(
   const brain = brandBrainFromFields(fields, pack, observedDate);
   const bySlot = new Map(brain.slots.map((s) => [s.key, s]));
   const out: ResidualQuestion[] = [];
+  // Targeted owner questions (max 3 open): town, price/offer
+  // confirm-or-update, main push, then CTA fills any free slot.
   const slots = ["location", PRICE_SLOT[pack] ?? "offerPrice",
-    ...(SERVICE_SLOT[pack] ? [SERVICE_SLOT[pack]!] : [])];
+    ...(SERVICE_SLOT[pack] ? [SERVICE_SLOT[pack]!] : []), "ctaContact"];
   for (const slot of slots) {
     const mapped = SLOT_FIELD_MAP[slot];
     const brainSlot = bySlot.get(slot);
@@ -268,7 +270,11 @@ export function residualQuestionsFromFields(
     out.push({
       slot, label: slot === "location" ? "Location" : mapped.fieldKey === "identity.offers" ? "Offer" : "Services",
       fieldKey: mapped.fieldKey, section: mapped.section,
-      question: brainSlot.question,
+      question: mapped.fieldKey === "identity.offers"
+        ? (suggested ? "Confirm this price/offer, or update it — prices go stale."
+          : "What is the current price/offer?")
+        : slot === "ctaContact" ? "How should people book or contact you?"
+        : brainSlot.question,
       options: suggested ? [suggested] : [],
       ...(suggested && brainSlot.receipt
         ? { receipt: `Suggested value · ${brainSlot.receipt.date}` }

@@ -487,7 +487,7 @@ describe("setup photo/offer/tone/headline round",()=>{
   expect(before.map(p=>p.headline+p.caption).join(" ")).not.toMatch(/Marsaskala|34\.90|TEST|69f6ff9/);
   expect(displayBrandName("TEST Restaurant — 69f6ff9 Tal-Familja")).toBe("Tal-Familja");
   // Answering confirms geography/offers -> drafts regenerate specific.
-  const answered=withConfirmedStepValues(f,new Map(qs.map(q=>[q.fieldKey,q.options[0]!])));
+  const answered=withConfirmedStepValues(f,new Map(qs.map(q=>[q.fieldKey,q.options[0]??"Message us on WhatsApp"])));
   const after=freePosts("TEST Restaurant — 69f6ff9 Tal-Familja",answered as never);
   expect(after).toHaveLength(3);
   expect(after[0]?.headline).toMatch(/Marsaskala/);
