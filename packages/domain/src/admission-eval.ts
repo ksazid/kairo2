@@ -19,7 +19,7 @@
  * it only decides whether a value may be saved, and as what.
  */
 import {
-  cleanServiceList, deglueBrandName, isConcatenatedJunk, isGluedNameGarble, isPriceGarble,
+  cleanServiceList, currenciesIn, deglueBrandName, isConcatenatedJunk, isGluedNameGarble, isPriceGarble,
   isTaglineOrNavJunk, isUsableMediaUrl, normalizeFieldText, normalizeTownName,
   validateGeography,
 } from "./extraction-quality-gate";
@@ -69,7 +69,18 @@ function verdictFor(score: number, repairable: boolean): AdmissionVerdict {
   return "block";
 }
 
-function evaluateField(field: AdmissionField, brandId?: string): SlotAdmission {
+const EXPECTED_CURRENCY: Array<[RegExp, string]> = [
+  [/\b(malta|valletta|sliema|st\.? julian|gozo|germany|france|italy|spain|ireland|netherlands|eurozone)\b/i, "EUR"],
+  [/\b(united kingdom|uk|england|scotland|wales|london)\b/i, "GBP"],
+  [/\b(uae|dubai|abu dhabi|emirates)\b/i, "AED"],
+  [/\b(india|mumbai|delhi|bengaluru|pune)\b/i, "INR"],
+  [/\b(usa|united states|new york|california)\b/i, "USD"],
+];
+export function expectedCurrencyForGeography(geography?: string): string | undefined {
+  if (!geography) return undefined;
+  return EXPECTED_CURRENCY.find(([re]) => re.test(geography))?.[1];
+}
+function evaluateField(field: AdmissionField, brandId?: string, context: { geography?: string; sectorPack?: string } = {}): SlotAdmission {
   const slot = slotForFieldKey(field.fieldKey);
   const raw = field.value ?? "";
   const reasons: string[] = [];
@@ -198,6 +209,21 @@ function evaluateField(field: AdmissionField, brandId?: string): SlotAdmission {
       break;
     }
   }
+  // GBP junk (fresh 5d3e78): a clean foreign-currency price for a
+  // known-country brand is converter junk until owner confirms.
+  // OLD PATH DISABLED: fields evaluated independently, geography in
+  // the same batch never cross-checked, GBP admitted 100/100 Malta.
+  const expectedCurrency = expectedCurrencyForGeography(context.geography);
+  if (expectedCurrency && currenciesIn(value).some((c) => c !== expectedCurrency)
+    && !reasons.includes("price-garble")) {
+    reasons.push("currency-country-mismatch"); score -= 45; repaired = undefined;
+  }
+  // Salon positioning = hotel (fresh 5d3e78): positioning naming a
+  // different demo sector than the pack never admits silently.
+  if (context.sectorPack === "salons-spas" && /description|value-proposition|positioning/.test(field.fieldKey)
+    && /\b(?:is a (?:boutique )?hotel|hotel guests|guest stays|welcoming guests)\b/i.test(value)) {
+    reasons.push("sector-positioning-mismatch"); score -= 70; repaired = undefined;
+  }
   // Description/value-proposition claim copy blocks, whatever the
   // typed slot is. claims-to-avoid is exempt (warning list above).
   if (/description|value-proposition/.test(field.fieldKey) && isBlockedClaimCopy(value)) {
@@ -218,9 +244,13 @@ function evaluateField(field: AdmissionField, brandId?: string): SlotAdmission {
  *  > admit); overall score is the minimum slot score. */
 export function evaluateAdmission(
   fields: readonly AdmissionField[],
-  opts: { brandId?: string } = {},
+  opts: { brandId?: string; geography?: string; sectorPack?: string } = {},
 ): AdmissionEval {
-  const slots = fields.map((field) => evaluateField(field, opts.brandId));
+  const geography = opts.geography
+    ?? fields.find((f) => /geography|location/.test(f.fieldKey))?.value;
+  const sectorPack = opts.sectorPack
+    ?? fields.find((f) => f.fieldKey === "identity.sector-pack-id")?.value;
+  const slots = fields.map((field) => evaluateField(field, opts.brandId, { geography, sectorPack }));
   const rank: Record<AdmissionVerdict, number> = { admit: 0, repair: 1, "ask-owner": 2, block: 3 };
   const verdict = slots.reduce<AdmissionVerdict>(
     (worst, slot) => (rank[slot.verdict] > rank[worst] ? slot.verdict : worst), "admit");

@@ -54,7 +54,7 @@ function PostArtwork({brandName,post,stock,onImageError}:{brandName:string;post:
  </div>;
 }
 
-export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallback,onConfirmAll,onConfirmStep,cleanCount}:{
+export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallback,onConfirmAll,onConfirmStep,onResidualSkip,cleanCount}:{
  brandId?:string;brandName?:string;websiteUrl?:string;fields:Array<BrainFieldLike>;
  /** Places mock/live branch options (Suggested, owner pick only). */
  placesFallback?:PlacesBranchFallback;
@@ -62,6 +62,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
  /** Confirm exactly the field the owner just said Yes to. Resolves true
   *  only when the save landed, so the tick/gate never go stale. */
  onConfirmStep?:(step:YesRightStep)=>Promise<boolean>;
+ onResidualSkip?:(slot:string)=>void;
  cleanCount:number;
 }){
  const brand=displayBrandName(brandName??"Your brand");
@@ -100,9 +101,14 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
   // (server also union-merges). OLD PATH DISABLED: parallel fetches.
   const run=async()=>{
    try{
-    const res=await fetch("/api/brain",{method:"POST",headers:{"content-type":"application/json"},
-     body:JSON.stringify({action:"edit-field",brandId,fieldKey:RESIDUAL_SKIPPED_FIELD,section:"content-strategy",value:residualSkippedValue(effectiveFields,slot,extra)})});
+    const wanted=residualSkippedValue(effectiveFields,slot,extra);
+    // keepalive: reload/navigation must not abort the skip write
+    // (fresh 5d3e78 contact skip reappeared after reload).
+    const res=await fetch("/api/brain",{method:"POST",keepalive:true,headers:{"content-type":"application/json"},
+     body:JSON.stringify({action:"edit-field",brandId,fieldKey:RESIDUAL_SKIPPED_FIELD,section:"content-strategy",value:wanted})});
     if(!res.ok)throw new Error("skip not saved");
+    const ack=await res.json().catch(()=>null) as {value?:string}|null;
+    if(ack?.value!==undefined&&!ack.value.split(/[\s,]+/).includes(slot))throw new Error("skip not stored");
    }catch{setConfirmError("Skip could not be saved — it may reappear after reload. Try again.");}
   };
   skipQueue.current=skipQueue.current.then(run,run);
@@ -295,7 +301,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
      <button type="button" disabled={confirming!==null||!(residualDrafts[q.slot]??"").trim()}
       onClick={()=>void confirmStep({label:q.label,value:(residualDrafts[q.slot]??"").trim(),confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>Confirm</button>
     </>}
-    <button type="button" disabled={confirming!==null} onClick={()=>{setSkippedResidual(prev=>new Set(prev).add(q.slot));void persistSkip(q.slot);}}>Skip for now</button>
+    <button type="button" disabled={confirming!==null} onClick={()=>{setSkippedResidual(prev=>new Set(prev).add(q.slot));onResidualSkip?.(q.slot);void persistSkip(q.slot);}}>Skip for now</button>
    </div>
   </div>)}
   {confirmError?<p role="alert">{confirmError}</p>:null}

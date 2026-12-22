@@ -21,6 +21,12 @@ export async function POST(request: Request) {
       if (body?.expectedVersion !== undefined && expectedVersion === undefined) {
         return NextResponse.json({ error: "Field version must be a non-negative integer." }, { status: 400 });
       }
+      // Residual-skip ack is PUT-only (fresh 5d3e78): coupling it to
+      // a full activation GET let reload abort the skip write.
+      if (fieldKey === "content.residual-skipped") {
+        await putBrandBrainField({ brandId, fieldKey, section, value: validated });
+        return NextResponse.json({ saved: true, fieldKey, value: validated });
+      }
       const activation = await saveBrandBrainField({ brandId, fieldKey, section, value: validated, ...(expectedVersion !== undefined ? { expectedVersion } : {}) });
       return NextResponse.json(activation);
     }

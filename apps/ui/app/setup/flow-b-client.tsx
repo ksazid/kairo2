@@ -75,7 +75,13 @@ export function FlowBClient({ brandId, brandName, fields: initial, instagram }: 
         <h2>Steps 2–3 — confirm 2 things, see your first week</h2>
         <p>Template suggestion sits inside each post. Use “Change design” on a post to open Template Studio.</p>
         <ValueFirstPanel brandId={brandId} brandName={brandName} fields={fields}
-          cleanCount={cleanConfirmableFields(fields).length} onConfirmAll={confirmAll} onConfirmStep={confirmStep}/>
+          cleanCount={cleanConfirmableFields(fields).length} onConfirmAll={confirmAll} onConfirmStep={confirmStep}
+          onResidualSkip={(slot)=>setFields((prev)=>{
+            const existing=prev.find((f)=>f.fieldKey==="content.residual-skipped");
+            const value=[...new Set([...(existing?.value.split(/[\s,]+/).filter(Boolean)??[]),slot])].join(" ");
+            return [...prev.filter((f)=>f.fieldKey!=="content.residual-skipped"),
+              {fieldKey:"content.residual-skipped",section:"content-strategy",value,state:"confirmed"} as typeof prev[number]];
+          })}/>
         {reason ? <p className="flow-b-reason" role="note">{reason}</p> : null}
         {/* Named residual questions (max 3) replace the unnamed count;
             answering in the panel above confirms the field and

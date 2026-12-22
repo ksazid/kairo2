@@ -334,12 +334,12 @@ export interface CleanedServiceList {
  *  A clean priced offer ("Group classes — EUR 50 (website · date)")
  *  never trips this. OLD PATH DISABLED: provenanced price bypassed
  *  every quality check in cleanServiceList. */
-const PRICE_TOKEN = /(EUR|GBP|USD|€|£|\$)\s?\d[\d,]*(?:\.\d{2})?/g;
-const CURRENCY_OF: Record<string, string> = { EUR: "EUR", "€": "EUR", GBP: "GBP", "£": "GBP", USD: "USD", $: "USD" };
+const PRICE_TOKEN = /(EUR|€|GBP|£|USD|\$|AED|INR|₹)\s?\d[\d,]*(?:\.\d{2})?|\d[\d,]*(?:\.\d{2})?\s?(EUR|€|GBP|£|USD|\$|AED|INR|₹)(?![A-Za-z])/gi;
+const CURRENCY_OF: Record<string, string> = { EUR: "EUR", "€": "EUR", GBP: "GBP", "£": "GBP", USD: "USD", $: "USD", AED: "AED", INR: "INR", "₹": "INR" };
 /** Distinct currencies in a value (EUR 1,200 / GBP 1,000 => 2). */
 export function currenciesIn(value: string): string[] {
   const found = new Set<string>();
-  for (const m of normalizeFieldText(value).matchAll(PRICE_TOKEN)) found.add(CURRENCY_OF[m[1]!]!);
+  for (const m of normalizeFieldText(value).matchAll(PRICE_TOKEN)) found.add(CURRENCY_OF[(m[1] ?? m[2])!]!);
   return [...found];
 }
 export function isPriceGarble(value: string): boolean {

@@ -49,6 +49,9 @@ test("website onboarding creates a Brand and lands in Brand Brain", async ({ pag
   // lives on Brand (same pattern as brand-onboarding.e2e.mjs).
   await expect(page).toHaveURL(/\/setup\?brand=brand-2&setup=created(-needs-enrichment)?$/);
   await expect(page.getByRole("heading", { name: "Set up Dukeman", exact: true })).toBeVisible();
+  // Step 2 must render, not crash (fresh 5d3e78 Add Brand crash 5/5).
+  await expect(page.getByRole("heading", { name: /Steps 2–3/ })).toBeVisible();
+  await expect(page.getByText(/Setup could not load|Application error/)).toHaveCount(0);
   const setup = new URL(page.url()).searchParams.get("setup");
   await page.goto(`/brand?brand=brand-2&setup=${setup}`);
   await expect(page.getByRole("heading", { name: "Brand voice & facts", exact: true })).toBeVisible();
