@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
-  askLaterQuestions, audienceQuestionOptions, branchPickOptions, contactReceiptFromFields, decodePreviewMedia, displayBrandName, offerQuestionOptions, packFromFields, placesAttemptStatus, pricedOfferCompanion, rankMediaUrls, residualQuestions, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
+  askLaterQuestions, audienceQuestionOptions, branchPickOptions, contactReceiptFromFields, decodePreviewMedia, displayBrandName, offerQuestionOptions, packFromFields, placesAttemptStatus, pricedOfferCompanion, rankMediaUrls, residualQuestions, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, stampOwnerProvenance, suggestedSectorPack, saveAllSequential, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
   type BrainFieldLike, type FreePost, type PlacesBranchFallback, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
@@ -234,9 +234,9 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
   if(!brandId||!todo.length||saveAllState==="saving")return;
   setSaveAllState("saving");setSaveAllMs(null);
   const started=performance.now();
-  // All three renders run concurrently: total time is the slowest single
-  // save, not three serial Canvix renders stacked past 30s.
-  await saveAllInParallel(todo,savePost);
+  // Sequential (fresh 632279a): parallel renders contended on the
+  // free API instance and all timed out unconfirmed 0/3.
+  await saveAllSequential(todo,savePost);
   setSaveAllMs(Math.round(performance.now()-started));
   setSaveAllState("done");
  }
@@ -245,7 +245,7 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
  return <section className="value-first" aria-label="Value first onboarding">
   <header><strong>Get 3 free posts</strong><small>No card. No connect yet. Confirm what we found, see posts, then connect.</small></header>
   {(()=>{const places=placesAttemptStatus(effectiveFields,placesFallback);return places?<div className="value-first-audience-question">
-   <strong>Website reading blocked — Places checked</strong>
+   <strong>Places checked</strong>
    <small>{places.label} {brandId?<a href={`/brand?brand=${encodeURIComponent(brandId)}&section=sources&setup=created-needs-enrichment`}>Retry reading</a>:null}</small>
   </div>:null;})()}
   {(()=>{const branch=branchPickOptions(effectiveFields,placesFallback);return branch.options.length?<div className="value-first-audience-question">
