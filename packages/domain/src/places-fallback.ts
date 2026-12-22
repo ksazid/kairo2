@@ -20,6 +20,7 @@ export interface PlaceCandidate {
   placeId: string; name: string; category: string;
   address: string; locality?: string; country: string; // ISO 3166-1 alpha-2
   website?: string; phone?: string;
+  hours?: string[]; rating?: number; ratingCount?: number; photoCount?: number;
 }
 export interface PlacesQuery { text: string; brandName: string; domain?: string; country?: string; phone?: string }
 export interface ScoredPlace { place: PlaceCandidate; score: number; reasons: string[]; rejected?: string }
@@ -182,7 +183,7 @@ export class GooglePlacesProvider implements PlacesProvider {
       method: "POST",
       headers: {
         "content-type": "application/json", "x-goog-api-key": this.apiKey,
-        "x-goog-fieldmask": "places.id,places.displayName,places.primaryTypeDisplayName,places.formattedAddress,places.addressComponents,places.websiteUri,places.nationalPhoneNumber",
+        "x-goog-fieldmask": "places.id,places.displayName,places.primaryTypeDisplayName,places.formattedAddress,places.addressComponents,places.websiteUri,places.nationalPhoneNumber,places.regularOpeningHours.weekdayDescriptions,places.rating,places.userRatingCount,places.photos",
       },
       body: JSON.stringify({ textQuery: query.text, pageSize: 5,
         ...(query.country ? { regionCode: query.country } : {}) }),
@@ -197,6 +198,8 @@ export class GooglePlacesProvider implements PlacesProvider {
         category: String(p.primaryTypeDisplayName?.text ?? "Local business"),
         address: String(p.formattedAddress ?? ""), locality: comp("locality"),
         country: comp("country") ?? "", website: p.websiteUri, phone: p.nationalPhoneNumber,
+        hours: p.regularOpeningHours?.weekdayDescriptions, rating: p.rating,
+        ratingCount: p.userRatingCount, photoCount: Array.isArray(p.photos) ? p.photos.length : undefined,
       };
     }).filter((p) => p.placeId && p.name);
   }
