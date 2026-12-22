@@ -112,7 +112,7 @@ function requiredEnv(name: string): string {
   return value;
 }
 
-const pool = new Pool({ connectionString: requiredEnv("DATABASE_URL") });
+const pool = new Pool({ connectionString: requiredEnv("DATABASE_URL"), connectionTimeoutMillis: 5_000, query_timeout: 15_000, statement_timeout: 15_000 });
 const privateCarouselStorage=s3PrivateObjectStorageConfigFromEnv(process.env),legacyCarouselStorage=carouselObjectStorageConfig();
 const carouselSigner=privateCarouselStorage?new S3TemporaryObjectSigner(privateCarouselStorage):legacyCarouselStorage?new HmacObjectStorageTemporarySigner(legacyCarouselStorage.publicBaseUrl,legacyCarouselStorage.signingSecret):undefined;
 const conceptMockupAssets=new ConceptMockupAssetService(pool,privateCarouselStorage?new S3PrivateCreativeObjectStore(privateCarouselStorage):undefined,privateCarouselStorage?.provider,carouselSigner);

@@ -6,7 +6,7 @@ import type{BeginHomeMediaUploadInput,HomeMediaService}from"./home-media";
 import{SimpleCreationService,type StartSimpleCreationInput}from"./simple-creation";
 import{renderTemplateMedia}from"./template-media";
 import{clinicStockQueries,searchSectorUnsplash,unsplashConfigFromEnv}from"./unsplash-stock";
-import type{DemoSector}from"./pexels-stock";
+import{pexelsConfigFromEnv,searchSectorStock,type DemoSector}from"./pexels-stock";
 import{mediaQueriesForItem,packFromFields}from"@kairo/domain/typed-fact";
 
 export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
@@ -47,11 +47,28 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
      // Whole saved draft enters the truth gate (title+caption), not
      // only template body. OLD PATH DISABLED: template payload alone.
      const template={...(body.template as Record<string,unknown>),caption:body.caption,title:body.title};
-     const rendered=await renderTemplateMedia(d.homeMedia,a.id,brand.workspaceId,brand.id,template,String(body.requestId??""),undefined,brandFields);
-     body.mediaAssetIds=rendered.mediaAssetIds; delete body.template;
-     if(rendered.stockAttribution&&typeof body.caption==="string"&&!body.caption.includes(rendered.stockAttribution))body.caption=`${body.caption.trim()}\n\nSample imagery · ${rendered.stockAttribution}`;
+     // Save deadline (fresh 7ddd4ce: save-all failed at 67.6s, retry
+     // ok): render gets 18s; on timeout/failure the TEXT draft still
+     // saves under the same requestId with honest artwork fallback —
+     // render failure degrades artwork, never the save. Truth-gate
+     // validation errors still reject (copy must not bypass gate).
+     // OLD PATH DISABLED: unbounded render-before-save, 0/3 saved.
+     let rendered:Awaited<ReturnType<typeof renderTemplateMedia>>|undefined;
+     let renderFallback:string|undefined;
+     try{
+       rendered=await Promise.race([
+         renderTemplateMedia(d.homeMedia,a.id,brand.workspaceId,brand.id,template,String(body.requestId??""),undefined,brandFields),
+         new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error("render-deadline")),18_000)),
+       ]);
+     }catch(e){
+       const msg=e instanceof Error?e.message:"";
+       if(/truth gate|Choose a known template|is required|previously rendered|Photo-hero/.test(msg))throw e;
+       renderFallback=msg==="render-deadline"?"Artwork render exceeded 18s deadline; draft saved without artwork, retry to render.":`Artwork render failed (${msg.slice(0,120)}); draft saved without artwork.`;
+     }
+     body.mediaAssetIds=rendered?.mediaAssetIds??[]; delete body.template;
+     if(rendered?.stockAttribution&&typeof body.caption==="string"&&!body.caption.includes(rendered.stockAttribution))body.caption=`${body.caption.trim()}\n\nSample imagery · ${rendered.stockAttribution}`;
      const saved=await d.manualDraft.save(a.id,brand.workspaceId,brand.id,body);
-     return r.status(201).send({...saved,templateMedia:{coverMediaId:rendered.coverMediaId,attached:rendered.mediaAssetIds.length>0,format:rendered.format,engine:rendered.engine,...(rendered.designId?{designId:rendered.designId}:{}),...(rendered.fallbackReason?{fallbackReason:rendered.fallbackReason}:{}),brandPhotoUsed:rendered.brandPhotoUsed??false}});
+     return r.status(201).send({...saved,templateMedia:{coverMediaId:rendered?.coverMediaId,attached:(rendered?.mediaAssetIds.length??0)>0,format:rendered?.format,engine:rendered?.engine,...(rendered?.designId?{designId:rendered.designId}:{}),...((rendered?.fallbackReason??renderFallback)?{fallbackReason:rendered?.fallbackReason??renderFallback}:{}),brandPhotoUsed:rendered?.brandPhotoUsed??false}});
    }
    return r.status(201).send(await d.manualDraft.save(a.id, brand.workspaceId, brand.id, body));
  });
@@ -59,19 +76,34 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
  app.get<{Params:{brandId:string};Querystring:{count?:string}}>("/api/v1/brands/:brandId/stock-photos", async (q, r) => {
    const a = await auth(q, r, core, d.identityVerifier); if (!a) return;
    const brand = await core.getBrand(a.id, q.params.brandId);
-   const config = unsplashConfigFromEnv();
-   if (!config) return { connected:false, provider:"unsplash", assets:[], detail:"KAIRO_UNSPLASH_ACCESS_KEY not set" };
    const fields = await core.listBrandBrain(a.id, brand.id).catch(()=>[]);
-   // Suggested pack/category is enough for labelled sample media;
-   // confirmed-only left blocked brands placeholder after reload.
+   // Persisted preview selection wins (fresh 7ddd4ce: sample media
+   // relevant pre-save, placeholder after reload 5/5 — selection was
+   // recomputed per reload and search/alt-lock returned empty).
+   // OLD PATH DISABLED: Unsplash-only live search every reload.
+   const persistedRaw=fields.find(f=>f.fieldKey==="content.preview-media"&&f.state!=="stale")?.value;
+   if(persistedRaw){try{const assets=JSON.parse(persistedRaw);if(Array.isArray(assets)&&assets.length)return{connected:true,provider:"persisted",assets,persisted:true};}catch{/* re-search below */}}
    const pack = packFromFields(fields,brand.name);
    const map:Record<string,DemoSector>={clinics:"clinics","dental-aesthetics":"clinics",healthcare:"clinics",hotels:"hotels","hotels-experiences":"hotels",hospitality:"restaurants",restaurants:"restaurants","restaurants-cafes":"restaurants","real-estate":"real-estate","salons-spas":"salons-spas-fitness","fitness-coaching":"salons-spas-fitness",salons:"salons-spas-fitness"};
    const sector = map[pack]; if(!sector) return {connected:true,provider:"unsplash",assets:[],detail:"Sector unknown — no sample photo guessed"};
    const count = Math.min(6, Math.max(1, Number(q.query.count)||3));
    const item=fields.find(f=>f.fieldKey==="identity.products-services"&&f.state==="confirmed")?.value??"";
-   try { const {assets}=await searchSectorUnsplash(sector,count,config,undefined,mediaQueriesForItem(pack,item).length?mediaQueriesForItem(pack,item):clinicStockQueries(brand.name,fields));
-     return {connected:true,provider:"unsplash",sector,assets:assets.map(x=>({id:x.providerId,url:x.url,attribution:x.attribution,photographer:x.photographer,photographerUrl:x.photographerUrl,attributionUrl:x.attributionUrl,label:x.label}))};
-   } catch(e){ return r.status(502).send({connected:true,provider:"unsplash",assets:[],detail:e instanceof Error?e.message:"Unsplash search failed"}); }
+   const queries=mediaQueriesForItem(pack,item).length?mediaQueriesForItem(pack,item):clinicStockQueries(brand.name,fields);
+   let assets:Array<{id:unknown;url:string;attribution:string;photographer?:string}>=[];
+   let provider="unsplash";
+   const config = unsplashConfigFromEnv();
+   if(config){try{const found=await searchSectorUnsplash(sector,count,config,undefined,queries);
+     assets=found.assets.map(x=>({id:x.providerId,url:x.url,attribution:x.attribution,photographer:x.photographer}));}catch{/* Pexels fallback below */}}
+   if(!assets.length){const pexels=pexelsConfigFromEnv();
+     if(pexels){try{const found=await searchSectorStock(sector,count,pexels,undefined,queries);
+       assets=found.assets.map(x=>({id:x.providerId,url:x.url,attribution:`Licensed stock · ${x.photographer}`,photographer:x.photographer}));provider="pexels";}catch{/* honest empty below */}}}
+   if(!assets.length)return{connected:!!config||!!pexelsConfigFromEnv(),provider,assets:[],detail:"No sector-matched sample photo found — placeholder stays labelled"};
+   // Persist selection (inferred, source-backed) so setup reload
+   // shows the exact preview media the owner saw.
+   try{const sources=await core.listKnowledgeSources(a.id,brand.id).catch(()=>[]);
+     if(sources[0]?.id)await core.recordInferredBrandBrainField(a.id,brand.id,{section:"content-strategy",fieldKey:"content.preview-media",value:JSON.stringify(assets).slice(0,4000),sourceIds:[sources[0].id]});
+   }catch{/* persistence best-effort; assets still returned */}
+   return {connected:true,provider,sector,assets};
  });
  app.get<{Params:{brandId:string}}>("/api/v1/brands/:brandId/home-media",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;await core.getBrand(a.id,q.params.brandId);if(!d.homeMedia)return unavailable(r,q.id);return d.homeMedia.list(a.id,q.params.brandId);});
  app.post<{Params:{brandId:string};Body:BeginHomeMediaUploadInput}>("/api/v1/brands/:brandId/home-media/uploads",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;const b=await core.getBrand(a.id,q.params.brandId);if(!d.homeMedia)return unavailable(r,q.id);return r.status(201).send(await d.homeMedia.begin(a.id,b.workspaceId,b.id,q.body??({}as BeginHomeMediaUploadInput)));});

@@ -9,8 +9,8 @@ export { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts };
 export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>){return queryCitedFacts(factsFromBrandFields(brand,fields));}
 import { packFromFields, parseTypedFactReceipt, rankMediaUrls, sanitizeAudienceValue } from "@kairo/domain/typed-fact";
 export { packFromFields, rankMediaUrls, sanitizeAudienceValue };
-import { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, hasProvenancedPrice, isJunkSuggestion, isNotStatedPhrase, normalizePriceProvenance, priceContext, pricedOfferCompatible, residualQuestionsFromFields, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
-export { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isJunkSuggestion, isNotStatedPhrase, priceContext, pricedOfferCompatible, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion };
+import { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, hasProvenancedPrice, isJunkSuggestion, isNotStatedPhrase, isUnanchoredPropertyTown, normalizePriceProvenance, priceContext, pricedOfferCompatible, residualQuestionsFromFields, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
+export { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isJunkSuggestion, isNotStatedPhrase, isUnanchoredPropertyTown, priceContext, pricedOfferCompatible, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion };
 /** Specificity wiring (2026-12-21, shadow 25/25): named residual
  *  questions (max 3) from sector Brand Brain slots mapped to live
  *  fields. Answering confirms geography/offers/services, so
@@ -804,7 +804,9 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSu
  if(!confirmed("voice.tone")){const pack=suggestedSectorPack(fields,context);const cleanTone=fields.map(f=>f.fieldKey==="voice.tone"&&isContaminatedToneSuggestion(f.value,pack)?{...f,value:""}:f);const s=cleanTone.find(f=>f.fieldKey==="voice.tone"&&f.state!=="stale"&&f.state!=="confirmed"&&isTappableSuggestion(f.value));const suggestion=s?cleanSuggestionValue(s.value):undefined;const tonePack:Record<string,string>={hospitality:"Warm, appetising and local",clinics:"Calm, clear and reassuring","hotels-experiences":"Warm, welcoming and helpful","real-estate":"Confident, clear and trustworthy","salons-spas":"Friendly, fresh and confident","fitness-coaching":"Friendly, fresh and confident"};
 const fallback=[tonePack[pack]??"Warm and welcoming","Expert and clear","Playful and lively"].filter((v,i,a)=>a.indexOf(v)===i);out.push({fieldKey:"voice.tone",section:"voice",label:"Tone",question:"How should posts sound?",options:[...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())].slice(0,3),...(s?.version?{version:s.version}:{})});}
  const geo=confirmed("identity.geography")?undefined:fields.find(f=>f.fieldKey==="identity.geography"&&f.state==="inferred"&&f.value.trim());
- const cleanGeo=geo?straightLocationSuggestion(geo.value):undefined; if(cleanGeo)out.push({fieldKey:"identity.geography",section:"identity",label:"Location",question:"Is this your location?",options:[cleanGeo],...(geo!.version?{version:geo!.version}:{})});
+ const cleanGeoRaw=geo?straightLocationSuggestion(geo.value):undefined;
+ const cleanGeo=cleanGeoRaw&&!isUnanchoredPropertyTown(suggestedSectorPack(fields,context),cleanGeoRaw,(geo as {evidenceQuote?:string})?.evidenceQuote??"")?cleanGeoRaw:undefined;
+ if(cleanGeo)out.push({fieldKey:"identity.geography",section:"identity",label:"Location",question:"Is this your location?",options:[cleanGeo],...(geo!.version?{version:geo!.version}:{})});
  if(!confirmed("goals.objectives"))out.push({fieldKey:"goals.objectives",section:"goals",label:"Objective",question:"What should posts mainly drive?",...withSuggestion("goals.objectives",["Bookings and enquiries","Visits and footfall","Online orders"])});
  return out;
 }

@@ -14,7 +14,7 @@ import { useStockPhotos, type StockPhoto } from "../lib/stock-photos";
 async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;cta?:string;price?:string;imageSource?:string;brandPhotoUrl?:string;stockPhotoUrl?:string;stockAttribution?:string;photoMediaId?:string;palette?:{bg:string;fg:string;accent:string}}}){
  const format=manualDraftFormat(input.format);
  const signature=JSON.stringify([input.brandId,input.title,input.caption,format,input.intent??"",input.template??null]);
- const response=await fetch("/api/content/manual-draft",{method:"POST",headers:{"content-type":"application/json"},
+ const response=await fetch("/api/content/manual-draft",{method:"POST",signal:AbortSignal.timeout(30_000),headers:{"content-type":"application/json"},
   body:JSON.stringify({brandId:input.brandId,title:truncateDisplayText(input.title,240),caption:input.caption,intent:input.intent??"",audience:"",cta:"",format,mediaAssetIds:[],...(input.template?{template:input.template}:{}),requestId:stableRequestId(signature)})});
  const body=await response.json().catch(()=>null) as {destination?:string;error?:string;templateMedia?:{engine?:string;fallbackReason?:string}}|null;
  if(!response.ok||!body?.destination?.startsWith("/content/"))throw new Error(body?.error||"The save could not be confirmed. Retry to check the same draft.");
@@ -69,12 +69,16 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
  // Media binds to sector+post item: irrelevant brand photos (clinic
  // pool/person) are excluded per post, labelled sample fills instead.
  // OLD PATH DISABLED: index cycling through every brand photo.
+ const persistedPreview=(()=>{try{const raw=effectiveFields.find(f=>f.fieldKey==="content.preview-media"&&f.state!=="stale")?.value;const parsed=raw?JSON.parse(raw):[];return Array.isArray(parsed)?parsed.filter(x=>x&&typeof x.url==="string"):[];}catch{return[];}})();
  const previewPhoto=(index:number):StockPhoto|undefined=>{
   const post=posts[index];
   const relevant=rankMediaUrls(brandPhotoUrls,{pack:packFromFields(effectiveFields,brand),headline:post?.headline,item:post?.headline});
-  return relevant.length
-   ?{id:`brand-photo-${index}`,url:relevant[index%relevant.length]!,attribution:"Your photo"}
-   :stock.assets[index%Math.max(1,stock.assets.length)];
+  if(relevant.length)return{id:`brand-photo-${index}`,url:relevant[index%relevant.length]!,attribution:"Your photo"};
+  if(stock.assets.length)return stock.assets[index%stock.assets.length];
+  // Reload persistence: exact preview selection stored server-side
+  // wins over placeholder when live stock search returns empty.
+  const saved=persistedPreview[index%Math.max(1,persistedPreview.length)];
+  return saved?{id:String(saved.id??`preview-${index}`),url:saved.url,attribution:String(saved.attribution??"Licensed stock")}:undefined;
  };
  const dd=doDont(effectiveFields);
  const [saving,setSaving]=useState<ReadonlySet<string>>(new Set());

@@ -305,6 +305,9 @@ export function hasHotelEvidence(text: string): boolean {
   const stayCluster = /\b(?:suites?|guest ?rooms?|rooms?)\b/i.test(clean)
     && /\b(?:check[- ]?in|check[- ]?out|book (?:your|a|now)|guests?|accommodation|overnight|stay|breakfast included)\b/i.test(clean);
   if (label && (stayCluster || (/\b(?:suites?|rooms?)\b/i.test(clean) && /\b(?:guests?|stay|accommodation|check[- ]?in)\b/i.test(clean)))) return true;
+  // Resort hotel label is hotel evidence even without room/stay
+  // cluster in the snippet (Qawra Palace Resort, fresh 7ddd4ce).
+  if (/\bresorts?\b/i.test(clean) && /\b(?:hotels?|resorts?|pools?|families|guests?)\b/i.test(clean)) return true;
   return stayCluster && /\b(?:accommodation|book (?:your|a) stay|check[- ]?in)\b/i.test(clean);
 }
 export function hotelCategoryFromEvidence(text: string): string | undefined {
@@ -1419,7 +1422,7 @@ export function namedProductBeforePrice(text: string): string | undefined {
 
 const FOOD_SIGNAL = /\b(?:bakery|bakeries|bistro|restaurant|caf[eé]|brasserie|patisserie|pâtisserie|dining|menus?|afternoon tea|sunday roast|brunch|takeaway|cuisine|diners?|ftira|rabbit|traditional maltese)\b/i;
 
-function cleanAudience(value: string, signalText = "", evidenceText = ""): string | undefined {
+export function cleanAudienceValue(value: string, signalText = "", evidenceText = ""): string | undefined {
   const salvaged = value.replace(/\s+with an?\s+(?:store|shop|outlet|location|website|studio|workshop)\b.*$/i, "").trim();
   const text = stripNoise((salvaged.length >= 12 ? salvaged : value).replace(/^read more\s*/i, ""));
   if (!text) return undefined;
@@ -1514,9 +1517,16 @@ function cleanAudience(value: string, signalText = "", evidenceText = ""): strin
   if (!hasRealEstateEvidence(hotelEvidence) && !hasDiveEvidence(hotelEvidence) && hasHotelEvidence(hotelEvidence)
     && (/\b(?:shoppers?|fashion|dresses|collections?|gift buyers|homeware|diners?|patients?|clients?|members?|facials?|massage|beauty treatments?)\b/i.test(text)
       || !isValidAudienceValue(text) || text.length > 90
-      || !/\b(?:guests?|travellers?|travelers?|couples?|visitors?)\b/i.test(text))) {
+      // Resort evidence beats a boutique suggestion (Qawra Palace
+      // Resort read as "boutique hotel guests", fresh 7ddd4ce).
+      || (/\bresort\b/i.test(hotelEvidence) && /\bboutique\b/i.test(text))
+      || !/\b(?:guests?|travellers?|travelers?|couples?|visitors?|families)\b/i.test(text))) {
     const place = /\bvalletta\b/i.test(hotelEvidence) ? " in Valletta" : /\bmalta\b/i.test(hotelEvidence) ? " in Malta" : "";
-    return `Guests, travellers and couples looking for a boutique hotel stay${place}`;
+    // Boutique only when evidenced; resort/family evidence first.
+    // OLD PATH DISABLED: every hotel audience was "boutique hotel stay".
+    if (/\bresort\b/i.test(hotelEvidence)) return `Families, couples and leisure travellers looking for a resort stay${place}`;
+    if (/\bboutique\b/i.test(hotelEvidence)) return `Guests, travellers and couples looking for a boutique hotel stay${place}`;
+    return `Guests, travellers and couples looking for a hotel stay${place}`;
   }
   const fitnessEvidence = `${signalText} ${evidenceText}`;
   if (hasFitnessEvidence(fitnessEvidence)
@@ -2279,7 +2289,7 @@ export function cleanBrandFieldProposals(
       // Generic voice/description placeholders are rewritten from evidenced
       // signals when possible, else dropped (unknown) — never displayed as-is.
       if (proposal.fieldKey === "audience.primary") {
-        const specific = cleanAudience(rawValue, signalText, evidenceText);
+        const specific = cleanAudienceValue(rawValue, signalText, evidenceText);
         if (specific && !isPlaceholderBrandValue(specific)) {
           out.push({ ...proposal, value: specific, evidence: "inferred", confidence: "medium",
             evidenceQuote: proposal.evidenceQuote ?? rawValue });
@@ -2321,7 +2331,7 @@ export function cleanBrandFieldProposals(
     }
     let value: string | undefined;
     switch (proposal.fieldKey) {
-      case "audience.primary": value = cleanAudience(rawValue, signalText, evidenceText); break;
+      case "audience.primary": value = cleanAudienceValue(rawValue, signalText, evidenceText); break;
       case "identity.description": value = cleanDescription(rawValue, {
         ...(brandName ? { brandName } : {}), ...(context.pageTitle ? { pageTitle: context.pageTitle } : {}),
         signalText: `${signalText} ${proposal.evidenceQuote ?? ""}`, productItems,

@@ -27,7 +27,7 @@ export function pexelsConfigFromEnv(env: Record<string, string | undefined> = pr
   const apiKey = env.KAIRO_PEXELS_API_KEY?.trim();
   return apiKey ? { apiKey } : null;
 }
-type FetchImpl = (url: string, init?: { headers?: Record<string, string> }) =>
+type FetchImpl = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) =>
   Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
 
 const REJECT_ALT = /before\s*(and|&|\/)?\s*after|weight loss result|transformation result/i;
@@ -81,10 +81,14 @@ export async function searchSectorStock(
 ): Promise<{ assets: StockAsset[]; disabled?: string }> {
   if (!config) return { assets: [], disabled: "KAIRO_PEXELS_API_KEY not set — stock supply disabled, use owner photo or labelled AI sample" };
   const assets: StockAsset[] = [];
+  // Overall deadline (fresh 7ddd4ce save 67s): sequential queries were
+  // unbounded. OLD PATH DISABLED: no signal, no deadline.
+  const deadline = Date.now() + 4_000;
   for (const query of (queries?.length ? queries : SECTOR_STOCK_QUERIES[sector])) {
+    if (Date.now() >= deadline) break;
     if (assets.length >= count) break;
     const url = `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=10&orientation=portrait`;
-    const res = await fetchImpl(url, { headers: { Authorization: config.apiKey } });
+    const res = await fetchImpl(url, { headers: { Authorization: config.apiKey }, signal: AbortSignal.timeout(Math.max(250, deadline - Date.now())) });
     if (!res.ok) throw new Error(`Pexels search failed (${res.status}) for "${query}"`);
     assets.push(...pickDistinctStock(parsePexelsPhotos(await res.json(), sector, query), count - assets.length, new Set(assets.map((a) => a.providerId))));
   }

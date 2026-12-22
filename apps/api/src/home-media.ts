@@ -353,7 +353,7 @@ export class HomeMediaService {
     if (input.id) { const existing = await this.repository.listReady(accountId, brandId, [id]); if (existing[0]?.id === id) return this.toView(existing[0]); }
     const objectKey = privateMediaObjectKey(workspaceId, brandId, id);
     const uploadUrl = await this.uploadSigner.signPut({ objectKey, contentType: mimeType, expiresInSeconds: 300 });
-    const response = await this.fetcher(uploadUrl, { method: "PUT", headers: { "content-type": mimeType }, body: Buffer.from(bytes) });
+    const response = await this.fetcher(uploadUrl, { method: "PUT", headers: { "content-type": mimeType }, body: Buffer.from(bytes), signal: AbortSignal.timeout(8_000) } as never);
     if (!response.ok) throw new Error("Generated image could not be saved to private Brand media");
     const asset = await this.repository.createGeneratedReady({
       id, accountId, workspaceId, brandId, source: "generated", objectKey, fileName, kind: "image", mimeType,
