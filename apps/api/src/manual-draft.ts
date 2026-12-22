@@ -75,7 +75,11 @@ export class ManualDraftService {
       if (slot.fieldKey === "content.headline") title = slot.repairedValue;
       if (slot.fieldKey === "content.caption") caption = slot.repairedValue;
     }
-    const intent = `${optional(raw.intent, "Editorial intent", 800)} [${admission.receipt}]`.trim().slice(0, 1000);
+    // Receipt persists on repair/ask-owner; a clean admit leaves
+    // the owner's objective verbatim.
+    const intent = (admission.verdict === "admit"
+      ? optional(raw.intent, "Editorial intent", 1000)
+      : `${optional(raw.intent, "Editorial intent", 800)} [${admission.receipt}]`.trim()).slice(0, 1000);
     const audience = optional(raw.audience, "Audience", 500);
     const cta = stripTestShaLabel(optional(raw.cta, "Call to action", 500));
     const format = raw.format;
