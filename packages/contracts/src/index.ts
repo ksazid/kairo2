@@ -77,6 +77,18 @@ export interface BrandBrainFieldDto {
   version: number;
   updatedAt: string;
   confirmedByAccountId?: string;
+  /** Typed fact binding (additive): slot/item/value/provenance/
+   *  confirmedBy derived server-side; Suggested => confirmedBy null. */
+  typedFact?: {
+    slot: string; item: string; value: string;
+    provenance: {
+      source: string; evidence: string; date?: string;
+      attribution?: string; matchScore?: number; placeId?: string;
+      channel?: string; town?: string;
+    };
+    confirmedBy: "owner" | null;
+    state: "Suggested" | "Confirmed" | "Unknown";
+  };
 }
 
 export interface PutBrandBrainFieldRequest {
@@ -119,7 +131,11 @@ export interface BrandBrainBuildResponse {
     mode: "mock-shadow" | "live" | "disabled";
     query: string;
     attribution: string;
-    branchOptions: Array<{ placeId: string; name: string; address: string; locality?: string; category: string; score: number }>;
+    branchOptions: Array<{ placeId: string; name: string; address: string; locality?: string; town?: string; country?: string; category: string; score: number }>;
+    /** Top accepted Places match + extracted town (additive). */
+    matchScore?: number;
+    town?: string;
+    typedFacts?: NonNullable<BrandBrainFieldDto["typedFact"]>[];
     autoConfirmed: [];
     manualContinues: true;
     attempted: boolean;

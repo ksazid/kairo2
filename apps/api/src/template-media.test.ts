@@ -84,3 +84,56 @@ describe("gaps2: real brand photo before sample stock", () => {
   expect(render.mock.calls[0][0].media).toMatchObject({ source: "owner", label: "Your photo" });
  });
 });
+
+describe("contract typed facts: save truth gate + media binding", () => {
+  const fields = [
+    { fieldKey: "identity.sector-pack-id", value: "hospitality", state: "confirmed" },
+    { fieldKey: "identity.products-services", value: "Restaurant dining and menus", state: "confirmed" },
+    { fieldKey: "identity.offers", value: "Set menu — EUR 25/45 (website · 2026-12-22)", state: "confirmed" },
+  ];
+  it("OPA EUR 25/45 both provenanced passes; caption-only second price/claim is gated", async () => {
+    const render = vi.fn(async () => jpeg) as any;
+    const out = await renderTemplateMedia(saver(), "a", "w", "b",
+      { id: "first-time", brandName: "OPA", headline: "First time at OPA?",
+        body: "Start with restaurant dining at OPA. Set menu EUR 25/45.",
+        caption: "Start with restaurant dining at OPA. Set menu EUR 25/45.",
+        title: "First time at OPA?", price: "EUR 25.00", imageSource: "placeholder" },
+      "req-opa", render, fields, { canvixConfig: null, stockConfig: null });
+    expect(out.mediaAssetIds).toHaveLength(1);
+    // Claim hidden in caption past the template body still fails.
+    await expect(renderTemplateMedia(saver(), "a", "w", "b",
+      { id: "first-time", brandName: "OPA", headline: "First time at OPA?",
+        body: "Start with restaurant dining at OPA.",
+        caption: `${"Welcome. ".repeat(60)}The best restaurant in Malta.`,
+        title: "First time at OPA?", imageSource: "placeholder" },
+      "req-opa-claim", render, fields, { canvixConfig: null, stockConfig: null }))
+      .rejects.toThrow(/truth gate.*unsupported claim: best/);
+    // Unbound second price in caption fails by amount.
+    await expect(renderTemplateMedia(saver(), "a", "w", "b",
+      { id: "first-time", brandName: "OPA", headline: "First time at OPA?",
+        body: "Set menu EUR 25.", caption: "Set menu EUR 25/99.",
+        title: "First time at OPA?", price: "EUR 25.00", imageSource: "placeholder" },
+      "req-opa-price", render, fields, { canvixConfig: null, stockConfig: null }))
+      .rejects.toThrow(/EUR 99/);
+  });
+  it("exact preview stock asset persists; Medina pool brand photo excluded", async () => {
+    const fetchAsset = vi.fn(async () => ({ ok: true, headers: { get: () => "image/jpeg" },
+      arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer })) as any;
+    const render = vi.fn(async () => jpeg) as any;
+    const out = await renderTemplateMedia(saver(), "a", "w", "b",
+      { id: "hero-dish", brandName: "OPA", headline: "Restaurant dining at OPA",
+        imageSource: "stock", stockPhotoUrl: "https://images.unsplash.com/photo-preview-exact",
+        stockAttribution: "Photo by Preview on Unsplash" },
+      "req-stock-exact", render, fields,
+      { canvixConfig: null, stockConfig: { accessKey: "test" } as any,
+        searchStock: (async () => { throw new Error("must not re-search"); }) as any, fetchAsset });
+    expect(out.stockAttribution).toBe("Photo by Preview on Unsplash");
+    expect(fetchAsset.mock.calls[0][0]).toBe("https://images.unsplash.com/photo-preview-exact");
+    expect(brandPhotoUrlsFromFields([
+      { fieldKey: "identity.sector-pack-id", value: "clinics", state: "confirmed" },
+      { fieldKey: "content.brand-photos", state: "inferred",
+        value: "https://medinahealth.example/images/pool-person.jpg https://medinahealth.example/gallery/clinic-treatment.jpg" },
+    ], { headline: "Treatments in Sliema" }))
+      .toEqual(["https://medinahealth.example/gallery/clinic-treatment.jpg"]);
+  });
+});

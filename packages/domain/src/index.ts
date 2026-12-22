@@ -16,6 +16,7 @@ import type {
 } from "@kairo/contracts";
 import { BRAND_SECTOR_FIELD_KEY, isCanonicalSectorPackId } from "./brand-sector";
 import { projectBrainFields } from "./shadow-core";
+import { typedFactFromField } from "./typed-fact";
 
 export class DomainValidationError extends Error {
   readonly code = "validation_error";
@@ -313,8 +314,11 @@ export class KairoService {
   async listBrandBrain(accountId: string, brandId: string): Promise<BrandBrainFieldDto[]> {
     await this.getBrand(accountId, brandId);
     // Shadow-core read projection: stored junk never reaches chips,
-    // Hunter/writer, readiness or templates.
-    return projectBrainFields(await this.repository.listBrandBrainFields(accountId, brandId));
+    // Hunter/writer, readiness or templates. Typed fact binding is
+    // attached on read (slot/item/value/provenance/confirmedBy) so
+    // attribution/match/town survive reload without a DB migration.
+    return projectBrainFields(await this.repository.listBrandBrainFields(accountId, brandId))
+      .map((field) => ({ ...field, typedFact: typedFactFromField(field) }));
   }
 
   async putBrandBrainField(
@@ -415,3 +419,4 @@ export * from "./brand-brain-wiring";
 export * from "./price-provenance";
 
 export * from "./targeted-field-contract";
+export * from "./typed-fact";

@@ -7,6 +7,7 @@ import{SimpleCreationService,type StartSimpleCreationInput}from"./simple-creatio
 import{renderTemplateMedia}from"./template-media";
 import{clinicStockQueries,searchSectorUnsplash,unsplashConfigFromEnv}from"./unsplash-stock";
 import type{DemoSector}from"./pexels-stock";
+import{mediaQueriesForItem,packFromFields}from"@kairo/domain/typed-fact";
 
 export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
   coreStore:KairoRepository;
@@ -42,7 +43,11 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    const body={...(q.body??{})};
    if(body.template!==undefined){
      if(!d.homeMedia) return r.status(503).send({detail:"Template media rendering is unavailable: private media storage is not configured."});
-     const brandFields=await core.listBrandBrain(a.id,brand.id).catch(()=>[]);const rendered=await renderTemplateMedia(d.homeMedia,a.id,brand.workspaceId,brand.id,body.template,String(body.requestId??""),undefined,brandFields);
+     const brandFields=await core.listBrandBrain(a.id,brand.id).catch(()=>[]);
+     // Whole saved draft enters the truth gate (title+caption), not
+     // only template body. OLD PATH DISABLED: template payload alone.
+     const template={...(body.template as Record<string,unknown>),caption:body.caption,title:body.title};
+     const rendered=await renderTemplateMedia(d.homeMedia,a.id,brand.workspaceId,brand.id,template,String(body.requestId??""),undefined,brandFields);
      body.mediaAssetIds=rendered.mediaAssetIds; delete body.template;
      if(rendered.stockAttribution&&typeof body.caption==="string"&&!body.caption.includes(rendered.stockAttribution))body.caption=`${body.caption.trim()}\n\nSample imagery · ${rendered.stockAttribution}`;
      const saved=await d.manualDraft.save(a.id,brand.workspaceId,brand.id,body);
@@ -57,11 +62,14 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    const config = unsplashConfigFromEnv();
    if (!config) return { connected:false, provider:"unsplash", assets:[], detail:"KAIRO_UNSPLASH_ACCESS_KEY not set" };
    const fields = await core.listBrandBrain(a.id, brand.id).catch(()=>[]);
-   const pack = fields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state==="confirmed")?.value ?? "";
+   // Suggested pack/category is enough for labelled sample media;
+   // confirmed-only left blocked brands placeholder after reload.
+   const pack = packFromFields(fields,brand.name);
    const map:Record<string,DemoSector>={clinics:"clinics","dental-aesthetics":"clinics",healthcare:"clinics",hotels:"hotels","hotels-experiences":"hotels",hospitality:"restaurants",restaurants:"restaurants","restaurants-cafes":"restaurants","real-estate":"real-estate","salons-spas":"salons-spas-fitness","fitness-coaching":"salons-spas-fitness",salons:"salons-spas-fitness"};
-   const sector = map[pack]; if(!sector) return {connected:true,provider:"unsplash",assets:[],detail:"Sector not confirmed — no sample photo guessed"};
+   const sector = map[pack]; if(!sector) return {connected:true,provider:"unsplash",assets:[],detail:"Sector unknown — no sample photo guessed"};
    const count = Math.min(6, Math.max(1, Number(q.query.count)||3));
-   try { const {assets}=await searchSectorUnsplash(sector,count,config,undefined,clinicStockQueries(brand.name,fields));
+   const item=fields.find(f=>f.fieldKey==="identity.products-services"&&f.state==="confirmed")?.value??"";
+   try { const {assets}=await searchSectorUnsplash(sector,count,config,undefined,mediaQueriesForItem(pack,item).length?mediaQueriesForItem(pack,item):clinicStockQueries(brand.name,fields));
      return {connected:true,provider:"unsplash",sector,assets:assets.map(x=>({id:x.providerId,url:x.url,attribution:x.attribution,photographer:x.photographer,photographerUrl:x.photographerUrl,attributionUrl:x.attributionUrl,label:x.label}))};
    } catch(e){ return r.status(502).send({connected:true,provider:"unsplash",assets:[],detail:e instanceof Error?e.message:"Unsplash search failed"}); }
  });

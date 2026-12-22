@@ -11,11 +11,14 @@
 import { evaluateSectorBrandBrain, type SectorBrandBrain } from "./sector-brand-brain";
 import { isUnevidencedClusterOffer } from "./straight-path";
 import { formatPriceProvenance, normalizePriceProvenance, parsePriceProvenance, stripPriceProvenance } from "./price-provenance";
+import { parseTypedFactReceipt, sanitizeAudienceValue } from "./typed-fact";
+export { sanitizeAudienceValue } from "./typed-fact";
 export { formatPriceProvenance, hasProvenancedPrice, normalizePriceProvenance, parsePriceProvenance, priceContext, pricedOfferCompatible, type PriceContext } from "./price-provenance";
 export { categoryExpertiseLabel, identityFirstOfferOptions, primaryOfferCluster } from "./straight-path";
 
 export interface WiringField {
   fieldKey: string; value: string; state: string; section?: string; version?: number;
+  evidenceQuote?: string;
 }
 
 /** Slot -> live field. Hero/service slots share products-services;
@@ -131,6 +134,9 @@ export function isJunkSuggestion(value = "", opts: { pack?: string; evidence?: s
   if (opts.pack === "salons-spas" && /\bbarber(?:ing|shop)?\b/.test(ev)
     && /\b(?:treatments?|hair styling|facials?|waxing|manicures?|pedicures?|nails?)\b/.test(t)
     && !/\bbarber/.test(t)) return true;
+  // Website quote/sentence audience is junk as a tap option; the
+  // sector-pack audience is offered instead (OPA proof).
+  if (/["“”]/.test(value) && !sanitizeAudienceValue(value)) return true;
   if (/\b(?:cooking|baking) for\b/.test(t)) return true;
   if (/^people \w+ing for (?:property|sale|rent|baker)/.test(t)) return true;
   if (/^(?:follow us|christmas wishes|home|about(?: us)?|contact(?: us)?)\b/.test(t)) return true;
@@ -277,7 +283,13 @@ export function residualQuestionsFromFields(
         : brainSlot.question,
       options: suggested ? [suggested] : [],
       ...(suggested && brainSlot.receipt
-        ? { receipt: `Suggested value · ${brainSlot.receipt.date}` }
+        ? { receipt: (() => {
+            const parsed = parseTypedFactReceipt(f?.evidenceQuote ?? "");
+            return [parsed.attribution,
+              parsed.matchScore !== undefined ? `match ${parsed.matchScore}/100` : undefined,
+              parsed.town ? `town ${parsed.town}` : undefined,
+              `Suggested value · ${brainSlot.receipt.date}`].filter(Boolean).join(" · ");
+          })() }
         : {}),
       ...(f?.version ? { version: f.version } : {}),
     });

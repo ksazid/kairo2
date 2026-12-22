@@ -71,6 +71,8 @@ export interface BrandBrainProposal {
   /** Source sentence the clean value was derived from, stored separately. */
   evidenceQuote?: string;
   confidence?: "high" | "medium" | "low";
+  /** Typed fact binding when the producer knows slot/item/provenance. */
+  typedFact?: import("./typed-fact").TypedFact;
 }
 
 export interface BrandBrainProposalInput {
@@ -106,6 +108,11 @@ const PROPOSAL_FIELDS = new Map<string, BrandBrainSection>([
   // Places branch-pick options (Suggested, owner pick only): the
   // panel renders these as branch chips; picking confirms geography.
   ["identity.branch-options", "identity"],
+  // Places/blocked sector pack + contact (Suggested typed facts):
+  // persisted so sample media/audience/offer survive reload instead
+  // of collapsing to generic/placeholder (DWL/Soul proof).
+  ["identity.sector-pack-id", "identity"],
+  ["identity.contact", "identity"],
   // Places attempt status (Suggested receipt, never a fact): setup
   // shows retry/no-match honestly after navigation.
   ["identity.places-fallback", "identity"],
@@ -355,6 +362,9 @@ export class BrandBrainBootstrapService {
       query: placesResult?.query ?? brand.name,
       attribution: placesResult?.attribution ?? "Google Places lookup failed — retry analysis or add details manually.",
       branchOptions: placesResult?.branchOptions ?? [],
+      ...(placesResult?.matchScore !== undefined ? { matchScore: placesResult.matchScore } : {}),
+      ...(placesResult?.town ? { town: placesResult.town } : {}),
+      ...(placesResult?.typedFacts?.length ? { typedFacts: placesResult.typedFacts } : {}),
       autoConfirmed: [] as [], manualContinues: true as const,
       attempted: true, attemptCount: 1, retryOf: "blocked-crawl" as const,
       reason: placesAttemptError ? "api-error" as const
@@ -374,9 +384,17 @@ export class BrandBrainBootstrapService {
       // redirect) can show retry + honest no-match/mock status.
       ...(placesSummary ? [{
         section: "identity", fieldKey: "identity.places-fallback",
-        value: `${placesSummary.status}|${placesSummary.mode}|attempted`,
+        // Town/match persist in the value so reload shows the same
+        // receipt; attribution leads the quote (never truncated).
+        // OLD PATH DISABLED: status|mode|attempted only, attribution
+        // at the end of a 320-char quote and dropped by the UI.
+        value: [placesSummary.status, placesSummary.mode, "attempted",
+          placesSummary.town ?? "", placesSummary.matchScore ?? ""].join("|").replace(/\|+$/, ""),
         sourceIds: [], evidence: "inferred" as const,
-        evidenceQuote: `Google Places ${placesSummary.mode === "live" ? "" : "mock/shadow "}fallback attempted after blocked crawl: ${placesSummary.status}. ${placesSummary.attribution} Owner must confirm before use.`.slice(0, 320),
+        evidenceQuote: `${placesSummary.attribution} · Google Places fallback after blocked crawl: ${placesSummary.status}`
+          + `${placesSummary.matchScore !== undefined ? ` · match ${placesSummary.matchScore}/100` : ""}`
+          + `${placesSummary.town ? ` · town ${placesSummary.town}` : ""}`
+          + ` · slot placesReceipt · Suggested — owner must confirm.`.slice(0, 320),
         confidence: "medium" as const,
       }] : []),
       // Branch-pick: persist Suggested branch options so the existing
@@ -386,9 +404,11 @@ export class BrandBrainBootstrapService {
       // response, which the UI discarded — no pick surface existed.
       ...(placesResult?.status === "branch-pick" && placesResult.branchOptions.length > 1 ? [{
         section: "identity", fieldKey: "identity.branch-options",
-        value: placesResult.branchOptions.map((b) => b.locality ? `${b.locality}, Malta` : b.address).join(" | "),
+        value: placesResult.branchOptions.map((b) => b.town
+          ? `${b.town}${b.country === "MT" ? ", Malta" : b.country ? `, ${b.country}` : ""}`
+          : b.locality ? `${b.locality}${b.country === "MT" ? ", Malta" : ""}` : b.address).join(" | "),
         sourceIds: [], evidence: "inferred" as const,
-        evidenceQuote: `Google Places ${placesResult.mode === "live" ? "" : "mock/shadow "}branch options: ${placesResult.branchOptions.map((b) => `${b.name}, ${b.address} (${b.placeId})`).join("; ")}. ${placesResult.attribution}`.slice(0, 320),
+        evidenceQuote: `${placesResult.attribution} · branch options: ${placesResult.branchOptions.map((b) => `${b.name}, ${b.address} (${b.placeId}, match ${b.score}/100)`).join("; ")} · slot branch · Suggested — owner must confirm.`.slice(0, 320),
         confidence: "medium" as const,
       }] : []),
       ...blockedIdentityProposals(brand.name, fallbackUrl ?? "")

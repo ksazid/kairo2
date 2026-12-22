@@ -142,7 +142,7 @@ async function searchSectorUnsplashUncached(
   // 3 sequential 4s query timeouts stacked per render). One slow
   // query must not multiply; placeholder/sample honesty beats hang.
   const deadline = Date.now() + STOCK_SEARCH_TIMEOUT_MS;
-  for (const query of (sector==="clinics"&&queries?.length?queries:SECTOR_STOCK_QUERIES[sector])) {
+  for (const query of (queries?.length?queries:SECTOR_STOCK_QUERIES[sector] /* item-bound queries, all sectors; OLD: clinics only */)) {
     if (assets.length >= count) break;
     const remaining = deadline - Date.now();
     if (remaining <= 250) break;

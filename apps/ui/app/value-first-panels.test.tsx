@@ -24,14 +24,18 @@ describe("value-first card text truncation", () => {
     }));
     // Visible card text is cut at a word boundary with an ellipsis…
     expect(html).toContain("Body…");
-    expect(html).toContain("running…");
+    // Audience fragment (120-char cap slice, sentence-like) is no
+    // longer a Yes-step value at all (OPA quote sanitization): the
+    // owner gets people options instead of confirming a fragment.
+    expect(html).not.toContain("running…");
+    expect(html).toContain("Local clients");
     // …and the fragments only survive in the title attribute (full value
     // stays available; the confirmed value itself is never rewritten).
     const visible = html.replace(/title="[^"]*"/g, "");
     expect(visible).not.toContain("Body treat");
     expect(visible).not.toContain("running Hun");
     expect(html).toContain(`title="${offer}"`);
-    expect(html).toContain(`title="${audience}"`);
+    expect(html).not.toContain(`title="${audience}"`);
   });
 });
 

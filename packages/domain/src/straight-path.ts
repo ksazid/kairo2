@@ -25,7 +25,12 @@ const SECTOR_LEXICON: Record<Exclude<DemoPack, "generic">, Array<[RegExp, number
     [/\b(property sales|lettings?|rentals?|properties for sale|valuations?|property management)\b/i, 3]],
   "salons-spas": [[/\b(salon|barber|barbershop|hairdresser|hair studio|nail studio)\b/i, 5],
     [/\b(hair styling|hair colour|hair color|manicure|pedicure|barbering|beauty treatments?)\b/i, 3],
-    [/\b(spa|massage|beauty)\b/i, 1]],
+    // Soul Solutions Spa proof: spa in the brand identity is a
+    // primary sector signal, not a weak mention. Identity is
+    // weighted double, so a hotel identity still beats a body spa.
+    // OLD PATH DISABLED 2026-12-22: [/\b(spa|massage|beauty)\b/i, 1]
+    // left spa brands generic (no audience/offer/media pack).
+    [/\b(spa|massage|beauty)\b/i, 5]],
   "fitness-coaching": [[/\b(gym|fitness|personal training|pilates|yoga studio)\b/i, 5]],
 };
 

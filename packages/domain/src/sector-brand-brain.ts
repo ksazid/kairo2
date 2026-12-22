@@ -1,4 +1,8 @@
 import { parsePriceProvenance } from "./price-provenance";
+import {
+  extractTown, geographyFromTown, itemFromValue, sanitizeAudienceValue,
+  type FactSlot, type TypedFact,
+} from "./typed-fact";
 /**
  * Sector Brand Brain templates (2026-12-21, Sazid approved; shadow
  * 8/8 first in ~/workspace/sector-brand-brain-shadow). Deterministic
@@ -18,6 +22,8 @@ export interface SectorBrandBrainInput {
 export interface BrandBrainSlot {
   key: string; question: string; rank: number; status: SlotStatus;
   value?: string; receipt?: SlotReceipt; reason?: string; branchOptions?: string[];
+  /** Typed fact binding: slot/item/value/provenance/confirmedBy. */
+  typedFact?: TypedFact;
 }
 export interface SectorBrandBrain {
   sector: string; template: string | null; slots: BrandBrainSlot[];
@@ -112,6 +118,41 @@ export function evaluateSectorBrandBrain(input: SectorBrandBrainInput): SectorBr
       return { ...base, status: "Blocked claim", value: sug.value, receipt: sug.receipt, reason: "Proof/superlative claim without review evidence" };
     return { ...base, status: "Suggested", value: sug.value, receipt: sug.receipt };
   });
+  // Typed binding + audience/town sanitization on every slot.
+  // OLD PATH DISABLED: loose slot strings; a website quote could
+  // be the audience and a town could collapse to the country.
+  for (const slot of slots) {
+    if (slot.key === "audience" && slot.value && !sanitizeAudienceValue(slot.value)) {
+      slot.status = slot.status === "Confirmed" ? slot.status : "Unknown";
+      if (slot.status !== "Confirmed") {
+        slot.reason = "Website quote/sentence is evidence, not an audience segment";
+        slot.value = undefined;
+      }
+    }
+    if (slot.key === "location" && slot.value && slot.status === "Suggested") {
+      const town = extractTown(slot.value);
+      if (town) slot.value = geographyFromTown(town, /malta/i.test(slot.value) ? "MT" : "");
+    }
+    if (slot.value) {
+      const factSlot = (slot.key === "heroOffer" ? "heroOffer"
+        : slot.key === "location" ? "location"
+        : PRICE_SLOTS.has(slot.key) ? "offerPrice"
+        : slot.key) as FactSlot;
+      slot.typedFact = {
+        slot: factSlot,
+        item: itemFromValue(slot.value),
+        value: slot.value,
+        provenance: {
+          source: slot.receipt?.source ?? (slot.status === "Confirmed" ? "owner" : "inference"),
+          evidence: slot.receipt?.evidence ?? slot.reason ?? "",
+          ...(slot.receipt?.date ? { date: slot.receipt.date } : {}),
+          ...(slot.key === "location" && extractTown(slot.value) ? { town: extractTown(slot.value) } : {}),
+        },
+        confirmedBy: slot.status === "Confirmed" ? "owner" : null,
+        state: slot.status === "Confirmed" ? "Confirmed" : "Suggested",
+      };
+    }
+  }
   const applicable = slots.filter((s) => s.status !== "Not applicable");
   const confirmedCount = applicable.filter((s) => s.status === "Confirmed").length;
   const residual = slots

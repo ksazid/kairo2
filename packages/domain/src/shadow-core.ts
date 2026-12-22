@@ -122,9 +122,11 @@ export function blockedSiteFallback(brandName: string, websiteUrl = "") {
 }
 
 const MEDIA_FORBIDDEN: Record<string, RegExp> = {
-  clinics: /restaurant table|chef|hotel room|hair salon|gym/i,
+  // Medina proof: pool/person/team stock never illustrates clinic
+  // treatments. OLD PATH DISABLED: pool/person alt passed clinics.
+  clinics: /restaurant table|chef|hotel room|hair salon|gym|pool|swimming|beach|team portrait|staff portrait/i,
   "hotels-experiences": /dental|dentist|clinic|hair salon|chef plating|gym/i,
-  hospitality: /dental|dentist|clinic|hair salon|hotel room|gym|spa massage/i,
+  hospitality: /dental|dentist|clinic|hair salon|hotel room|gym|spa massage|swimming pool/i,
   "real-estate": /dental|dentist|restaurant|hair salon|gym|spa/i,
   "salons-spas": /dental|dentist|clinic|restaurant|chef|hotel pool|apartment/i,
   "fitness-coaching": /dental|dentist|restaurant|hotel room|hair salon/i,

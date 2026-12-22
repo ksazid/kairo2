@@ -14,7 +14,12 @@
  * before any provider call. Old blocked-identity-only path is
  * preserved commented in the bootstrap caller, not deleted.
  */
-import { straightSectorPack } from "./straight-path";
+import { primaryOfferCluster, straightSectorPack, type DemoPack } from "./straight-path";
+import {
+  AUDIENCE_BY_PACK, extractTown, geographyFromTown, typedFactReceipt,
+  type TypedFact,
+} from "./typed-fact";
+import { GOOGLE_CATEGORY_OFFER } from "./targeted-field-contract";
 
 export interface PlaceCandidate {
   placeId: string; name: string; category: string;
@@ -27,6 +32,8 @@ export interface ScoredPlace { place: PlaceCandidate; score: number; reasons: st
 export interface PlacesProposal {
   section: string; fieldKey: string; value: string; sourceIds: string[];
   evidence: "inferred"; evidenceQuote: string; confidence: "medium";
+  /** Typed fact binding: slot/item/value/provenance/confirmedBy. */
+  typedFact: TypedFact;
 }
 export type PlacesFallbackStatus = "disabled" | "no-match" | "branch-pick" | "suggested" | "cap-exceeded";
 export interface PlacesFallbackResult {
@@ -36,8 +43,12 @@ export interface PlacesFallbackResult {
   attribution: string;
   candidates: ScoredPlace[];
   /** Owner-pick options when status==="branch-pick". */
-  branchOptions: Array<{ placeId: string; name: string; address: string; locality?: string; category: string; score: number }>;
+  branchOptions: Array<{ placeId: string; name: string; address: string; locality?: string; town?: string; country?: string; category: string; score: number }>;
   proposals: PlacesProposal[];
+  /** Top accepted match, surfaced end-to-end (was dropped). */
+  matchScore?: number;
+  town?: string;
+  typedFacts: TypedFact[];
   autoConfirmed: [];
   manualContinues: true;
   cacheHit: boolean;
@@ -64,9 +75,13 @@ export function resolvePlacesConfig(env: Record<string, string | undefined>): Pl
     dailyCap: Math.max(Number.isFinite(cap) ? Math.floor(cap) : 50, 0),
   };
 }
+/* OLD PATH DISABLED 2026-12-22: "Source: Google Places — owner
+   must confirm" with no "Powered by Google" anywhere in the proof,
+   and the UI label dropped attribution entirely. Google Places
+   attribution must travel verbatim to every surface. */
 export const placesAttribution = (mode: PlacesConfig["mode"]) =>
-  mode === "live" ? "Source: Google Places — owner must confirm before use."
-    : "Source: Google Places mock/shadow fixture (not live data) — owner must confirm before use.";
+  mode === "live" ? "Powered by Google"
+    : "Powered by Google (mock/shadow fixture, not live data)";
 
 /** Country hint from ccTLD only (never a Malta default): .mt/.com.mt
  *  => MT, .co.uk => GB; generic TLDs stay unknown. */
@@ -80,7 +95,12 @@ export function countryFromDomain(domain = ""): string | undefined {
 export function buildPlacesQuery(brandName: string, websiteUrl = "", country?: string, phone?: string): PlacesQuery {
   let domain: string | undefined;
   try { domain = new URL(websiteUrl).hostname.replace(/^www\./, ""); } catch { /* name only */ }
-  const cc = country ?? (domain ? countryFromDomain(domain) : undefined);
+  // Literal "Malta" in the brand/domain is country evidence
+  // (behotelmalta.com, opamalta.com are .com, so ccTLD gave no
+  // region and Places searched worldwide). Never a Malta default:
+  // no token, no hint.
+  const maltaToken = /malta/i.test(`${brandName} ${domain ?? ""}`) ? "MT" : undefined;
+  const cc = country ?? (domain ? countryFromDomain(domain) : undefined) ?? maltaToken;
   return {
     text: [brandName, domain, cc === "MT" ? "Malta" : cc].filter(Boolean).join(" "),
     brandName, ...(domain ? { domain } : {}), ...(cc ? { country: cc } : {}),
@@ -93,10 +113,33 @@ const norm = (s = "") => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u03
 const digits = (s = "") => s.replace(/\D/g, "").replace(/^00/, "");
 const hostOf = (url = "") => { try { return new URL(url).hostname.replace(/^www\./, "").toLowerCase(); } catch { return ""; } };
 
-/** Match score /100: domain 40, phone 25, name 20, category 10,
- *  address/country 5. Hard reject: country mismatch when the query
- *  country is known (UK same-name must never fill a Malta brand),
- *  or a different registrable domain with no phone/name rescue. */
+/** Places category -> demo pack. Explicit map first: a "Spa"
+ *  category is salons-spas even though the generic sector lexicon
+ *  weights a body spa mention weakly (Soul proof: category pack
+ *  was generic, score capped ~29, live result read as no-match). */
+export function packFromPlacesCategory(category = "", name = ""): DemoPack {
+  const c = category.toLowerCase();
+  if (/dental|dentist|medical|clinic|physio|skin care|aesthetic|hospital|doctor|health/.test(c)) return "clinics";
+  if (/hotel|resort|lodging|guest house|hostel|bed and breakfast/.test(c)) return "hotels-experiences";
+  if (/restaurant|cafe|café|bakery|bar|bistro|food|dining/.test(c)) return "hospitality";
+  if (/real estate|property|letting|rental agency/.test(c)) return "real-estate";
+  if (/gym|fitness|yoga|pilates/.test(c)) return "fitness-coaching";
+  if (/spa|massage|beauty|hair|barber|nail|wellness|salon/.test(c)) return "salons-spas";
+  return straightSectorPack(`${category} ${name}`, "");
+}
+export function townFromPlace(place: PlaceCandidate): string | undefined {
+  return extractTown(place.address, place.locality);
+}
+
+/** Match score /100: domain 40, phone 25, name 30, category 15,
+ *  country/town 10 (capped 100). Hard reject: country mismatch
+ *  when the query country is known (UK same-name must never fill
+ *  a Malta brand).
+ *  OLD PATH DISABLED 2026-12-22: domain40+name20+category10+
+ *  address5 capped a no-website listing at ~35 < accept 50, so a
+ *  correct live Soul Solutions Spa listing read as no-match and
+ *  the brand stayed generic. Suggested-only + owner confirm is
+ *  the safety gate; strong name+category+country must accept. */
 export function scorePlace(query: PlacesQuery, place: PlaceCandidate): ScoredPlace {
   const reasons: string[] = [];
   if (query.country && place.country && query.country !== place.country)
@@ -107,22 +150,43 @@ export function scorePlace(query: PlacesQuery, place: PlaceCandidate): ScoredPla
   else if (query.domain && placeHost) reasons.push("domain differs +0");
   if (query.phone && place.phone && digits(query.phone) === digits(place.phone)) { score += 25; reasons.push("phone exact +25"); }
   const qName = norm(query.brandName), pName = norm(place.name);
-  if (qName && pName === qName) { score += 20; reasons.push("name exact +20"); }
-  else if (qName && (pName.includes(qName) || qName.includes(pName))) { score += 14; reasons.push("name contained +14"); }
+  if (qName && pName === qName) { score += 30; reasons.push("name exact +30"); }
+  else if (qName && (pName.includes(qName) || qName.includes(pName))) { score += 24; reasons.push("name contained +24"); }
   else {
-    const shared = qName.split(" ").filter((t) => t.length > 2 && pName.split(" ").includes(t));
-    if (shared.length) { score += Math.min(10, shared.length * 5); reasons.push(`name tokens ${shared.join(",")} +${Math.min(10, shared.length * 5)}`); }
+    const qTokens = qName.split(" ").filter((t) => t.length > 2);
+    const shared = qTokens.filter((t) => pName.split(" ").includes(t));
+    if (shared.length) {
+      const pts = Math.round(20 * shared.length / Math.max(1, qTokens.length));
+      score += pts; reasons.push(`name tokens ${shared.join(",")} +${pts}`);
+    }
   }
   const identityPack = straightSectorPack(`${query.brandName} ${query.domain ?? ""}`, "");
-  const categoryPack = straightSectorPack(`${place.category} ${place.name}`, "");
+  const categoryPack = packFromPlacesCategory(place.category, place.name);
   if (categoryPack !== "generic" && (identityPack === "generic" || identityPack === categoryPack)) {
-    score += 10; reasons.push(`category ${place.category} +10`);
+    score += 15; reasons.push(`category ${place.category} +15`);
   } else if (categoryPack !== "generic") reasons.push(`category sector ${categoryPack} conflicts +0`);
-  if (place.address && place.locality) { score += 5; reasons.push("address+locality +5"); }
-  else if (place.address) { score += 3; reasons.push("address +3"); }
-  return { place, score, reasons };
+  const town = townFromPlace(place);
+  if (query.country && place.country === query.country) { score += 5; reasons.push("country match +5"); }
+  if (town) { score += 5; reasons.push(`town ${town} +5`); }
+  else if (place.address) { score += 2; reasons.push("address +2"); }
+  return { place, score: Math.min(100, score), reasons };
 }
 export const PLACES_ACCEPT_SCORE = 50;
+/** Acceptance: score threshold OR strong typed binding — name
+ *  exact/contained + category pack agrees + town/address present.
+ *  Soul proof: 24+15+5=44 with no website/country hint on the
+ *  listing still read no-match. Suggested + owner confirm gates. */
+export function isAcceptedPlace(query: PlacesQuery, scored: ScoredPlace): boolean {
+  if (scored.rejected) return false;
+  if (scored.score >= PLACES_ACCEPT_SCORE) return true;
+  const qName = norm(query.brandName), pName = norm(scored.place.name);
+  const nameStrong = Boolean(qName && (pName === qName || pName.includes(qName) || qName.includes(pName)));
+  const identityPack = straightSectorPack(`${query.brandName} ${query.domain ?? ""}`, "");
+  const categoryPack = packFromPlacesCategory(scored.place.category, scored.place.name);
+  const categoryAgrees = categoryPack !== "generic"
+    && (identityPack === "generic" || identityPack === categoryPack);
+  return nameStrong && categoryAgrees && Boolean(townFromPlace(scored.place) || scored.place.address);
+}
 
 const PACK_LABEL: Record<string, string> = {
   clinics: "Clinics, dental & aesthetics", "hotels-experiences": "Hotels & experiences",
@@ -130,19 +194,51 @@ const PACK_LABEL: Record<string, string> = {
   "salons-spas": "Salons, spas & barbers", "fitness-coaching": "Fitness & wellness",
 };
 /** Suggested cited proposals for one accepted (or owner-picked)
- *  place. Citation carries placeId, match score and attribution;
- *  sourceIds stays [] — no fake knowledge-source provenance. */
+ *  place. Every proposal is a typed fact (slot/item/value/
+ *  provenance/confirmedBy=null); receipt leads with Powered by
+ *  Google + match + town. Category also binds the contract
+ *  offer/audience/sector-pack so a blocked brand is not generic
+ *  while awaiting the owner taps. sourceIds stays [] — no fake
+ *  knowledge-source provenance. Rating/hours are evidence in the
+ *  receipt only, never copy claims. */
 export function placesProposals(place: PlaceCandidate, score: number, mode: PlacesConfig["mode"]): PlacesProposal[] {
-  const quote = `Google Places ${mode === "live" ? "" : "mock/shadow "}listing ${place.placeId}: "${place.name}", ${place.category}, ${place.address} (match ${score}/100). ${placesAttribution(mode)}`;
-  const mk = (section: string, fieldKey: string, value: string): PlacesProposal =>
-    ({ section, fieldKey, value, sourceIds: [], evidence: "inferred", evidenceQuote: quote.slice(0, 320), confidence: "medium" });
-  const pack = straightSectorPack(`${place.category} ${place.name}`, "");
-  const geography = [place.locality, place.country === "MT" ? "Malta" : place.country].filter(Boolean).join(", ");
+  const pack = packFromPlacesCategory(place.category, place.name);
+  const town = townFromPlace(place);
+  const geography = geographyFromTown(town, place.country);
+  const attribution = placesAttribution(mode);
+  const evidence = `Google Places listing ${place.placeId}: "${place.name}", ${place.category}, ${place.address}`
+    + `${place.rating ? `; rating evidence ${place.rating} (${place.ratingCount ?? 0} reviews, receipt only)` : ""}`
+    + `${place.hours?.length ? `; hours evidence ${place.hours[0]}` : ""}`
+    + `${place.photoCount ? `; ${place.photoCount} Google photos exist (not copied; owner/sample media used)` : ""}.`;
+  const mk = (section: string, fieldKey: string, slot: TypedFact["slot"], item: string, value: string): PlacesProposal => {
+    const typedFact: TypedFact = {
+      slot, item, value,
+      provenance: {
+        source: "google-places", evidence, attribution, matchScore: score,
+        placeId: place.placeId, ...(town ? { town } : {}),
+      },
+      confirmedBy: null, state: "Suggested",
+    };
+    return {
+      section, fieldKey, value, sourceIds: [], evidence: "inferred",
+      evidenceQuote: typedFactReceipt(typedFact), confidence: "medium", typedFact,
+    };
+  };
+  const categoryOffer = GOOGLE_CATEGORY_OFFER[place.category]
+    ?? primaryOfferCluster(pack, `${place.category} ${place.name}`)?.label;
   return [
-    ...(pack !== "generic" ? [mk("identity", "identity.sector", PACK_LABEL[pack]!)] : []),
-    mk("identity", "identity.category", place.category),
-    ...(geography ? [mk("identity", "identity.geography", geography)] : []),
-    mk("identity", "identity.description", `${place.name} — ${place.category}${place.locality ? ` in ${place.locality}` : ""}`),
+    ...(pack !== "generic" ? [
+      mk("identity", "identity.sector", "sector", place.name, PACK_LABEL[pack]!),
+      mk("identity", "identity.sector-pack-id", "sector", place.name, pack),
+    ] : []),
+    mk("identity", "identity.category", "category", place.name, place.category),
+    ...(geography ? [mk("identity", "identity.geography", "location", place.name, geography)] : []),
+    ...(categoryOffer ? [mk("identity", "identity.products-services", "heroOffer", categoryOffer, categoryOffer)] : []),
+    ...(pack !== "generic" && AUDIENCE_BY_PACK[pack]
+      ? [mk("audience", "audience.primary", "audience", place.name, AUDIENCE_BY_PACK[pack]!)] : []),
+    ...(place.phone ? [mk("identity", "identity.contact", "ctaContact", place.name, place.phone)] : []),
+    mk("identity", "identity.description", "description", place.name,
+      `${place.name} — ${place.category}${town ? ` in ${town}` : ""}`),
   ];
 }
 
@@ -191,12 +287,24 @@ export class GooglePlacesProvider implements PlacesProvider {
     if (!res.ok) throw new Error(`Google Places lookup failed (${res.status})`);
     const data = await res.json() as { places?: Array<Record<string, any>> };
     return (data.places ?? []).map((p) => {
-      const comp = (type: string) => (p.addressComponents ?? [])
-        .find((c: any) => (c.types ?? []).includes(type))?.shortText as string | undefined;
+      const comp = (type: string) => {
+        const hit = (p.addressComponents ?? [])
+          .find((c: any) => (c.types ?? []).includes(type));
+        // Country stays ISO shortText (MT); town uses longText.
+        return (type === "country" ? hit?.shortText : hit?.longText ?? hit?.shortText) as string | undefined;
+      };
+      // Malta towns often arrive as postal_town / sublocality /
+      // administrative areas, not locality (be.HOTEL: town collapsed
+      // to "Malta"). OLD PATH DISABLED: comp("locality") only.
+      const address = String(p.formattedAddress ?? "");
+      const locality = comp("locality") ?? comp("postal_town")
+        ?? comp("sublocality_level_1") ?? comp("sublocality")
+        ?? comp("administrative_area_level_3") ?? comp("administrative_area_level_2")
+        ?? extractTown(address);
       return {
         placeId: String(p.id ?? ""), name: String(p.displayName?.text ?? ""),
         category: String(p.primaryTypeDisplayName?.text ?? "Local business"),
-        address: String(p.formattedAddress ?? ""), locality: comp("locality"),
+        address, locality,
         country: comp("country") ?? "", website: p.websiteUri, phone: p.nationalPhoneNumber,
         hours: p.regularOpeningHours?.weekdayDescriptions, rating: p.rating,
         ratingCount: p.userRatingCount, photoCount: Array.isArray(p.photos) ? p.photos.length : undefined,
@@ -217,7 +325,8 @@ export class PlacesFallbackService {
     const query = buildPlacesQuery(input.brandName, input.websiteUrl ?? "", input.country, input.phone);
     const base = { mode: this.config.mode, query: query.text, attribution: placesAttribution(this.config.mode),
       candidates: [] as ScoredPlace[], branchOptions: [] as PlacesFallbackResult["branchOptions"],
-      proposals: [] as PlacesProposal[], autoConfirmed: [] as [], manualContinues: true as const, cacheHit: false };
+      proposals: [] as PlacesProposal[], typedFacts: [] as TypedFact[],
+      autoConfirmed: [] as [], manualContinues: true as const, cacheHit: false };
     if (!this.config.enabled || !this.provider) return { ...base, status: "disabled" };
     const key = norm(query.text);
     const hit = this.cache.get(key);
@@ -231,19 +340,23 @@ export class PlacesFallbackService {
     try { found = await this.provider.search(query); } catch { found = []; }
     const candidates = found.map((p) => scorePlace(query, p))
       .sort((a, b) => b.score - a.score);
-    const accepted = candidates.filter((c) => !c.rejected && c.score >= PLACES_ACCEPT_SCORE);
+    const accepted = candidates.filter((c) => isAcceptedPlace(query, c));
     let result: PlacesFallbackResult;
     if (!accepted.length) result = { ...base, status: "no-match", candidates };
     else if (accepted.length > 1 && accepted[0]!.score - accepted[1]!.score < 15) {
       // Branches of one brand (ProDent San Gwann/Siggiewi): owner
       // picks; nothing is suggested for a branch not yet chosen.
       result = { ...base, status: "branch-pick", candidates,
+        matchScore: accepted[0]!.score,
         branchOptions: accepted.map((c) => ({ placeId: c.place.placeId, name: c.place.name,
-          address: c.place.address, locality: c.place.locality, category: c.place.category, score: c.score })) };
+          address: c.place.address, locality: c.place.locality, town: townFromPlace(c.place),
+          country: c.place.country, category: c.place.category, score: c.score })) };
     } else {
       const top = accepted[0]!;
-      result = { ...base, status: "suggested", candidates,
-        proposals: placesProposals(top.place, top.score, this.config.mode) };
+      const proposals = placesProposals(top.place, top.score, this.config.mode);
+      result = { ...base, status: "suggested", candidates, proposals,
+        typedFacts: proposals.map((x) => x.typedFact),
+        matchScore: top.score, town: townFromPlace(top.place) };
     }
     if (this.config.cacheTtlMs > 0) this.cache.set(key, { at: this.now(), result });
     return result;

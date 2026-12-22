@@ -11,6 +11,10 @@ import { clinicStockQueries, searchSectorUnsplash, trackUnsplashDownload, unspla
 import { pexelsConfigFromEnv, searchSectorStock } from "./pexels-stock";
 import { sectorMediaQueries } from "@kairo/domain/final-fix";
 import {
+  mediaQueriesForItem, packFromFields, pricedFactsFromValue,
+  rankMediaUrls, sanitizeAudienceValue,
+} from "@kairo/domain/typed-fact";
+import {
   canvixConfigFromEnv, renderCanvixTemplateJpeg,
   type CanvixConfig, type FetchImpl,
 } from "./canvix-adapter";
@@ -66,14 +70,21 @@ export function confirmedFactsFromBrandFields(brand: string, brandFields: BrandF
     if (/\b(?:not stated|no\b[^.;]*\bstated\b|no current dated|no priced)\b/i.test(line)) continue;
     const channel = CHANNELS.find((c) => line.toLowerCase().includes(c));
     const date = line.match(DATE_RE)?.[1];
-    for (const price of line.match(PRICE_RE) ?? []) {
-      if (channel && date) offers.push({ name: line.trim().slice(0, 80), price: price.replace(/\s/g, ""), channel, observedDate: date });
+    // Typed price binding: "EUR 25/45" is two priced facts for the
+    // same item; both must be provenanced to pass the truth gate.
+    // OLD PATH DISABLED: PRICE_RE matched EUR 25 only, EUR 45 was
+    // invisible to confirmed facts (OPA middle-save truth failure).
+    for (const priced of pricedFactsFromValue(line)) {
+      if (channel && date) offers.push({
+        name: priced.item || line.trim().slice(0, 80),
+        price: priced.price, channel, observedDate: date,
+      });
     }
   }
   return {
     brandName: brand, products, offers,
     location: get("identity.geography") || undefined,
-    audience: get("audience.primary") || undefined,
+    audience: sanitizeAudienceValue(get("audience.primary")) || undefined,
     confirmedText: confirmed.map((f) => f.value).join(" "),
   };
 }
@@ -104,12 +115,23 @@ export interface TemplateMediaResult {
 
 /** Real brand photo URLs extracted from the brand site. Sample stock
  *  is fallback only when none exist / none fetch cleanly. */
-export function brandPhotoUrlsFromFields(brandFields: BrandField[]): string[] {
+export function brandPhotoUrlsFromFields(
+  brandFields: BrandField[],
+  context: { pack?: string; item?: string; headline?: string } = {},
+): string[] {
   const value = brandFields.find((f) => f.fieldKey === "content.brand-photos" && f.state !== "stale")?.value ?? "";
-  return value.split(/\s+/).flatMap((url) => {
+  const urls = value.split(/\s+/).flatMap((url) => {
     const upgraded = upgradeBrandPhotoUrl(url);
     return upgraded ? [upgraded] : [];
   });
+  // Media binds to sector+item: a clinic pool/person photo is
+  // excluded for a treatments post (Medina proof), relevant real
+  // photos rank first. OLD PATH DISABLED: list order for every post.
+  const pack = context.pack ?? packFromFields(brandFields);
+  const item = context.item
+    ?? brandFields.find((f) => f.fieldKey === "identity.products-services" && f.state === "confirmed")?.value
+    ?? "";
+  return rankMediaUrls(urls, { pack, item, headline: context.headline });
 }
 /** http brand photos upgrade to https instead of being dropped
  *  (permanent regression: https-only guard lost real photos).
@@ -204,7 +226,8 @@ export async function renderTemplateMedia(
   };
   const brand = stripTestShaLabel(text(t.brandName, "Brand name", 120)) || "Your brand";
   const headline = stripTestShaLabel(text(t.headline, "Headline", 240));
-  const body = typeof t.body === "string" ? stripTestShaLabel(t.body.slice(0, 300)) : brand;
+  const bodyFull = typeof t.body === "string" ? stripTestShaLabel(t.body) : brand;
+  const body = bodyFull.slice(0, 300);
   const cta = typeof t.cta === "string" && t.cta.trim() ? t.cta.trim().slice(0, 40) : "Visit us";
   const price = typeof t.price === "string" ? t.price.trim().slice(0, 24) : "";
   const imageSource = ["owner", "ai", "stock", "placeholder"].includes(String(t.imageSource))
@@ -218,7 +241,13 @@ export async function renderTemplateMedia(
 
   // ── Truth gate (before render, both engines) ──────────────────────────
   const facts = confirmedFactsFromBrandFields(brand, brandFields);
-  const gateText = `${headline} ${body} ${cta} ${price}`;
+  // Save truth gate covers the WHOLE saved draft (title + caption),
+  // not only the truncated template body. OLD PATH DISABLED:
+  // headline/body(300)/cta/price only — a claim or second price in
+  // the caption past char 300 bypassed the gate (restaurant proof).
+  const caption = typeof t.caption === "string" ? stripTestShaLabel(t.caption) : "";
+  const title = typeof t.title === "string" ? stripTestShaLabel(t.title) : "";
+  const gateText = `${title} ${headline} ${bodyFull} ${caption} ${cta} ${price}`;
   const truth = truthGate(gateText, facts);
   for (const phrase of prohibitedPhrases(brandFields)) {
     if (gateText.toLowerCase().includes(phrase)) truth.reasons.push(`prohibited wording: ${phrase}`);
@@ -265,9 +294,12 @@ export async function renderTemplateMedia(
        success in preview order wins. OLD PATH DISABLED: sequential
        https-only no-UA 5s fetches, preview photo ignored. */
     const payloadPhoto = typeof t.brandPhotoUrl === "string" ? upgradeBrandPhotoUrl(t.brandPhotoUrl) : undefined;
+    const packForMedia = packFromFields(brandFields, brand);
+    const relevantPayload = payloadPhoto
+      ? rankMediaUrls([payloadPhoto], { pack: packForMedia, headline }) : [];
     const candidates = [...new Set([
-      ...(payloadPhoto ? [payloadPhoto] : []),
-      ...brandPhotoUrlsFromFields(brandFields),
+      ...relevantPayload,
+      ...brandPhotoUrlsFromFields(brandFields, { pack: packForMedia, headline }),
     ])].slice(0, 3);
     const settled = await Promise.all(candidates.map((url) =>
       sharedAssetFetch(url, deps.fetchAsset ?? fetch)));
@@ -283,17 +315,40 @@ export async function renderTemplateMedia(
   // Pexels, positive alt lock in both adapters. Placeholder labelled
   // only when no sector match exists. Old confirmed-only/Unsplash-only
   // path preserved in git history + OLD PATH DISABLED markers in stock adapters.
+  // Exact preview stock asset persists into the saved draft (same
+  // URL + attribution the owner saw), allowlisted stock hosts only.
+  // OLD PATH DISABLED: save re-searched and hash-picked a possibly
+  // different sample photo than the preview.
+  if (!photoDataUri && typeof t.stockPhotoUrl === "string") {
+    try {
+      const stockUrl = new URL(t.stockPhotoUrl);
+      if (stockUrl.protocol === "https:"
+        && /(?:^|\.)(?:images\.unsplash\.com|images\.pexels\.com)$/.test(stockUrl.hostname)) {
+        const fetched = await sharedAssetFetch(stockUrl.toString(), deps.fetchAsset ?? fetch);
+        if (fetched) {
+          photoBytes = fetched.bytes;
+          photoDataUri = `data:${fetched.contentType};base64,${Buffer.from(fetched.bytes).toString("base64")}`;
+          stockAttribution = typeof t.stockAttribution === "string" && t.stockAttribution.trim()
+            ? t.stockAttribution.trim().slice(0, 160) : "Licensed stock";
+        }
+      }
+    } catch { /* fall through to sector search */ }
+  }
   if (!photoDataUri && (stockConfig || pexelsConfig)) {
-    const pack = brandFields.find((f) => f.fieldKey === "identity.sector-pack-id" && f.state === "confirmed")?.value
-      ?? brandFields.find((f) => f.fieldKey === "identity.sector-pack-id")?.value ?? "";
+    // Suggested sector pack is enough for labelled sample media;
+    // confirmed-only pack left blocked brands placeholder on reload.
+    const pack = packFromFields(brandFields, brand);
     const sector = SECTOR_MAP[pack];
     try { if (!sector) throw new Error("unknown sector: no stock photo");
-      const queries = clinicStockQueries(brand, brandFields) ?? sectorMediaQueries(pack);
+      const item = brandFields.find((f) => f.fieldKey === "identity.products-services" && f.state === "confirmed")?.value ?? headline;
+      const queries = mediaQueriesForItem(pack, item).length
+        ? mediaQueriesForItem(pack, item)
+        : clinicStockQueries(brand, brandFields) ?? sectorMediaQueries(pack);
       const { assets } = await sharedStockSearch<{ assets: Array<{ url: string; attribution?: string; photographer?: string; downloadLocation?: string }> }>(
         `${sector}|${stockConfig ? "unsplash" : "pexels"}|${(queries ?? []).join(",")}`,
         () => stockConfig
           ? (deps.searchStock ?? searchSectorUnsplash)(sector, 3, stockConfig, undefined, queries)
-          : searchSectorStock(sector, 3, pexelsConfig));
+          : searchSectorStock(sector, 3, pexelsConfig, undefined, queries));
       const asset = assets[hashIndex(brandId + headline, assets.length)];
       if (asset) {
         const fetched = await sharedAssetFetch(asset.url, deps.fetchAsset ?? fetch);

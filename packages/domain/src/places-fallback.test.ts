@@ -64,7 +64,7 @@ describe("places fallback golden brands (mock/shadow fixtures)", () => {
     const picked = svc.proposalsForPick(r, "mock-prodent-siggiewi");
     expect(picked.find((p) => p.fieldKey === "identity.geography")?.value).toBe("Siggiewi, Malta");
     expect(picked.find((p) => p.fieldKey === "identity.sector")?.value).toContain("Clinics");
-    expect(picked.every((p) => p.sourceIds.length === 0 && /Google Places mock\/shadow/.test(p.evidenceQuote)
+    expect(picked.every((p) => p.sourceIds.length === 0 && /Powered by Google \(mock\/shadow/.test(p.evidenceQuote)
       && /owner must confirm/.test(p.evidenceQuote))).toBe(true);
   });
   it.each([
