@@ -163,7 +163,11 @@ export function resolvePlacesConfig(env: Record<string, string | undefined>): Pl
   const ttlHours = Number(env.PLACES_FALLBACK_CACHE_TTL_HOURS ?? 24);
   // Daily env vars deliberately NOT read: no daily cap in code,
   // stale Render env (32/50) must not resurrect one.
-  const enterpriseMonthlyCap = Number(env.PLACES_ENTERPRISE_MONTHLY_CAP ?? PLACES_ENTERPRISE_MONTHLY_HARD_CAP);
+  // Empty/whitespace env = unset (recurrence 2026-12-23: "" parsed
+  // as 0 and silently disabled Enterprise contact, while garbage
+  // defaulted to 900). Explicit "0" still binds as a kill switch.
+  const monthlyEnv = env.PLACES_ENTERPRISE_MONTHLY_CAP?.trim();
+  const enterpriseMonthlyCap = Number(monthlyEnv ? monthlyEnv : PLACES_ENTERPRISE_MONTHLY_HARD_CAP);
   return {
     enabled,
     // No key => mock/shadow only. A key alone never enables: the

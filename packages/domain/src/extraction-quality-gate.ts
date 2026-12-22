@@ -399,8 +399,14 @@ export function isPriceGarble(value: string): boolean {
      OLD PATH DISABLED 2026-12-22: whole-text checks only,
      ellipsis checked only when a price was present. */
   if (/(?:\.\.\.|…)/.test(text)) return true;
+  // Discount urgency splice in ANY case (recurrence 2026-12-23:
+  // lowercase "50% off today only book now" escaped the caps-only
+  // check and reached captions). "book now" alone stays a legit
+  // CTA; today-only/limited-time/hurry/don't-miss urgency with a
+  // % off is the splice. OLD PATH DISABLED: caps urgency only.
   if (/\d+\s*%\s*off\b/i.test(text)
-    && (/\b(?:TODAY ONLY|BOOK NOW|LIMITED TIME|HURRY|DON'?T MISS)\b/.test(text)
+    && (/\b(?:today only|limited time|hurry|don'?t miss)\b/i.test(text)
+      || /\b(?:TODAY ONLY|BOOK NOW|LIMITED TIME|HURRY|DON'?T MISS)\b/.test(text)
       || text.split(/\s+/).filter((w) => /^[A-Z]{3,}$/.test(w.replace(/[^A-Z]/g, ""))).length >= 3))
     return true;
   // Same-currency price-list splice in one clause: 2+ price tokens
@@ -538,12 +544,40 @@ export function suppressPriceFragments(
 }
 
 /** Clause-level garble (extra batch captions): split copy into
- *  sentence/semicolon clauses and test EACH clause, so one garble
- *  clause cannot hide inside a clean caption. A clause is garble
- *  when isPriceGarble trips on it alone. */
+ *  SENTENCE clauses and test EACH clause, so one garble clause
+ *  cannot hide inside a clean caption. Recurrence 2026-12-23:
+ *  semicolon price-list splices ("Implants EUR 800; crowns
+ *  EUR 400") escaped because clauses split on ";" (each segment
+ *  single-priced and clean) and isPriceGarble exempts semicolon
+ *  lists — that exemption is for stored Brand Brain offer lists,
+ *  never caption copy, where one sentence carries at most one
+ *  bound price. Ellipsis truncation also escaped when the
+ *  terminal-punctuation strip ate the "..." signal itself.
+ *  OLD PATH DISABLED: sentence/semicolon clause split +
+ *  /[.!?]+$/ strip. */
+const stripTerminalPunct = (clause: string): string =>
+  /(?:\.\.\.|…)\.?$/.test(clause) ? clause : clause.replace(/[.!?]$/, "");
+/** 2+ price tokens in one sentence that are not one bound range. */
+function isMultiPriceSplice(clause: string): boolean {
+  if ((clause.match(PRICE_TOKEN) ?? []).length < 2) return false;
+  // One bound range ("EUR 25 - EUR 45") is one price, not a list;
+  // anything priced beyond that single range is a splice.
+  const withoutOneRange = clause.replace(
+    /(?:EUR|€|GBP|£|USD|\$)\s?\d[\d,]*(?:\.\d{2})?\s*[-–]\s*(?:(?:EUR|€|GBP|£|USD|\$)\s?)?\d[\d,]*(?:\.\d{2})?/i, " ");
+  return (withoutOneRange.match(PRICE_TOKEN) ?? []).length >= 1;
+}
+const clauseIsGarble = (clause: string): boolean => {
+  const bare = stripTerminalPunct(clause.trim());
+  // A garble semicolon segment diluted by a clean segment in the
+  // same sentence ("Whitening — EUR 997 whiteni; Book today")
+  // is still garble; clean segments are rescued in suppression.
+  return isPriceGarble(bare) || isMultiPriceSplice(bare)
+    || bare.split(/;\s+/).some((seg) => isPriceGarble(seg.trim()));
+};
+const sentenceClauses = (value: string): string[] =>
+  value.split(/(?<=[.!?])\s+|\n+/).map((c) => c.trim()).filter(Boolean);
 export function garbleClauses(value: string): string[] {
-  return value.split(/(?<=[.!?])\s+|;\s+|\n+/).map((c) => c.trim()).filter(Boolean)
-    .filter((clause) => isPriceGarble(clause.replace(/[.!?]+$/, "")));
+  return sentenceClauses(value).filter(clauseIsGarble);
 }
 export function hasGarbleClause(value: string): boolean {
   return garbleClauses(value).length > 0;
@@ -558,12 +592,30 @@ export function hasGarbleClause(value: string): boolean {
 export function suppressGarbleClauses(
   value: string, expectedCurrency?: string | null,
 ): string {
-  const clauses = value.split(/(?<=[.!?])\s+|;\s+|\n+/).map((c) => c.trim()).filter(Boolean);
-  if (!clauses.some((c) => isPriceGarble(c.replace(/[.!?]+$/, "")))) return value;
+  const clauses = sentenceClauses(value);
+  if (!clauses.some(clauseIsGarble)) return value;
   const kept: string[] = [];
   for (const clause of clauses) {
-    const bare = clause.replace(/[.!?]+$/, "");
-    if (!isPriceGarble(bare)) { kept.push(clause); continue; }
+    const bare = stripTerminalPunct(clause);
+    if (!clauseIsGarble(clause)) { kept.push(clause); continue; }
+    // Clean semicolon segments beside a garble segment survive
+    // ("Book today; FREE CONSULTATION … — EUR 65" keeps "Book
+    // today"), but only when a segment actually dropped and at
+    // most one priced segment remains — a semicolon price LIST
+    // (every segment priced, none garble alone) falls through to
+    // price-stripping below, never kept as a list.
+    const segments = bare.split(/;\s+/).map((s) => s.trim()).filter(Boolean);
+    if (segments.length > 1) {
+      const cleanSegs = segments.filter((s) => !clauseIsGarble(s));
+      const pricedClean = cleanSegs
+        .filter((s) => (s.match(PRICE_TOKEN) ?? []).length > 0);
+      if (cleanSegs.length && cleanSegs.length < segments.length
+        && pricedClean.length <= 1) {
+        kept.push(/[.!?]$/.test(clause)
+          ? `${cleanSegs.join("; ")}.` : cleanSegs.join("; "));
+        continue;
+      }
+    }
     // Keep a price-stripped remainder ONLY when the garble was a
     // price-list/foreign splice (>=2 prices): a single garble
     // clause (truncated tail, caps splice, bare price) drops

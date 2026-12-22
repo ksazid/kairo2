@@ -67,6 +67,57 @@ describe("extra-batch caption garble clause suppression", () => {
   });
 });
 
+describe("recurrence 2026-12-23 held-out garble shapes", () => {
+  it("semicolon price-list splice suppressed in caption/offer, legit survives", () => {
+    const caption = "Dental implants at Acme Dental in Sliema. "
+      + "Implants EUR 800; crowns EUR 400; whitening EUR 200. Book today.";
+    expect(hasGarbleClause(caption)).toBe(true);
+    const clean = suppressGarbleClauses(caption, "EUR");
+    expect(clean).toContain("Dental implants at Acme Dental");
+    expect(clean).toContain("Book today.");
+    expect(clean).not.toMatch(/EUR (?:800|400|200)/);
+    const mixed = confirmedOfferCopy(
+      "Dental consultation — EUR 65 (website · 2026-12-22). "
+      + "Implants EUR 800; crowns EUR 400.",
+      { expectedCurrency: "EUR" });
+    expect(mixed.phrase).toContain("EUR 65");
+    expect(mixed.phrase).not.toMatch(/EUR (?:800|400)/);
+    // Clean semicolon sentence and single range stay verbatim.
+    expect(suppressGarbleClauses(
+      "Set menu — EUR 25; drinks included. Book today.", "EUR"))
+      .toBe("Set menu — EUR 25; drinks included. Book today.");
+    expect(suppressGarbleClauses(
+      "Set menu — EUR 25 - EUR 45. Book today.", "EUR"))
+      .toBe("Set menu — EUR 25 - EUR 45. Book today.");
+    // Two ranges in one sentence are a list, not one bound price.
+    expect(hasGarbleClause("Set menu EUR 25-45, drinks EUR 5-9.")).toBe(true);
+  });
+  it("lowercase discount urgency and ellipsis truncation are garble", () => {
+    expect(isPriceGarble("50% off today only book now")).toBe(true);
+    expect(isPriceGarble("20% off for a limited time")).toBe(true);
+    expect(isPriceGarble(
+      "Whitening — 20% off this month, book now (website · 2026-12-22)"))
+      .toBe(false);
+    const caption = "Acme Dental in Sliema. "
+      + "Dental implants and orthodontics in Sliema.... Book today.";
+    expect(hasGarbleClause(caption)).toBe(true);
+    expect(suppressGarbleClauses(caption, "EUR"))
+      .toBe("Acme Dental in Sliema. Book today.");
+    // Garble semicolon segment diluted by a clean segment.
+    expect(suppressGarbleClauses(
+      "Book today; FREE CONSULTATION BOOK YOUR SMILE CHECK — EUR 65.", "EUR"))
+      .toBe("Book today.");
+  });
+  it("clean priced sentences beside suppressed foreign clause keep legit price", () => {
+    const mixed = confirmedOfferCopy(
+      "Dental consultation — EUR 65 (website · 2026-12-22). "
+      + "Suite stay — EUR 1,200 / GBP 1,000 per night.",
+      { expectedCurrency: "EUR" });
+    expect(mixed.phrase).toContain("EUR 65");
+    expect(mixed.phrase).not.toContain("GBP");
+  });
+});
+
 describe("Places no daily cap, monthly 900 hard guard", () => {
   it("daily env values are ignored; monthly env may only lower", () => {
     const c = resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true",
@@ -77,5 +128,12 @@ describe("Places no daily cap, monthly 900 hard guard", () => {
     expect(c.enterpriseMonthlyCap).toBe(900);
     expect(resolvePlacesConfig({ PLACES_ENTERPRISE_MONTHLY_CAP: "100" })
       .enterpriseMonthlyCap).toBe(100);
+    // Empty/whitespace monthly env = unset (900), explicit 0 binds.
+    expect(resolvePlacesConfig({ PLACES_ENTERPRISE_MONTHLY_CAP: "" })
+      .enterpriseMonthlyCap).toBe(900);
+    expect(resolvePlacesConfig({ PLACES_ENTERPRISE_MONTHLY_CAP: "  " })
+      .enterpriseMonthlyCap).toBe(900);
+    expect(resolvePlacesConfig({ PLACES_ENTERPRISE_MONTHLY_CAP: "0" })
+      .enterpriseMonthlyCap).toBe(0);
   });
 });
