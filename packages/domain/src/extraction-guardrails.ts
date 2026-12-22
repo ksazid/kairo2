@@ -252,7 +252,20 @@ export function applyExtractionGuardrails<T extends GuardrailField>(
     }
 
     if (CONTACT_KEYS.has(f.fieldKey)) {
-      if (!(/@/.test(value) || /(\+\d|00\d)/.test(value))) { fail(f, "G8", "contact is not email/phone"); continue; }
+      /* G8 admits email, phone (international OR national format —
+         Places Enterprise nationalPhoneNumber is e.g. "2138 1234"
+         with no +356), and website URL, incl. "phone · website".
+         OLD PATH DISABLED (fresh 9133129): /@|(\+\d|00\d)/ only,
+         so every national-format Places phone and every website
+         contact was rejected here and never reached the owner as
+         Suggested. Junk labels ("Contact us") still fail: no
+         email, no URL, fewer than 7 phone digits. */
+      const phoneDigits = value.replace(/https?:\/\/\S+/gi, " ").replace(/\D/g, "");
+      const isContact = /[^\s@]+@[^\s@]+\.[^\s@]+/.test(value)
+        || /https?:\/\/[^\s]+\.[^\s]+/i.test(value)
+        || (phoneDigits.length >= 7 && phoneDigits.length <= 15
+          && /^[\d\s()+./·-]+$/.test(value.replace(/https?:\/\/\S+/gi, "").trim() || value));
+      if (!isContact) { fail(f, "G8", "contact is not email/phone/website"); continue; }
       kept.push(f);
       continue;
     }

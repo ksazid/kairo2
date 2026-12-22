@@ -34,13 +34,35 @@ export async function POST(request: Request) {
       body: JSON.stringify(input),
     });
     const data = await response.json().catch(() => null);
-    if (!response.ok) return NextResponse.json({ error: data?.detail ?? "Kairo could not save this draft." }, { status: response.status });
+    if (!response.ok) {
+      // Explicit retryable contract (fresh 9133129): a transient
+      // workspace/API failure surfaces upstream as 500/502/503/504
+      // (workspace lookup throwing while the API wakes has no
+      // detail), and the client auto-retries those with the same
+      // requestId. Deterministic 4xx (validation, truth gate,
+      // conflict) stays non-retryable. Status and detail pass
+      // through unchanged — never relabelled.
+      // OLD PATH DISABLED 2026-12-20: bare status passthrough,
+      // client guessed retryability from 502/503 only.
+      const retryable = response.status >= 500 || response.status === 408 || response.status === 429;
+      return NextResponse.json({
+        error: data?.detail ?? "Kairo could not save this draft.",
+        retryable,
+        ...(typeof data?.code === "string" ? { code: data.code } : {}),
+      }, { status: response.status });
+    }
     if (typeof data?.campaignId !== "string" || typeof data?.assetId !== "string") throw new Error();
     return NextResponse.json({
       destination: `/content/${encodeURIComponent(data.campaignId)}/${encodeURIComponent(data.assetId)}?brand=${encodeURIComponent(brandId)}`,
       ...(data.templateMedia ? { templateMedia: data.templateMedia } : {}),
     }, { status: 201 });
   } catch {
-    return NextResponse.json({ error: "Kairo could not confirm the save. Retry to check the same draft." }, { status: 502 });
+    // Timeout/network/unconfirmed shape: the save may have landed;
+    // retrying with the same requestId checks the same draft.
+    return NextResponse.json({
+      error: "Kairo could not confirm the save. Retry to check the same draft.",
+      retryable: true,
+      code: "save_unconfirmed",
+    }, { status: 502 });
   }
 }

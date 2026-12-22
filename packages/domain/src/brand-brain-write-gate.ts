@@ -50,8 +50,13 @@ export function validateAndDeduplicateBrandBrainProposals(
     // never becomes a Brand fact; the field stays unknown instead.
     // content.brand-photos is legitimately a URL list (real brand
     // images); the mostly-URLs noise rule must not drop it.
+    // identity.contact is legitimately a website URL (Places
+    // Enterprise website-only contact, fresh 9133129): same
+    // exemption, G8 in the guardrails still validates its shape.
+    // OLD PATH DISABLED: website contact dropped as URL noise.
     if (!isPlaceholderBrandValue(value) && fieldKey !== "identity.offers"
-      && fieldKey !== "content.brand-photos" && isNoiseText(value)) continue;
+      && fieldKey !== "content.brand-photos" && fieldKey !== "identity.contact"
+      && isNoiseText(value)) continue;
     let sourceIds = [...new Set(raw.sourceIds.map((sourceId) => sanitizeIdentifier(sourceId, "Brand Brain source id")))];
     // Placeholder/template fallback and synthetic (unreadable-source) values
     // are not evidence: never emit them source-backed. Source-required

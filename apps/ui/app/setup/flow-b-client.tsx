@@ -8,7 +8,7 @@ import { cleanConfirmableFields } from "../../lib/brand-to-100";
 // count from onboardingResidualFields. Preserved, not deleted:
 // import { onboardingResidualFields } from "../../lib/brand-to-100";
 import { ValueFirstPanel } from "../value-first-panels";
-import { residualQuestions, withConfirmedSteps, type YesRightStep } from "../../lib/value-first";
+import { contactReceiptFromFields, residualQuestions, withConfirmedSteps, type YesRightStep } from "../../lib/value-first";
 import { INSTAGRAM_PROFESSIONAL_GUIDANCE, type InstagramConnectionStatus } from "../../lib/instagram-connection-status";
 
 /** Flow B shell: one job per step, existing engines underneath. */
@@ -86,7 +86,11 @@ export function FlowBClient({ brandId, brandName, fields: initial, instagram }: 
         {/* Named residual questions (max 3) replace the unnamed count;
             answering in the panel above confirms the field and
             regenerates drafts with location/service/price. */}
-        {residualQuestions(fields, { brandName }).length ? <p role="note">Straight path — still to confirm: {residualQuestions(fields, { brandName }).map((q) => q.question).join(" ")}{fields.filter((f) => f.state === "confirmed").length ? ` Receipts: ${fields.filter((f) => f.state === "confirmed").slice(0, 4).map((f) => `${f.fieldKey}: ${f.value}`).join(" · ")}` : ""}</p> : null}
+        {/* Setup receipts always carry the persisted-field contact
+            receipt (found/suggested/skipped/unknown, fresh 9133129
+            0/5). OLD PATH DISABLED: receipts note only when residual
+            questions remained, confirmed fields only, contact absent. */}
+        <p role="note">{residualQuestions(fields, { brandName }).length ? `Straight path — still to confirm: ${residualQuestions(fields, { brandName }).map((q) => q.question).join(" ")} ` : ""}Receipts: {[...fields.filter((f) => f.state === "confirmed").slice(0, 4).map((f) => `${f.fieldKey}: ${f.value}`), contactReceiptFromFields(fields).receipt].join(" · ")}</p>
       </section>
       <section className="k-card" aria-label="Connect last">
         <h2>Step 4 — connect only to publish</h2>
