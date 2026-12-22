@@ -64,7 +64,7 @@ test("Yes confirms each field, gate clears, first-week cards have artwork/why/CT
   await page.screenshot({ path: "test-results/first-week-cards-390.png", fullPage: true });
 });
 
-test("save-all runs in parallel and reports elapsed time", async ({ page }) => {
+test("save-all runs sequentially and reports elapsed time", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/setup?brand=brand-1");
   await page.getByRole("button", { name: "Yes, that’s right" }).first().click();
@@ -77,8 +77,10 @@ test("save-all runs in parallel and reports elapsed time", async ({ page }) => {
   await page.getByRole("button", { name: "Save all 3 as drafts" }).click();
   await expect(page.getByRole("button", { name: "All 3 saved ✓" })).toBeVisible();
   const elapsed = Date.now() - started;
-  // Stub render is 400ms each: serial would be >=1200ms, parallel ~400ms.
-  expect(elapsed).toBeLessThan(1100);
+  // Stub render is 400ms each; sequential (fresh6322: parallel
+  // renders contended on free API, unconfirmed 0/3) = ~1200ms.
+  expect(elapsed).toBeGreaterThanOrEqual(1100);
+  expect(elapsed).toBeLessThan(5000);
   await expect(page.getByText(/Saved all 3 in/)).toBeVisible();
   await expect(page.getByRole("link", { name: "Saved ✓ Open draft" })).toHaveCount(3);
 });
