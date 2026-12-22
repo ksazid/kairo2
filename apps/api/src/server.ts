@@ -262,7 +262,7 @@ registerSandboxBilling(app,{coreStore,identityVerifier,billing,...(billingConfig
 registerBrandRoutes(app,{store:coreStore,creator:brandCreator,identityVerifier});
 registerCommandSearchRoutes(app,{coreStore,identityVerifier,search:new PgCommandSearchRepository(pool)});
 registerOperationsRoutes(app,{store:operationsStore,coreStore,identityVerifier,requireOwner:requireBrandOwner});
-registerGuidedBrandBrainRoutes(app,{store:coreStore,identityVerifier,...(brandBrainGenerator?{generator:brandBrainGenerator}:{})});
+registerGuidedBrandBrainRoutes(app,{store:coreStore,identityVerifier,pool,...(brandBrainGenerator?{generator:brandBrainGenerator}:{})});
 registerBrandDnaReadinessRoutes(app,{store:coreStore,identityVerifier});
 const carouselStore=new PgCarouselStudioStore(pool,undefined,undefined,carouselSigner,(accountId,brandId)=>coreStore.listBrandBrainFields(accountId,brandId)),carouselRenderer=privateCarouselStorage?new CarouselRenderService(carouselStore,new S3PrivateCreativeObjectStore(privateCarouselStorage),privateCarouselStorage.provider,homeMediaService ? (accountId,brandId,id,workspaceId)=>homeMediaService.readCarouselPhoto(accountId,brandId,id,workspaceId) : undefined):undefined;
 const weeklyPilot = readWeeklyPilot(process.env);

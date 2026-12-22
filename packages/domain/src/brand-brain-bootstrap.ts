@@ -390,12 +390,30 @@ export class BrandBrainBootstrapService {
         // receipt; attribution leads the quote (never truncated).
         // OLD PATH DISABLED: status|mode|attempted only, attribution
         // at the end of a 320-char quote and dropped by the UI.
+        // Enterprise usage receipt segments append after match
+        // (status|mode|attempted|town|match|entMonth/cap|entDay/cap|reason);
+        // absent when counts are unknown (disabled/counter down),
+        // so older values/parsers are unchanged.
         value: [placesSummary.status, placesSummary.mode, "attempted",
-          placesSummary.town ?? "", placesSummary.matchScore ?? ""].join("|").replace(/\|+$/, ""),
+          placesSummary.town ?? "", placesSummary.matchScore ?? "",
+          ...(placesSummary.usage?.receipt?.enterpriseMonthCalls != null
+            && placesSummary.usage.receipt.enterpriseDayCalls != null
+            ? [`${placesSummary.usage.receipt.enterpriseMonthCalls}/${placesSummary.usage.receipt.enterpriseMonthlyCap}`,
+               `${placesSummary.usage.receipt.enterpriseDayCalls}/${placesSummary.usage.receipt.enterpriseDailyCap}`,
+               placesSummary.usage.receipt.reason]
+            // Counter down: counts unknown, but the blocked reason
+            // still persists so reload shows manual-contact wording.
+            : placesSummary.usage?.receipt?.reason === "counter-unavailable"
+              ? ["", "", "counter-unavailable"] : [])]
+          .join("|").replace(/\|+$/, ""),
         sourceIds: [], evidence: "inferred" as const,
         evidenceQuote: `${placesSummary.attribution} · Google Places fallback after blocked crawl: ${placesSummary.status}`
           + `${placesSummary.matchScore !== undefined ? ` · match ${placesSummary.matchScore}/100` : ""}`
           + `${placesSummary.town ? ` · town ${placesSummary.town}` : ""}`
+          + `${placesSummary.usage?.receipt?.enterpriseMonthCalls != null
+            ? ` · Enterprise ${placesSummary.usage.receipt.enterpriseMonthCalls}/${placesSummary.usage.receipt.enterpriseMonthlyCap} mo · ${placesSummary.usage.receipt.enterpriseDayCalls}/${placesSummary.usage.receipt.enterpriseDailyCap} day (${placesSummary.usage.receipt.reason})`
+            : placesSummary.usage?.receipt?.reason === "counter-unavailable"
+              ? " · Enterprise not fetched (counter-unavailable)" : ""}`
           + ` · slot placesReceipt · Suggested — owner must confirm.`.slice(0, 320),
         confidence: "medium" as const,
       }] : []),

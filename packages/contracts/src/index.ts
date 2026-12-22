@@ -139,7 +139,16 @@ export interface BrandBrainBuildResponse {
     /** Places billing usage this onboarding: Pro identify +
      *  Enterprise contact only when needed (cache hit = 0). */
     usage?: { date: string; proCalls: number; enterpriseCalls: number;
-      cacheHits: number; totalCalls: number; enterpriseReason?: string };
+      cacheHits: number; totalCalls: number; enterpriseReason?: string;
+      /** Shared Enterprise usage receipt (UTC): month/day counts vs
+       *  hard caps 900/month + 32/day, remaining, reason. Counts
+       *  null only when the persistent counter was unavailable
+       *  (Enterprise failed closed; Pro/manual continued). */
+      receipt?: { month: string; date: string;
+        enterpriseMonthCalls: number | null; enterpriseDayCalls: number | null;
+        enterpriseMonthlyCap: number; enterpriseDailyCap: number;
+        enterpriseMonthRemaining: number | null; enterpriseDayRemaining: number | null;
+        reason: string; counter: "persistent" | "in-memory" | "unavailable" } };
     typedFacts?: NonNullable<BrandBrainFieldDto["typedFact"]>[];
     autoConfirmed: [];
     manualContinues: true;

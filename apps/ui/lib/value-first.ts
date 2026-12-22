@@ -771,6 +771,13 @@ export function offerQuestionOptions(fields:Array<BrainFieldLike>,context?:Secto
 export interface PlacesBranchFallback{
  status?:string;mode?:string;attribution?:string;matchScore?:number;town?:string;
  branchOptions?:Array<{placeId?:string;name?:string;address?:string;locality?:string;town?:string;country?:string;category?:string;score?:number}>;
+ /** Enterprise usage receipt from bootstrap (shared persistent
+  *  counter): month/day counts vs hard caps, remaining, reason. */
+ usage?:{enterpriseReason?:string;receipt?:{month?:string;date?:string;
+  enterpriseMonthCalls?:number|null;enterpriseDayCalls?:number|null;
+  enterpriseMonthlyCap?:number;enterpriseDailyCap?:number;
+  enterpriseMonthRemaining?:number|null;enterpriseDayRemaining?:number|null;
+  reason?:string;counter?:string}};
 }
 export function branchPickOptions(fields:Array<BrainFieldLike>,placesFallback?:PlacesBranchFallback):{options:string[];attribution?:string}{
  if(fields.some(f=>f.fieldKey==="identity.geography"&&f.state==="confirmed"&&f.value.trim()))return {options:[]};
@@ -832,7 +839,7 @@ const fallback=[tonePack[pack]??"Warm and welcoming","Expert and clear","Playful
  *  only — mock-shadow is labelled, never passed off as live. */
 export function placesAttemptStatus(fields:Array<BrainFieldLike>,placesFallback?:PlacesBranchFallback&{status?:string;mode?:string;attempted?:boolean}):{attempted:boolean;status:string;mode:string;label:string;attribution?:string;matchScore?:number;town?:string}|undefined{
  const field=fields.find(f=>f.fieldKey==="identity.places-fallback"&&f.state!=="stale");
- const [fStatus,fMode,,fTown,fMatch]=field?field.value.split("|"):[];
+ const [fStatus,fMode,,fTown,fMatch,fEntMonth,fEntDay,fEntReason]=field?field.value.split("|"):[];
  const status=placesFallback?.status??fStatus; if(!status)return undefined;
  const mode=placesFallback?.mode??fMode??"mock-shadow";
  const parsed=parseTypedFactReceipt(field?.evidenceQuote??"");
@@ -840,7 +847,19 @@ export function placesAttemptStatus(fields:Array<BrainFieldLike>,placesFallback?
   ??(mode==="live"?"Powered by Google":mode==="mock-shadow"?"Powered by Google (mock/shadow fixture, not live data)":undefined);
  const matchScore=placesFallback?.matchScore??parsed.matchScore??(fMatch?Number(fMatch):undefined);
  const town=placesFallback?.town??parsed.town??(fTown||undefined);
- const receipt=[attribution,matchScore!==undefined&&Number.isFinite(matchScore)?`match ${matchScore}/100`:undefined,town?`town ${town}`:undefined].filter(Boolean).join(" · ");
+ // Enterprise usage receipt: bootstrap prop first, persisted
+ // value segments (entMonth/cap|entDay/cap|reason) after reload.
+ const entReceipt=placesFallback?.usage?.receipt;
+ const entMonth=entReceipt?.enterpriseMonthCalls!=null&&entReceipt.enterpriseMonthlyCap
+  ?`${entReceipt.enterpriseMonthCalls}/${entReceipt.enterpriseMonthlyCap}`:fEntMonth||undefined;
+ const entDay=entReceipt?.enterpriseDayCalls!=null&&entReceipt.enterpriseDailyCap
+  ?`${entReceipt.enterpriseDayCalls}/${entReceipt.enterpriseDailyCap}`:fEntDay||undefined;
+ const entReason=entReceipt?.reason??placesFallback?.usage?.enterpriseReason??fEntReason;
+ const entBlocked=entReason==="monthly-cap-exceeded"||entReason==="daily-cap-exceeded"
+  ||entReason==="counter-unavailable"||entReason==="cap-exceeded";
+ const receipt=[attribution,matchScore!==undefined&&Number.isFinite(matchScore)?`match ${matchScore}/100`:undefined,town?`town ${town}`:undefined,
+  entMonth&&entDay?`Enterprise contact usage ${entMonth} this month · ${entDay} today`:undefined,
+  entBlocked?`contact details weren't fetched (${entReason==="counter-unavailable"?"usage counter unavailable":"usage cap reached"}) — add them manually`:undefined].filter(Boolean).join(" · ");
  const base=status==="branch-pick"?"Places found possible branches — pick yours below (Suggested, not confirmed)."
   :status==="suggested"?"Places suggested details below — confirm only if right."
   :status==="disabled"?"Places fallback is not enabled — retry reading or add details manually."
