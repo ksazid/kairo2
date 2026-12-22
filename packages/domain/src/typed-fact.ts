@@ -284,8 +284,8 @@ const MEDIA_FORBIDDEN_BY_PACK: Record<string, RegExp> = {
   "hotels-experiences": /\b(?:dental|dentist|clinic|medical|hair salon|gym|office desk)\b/i,
   hospitality: /\b(?:dental|dentist|clinic|medical|hotel room|gym|spa|massage|pool)\b/i,
   "real-estate": /\b(?:dental|dentist|restaurant|chef|hair salon|gym|spa|pool party)\b/i,
-  "salons-spas": /\b(?:dental|dentist|clinic|medical|restaurant|chef|hotel pool|apartment|office)\b/i,
-  "fitness-coaching": /\b(?:dental|dentist|restaurant|chef|hotel room|hair salon|spa)\b/i,
+  "salons-spas": /\b(?:dental|dentist|clinic|medical|restaurant|chef|hotel pool|apartment|office|gym|fitness|training|workout|pilates|yoga|weights|dumbbells?)\b/i,
+  "fitness-coaching": /\b(?:dental|dentist|restaurant|chef|hotel room|hair salon|spa|salon|hair|nails|manicure|pedicure|beauty|massage|facial|barber|waxing)\b/i,
 };
 const MEDIA_POSITIVE_BY_PACK: Record<string, RegExp> = {
   clinics: /\b(?:clinic|dental|dentist|medical|treatment|patient|doctor|physio|aesthetic|facial|consultation|healthcare)\b/i,

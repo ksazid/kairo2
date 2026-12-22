@@ -8,12 +8,19 @@ import { straightMediaAllowed } from "@kairo/domain/straight-path";
  * assets are labelled "Sample imagery" until an owner photo replaces
  * them, and before/after-style assets are rejected outright.
  */
-export type DemoSector = "clinics" | "hotels" | "restaurants" | "real-estate" | "salons-spas-fitness";
+/* OLD PATH DISABLED: "salons-spas-fitness" combined sector — its
+   query order (hair, spa, gym) filled a fitness brand's pool with
+   hair-salon stock and a salon pool could reach the gym query.
+   Split into salons-spas / fitness-coaching; combined id kept only
+   so legacy callers still typecheck. */
+export type DemoSector = "clinics" | "hotels" | "restaurants" | "real-estate" | "salons-spas" | "fitness-coaching" | "salons-spas-fitness";
 export const SECTOR_STOCK_QUERIES: Record<DemoSector, string[]> = {
   clinics: ["woman smiling dental clinic", "dentist consultation patient smile", "dental clinic interior bright", "aesthetic facial treatment spa"],
   hotels: ["hotel pool mediterranean", "hotel room sea view", "hotel breakfast terrace"],
   restaurants: ["restaurant table food plating", "cafe coffee pastry", "chef plating dish"],
   "real-estate": ["modern apartment interior light", "mediterranean house exterior", "living room sea view"],
+  "salons-spas": ["hair salon styling", "spa massage treatment", "beauty salon treatment"],
+  "fitness-coaching": ["gym training woman", "fitness class training", "pilates yoga studio class"],
   "salons-spas-fitness": ["hair salon styling", "spa massage treatment", "gym training woman"],
 };
 export interface StockAsset {
@@ -42,7 +49,7 @@ const ALT_SECTOR_OLD_DISABLED: Record<DemoSector, RegExp> = {
   "salons-spas-fitness": /dental|dentist|clinic|restaurant|chef|hotel pool|apartment/i,
 };
 */
-const SECTOR_PACK: Record<DemoSector,string> = { clinics:"clinics", hotels:"hotels-experiences", restaurants:"hospitality", "real-estate":"real-estate", "salons-spas-fitness":"salons-spas" };
+const SECTOR_PACK: Record<DemoSector,string> = { clinics:"clinics", hotels:"hotels-experiences", restaurants:"hospitality", "real-estate":"real-estate", "salons-spas":"salons-spas", "fitness-coaching":"fitness-coaching", "salons-spas-fitness":"salons-spas" };
 export function parsePexelsPhotos(json: unknown, sector: DemoSector, query: string): StockAsset[] {
   const photos = (json as { photos?: unknown[] })?.photos ?? [];
   const out: StockAsset[] = [];

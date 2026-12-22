@@ -22,6 +22,21 @@ select coalesce(sum(calls) filter (
   coalesce(max(calls) filter (where day = $1::date), 0)::int as day_calls
 from places_enterprise_daily_usage`;
 
+/* Migration 0065 DDL, self-ensured (fresh proof: usage
+   "counter-unavailable", no counts in UI/receipt): 0065 was not in
+   scripts/start-api.mjs approvedMigrations and no startup env was
+   set, so the table never existed in prod and every Enterprise
+   reservation failed closed. The counter now creates the exact
+   0065 table if absent (idempotent, under the advisory lock in
+   reserve) so counts/receipt work without a manual migration run;
+   0065 also joins the startup allowlist. OLD PATH DISABLED:
+   table assumed pre-migrated. */
+export const PLACES_USAGE_TABLE_DDL = `create table if not exists places_enterprise_daily_usage (
+  day date primary key,
+  calls integer not null default 0 check (calls >= 0),
+  updated_at timestamptz not null default now()
+)`;
+
 const clampCap = (cap: number, hard: number) =>
   Math.min(Math.max(Number.isFinite(cap) ? Math.floor(cap) : hard, 0), hard);
 
@@ -43,6 +58,7 @@ export class PgPlacesEnterpriseCounter implements PlacesEnterpriseCounter {
       await client.query("begin");
       // Serialize reservers across processes; released on commit/rollback.
       await client.query("select pg_advisory_xact_lock(hashtext('kairo:places-enterprise-usage'))");
+      await client.query(PLACES_USAGE_TABLE_DDL);
       const counts = (await client.query(COUNTS_SQL, [input.date])).rows[0] as
         { month_calls: number; day_calls: number };
       const monthCalls = Number(counts.month_calls), dayCalls = Number(counts.day_calls);
@@ -69,6 +85,7 @@ export class PgPlacesEnterpriseCounter implements PlacesEnterpriseCounter {
 
   async snapshot(input: { date: string; month: string }) {
     assertDate(input.date, input.month);
+    await this.pool.query(PLACES_USAGE_TABLE_DDL);
     const counts = (await this.pool.query(COUNTS_SQL, [input.date])).rows[0] as
       { month_calls: number; day_calls: number };
     return { monthCalls: Number(counts.month_calls), dayCalls: Number(counts.day_calls) };

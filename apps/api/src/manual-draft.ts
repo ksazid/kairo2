@@ -93,7 +93,14 @@ export class ManualDraftService {
     if (sourced && caption.length > 2200) throw new DomainValidationError("Enter an Instagram caption of up to 2,200 characters.");
     const mediaIds = normalizeHomeMediaIds(raw.mediaAssetIds);
     const token = digest([accountId, workspaceId, brandId, key.toLowerCase()]);
-    const fingerprint = digest([title, caption, intent, audience, cta, format, mediaIds, ...(sourced ? [sourceCampaignId, claimId] : [])]);
+    /* OLD PATH DISABLED: fingerprint included mediaIds + raw
+       caption, so a retry whose render outcome differed from the
+       first attempt (deadline text-save vs rendered artwork, stock
+       attribution line appended) conflicted as "already saved with
+       different details" instead of returning the same draft
+       (Pillars save fail-first/retry). Copy identity only. */
+    const captionIdentity = caption.replace(/\n*Sample imagery ·[^\n]*$/i, "").trim();
+    const fingerprint = digest([title, captionIdentity, intent, audience, cta, format, ...(sourced ? [sourceCampaignId, claimId] : [])]);
     const createdAt = this.now().toISOString();
     const evidence = sourced ? this.evidence : undefined;
     const assetId = `asset-${token}`;

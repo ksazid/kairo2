@@ -18,6 +18,7 @@ import { BRAND_SECTOR_FIELD_KEY, isCanonicalSectorPackId } from "./brand-sector"
 import { projectBrainFields } from "./shadow-core";
 import { typedFactFromField } from "./typed-fact";
 import { evaluateAdmission } from "./admission-eval";
+import { RESIDUAL_SKIPPED_FIELD, skippedResidualSlots } from "./brand-brain-wiring";
 export * from "./admission-eval";
 
 export class DomainValidationError extends Error {
@@ -337,6 +338,23 @@ export class KairoService {
       throw new DomainValidationError("Choose a supported Brand sector");
     }
     const expectedVersion = input.expectedVersion === 0 ? 0 : normalizeExpectedVersion(input.expectedVersion);
+    /* Residual-skip writes are monotonic union merges (fresh proof
+       Thames/Vincent/TaMarija/Pillars/Prestige: contact skip returned
+       after reload 4/5). The panel's fields snapshot never refreshes
+       after a skip write, and rapid skip taps race: a stale snapshot
+       value landing last overwrote the contact (ctaContact) skip.
+       Server unions incoming slots with the stored set, so no
+       ordering of skip writes can un-skip a slot.
+       OLD PATH DISABLED: incoming value replaced stored set verbatim. */
+    if (fieldKey === RESIDUAL_SKIPPED_FIELD) {
+      const existing = await this.repository.listBrandBrainFields(accountId, brandId).catch(() => []);
+      const slots = skippedResidualSlots(existing);
+      for (const slot of skippedResidualSlots([{ fieldKey, value, state: "confirmed" }])) slots.add(slot);
+      return this.repository.putConfirmedBrandBrainField(accountId, brandId, fieldKey, {
+        section, value: [...slots].join(","),
+        ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+      });
+    }
     /* Pre-save admission eval (fresh f069237): junk never saves as
        Confirmed. Deterministic repairs save repaired; block
        downgrades to Suggested (inferred + receipt) or Unknown

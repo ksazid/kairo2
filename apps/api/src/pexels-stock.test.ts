@@ -16,8 +16,10 @@ describe("pexels stock supply", () => {
     expect(assets[0]!.label).toMatch(/Sample imagery/);
     expect(pickDistinctStock(assets, 3)).toHaveLength(1);
   });
-  it("all 5 demo sectors have queries; search uses key header", async () => {
-    expect(Object.keys(SECTOR_STOCK_QUERIES)).toHaveLength(5);
+  it("all 6 demo sectors have queries (salon/fitness split + legacy combined); search uses key header", async () => {
+    expect(Object.keys(SECTOR_STOCK_QUERIES)).toHaveLength(7);
+    expect(SECTOR_STOCK_QUERIES["salons-spas"]).toBeTruthy();
+    expect(SECTOR_STOCK_QUERIES["fitness-coaching"]).toBeTruthy();
     let auth = "";
     const r = await searchSectorStock("clinics", 1, { apiKey: "test-key" }, async (_u, init) => {
       auth = init?.headers?.Authorization ?? "";

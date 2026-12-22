@@ -70,7 +70,7 @@ export function clinicStockQueries(brandName:string,fields:Array<{fieldKey:strin
  if(/physio|rehab/i.test(core))return ["physiotherapy treatment clinic","physical therapy exercise patient"];
  return ["doctor consultation patient clinic","general practitioner appointment","medical clinic consultation bright"];
 }
-const SECTOR_PACK: Record<DemoSector,string> = { clinics:"clinics", hotels:"hotels-experiences", restaurants:"hospitality", "real-estate":"real-estate", "salons-spas-fitness":"salons-spas" };
+const SECTOR_PACK: Record<DemoSector,string> = { clinics:"clinics", hotels:"hotels-experiences", restaurants:"hospitality", "real-estate":"real-estate", "salons-spas":"salons-spas", "fitness-coaching":"fitness-coaching", "salons-spas-fitness":"salons-spas" };
 export function parseUnsplashPhotos(json: unknown, sector: DemoSector, query: string): UnsplashStockAsset[] {
   const results = (json as { results?: unknown[] })?.results ?? [];
   const out: UnsplashStockAsset[] = [];
