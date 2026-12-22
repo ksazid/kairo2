@@ -344,8 +344,14 @@ export class KairoService {
        after a skip write, and rapid skip taps race: a stale snapshot
        value landing last overwrote the contact (ctaContact) skip.
        Server unions incoming slots with the stored set, so no
-       ordering of skip writes can un-skip a slot.
-       OLD PATH DISABLED: incoming value replaced stored set verbatim. */
+       ordering of skip writes can un-skip a slot. Both sides read
+       through skippedResidualSlots, which unions every non-stale
+       row and expands price/service pack aliases (fresh 5abb322:
+       clinic "consultation" skip re-asked as another pack's price
+       alias after reload), so the stored value is the canonical
+       expanded union and the returned DTO carries it for the ack.
+       OLD PATH DISABLED: incoming value replaced stored set verbatim;
+       literal pack-specific slot names, first stored row only. */
     if (fieldKey === RESIDUAL_SKIPPED_FIELD) {
       const existing = await this.repository.listBrandBrainFields(accountId, brandId).catch(() => []);
       const slots = skippedResidualSlots(existing);

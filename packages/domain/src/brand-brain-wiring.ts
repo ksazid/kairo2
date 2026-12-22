@@ -326,21 +326,60 @@ export interface ResidualQuestion {
  *  honoured on every read. OLD PATH DISABLED 2026-12-22:
  *  useState<Set> in the panel, lost on reload. */
 export const RESIDUAL_SKIPPED_FIELD = "content.residual-skipped";
+/** Canonical residual-skip alias groups (fresh 5abb322 night proof:
+ *  clinic price question reappeared after skip/reload). Price slots
+ *  are pack-specific names for ONE field (identity.offers) and
+ *  service slots pack-specific names for identity.products-services,
+ *  so a skip stored under one pack's name ("consultation") did not
+ *  match the same question under another pack ("offerPrice") when
+ *  the suggested/confirmed pack changed after the skip. Skipping
+ *  any alias therefore skips the whole group, on read and on write,
+ *  so legacy single-alias rows heal without a migration. Groups are
+ *  derived from PRICE_SLOT/SERVICE_SLOT (+ the generic offerPrice
+ *  fallback) so a new pack alias joins automatically. `ask:` slots
+ *  are field-keyed, not pack aliases, and pass through untouched;
+ *  expansion never confirms anything — Suggested stays Suggested.
+ *  OLD PATH DISABLED 2026-12-22: skip stored/read as the literal
+ *  pack-specific slot name only. */
+export const RESIDUAL_PRICE_SLOTS: readonly string[] =
+  [...new Set([...Object.values(PRICE_SLOT), "offerPrice"])];
+export const RESIDUAL_SERVICE_SLOTS: readonly string[] =
+  [...new Set(Object.values(SERVICE_SLOT))];
+export function expandResidualSkipSlot(slot: string): string[] {
+  const clean = slot.trim();
+  if (!clean || clean.startsWith("ask:")) return clean ? [clean] : [];
+  if (RESIDUAL_PRICE_SLOTS.includes(clean)) return [...RESIDUAL_PRICE_SLOTS];
+  if (RESIDUAL_SERVICE_SLOTS.includes(clean)) return [...RESIDUAL_SERVICE_SLOTS];
+  return [clean];
+}
+export function expandResidualSkipSlots(slots: Iterable<string>): Set<string> {
+  const out = new Set<string>();
+  // Entries may themselves be comma/space-joined stored values.
+  for (const entry of slots)
+    for (const slot of entry.split(/[,;\s]+/))
+      for (const alias of expandResidualSkipSlot(slot)) out.add(alias);
+  return out;
+}
 export function skippedResidualSlots(fields: readonly WiringField[]): Set<string> {
-  const raw = fields.find((f) => f.fieldKey === RESIDUAL_SKIPPED_FIELD && f.state !== "stale")?.value ?? "";
-  return new Set(raw.split(/[,;\s]+/).map((slot) => slot.trim()).filter(Boolean));
+  // Union EVERY non-stale row, alias-expanded: duplicate rows must
+  // not shadow each other. OLD PATH DISABLED 2026-12-22: first
+  // non-stale row only, literal slot names only.
+  return expandResidualSkipSlots(fields
+    .filter((f) => f.fieldKey === RESIDUAL_SKIPPED_FIELD && f.state !== "stale")
+    .map((f) => f.value ?? ""));
 }
 export function residualSkippedValue(
   fields: readonly WiringField[], slot: string,
   extraSlots: Iterable<string> = [],
 ): string {
-  // Merge persisted + locally-skipped (this session) + new slot.
+  // Merge persisted + locally-skipped (this session) + new slot,
+  // alias-expanded so the stored value is canonical for any pack.
   // OLD PATH DISABLED: persisted snapshot + new slot only — the
   // panel's fields prop never refreshes after a skip write, so a
   // second skip overwrote the first and it returned after reload.
   const slots = skippedResidualSlots(fields);
-  for (const extra of extraSlots) if (extra.trim()) slots.add(extra.trim());
-  slots.add(slot);
+  for (const alias of expandResidualSkipSlots(extraSlots)) slots.add(alias);
+  for (const alias of expandResidualSkipSlot(slot)) slots.add(alias);
   return [...slots].join(",");
 }
 
