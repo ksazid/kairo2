@@ -411,7 +411,7 @@ export class BrandBrainBootstrapService {
           ...(placesSummary.usage?.receipt?.enterpriseMonthCalls != null
             && placesSummary.usage.receipt.enterpriseDayCalls != null
             ? [`${placesSummary.usage.receipt.enterpriseMonthCalls}/${placesSummary.usage.receipt.enterpriseMonthlyCap}`,
-               `${placesSummary.usage.receipt.enterpriseDayCalls}/${placesSummary.usage.receipt.enterpriseDailyCap}`,
+               `${placesSummary.usage.receipt.enterpriseDayCalls}/${placesSummary.usage.receipt.enterpriseDailyCap ?? "no-daily-cap"}`,
                placesSummary.usage.receipt.reason]
             // Counter down: counts unknown, but the blocked reason
             // still persists so reload shows manual-contact wording.
@@ -423,7 +423,7 @@ export class BrandBrainBootstrapService {
           + `${placesSummary.matchScore !== undefined ? ` · match ${placesSummary.matchScore}/100` : ""}`
           + `${placesSummary.town ? ` · town ${placesSummary.town}` : ""}`
           + `${placesSummary.usage?.receipt?.enterpriseMonthCalls != null
-            ? ` · Enterprise ${placesSummary.usage.receipt.enterpriseMonthCalls}/${placesSummary.usage.receipt.enterpriseMonthlyCap} mo · ${placesSummary.usage.receipt.enterpriseDayCalls}/${placesSummary.usage.receipt.enterpriseDailyCap} day (${placesSummary.usage.receipt.reason})`
+            ? ` · Enterprise ${placesSummary.usage.receipt.enterpriseMonthCalls}/${placesSummary.usage.receipt.enterpriseMonthlyCap} mo · ${placesSummary.usage.receipt.enterpriseDayCalls} day, no daily cap (${placesSummary.usage.receipt.reason})`
             : placesSummary.usage?.receipt?.reason === "counter-unavailable"
               ? " · Enterprise not fetched (counter-unavailable)" : ""}`
           + ` · slot placesReceipt · Suggested — owner must confirm.`.slice(0, 320),
@@ -460,7 +460,7 @@ export class BrandBrainBootstrapService {
           ...(placesSummary.usage?.receipt?.enterpriseMonthCalls != null
             && placesSummary.usage.receipt.enterpriseDayCalls != null
             ? [`${placesSummary.usage.receipt.enterpriseMonthCalls}/${placesSummary.usage.receipt.enterpriseMonthlyCap}`,
-               `${placesSummary.usage.receipt.enterpriseDayCalls}/${placesSummary.usage.receipt.enterpriseDailyCap}`,
+               `${placesSummary.usage.receipt.enterpriseDayCalls}/${placesSummary.usage.receipt.enterpriseDailyCap ?? "no-daily-cap"}`,
                placesSummary.usage.receipt.reason]
             : placesSummary.usage?.receipt?.reason === "counter-unavailable"
               ? ["", "", "counter-unavailable"] : [])]
@@ -470,7 +470,7 @@ export class BrandBrainBootstrapService {
           + `${placesSummary.matchScore !== undefined ? ` · match ${placesSummary.matchScore}/100` : ""}`
           + `${placesSummary.town ? ` · town ${placesSummary.town}` : ""}`
           + `${placesSummary.usage?.receipt?.enterpriseMonthCalls != null
-            ? ` · Enterprise ${placesSummary.usage.receipt.enterpriseMonthCalls}/${placesSummary.usage.receipt.enterpriseMonthlyCap} mo · ${placesSummary.usage.receipt.enterpriseDayCalls}/${placesSummary.usage.receipt.enterpriseDailyCap} day (${placesSummary.usage.receipt.reason})`
+            ? ` · Enterprise ${placesSummary.usage.receipt.enterpriseMonthCalls}/${placesSummary.usage.receipt.enterpriseMonthlyCap} mo · ${placesSummary.usage.receipt.enterpriseDayCalls} day, no daily cap (${placesSummary.usage.receipt.reason})`
             : ""}`
           + ` · slot placesReceipt · Suggested — owner must confirm.`.slice(0, 320),
         confidence: "medium" as const,

@@ -8,7 +8,7 @@ import { cleanConfirmableFields } from "../../lib/brand-to-100";
 // count from onboardingResidualFields. Preserved, not deleted:
 // import { onboardingResidualFields } from "../../lib/brand-to-100";
 import { ValueFirstPanel } from "../value-first-panels";
-import { contactReceiptFromFields, residualQuestions, withConfirmedSteps, type YesRightStep } from "../../lib/value-first";
+import { contactReceiptFromFields, residualQuestions, residualSkippedValue, withConfirmedSteps, type YesRightStep } from "../../lib/value-first";
 import { INSTAGRAM_PROFESSIONAL_GUIDANCE, type InstagramConnectionStatus } from "../../lib/instagram-connection-status";
 
 /** Flow B shell: one job per step, existing engines underneath. */
@@ -77,8 +77,11 @@ export function FlowBClient({ brandId, brandName, fields: initial, instagram }: 
         <ValueFirstPanel brandId={brandId} brandName={brandName} fields={fields}
           cleanCount={cleanConfirmableFields(fields).length} onConfirmAll={confirmAll} onConfirmStep={confirmStep}
           onResidualSkip={(slot)=>setFields((prev)=>{
-            const existing=prev.find((f)=>f.fieldKey==="content.residual-skipped");
-            const value=[...new Set([...(existing?.value.split(/[\s,]+/).filter(Boolean)??[]),slot])].join(" ");
+            // Canonical alias-expanded union (fresh 5abb322): a price
+            // skip under one pack name must also cover the same
+            // question under another pack, locally and after reload.
+            // OLD PATH DISABLED: literal slot appended to first row.
+            const value=residualSkippedValue(prev,slot);
             return [...prev.filter((f)=>f.fieldKey!=="content.residual-skipped"),
               {fieldKey:"content.residual-skipped",section:"content-strategy",value,state:"confirmed"} as typeof prev[number]];
           })}/>

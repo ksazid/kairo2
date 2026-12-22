@@ -9,8 +9,8 @@ export { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts };
 export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>,brandId?:string){return queryCitedFacts(factsFromBrandFields(brand,fields,brandId),"",brandId);}
 import { decodePreviewMedia, packFromFields, parseTypedFactReceipt, rankMediaUrls, sanitizeAudienceValue } from "@kairo/domain/typed-fact";
 export { decodePreviewMedia, packFromFields, rankMediaUrls, sanitizeAudienceValue };
-import { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, hasProvenancedPrice, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizePriceProvenance, normalizeTownName, priceContext, pricedOfferCompatible, residualQuestionsFromFields, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
-export { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizeTownName, priceContext, pricedOfferCompatible, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion };
+import { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, expandResidualSkipSlot, expandResidualSkipSlots, hasGarbleClause, hasProvenancedPrice, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizePriceProvenance, normalizeTownName, priceContext, pricedOfferCompatible, residualQuestionsFromFields, RESIDUAL_PRICE_SLOTS, RESIDUAL_SERVICE_SLOTS, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, suppressGarbleClauses, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
+export { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, expandResidualSkipSlot, expandResidualSkipSlots, hasGarbleClause, hasProvenancedPrice, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizeTownName, priceContext, pricedOfferCompatible, RESIDUAL_PRICE_SLOTS, RESIDUAL_SERVICE_SLOTS, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, suppressGarbleClauses, type ResidualQuestion };
 import { expectedCurrencyForGeography, isConcatenatedJunk, suppressPriceFragments } from "@kairo/domain/extraction-quality-gate";
 export { expectedCurrencyForGeography, suppressPriceFragments };
 /** Specificity wiring (2026-12-21, shadow 25/25): named residual
@@ -155,7 +155,12 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  // headline/caption: admission blocks the save (restaurant 0/3).
  // Suppress foreign fragments first, keeping the item name and any
  // bound expected-currency price; garble check runs on the result.
- const products=productsRaw.split(/[,;]/).map(v=>cleanCopy(stripTestShaLabel(v.trim()))).filter(v=>v&&!isPriceGarble(v)&&!isBlockedClaimCopy(v)&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
+ // Product names carry no price (extra batch): a priced product
+ // part ("Implants EUR 800") repeated its price in headline,
+ // specific-list and offer phrase — price-list garble in captions.
+ // Price rides the offer phrase once, with provenance. OLD PATH
+ // DISABLED: foreign-fragment suppression only on product parts.
+ const products=productsRaw.split(/[,;]/).map(v=>suppressPriceFragments(cleanCopy(stripTestShaLabel(v.trim())),null).replace(/\s*[—–/-]\s*$/,"").trim()).filter(v=>v&&!isPriceGarble(v)&&!isBlockedClaimCopy(v)&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
  const specific=specificServiceNames(products.join(", "));
  // Whole-category expertise (gaps3): confirmed "Nails, barbering
  // and grooming" for a barber brand leads with barbering, never
@@ -213,9 +218,17 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  // Uniform generation gate (fresh 1df7f11): every draft, every
  // copy surface, same suppression — admission can no longer see
  // garble in drafts 2-3 that draft 1 escaped (or vice versa).
+ // Clause-level garble suppression (extra batch): foreign-price
+ // suppression alone let same-currency price-list / caps / ellipsis
+ // clauses ride into captions diluted by clean words. Every draft,
+ // every surface, same clause gate; an emptied headline falls back
+ // to a clean sector/brand line, never garble. OLD PATH DISABLED:
+ // cleanCopy (foreign fragments) only.
+ const cleanDraft=(text:string)=>suppressGarbleClauses(cleanCopy(text),expectedCurrency);
  const finish=(posts:FreePost[]):FreePost[]=>posts.map(p=>({
-  ...p,headline:cleanCopy(p.headline),caption:cleanCopy(p.caption),
-  why:cleanCopy(p.why),cta:cleanCopy(p.cta)}));
+  ...p,headline:cleanDraft(p.headline)||clampHeadline(`Start with ${brand}`,fields,brand),
+  caption:cleanDraft(p.caption)||`${product} at ${brand}${where}.`,
+  why:cleanDraft(p.why),cta:cleanDraft(p.cta)||"Talk to our team"}));
  if(service){
   const lower=/^[A-Z][a-z]/.test(product)?product[0]!.toLowerCase()+product.slice(1):product;
   return finish([
@@ -817,7 +830,7 @@ export interface PlacesBranchFallback{
   *  counter): month/day counts vs hard caps, remaining, reason. */
  usage?:{enterpriseReason?:string;receipt?:{month?:string;date?:string;
   enterpriseMonthCalls?:number|null;enterpriseDayCalls?:number|null;
-  enterpriseMonthlyCap?:number;enterpriseDailyCap?:number;
+  enterpriseMonthlyCap?:number;enterpriseDailyCap?:number|null;
   enterpriseMonthRemaining?:number|null;enterpriseDayRemaining?:number|null;
   reason?:string;counter?:string}};
 }
@@ -894,8 +907,11 @@ export function placesAttemptStatus(fields:Array<BrainFieldLike>,placesFallback?
  const entReceipt=placesFallback?.usage?.receipt;
  const entMonth=entReceipt?.enterpriseMonthCalls!=null&&entReceipt.enterpriseMonthlyCap
   ?`${entReceipt.enterpriseMonthCalls}/${entReceipt.enterpriseMonthlyCap}`:fEntMonth||undefined;
- const entDay=entReceipt?.enterpriseDayCalls!=null&&entReceipt.enterpriseDailyCap
-  ?`${entReceipt.enterpriseDayCalls}/${entReceipt.enterpriseDailyCap}`:fEntDay||undefined;
+ // No daily cap (Sazid 2026-12-22): day count shown without a
+ // cap denominator; legacy persisted "x/32" segments still parse.
+ const entDay=entReceipt?.enterpriseDayCalls!=null
+  ?(entReceipt.enterpriseDailyCap?`${entReceipt.enterpriseDayCalls}/${entReceipt.enterpriseDailyCap}`:`${entReceipt.enterpriseDayCalls} (no daily cap)`)
+  :fEntDay?fEntDay.replace(/\/no-daily-cap$/," (no daily cap)"):undefined;
  const entReason=entReceipt?.reason??placesFallback?.usage?.enterpriseReason??fEntReason;
  const entBlocked=entReason==="monthly-cap-exceeded"||entReason==="daily-cap-exceeded"
   ||entReason==="counter-unavailable"||entReason==="cap-exceeded";

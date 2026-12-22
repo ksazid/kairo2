@@ -24,8 +24,13 @@ export async function POST(request: Request) {
       // Residual-skip ack is PUT-only (fresh 5d3e78): coupling it to
       // a full activation GET let reload abort the skip write.
       if (fieldKey === "content.residual-skipped") {
-        await putBrandBrainField({ brandId, fieldKey, section, value: validated });
-        return NextResponse.json({ saved: true, fieldKey, value: validated });
+        // Ack the ACTUAL stored value (server union + price/service
+        // alias expansion, fresh 5abb322), same shape as before.
+        // OLD PATH DISABLED: ack echoed the client-validated value,
+        // so a union/expansion the client did not send was invisible
+        // and a lost skip looked saved.
+        const stored = await putBrandBrainField({ brandId, fieldKey, section, value: validated });
+        return NextResponse.json({ saved: true, fieldKey, value: stored?.value ?? validated });
       }
       const activation = await saveBrandBrainField({ brandId, fieldKey, section, value: validated, ...(expectedVersion !== undefined ? { expectedVersion } : {}) });
       return NextResponse.json(activation);

@@ -1,4 +1,4 @@
-import type { BrandDto, BrandBrainBuildResponse, KnowledgeSourceDto } from "@kairo/contracts";
+import type { BrandDto, BrandBrainBuildResponse, BrandBrainFieldDto, KnowledgeSourceDto } from "@kairo/contracts";
 import { cookies } from "next/headers";
 import { getBrandIdentity } from "./api";
 import type { BrandBrainRuntimeData } from "./brand-brain-runtime";
@@ -126,12 +126,16 @@ export interface SaveBrandBrainFieldInput {
 /** PUT one field without the activation refresh, so bulk confirm can save
  *  distinct fields concurrently and refresh activation exactly once
  *  (was 2 serial API calls per field — a 15-field confirm took ~30). */
-export async function putBrandBrainField(input: SaveBrandBrainFieldInput): Promise<void> {
+export async function putBrandBrainField(input: SaveBrandBrainFieldInput): Promise<BrandBrainFieldDto> {
   const token = await accessToken();
   if (!token) throw new Error("Sign in to edit Brand voice & facts.");
   const brand = encodeURIComponent(input.brandId);
   const field = encodeURIComponent(input.fieldKey);
-  await bodyOrError(await api(token, `/api/v1/brands/${brand}/brain/${field}`, {
+  // Return the stored DTO: server union merges (residual skips)
+  // can store more than the client sent, and the ack must report
+  // what is actually stored. OLD PATH DISABLED 2026-12-22: DTO
+  // discarded, ack echoed the client value.
+  return bodyOrError<BrandBrainFieldDto>(await api(token, `/api/v1/brands/${brand}/brain/${field}`, {
     method: "PUT",
     body: JSON.stringify({ section: input.section, value: input.value, ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}) }),
   }), "Kairo could not save this brand detail.");

@@ -1,14 +1,15 @@
 import type { Pool } from "pg";
 import {
-  PLACES_ENTERPRISE_DAILY_HARD_CAP, PLACES_ENTERPRISE_MONTHLY_HARD_CAP,
+  PLACES_ENTERPRISE_MONTHLY_HARD_CAP,
   type PlacesEnterpriseCounter,
 } from "@kairo/domain/places-fallback";
 
 /**
  * Shared persistent Places Enterprise counter (migration 0065).
  * reserve() runs in one transaction under a global advisory lock:
- * read UTC month + day counts, check hard caps (900/month,
- * 32/day — clamped here too, env may only lower), increment the
+ * read UTC month + day counts, check the hard cap (900/month
+ * only, clamped here too, env may only lower monthly; NO daily
+ * cap — Sazid 2026-12-22, dailyCap input is ignored), increment the
  * day row, commit. Concurrent processes therefore cannot both
  * take the last slot, and counts survive restarts/deploys.
  * A denied reservation writes nothing. Any DB error propagates:
@@ -49,9 +50,10 @@ export class PgPlacesEnterpriseCounter implements PlacesEnterpriseCounter {
   readonly kind = "persistent" as const;
   constructor(private readonly pool: Pool) {}
 
-  async reserve(input: { date: string; month: string; dailyCap: number; monthlyCap: number }) {
+  async reserve(input: { date: string; month: string; dailyCap: number | null; monthlyCap: number }) {
     assertDate(input.date, input.month);
-    const dailyCap = clampCap(input.dailyCap, PLACES_ENTERPRISE_DAILY_HARD_CAP);
+    // No daily cap: input.dailyCap ignored even if a stale caller
+    // passes 32. Monthly 900 hard guard stays, fail-closed.
     const monthlyCap = clampCap(input.monthlyCap, PLACES_ENTERPRISE_MONTHLY_HARD_CAP);
     const client = await this.pool.connect();
     try {
@@ -62,11 +64,10 @@ export class PgPlacesEnterpriseCounter implements PlacesEnterpriseCounter {
       const counts = (await client.query(COUNTS_SQL, [input.date])).rows[0] as
         { month_calls: number; day_calls: number };
       const monthCalls = Number(counts.month_calls), dayCalls = Number(counts.day_calls);
-      if (monthCalls >= monthlyCap || dayCalls >= dailyCap) {
+      if (monthCalls >= monthlyCap) {
         await client.query("rollback");
         return { allowed: false, monthCalls, dayCalls,
-          reason: monthCalls >= monthlyCap
-            ? "monthly-cap-exceeded" as const : "daily-cap-exceeded" as const };
+          reason: "monthly-cap-exceeded" as const };
       }
       await client.query(
         `insert into places_enterprise_daily_usage(day, calls) values ($1::date, 1)

@@ -25,8 +25,11 @@ describe("residual skip persistence merge", () => {
     // second skip merges locally-known skips instead.
     const second = residualSkippedValue(fields, "stayOffer", [first, "ask:audience.primary"]);
     const reloaded = [...fields, f(RESIDUAL_SKIPPED_FIELD, second, "confirmed")];
+    // Price skip expands to every pack alias (fresh 5abb322);
+    // ask: stays literal. OLD expectation: literal stayOffer only.
     expect([...skippedResidualSlots(reloaded)].sort())
-      .toEqual(["ask:audience.primary", "location", "stayOffer"]);
+      .toEqual(["ask:audience.primary", "consultation", "location",
+        "offerPrice", "setMenuPrice", "stayOffer", "treatmentOffer"]);
     const qs = residualQuestionsFromFields(reloaded, "hotels-experiences", DATE);
     expect(qs.some((q) => q.slot === "location")).toBe(false);
     expect(qs.some((q) => q.slot === "stayOffer")).toBe(false);

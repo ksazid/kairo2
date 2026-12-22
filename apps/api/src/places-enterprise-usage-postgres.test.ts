@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { PgPlacesEnterpriseCounter } from "./places-enterprise-usage-postgres";
 
 describe("PgPlacesEnterpriseCounter (fake pool)", () => {
-  it("reserves under advisory lock in one transaction, clamps caps to 900/32", async () => {
+  it("reserves under advisory lock, monthly clamped to 900, NO daily cap (day 32+ allowed)", async () => {
     const queries: string[] = [];
     const query = vi.fn(async (sql: string) => {
       queries.push(sql);
@@ -14,8 +14,9 @@ describe("PgPlacesEnterpriseCounter (fake pool)", () => {
     const release = vi.fn();
     const pool = { connect: vi.fn(async () => ({ query, release })) } as never;
     const counter = new PgPlacesEnterpriseCounter(pool);
-    // Caller asking for 5000/33 must still be clamped to hard caps:
-    // 899<900 and 31<32 allows exactly this one reservation.
+    // Caller asking monthly 5000 clamped to 900; dailyCap ignored
+    // entirely (no daily cap): 899<900 allows this reservation and
+    // day count may pass 32 freely under the monthly guard.
     await expect(counter.reserve({ date: "2026-12-22", month: "2026-12",
       dailyCap: 33, monthlyCap: 5000 }))
       .resolves.toEqual({ allowed: true, monthCalls: 900, dayCalls: 32 });
@@ -38,7 +39,7 @@ describe("PgPlacesEnterpriseCounter (fake pool)", () => {
     const pool = { connect: vi.fn(async () => ({ query, release: vi.fn() })) } as never;
     const counter = new PgPlacesEnterpriseCounter(pool);
     await expect(counter.reserve({ date: "2026-12-22", month: "2026-12",
-      dailyCap: 32, monthlyCap: 900 }))
+      dailyCap: null, monthlyCap: 900 }))
       .resolves.toMatchObject({ allowed: false, reason: "monthly-cap-exceeded" });
     expect(queries.some((q) => q.includes("insert into"))).toBe(false);
     expect(queries.at(-1)).toBe("rollback");
@@ -48,7 +49,7 @@ describe("PgPlacesEnterpriseCounter (fake pool)", () => {
     const pool = { connect: vi.fn() } as never;
     const counter = new PgPlacesEnterpriseCounter(pool);
     await expect(counter.reserve({ date: "2026-12-22", month: "2026-11",
-      dailyCap: 32, monthlyCap: 900 })).rejects.toThrow(/Invalid Places usage/);
+      dailyCap: null, monthlyCap: 900 })).rejects.toThrow(/Invalid Places usage/);
   });
 });
 
@@ -58,7 +59,7 @@ const describePostgres = connectionString ? describe : describe.skip;
 describePostgres("PgPlacesEnterpriseCounter (real PostgreSQL)", () => {
   const pool = new Pool({ connectionString });
   const counter = new PgPlacesEnterpriseCounter(pool);
-  const caps = { dailyCap: 32, monthlyCap: 900 };
+  const caps = { dailyCap: null, monthlyCap: 900 };
 
   beforeAll(async () => {
     const migration = await readFile(

@@ -210,6 +210,22 @@ export function sharedStockSearch<T>(key: string, run: () => Promise<T>): Promis
   return promise;
 }
 
+/* Canvix circuit breaker (extra batch clinic save 20.3s >20s
+   gate): sequential save-all tried Canvix on EVERY draft; a
+   sleeping/down Canvix burned its full 3s timeout per draft
+   (9s across 3) before Satori, stacking past the gate. One
+   failure now opens the breaker for 5 minutes — later drafts go
+   straight to the honest Satori fallback with the reason stated;
+   a success closes it. OLD PATH DISABLED 2026-12-22: per-draft
+   Canvix attempt, no memory of the previous failure. */
+export const CANVIX_CIRCUIT_OPEN_MS = 5 * 60_000;
+const canvixCircuit = new Map<string, number>();
+export function resetCanvixCircuitForTests() { canvixCircuit.clear(); }
+export function canvixCircuitOpen(baseUrl: string, now = Date.now(), token = ""): boolean {
+  return (canvixCircuit.get(`${baseUrl}|${token}`) ?? 0) > now;
+}
+const canvixCircuitKey = (c: { baseUrl: string; token: string }) => `${c.baseUrl}|${c.token}`;
+
 /**
  * Render template JPEG into Brand library; returns media id to attach
  * (post/carousel). Reel: cover only, not attachable as video.
@@ -314,9 +330,22 @@ export async function renderTemplateMedia(
       ...relevantPayload,
       ...brandPhotoUrlsFromFields(brandFields, { pack: packForMedia, headline }),
     ])].slice(0, 3);
-    const settled = await Promise.all(candidates.map((url) =>
-      sharedAssetFetch(url, deps.fetchAsset ?? fetch)));
-    const hit = settled.find((result) => result);
+    // First success wins (extra batch save latency): Promise.all
+    // waited for the slowest/dead candidate (2.5s timeout) on
+    // every draft even when the preview photo arrived instantly.
+    // Candidates are all relevance-ranked; fastest clean photo
+    // beats waiting for a dead higher-ranked URL. OLD PATH
+    // DISABLED: Promise.all over candidates, slowest wins time.
+    const hit = await new Promise<Awaited<ReturnType<typeof sharedAssetFetch>>>((resolve) => {
+      if (!candidates.length) { resolve(undefined); return; }
+      let pending = candidates.length;
+      for (const url of candidates) {
+        void sharedAssetFetch(url, deps.fetchAsset ?? fetch).then((result) => {
+          if (result) resolve(result);
+          else if (--pending === 0) resolve(undefined);
+        }, () => { if (--pending === 0) resolve(undefined); });
+      }
+    });
     if (hit) {
       photoBytes = hit.bytes;
       photoDataUri = `data:${hit.contentType};base64,${Buffer.from(hit.bytes).toString("base64")}`;
@@ -423,13 +452,17 @@ export async function renderTemplateMedia(
   // OLD PATH DISABLED: 6s Canvix allowed at 8s elapsed, then
   // Satori + upload stacked past the UI timeout.
   const elapsedMs = Date.now() - renderStartedAt;
-  if (canvixConfig && elapsedMs < 3_500) {
+  if (canvixConfig && canvixCircuitOpen(canvixConfig.baseUrl, Date.now(), canvixConfig.token)) {
+    fallbackReason = "Canvix skipped: recent Canvix failure (circuit open), built-in renderer used";
+  } else if (canvixConfig && elapsedMs < 3_500) {
     try {
       const rendered = await (deps.renderCanvix ?? renderCanvixTemplateJpeg)(
         variant, { palette, imageSource: source, photoBytes },
         { ...canvixConfig, timeoutMs: Math.min(canvixConfig.timeoutMs, 3_000) }, deps.fetchImpl);
       jpeg = rendered.jpeg; designId = rendered.designId; engine = "canvix";
+      canvixCircuit.delete(canvixCircuitKey(canvixConfig));
     } catch (error) {
+      canvixCircuit.set(canvixCircuitKey(canvixConfig), Date.now() + CANVIX_CIRCUIT_OPEN_MS);
       fallbackReason = error instanceof Error ? error.message.slice(0, 200) : "Canvix render failed";
     }
   } else if (canvixConfig) {

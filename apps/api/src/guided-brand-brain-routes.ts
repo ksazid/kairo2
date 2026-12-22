@@ -20,7 +20,7 @@ export function registerGuidedBrandBrainRoutes(app: FastifyInstance, options: {
   generator?: BrandBrainProposalGenerator;
   referenceReader?: PublicBrandReferenceReader;
   /** Shared DB pool for the persistent Places Enterprise counter
-   *  (900/month + 32/day hard caps). Without it, live Enterprise
+   *  (900/month hard cap, no daily cap). Without it, live Enterprise
    *  fails closed and Pro/manual onboarding continues. */
   pool?: Pool;
   placesEnterpriseCounter?: PlacesEnterpriseCounter;
