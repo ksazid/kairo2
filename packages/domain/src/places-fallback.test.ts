@@ -19,10 +19,11 @@ describe("places fallback config (kill switch / mock-shadow / cap / TTL)", () =>
     expect(resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true" }).mode).toBe("mock-shadow");
     expect(resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true", GOOGLE_PLACES_API_KEY: "x" }).mode).toBe("live");
   });
-  it("TTL capped at 30 days, daily cap parsed", () => {
-    const c = resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true", PLACES_FALLBACK_CACHE_TTL_HOURS: "99999", PLACES_FALLBACK_DAILY_CAP: "3" });
+  it("TTL capped at 30 days; NO daily cap (daily env ignored)", () => {
+    const c = resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true", PLACES_FALLBACK_CACHE_TTL_HOURS: "99999", PLACES_FALLBACK_DAILY_CAP: "3", PLACES_ENTERPRISE_DAILY_CAP: "32" });
     expect(c.cacheTtlMs).toBe(30 * 24 * 3_600_000);
-    expect(c.dailyCap).toBe(3);
+    expect(c.dailyCap).toBe(Number.POSITIVE_INFINITY);
+    expect(c.enterpriseDailyCap).toBeNull();
   });
   it("disabled lookup does zero provider calls, manual continues", async () => {
     const provider = new MockPlacesProvider();
@@ -39,7 +40,7 @@ describe("places fallback config (kill switch / mock-shadow / cap / TTL)", () =>
     expect(countryFromDomain("prodentcare.com.mt")).toBe("MT");
     expect(countryFromDomain("example.co.uk")).toBe("GB");
   });
-  it("cache hit within TTL, cap-exceeded after daily cap, no extra calls", async () => {
+  it("cache hit within TTL; no daily cap blocks later lookups", async () => {
     const provider = new MockPlacesProvider();
     const svc = new PlacesFallbackService(
       resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true", PLACES_FALLBACK_DAILY_CAP: "1" }), provider);
@@ -47,9 +48,9 @@ describe("places fallback config (kill switch / mock-shadow / cap / TTL)", () =>
     const b = await svc.lookup({ brandName: "Hair Haven", websiteUrl: "https://hairhaven.mt" });
     expect(a.cacheHit).toBe(false); expect(b.cacheHit).toBe(true);
     const c = await svc.lookup({ brandName: "Ta' Frenc", websiteUrl: "https://www.tafrenc.mt" });
-    expect(c.status).toBe("cap-exceeded");
+    expect(c.status).not.toBe("cap-exceeded");
     expect(c.manualContinues).toBe(true);
-    expect(provider.calls).toBe(1);
+    expect(provider.calls).toBeGreaterThan(1);
   });
 });
 
@@ -149,13 +150,13 @@ describe("bootstrap wiring: blocked-only places fallback", () => {
     // Enterprise usage receipt persists for the UI after reload.
     expect(result.placesFallback?.usage?.receipt).toMatchObject({
       enterpriseMonthCalls: 1, enterpriseMonthlyCap: 900,
-      enterpriseDayCalls: 1, enterpriseDailyCap: 32,
-      enterpriseMonthRemaining: 899, enterpriseDayRemaining: 31,
+      enterpriseDayCalls: 1, enterpriseDailyCap: null,
+      enterpriseMonthRemaining: 899, enterpriseDayRemaining: null,
       reason: "contact-missing", counter: "in-memory" });
     expect(repository.fields.find((f) => f.fieldKey === "identity.places-fallback")?.value)
-      .toMatch(/\|1\/900\|1\/32\|contact-missing$/);
+      .toMatch(/\|1\/900\|1\/no-daily-cap\|contact-missing$/);
     expect(repository.fields.find((f) => f.fieldKey === "identity.places-fallback")?.evidenceQuote)
-      .toContain("Enterprise 1/900 mo · 1/32 day (contact-missing)");
+      .toContain("Enterprise 1/900 mo · 1 day, no daily cap (contact-missing)");
   });
   it("blocked ProDent exposes branch-pick options, geography not guessed", async () => {
     const repository = repo("ProDent Care", "https://www.prodentcare.com.mt");
@@ -252,16 +253,16 @@ describe("places two-pass billing (Pro identify, Enterprise contact only when ne
     expect(r.usage.enterpriseReason).toBe("identify-verify");
     expect(r.usage.enterpriseCalls).toBe(1);
   });
-  it("enterprise daily cap blocks pass 2, Pro result still returns", async () => {
+  it("no enterprise daily cap: stale daily env 0 does not block pass 2", async () => {
     const provider = new MockPlacesProvider();
     const svc = new PlacesFallbackService(resolvePlacesConfig(
       { PLACES_FALLBACK_ENABLED: "true", PLACES_ENTERPRISE_DAILY_CAP: "0" }), provider);
     const r = await svc.lookup({ brandName: "Ta' Frenc", websiteUrl: "https://www.tafrenc.mt", needContact: true });
     expect(r.status).toBe("suggested");
-    expect(r.usage).toMatchObject({ enterpriseCalls: 0, enterpriseReason: "daily-cap-exceeded" });
-    expect(r.usage.receipt).toMatchObject({ enterpriseDailyCap: 0, enterpriseMonthlyCap: 900,
-      enterpriseMonthCalls: 0, enterpriseDayCalls: 0, reason: "daily-cap-exceeded" });
-    expect(provider.contactCalls).toBe(0);
+    expect(r.usage.enterpriseCalls).toBe(1);
+    expect(r.usage.receipt).toMatchObject({ enterpriseDailyCap: null, enterpriseMonthlyCap: 900,
+      enterpriseMonthCalls: 1, enterpriseDayCalls: 1 });
+    expect(provider.contactCalls).toBe(1);
   });
   it("concurrent duplicate lookups share one provider call", async () => {
     const provider = new MockPlacesProvider();
@@ -294,7 +295,7 @@ describe("places two-pass billing (Pro identify, Enterprise contact only when ne
   });
 });
 
-describe("places Enterprise cost guard (900/month + 32/day persistent counter)", () => {
+describe("places Enterprise cost guard (900/month hard cap, NO daily cap, persistent counter)", () => {
   // Live-mode config + stub provider: no network, contact counted.
   class StubProvider implements PlacesProvider {
     readonly mode = "live" as const;
@@ -318,18 +319,17 @@ describe("places Enterprise cost guard (900/month + 32/day persistent counter)",
   const lookup = (svc: PlacesFallbackService, name = "Acme Dental") =>
     svc.lookup({ brandName: name, websiteUrl: "https://acme.example.mt", needContact: true });
 
-  it("hard caps: defaults 900/32, env may only lower (33/day gap closed)", () => {
+  it("hard cap: monthly 900 (env lower-only), daily cap removed + env ignored", () => {
     const c = resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true",
-      PLACES_ENTERPRISE_DAILY_CAP: "33", PLACES_ENTERPRISE_MONTHLY_CAP: "5000" });
-    expect(c.enterpriseDailyCap).toBe(32);
+      PLACES_ENTERPRISE_DAILY_CAP: "32", PLACES_ENTERPRISE_MONTHLY_CAP: "5000" });
+    expect(c.enterpriseDailyCap).toBeNull();
     expect(c.enterpriseMonthlyCap).toBe(900);
-    expect(32 * 31).toBe(992); // daily alone exceeds 900: monthly cap is the binding guard
     const lowered = resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true",
       PLACES_ENTERPRISE_DAILY_CAP: "5", PLACES_ENTERPRISE_MONTHLY_CAP: "100" });
-    expect(lowered.enterpriseDailyCap).toBe(5);
+    expect(lowered.enterpriseDailyCap).toBeNull();
     expect(lowered.enterpriseMonthlyCap).toBe(100);
     const dflt = resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true" });
-    expect(dflt.enterpriseDailyCap).toBe(32);
+    expect(dflt.enterpriseDailyCap).toBeNull();
     expect(dflt.enterpriseMonthlyCap).toBe(900);
   });
 
@@ -340,7 +340,7 @@ describe("places Enterprise cost guard (900/month + 32/day persistent counter)",
     expect(first.usage.enterpriseCalls).toBe(1);
     expect(first.usage.receipt).toMatchObject({ month: "2026-12", date: "2026-12-22",
       enterpriseMonthCalls: 900, enterpriseMonthlyCap: 900, enterpriseMonthRemaining: 0,
-      enterpriseDayCalls: 1, enterpriseDailyCap: 32, enterpriseDayRemaining: 31,
+      enterpriseDayCalls: 1, enterpriseDailyCap: null, enterpriseDayRemaining: null,
       reason: "contact-missing" });
     const second = await lookup(svc, "Beta Dental");
     expect(second.status).toBe("suggested"); // Pro result still returns
@@ -353,16 +353,19 @@ describe("places Enterprise cost guard (900/month + 32/day persistent counter)",
     expect(provider.contactCalls).toBe(1); // no Enterprise call when cap hit
   });
 
-  it("daily boundary: 31 -> 32nd allowed, next denied that day", async () => {
+  it("no daily boundary: 32nd, 33rd and beyond same day allowed (monthly only)", async () => {
     const backing = new Map([["2026-12-22", 31]]);
     const { svc, provider } = liveService(new InMemoryPlacesEnterpriseCounter(backing));
     const first = await lookup(svc);
-    expect(first.usage.receipt).toMatchObject({ enterpriseDayCalls: 32, enterpriseDayRemaining: 0 });
+    expect(first.usage.receipt).toMatchObject({ enterpriseDayCalls: 32, enterpriseDayRemaining: null, enterpriseDailyCap: null });
     const second = await lookup(svc, "Beta Dental");
     expect(second.status).toBe("suggested");
-    expect(second.usage.enterpriseReason).toBe("daily-cap-exceeded");
-    expect(second.usage.receipt.reason).toBe("daily-cap-exceeded");
-    expect(provider.contactCalls).toBe(1);
+    expect(second.usage.enterpriseCalls).toBe(1);
+    expect(second.usage.receipt.enterpriseDayCalls).toBe(33);
+    const third = await lookup(svc, "Gamma Dental");
+    expect(third.usage.enterpriseCalls).toBe(1);
+    expect(third.usage.receipt.enterpriseDayCalls).toBe(34);
+    expect(provider.contactCalls).toBe(3);
   });
 
   it("month rollover (UTC): December at cap does not block January", async () => {
@@ -434,6 +437,6 @@ describe("places Enterprise cost guard (900/month + 32/day persistent counter)",
     const r = await svc.lookup({ brandName: "Acme Dental", websiteUrl: "https://acme.example.mt" });
     expect(r.usage.enterpriseReason).toBe("not-needed");
     expect(r.usage.receipt).toMatchObject({ enterpriseMonthCalls: 107, enterpriseDayCalls: 7,
-      enterpriseMonthRemaining: 793, enterpriseDayRemaining: 25, reason: "not-needed" });
+      enterpriseMonthRemaining: 793, enterpriseDayRemaining: null, reason: "not-needed" });
   });
 });

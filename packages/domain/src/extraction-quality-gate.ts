@@ -390,6 +390,37 @@ export function isPriceGarble(value: string): boolean {
      converter splice, never a bound offer. OLD PATH DISABLED
      2026-12-22: multi-price fragment check only. */
   if (currenciesIn(text).length >= 2) return true;
+  /* Extra batch (Floriana/Vivaldi/Avenue/Regent/Challenger):
+     price/offer garble still reached captions. Escapes were
+     clause-level: a garble clause diluted by clean caption words
+     (caps ratio / fragment checks ran on the WHOLE caption),
+     same-currency price-list splices, discount caps splices with
+     no price token, and ellipsis truncation without a price.
+     OLD PATH DISABLED 2026-12-22: whole-text checks only,
+     ellipsis checked only when a price was present. */
+  if (/(?:\.\.\.|…)/.test(text)) return true;
+  if (/\d+\s*%\s*off\b/i.test(text)
+    && (/\b(?:TODAY ONLY|BOOK NOW|LIMITED TIME|HURRY|DON'?T MISS)\b/.test(text)
+      || text.split(/\s+/).filter((w) => /^[A-Z]{3,}$/.test(w.replace(/[^A-Z]/g, ""))).length >= 3))
+    return true;
+  // Same-currency price-list splice in one clause: 2+ price tokens
+  // that are not one range ("EUR 25/45" is one token; "EUR 25-45"
+  // / "EUR 25 - EUR 45" is a range). A caption clause carries at
+  // most one bound price; a list belongs in Brand Brain, not copy.
+  if (prices.length >= 2) {
+    const withoutRange = text.replace(
+      /(?:EUR|€|GBP|£|USD|\$)\s?\d[\d,]*(?:\.\d{2})?\s*[-–]\s*(?:(?:EUR|€|GBP|£|USD|\$)\s?)?\d[\d,]*(?:\.\d{2})?/gi, " ");
+    if ((withoutRange.match(PRICE_TOKEN) ?? []).length >= 2
+      && !/;\s*[^;]*(?:EUR|€|GBP|£|USD|\$)\s?\d/.test(text)) return true;
+    // A pure range is one bound price, not a fragment splice:
+    // later multi-price fragment checks must not re-trip on it.
+    if ((withoutRange.match(PRICE_TOKEN) ?? []).length === 0) {
+      const wordsOnly = text.replace(/\([^)]*\)/g, " ").split(/\s+/).filter((w) => /[A-Za-z]/.test(w));
+      const capsOnly = wordsOnly.filter((w) => w.length >= 2 && w === w.toUpperCase()
+        && !/^(?:EUR|GBP|USD)$/.test(w.replace(/[^A-Z]/g, "")));
+      return wordsOnly.length >= 3 && capsOnly.length / wordsOnly.length >= 0.6;
+    }
+  }
   // Price with no item binding: bare price, or generic generated
   // item ("Website price — EUR 65") is not an offer phrase.
   if (prices.length) {
@@ -504,6 +535,51 @@ export function suppressPriceFragments(
     .replace(/^\s*[—–/,-]\s*/, "")
     .replace(/\s{2,}/g, " ")
     .trim();
+}
+
+/** Clause-level garble (extra batch captions): split copy into
+ *  sentence/semicolon clauses and test EACH clause, so one garble
+ *  clause cannot hide inside a clean caption. A clause is garble
+ *  when isPriceGarble trips on it alone. */
+export function garbleClauses(value: string): string[] {
+  return value.split(/(?<=[.!?])\s+|;\s+|\n+/).map((c) => c.trim()).filter(Boolean)
+    .filter((clause) => isPriceGarble(clause.replace(/[.!?]+$/, "")));
+}
+export function hasGarbleClause(value: string): boolean {
+  return garbleClauses(value).length > 0;
+}
+/** Suppress garble clauses from generated copy, keeping clean
+ *  clauses verbatim. A garble clause first loses every price
+ *  fragment; if the remainder is clean meaningful copy it stays
+ *  price-free, otherwise the clause drops entirely. Clean copy
+ *  returns unchanged. OLD PATH DISABLED 2026-12-22: foreign-
+ *  currency suppression only — same-currency garble clauses rode
+ *  into captions and admission admitted them diluted. */
+export function suppressGarbleClauses(
+  value: string, expectedCurrency?: string | null,
+): string {
+  const clauses = value.split(/(?<=[.!?])\s+|;\s+|\n+/).map((c) => c.trim()).filter(Boolean);
+  if (!clauses.some((c) => isPriceGarble(c.replace(/[.!?]+$/, "")))) return value;
+  const kept: string[] = [];
+  for (const clause of clauses) {
+    const bare = clause.replace(/[.!?]+$/, "");
+    if (!isPriceGarble(bare)) { kept.push(clause); continue; }
+    // Keep a price-stripped remainder ONLY when the garble was a
+    // price-list/foreign splice (>=2 prices): a single garble
+    // clause (truncated tail, caps splice, bare price) drops
+    // whole — its remainder is the garble ("…consultati",
+    // "Website price"), never clean copy.
+    const priceCount = (bare.match(PRICE_TOKEN) ?? []).length;
+    const stripped = priceCount >= 2 ? suppressPriceFragments(
+      suppressPriceFragments(bare, expectedCurrency ?? undefined), null)
+      .replace(/\([^)]*\)/g, " ").replace(/\s*[—–/-]\s*$/, "").replace(/\s{2,}/g, " ").trim() : "";
+    const words = stripped.split(/\s+/).filter((w) => /[A-Za-z]{2,}/.test(w));
+    if (stripped && words.length >= 3 && !isPriceGarble(stripped)
+      && !/^(?:website price|price|offer)$/i.test(stripped))
+      kept.push(/[.!?]$/.test(clause) ? `${stripped}.` : stripped);
+    // else: clause drops — garble never reaches the caption.
+  }
+  return kept.join(" ").replace(/\s{2,}/g, " ").trim();
 }
 
 export function cleanServiceList(value: string): CleanedServiceList {

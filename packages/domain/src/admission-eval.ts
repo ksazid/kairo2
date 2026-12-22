@@ -20,8 +20,8 @@
  */
 import {
   cleanServiceList, currenciesIn, deglueBrandName, expectedCurrencyForGeography,
-  isConcatenatedJunk, isGluedNameGarble, isNavMenuGarble, isPriceGarble,
-  isTaglineOrNavJunk, isUsableMediaUrl, normalizeFieldText, normalizeTownName, suppressPriceFragments,
+  isConcatenatedJunk, hasGarbleClause, isGluedNameGarble, isNavMenuGarble, isPriceGarble,
+  isTaglineOrNavJunk, isUsableMediaUrl, normalizeFieldText, normalizeTownName, suppressGarbleClauses, suppressPriceFragments,
   validateGeography,
 } from "./extraction-quality-gate";
 export { expectedCurrencyForGeography };
@@ -123,10 +123,17 @@ function evaluateField(field: AdmissionField, brandId?: string, context: { geogr
     // Foreign fragments first; if the garble is same-currency
     // splice, drop every price fragment — copy without a price
     // beats an unsaved draft.
-    let clean = suppressPriceFragments(v, expectedCurrencyEarly ?? undefined);
-    if ((!clean || clean === v || isPriceGarble(clean)) && isPriceGarble(v))
-      clean = suppressPriceFragments(v, null);
-    return clean && clean !== v && !isPriceGarble(clean)
+    // Clause-level first (extra batch): one garble clause diluted
+    // by clean caption words escaped the whole-text check and
+    // saved verbatim. Suppress that clause, keep clean copy.
+    // OLD PATH DISABLED: whole-caption isPriceGarble only.
+    let clean = suppressGarbleClauses(
+      suppressPriceFragments(v, expectedCurrencyEarly ?? undefined),
+      expectedCurrencyEarly ?? undefined);
+    if ((!clean || clean === v || isPriceGarble(clean) || hasGarbleClause(clean))
+      && (isPriceGarble(v) || hasGarbleClause(v)))
+      clean = suppressGarbleClauses(suppressPriceFragments(v, null), null);
+    return clean && clean !== v && !isPriceGarble(clean) && !hasGarbleClause(clean)
       && !(expectedCurrencyEarly && currenciesIn(clean).some((c) => c !== expectedCurrencyEarly))
       ? clean : undefined;
   };
@@ -230,7 +237,9 @@ function evaluateField(field: AdmissionField, brandId?: string, context: { geogr
           else { score -= 70; repaired = undefined; }
         }
       } else if (isBlockedClaimCopy(value)) { reasons.push("claim-blocked"); score -= 90; }
-      if (PRICE_TOKEN.test(value) && isPriceGarble(value) && !reasons.includes("price-garble")) {
+      if (((PRICE_TOKEN.test(value) && isPriceGarble(value))
+        || (/^content\.(headline|caption)$/.test(field.fieldKey) && hasGarbleClause(value)))
+        && !reasons.includes("price-garble")) {
         const clean = priceRepair(value);
         reasons.push("price-garble");
         if (clean) { score -= 30; repaired = clean; value = clean; }

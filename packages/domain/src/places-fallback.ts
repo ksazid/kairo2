@@ -14,9 +14,15 @@
  * before any provider call. Old blocked-identity-only path is
  * preserved commented in the bootstrap caller, not deleted.
  *
- * Enterprise cost guard (2026-12-22): hard caps 900/month and
- * 32/day (UTC) — 33/day x 31 days = 1023 exceeded the 1000/month
- * free tier, and the old in-memory counter reset on restart.
+ * Enterprise cost guard: hard cap 900/month (UTC) — under the
+ * 1000/month free tier, persistent counter (old in-memory counter
+ * reset on restart). NO daily cap (Sazid directive 2026-12-22,
+ * night proof contact 0/5 at 32/32 day): the 32/day cap is
+ * removed in code and the daily env vars are ignored, so no
+ * Render env change is needed even if they are still set; the
+ * monthly 900 guard alone bounds spend and fails closed.
+ * OLD PATH DISABLED 2026-12-22: 900/month + 32/day hard caps,
+ * env could only lower either.
  * Live Enterprise calls must first reserve against a shared
  * persistent counter (DB, injected by apps/api); no counter or a
  * counter error fails closed for Enterprise only — the Pro result
@@ -76,7 +82,7 @@ export interface PlacesUsageReceipt {
   /** UTC month key YYYY-MM and day key YYYY-MM-DD. */
   month: string; date: string;
   enterpriseMonthCalls: number | null; enterpriseDayCalls: number | null;
-  enterpriseMonthlyCap: number; enterpriseDailyCap: number;
+  enterpriseMonthlyCap: number; /** null = no daily cap (removed). */ enterpriseDailyCap: number | null;
   enterpriseMonthRemaining: number | null; enterpriseDayRemaining: number | null;
   /** Why Enterprise did/did not run (or cache-hit/disabled). */
   reason: string;
@@ -95,7 +101,7 @@ export interface PlacesUsage {
  *  provider error — Google may still have billed the attempt). */
 export interface PlacesEnterpriseCounter {
   readonly kind: "persistent" | "in-memory";
-  reserve(input: { date: string; month: string; dailyCap: number; monthlyCap: number }):
+  reserve(input: { date: string; month: string; dailyCap: number | null; monthlyCap: number }):
     Promise<{ allowed: boolean; monthCalls: number; dayCalls: number;
       reason?: "monthly-cap-exceeded" | "daily-cap-exceeded" }>;
   snapshot(input: { date: string; month: string }):
@@ -114,11 +120,12 @@ export class InMemoryPlacesEnterpriseCounter implements PlacesEnterpriseCounter 
     for (const [day, calls] of this.byDay) if (day.startsWith(`${month}-`)) monthCalls += calls;
     return { monthCalls, dayCalls: this.byDay.get(date) ?? 0 };
   }
-  async reserve(input: { date: string; month: string; dailyCap: number; monthlyCap: number }) {
+  async reserve(input: { date: string; month: string; dailyCap: number | null; monthlyCap: number }) {
     const counts = this.counts(input.date, input.month);
     if (counts.monthCalls >= input.monthlyCap)
       return { allowed: false, ...counts, reason: "monthly-cap-exceeded" as const };
-    if (counts.dayCalls >= input.dailyCap)
+    // No daily cap: dailyCap null never blocks (monthly only).
+    if (input.dailyCap != null && counts.dayCalls >= input.dailyCap)
       return { allowed: false, ...counts, reason: "daily-cap-exceeded" as const };
     this.byDay.set(input.date, counts.dayCalls + 1);
     return { allowed: true, monthCalls: counts.monthCalls + 1, dayCalls: counts.dayCalls + 1 };
@@ -135,21 +142,27 @@ export interface PlacesProvider {
   contact?(placeId: string): Promise<Partial<PlaceCandidate> | undefined>;
 }
 export const PLACES_ENTERPRISE_MONTHLY_HARD_CAP = 900;
-export const PLACES_ENTERPRISE_DAILY_HARD_CAP = 32;
+/** @deprecated Daily cap removed (Sazid 2026-12-22): kept as an
+ *  export for compatibility, value is the monthly bound — a day
+ *  can never exceed the month. Nothing enforces 32/day. */
+export const PLACES_ENTERPRISE_DAILY_HARD_CAP = PLACES_ENTERPRISE_MONTHLY_HARD_CAP;
 export interface PlacesConfig {
   enabled: boolean; mode: "disabled" | "mock-shadow" | "live";
   cacheTtlMs: number; dailyCap: number;
-  /** Enterprise SKU hard caps (UTC): 900/month, 32/day. Env may
-   *  only lower them. OLD: 33/day in-memory = 1023/31d > 1000 free. */
-  enterpriseDailyCap: number;
+  /** Enterprise SKU guard (UTC): 900/month hard cap, env may only
+   *  lower monthly. NO daily cap: enterpriseDailyCap is null and
+   *  PLACES_ENTERPRISE_DAILY_CAP / PLACES_FALLBACK_DAILY_CAP env
+   *  values are ignored, so a stale Render env cannot re-impose
+   *  32/day. OLD PATH DISABLED: 32/day hard cap, env lower-only. */
+  enterpriseDailyCap: number | null;
   enterpriseMonthlyCap: number;
 }
 const DAY_MS = 86_400_000;
 export function resolvePlacesConfig(env: Record<string, string | undefined>): PlacesConfig {
   const enabled = env.PLACES_FALLBACK_ENABLED === "true";
   const ttlHours = Number(env.PLACES_FALLBACK_CACHE_TTL_HOURS ?? 24);
-  const cap = Number(env.PLACES_FALLBACK_DAILY_CAP ?? 50);
-  const enterpriseCap = Number(env.PLACES_ENTERPRISE_DAILY_CAP ?? PLACES_ENTERPRISE_DAILY_HARD_CAP);
+  // Daily env vars deliberately NOT read: no daily cap in code,
+  // stale Render env (32/50) must not resurrect one.
   const enterpriseMonthlyCap = Number(env.PLACES_ENTERPRISE_MONTHLY_CAP ?? PLACES_ENTERPRISE_MONTHLY_HARD_CAP);
   return {
     enabled,
@@ -157,8 +170,8 @@ export function resolvePlacesConfig(env: Record<string, string | undefined>): Pl
     // kill switch (PLACES_FALLBACK_ENABLED) must also be true.
     mode: !enabled ? "disabled" : env.GOOGLE_PLACES_API_KEY ? "live" : "mock-shadow",
     cacheTtlMs: Math.min(Math.max(Number.isFinite(ttlHours) ? ttlHours : 24, 0), 24 * 30) * 3_600_000,
-    dailyCap: Math.max(Number.isFinite(cap) ? Math.floor(cap) : 50, 0),
-    enterpriseDailyCap: Math.min(Math.max(Number.isFinite(enterpriseCap) ? Math.floor(enterpriseCap) : PLACES_ENTERPRISE_DAILY_HARD_CAP, 0), PLACES_ENTERPRISE_DAILY_HARD_CAP),
+    dailyCap: Number.POSITIVE_INFINITY,
+    enterpriseDailyCap: null,
     enterpriseMonthlyCap: Math.min(Math.max(Number.isFinite(enterpriseMonthlyCap) ? Math.floor(enterpriseMonthlyCap) : PLACES_ENTERPRISE_MONTHLY_HARD_CAP, 0), PLACES_ENTERPRISE_MONTHLY_HARD_CAP),
   };
 }
@@ -526,7 +539,7 @@ export class PlacesFallbackService {
       enterpriseDailyCap: this.config.enterpriseDailyCap,
       enterpriseMonthRemaining: counts
         ? Math.max(0, this.config.enterpriseMonthlyCap - counts.monthCalls) : null,
-      enterpriseDayRemaining: counts
+      enterpriseDayRemaining: counts && this.config.enterpriseDailyCap != null
         ? Math.max(0, this.config.enterpriseDailyCap - counts.dayCalls) : null,
       reason,
       counter: counts ? (this.enterpriseCounter?.kind ?? "unavailable") : "unavailable",
@@ -599,8 +612,8 @@ export class PlacesFallbackService {
     }
     /* Pass 1: Text Search Pro identify, query variants in order
        (cleaned name -> domain-derived -> sector token) until an
-       accepted set; each variant one Pro call under the daily cap,
-       Enterprise below still at most once (900/month + 32/day caps).
+       accepted set; each variant one Pro call (no daily cap),
+       Enterprise below still at most once (900/month hard cap, no daily cap).
        OLD PATH DISABLED 2026-12-22: single raw-name query, no-match
        ended the lookup with town silently missing. */
     const variants = placesQueryVariants(input.brandName ?? query.brandName,

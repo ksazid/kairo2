@@ -31,19 +31,19 @@ describe("contract typed facts UI", () => {
       status: "suggested", mode: "live", attribution: "Powered by Google",
       usage: { enterpriseReason: "monthly-cap-exceeded", receipt: {
         month: "2026-12", date: "2026-12-22", enterpriseMonthCalls: 900,
-        enterpriseDayCalls: 12, enterpriseMonthlyCap: 900, enterpriseDailyCap: 32,
-        enterpriseMonthRemaining: 0, enterpriseDayRemaining: 20,
+        enterpriseDayCalls: 12, enterpriseMonthlyCap: 900, enterpriseDailyCap: null,
+        enterpriseMonthRemaining: 0, enterpriseDayRemaining: null,
         reason: "monthly-cap-exceeded", counter: "persistent" } },
     } as never);
-    expect(fromProp?.label).toContain("Enterprise contact usage 900/900 this month · 12/32 today");
+    expect(fromProp?.label).toContain("Enterprise contact usage 900/900 this month · 12 (no daily cap) today");
     expect(fromProp?.label).toContain("contact details weren't fetched (usage cap reached) — add them manually");
     const reloaded = placesAttemptStatus([{
       fieldKey: "identity.places-fallback",
-      value: "suggested|live|attempted|Birkirkara|88|41/900|3/32|contact-missing",
+      value: "suggested|live|attempted|Birkirkara|88|41/900|3/no-daily-cap|contact-missing",
       state: "inferred",
       evidenceQuote: "Powered by Google · Google Places fallback after blocked crawl: suggested",
     }]);
-    expect(reloaded?.label).toContain("Enterprise contact usage 41/900 this month · 3/32 today");
+    expect(reloaded?.label).toContain("Enterprise contact usage 41/900 this month · 3 (no daily cap) today");
     expect(reloaded?.label).not.toContain("weren't fetched");
   });
 

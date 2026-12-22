@@ -12,9 +12,9 @@ import { evaluateSectorBrandBrain, type SectorBrandBrain } from "./sector-brand-
 import { isUnevidencedClusterOffer } from "./straight-path";
 import { formatPriceProvenance, normalizePriceProvenance, parsePriceProvenance, stripPriceProvenance } from "./price-provenance";
 import { parseTypedFactReceipt, sanitizeAudienceValue } from "./typed-fact";
-import { deglueBrandName, isGluedNameGarble, isPriceGarble, isTaglineOrNavJunk, normalizeTownName, repairTextEncoding, suppressPriceFragments } from "./extraction-quality-gate";
+import { deglueBrandName, hasGarbleClause, isGluedNameGarble, isPriceGarble, isTaglineOrNavJunk, normalizeTownName, repairTextEncoding, suppressGarbleClauses, suppressPriceFragments } from "./extraction-quality-gate";
 export { deglueBrandName, isTaglineOrNavJunk, normalizeTownName };
-export { isPriceGarble };
+export { hasGarbleClause, isPriceGarble, suppressGarbleClauses };
 export { sanitizeAudienceValue } from "./typed-fact";
 export { formatPriceProvenance, hasProvenancedPrice, normalizePriceProvenance, parsePriceProvenance, priceContext, pricedOfferCompatible, type PriceContext } from "./price-provenance";
 export { categoryExpertiseLabel, identityFirstOfferOptions, primaryOfferCluster } from "./straight-path";
@@ -197,6 +197,15 @@ export function confirmedOfferCopy(
   // being blocked in some drafts and composed in others.
   // OLD PATH DISABLED: any garble blocked the whole offer phrase.
   if (opts.expectedCurrency) value = suppressPriceFragments(value, opts.expectedCurrency);
+  // Clause-level garble (extra batch): a garble clause inside an
+  // otherwise clean confirmed offer drops / loses its price; the
+  // clean remainder still enters copy. OLD PATH DISABLED:
+  // whole-value garble check only, diluted clause passed.
+  // Only when a clean clause survives: a single garble clause
+  // stays blocked whole below, never price-stripped into copy.
+  if (hasGarbleClause(value) && suppressGarbleClauses(value, opts.expectedCurrency)
+    && value.split(/(?<=[.!?])\s+|;\s+/).length > 1)
+    value = suppressGarbleClauses(value, opts.expectedCurrency);
   // Garbled priced splice never reaches copy even if companion-
   // confirmed before this gate existed (fresh 7ddd4ce fitness).
   if (isPriceGarble(value)) return { phrase: "", price: "", receipt: "", blocked: "price-garble-suppressed" };
