@@ -5,8 +5,11 @@ const baseURL = "http://127.0.0.1:4173";
 export default defineConfig({
   testDir: "./e2e",
   testMatch: "**/*.e2e.mjs",
-  timeout: 45_000,
-  expect: { timeout: 8_000 },
+  // CI next-dev compiles routes on demand; 8s expect / 45s test
+  // timed out on slow-but-working saves (Updating... in screenshot,
+  // PR397 playwright failed twice, mobile-webkit green).
+  timeout: process.env.CI ? 90_000 : 45_000,
+  expect: { timeout: process.env.CI ? 20_000 : 8_000 },
   retries: process.env.CI ? 1 : 0,
   workers: 1,
   reporter: process.env.CI ? [["line"], ["html", { outputFolder: "playwright-report", open: "never" }], ["json"]] : "line",
