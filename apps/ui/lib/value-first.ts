@@ -7,10 +7,10 @@ import { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts } fr
 export { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts };
 /** Hunter/writer/Ask retrieval: confirmed cited facts only. */
 export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>){return queryCitedFacts(factsFromBrandFields(brand,fields));}
-import { packFromFields, parseTypedFactReceipt, rankMediaUrls, sanitizeAudienceValue } from "@kairo/domain/typed-fact";
-export { packFromFields, rankMediaUrls, sanitizeAudienceValue };
-import { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, hasProvenancedPrice, isJunkSuggestion, isNotStatedPhrase, isUnanchoredPropertyTown, normalizePriceProvenance, priceContext, pricedOfferCompatible, residualQuestionsFromFields, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
-export { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isJunkSuggestion, isNotStatedPhrase, isUnanchoredPropertyTown, priceContext, pricedOfferCompatible, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion };
+import { decodePreviewMedia, packFromFields, parseTypedFactReceipt, rankMediaUrls, sanitizeAudienceValue } from "@kairo/domain/typed-fact";
+export { decodePreviewMedia, packFromFields, rankMediaUrls, sanitizeAudienceValue };
+import { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, hasProvenancedPrice, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isUnanchoredPropertyTown, normalizePriceProvenance, priceContext, pricedOfferCompatible, residualQuestionsFromFields, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
+export { confirmedOfferCopy, displayBrandName, evidenceExcludingOfferSuggestion, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isUnanchoredPropertyTown, priceContext, pricedOfferCompatible, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, type ResidualQuestion };
 /** Specificity wiring (2026-12-21, shadow 25/25): named residual
  *  questions (max 3) from sector Brand Brain slots mapped to live
  *  fields. Answering confirms geography/offers/services, so
@@ -128,7 +128,12 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>):FreePost
  // TEST/workspace label guard: proof prefix never reaches copy.
  const brand=displayBrandName(rawBrand);
  const confirmed=fields.filter(f=>f.state==="confirmed");
- const products=(confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value??"").split(/[,;]/).map(v=>stripTestShaLabel(v.trim())).filter(v=>v&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
+ // Price/offer garble never reaches captions even if previously
+ // confirmed (fresh 35013b5). OLD PATH DISABLED 2026-12-22: junk/
+ // not-stated filter only, garble product became headline/caption.
+ const productsRaw=confirmed.find(f=>/products|offerings/.test(f.fieldKey))?.value??"";
+ const productsGarble=isPriceGarble(productsRaw);
+ const products=productsRaw.split(/[,;]/).map(v=>stripTestShaLabel(v.trim())).filter(v=>v&&!isPriceGarble(v)&&!(productsGarble&&/(?:EUR|€|GBP|£|USD|\$)\s?\d/.test(v))&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
  const specific=specificServiceNames(products.join(", "));
  // Whole-category expertise (gaps3): confirmed "Nails, barbering
  // and grooming" for a barber brand leads with barbering, never

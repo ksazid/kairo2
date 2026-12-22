@@ -118,17 +118,57 @@ export interface CleanedServiceList {
  *  A clean priced offer ("Group classes — EUR 50 (website · date)")
  *  never trips this. OLD PATH DISABLED: provenanced price bypassed
  *  every quality check in cleanServiceList. */
+const PRICE_TOKEN = /(EUR|GBP|USD|€|£|\$)\s?\d[\d,]*(?:\.\d{2})?/g;
+const CURRENCY_OF: Record<string, string> = { EUR: "EUR", "€": "EUR", GBP: "GBP", "£": "GBP", USD: "USD", $: "USD" };
+/** Distinct currencies in a value (EUR 1,200 / GBP 1,000 => 2). */
+export function currenciesIn(value: string): string[] {
+  const found = new Set<string>();
+  for (const m of normalizeFieldText(value).matchAll(PRICE_TOKEN)) found.add(CURRENCY_OF[m[1]!]!);
+  return [...found];
+}
 export function isPriceGarble(value: string): boolean {
   const text = normalizeFieldText(value);
   if (!text) return true;
   if (/&[a-z]+;|�/.test(value)) return true;
+  const prices = text.match(PRICE_TOKEN) ?? [];
+  /* Fresh 35013b5 hotel: "Suite stay — EUR 1,200 / GBP 1,000 per
+     night" passed every gate (segment had 3+ words, caps ratio low)
+     and reached captions. A multi-currency fragment is a currency-
+     converter splice, never a bound offer. OLD PATH DISABLED
+     2026-12-22: multi-price fragment check only. */
+  if (currenciesIn(text).length >= 2) return true;
+  // Price with no item binding: bare price, or generic generated
+  // item ("Website price — EUR 65") is not an offer phrase.
+  if (prices.length) {
+    const item = text.replace(/\([^)]*\)/g, " ").replace(PRICE_TOKEN, " ")
+      .replace(/[\d/.,—–\-:;]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!item || /^(?:website price|price|offer|from|per night|per person|only|now)$/i.test(item)) return true;
+    // Truncated tail after the price / before provenance:
+    // "… EUR 65 consultati (website · date)", "… EUR 1200 INCL".
+    const tail = text.replace(/\([^)]*\)\s*$/, "").trim();
+    if (/(?:EUR|€|GBP|£|USD|\$)\s?\d[\d,]*(?:\.\d{2})?\s+[A-Za-z][A-Za-z'-]*\s*$/.test(tail)
+      && !/\b(?:per night|per person|per session|per class|per month|per year|per week|per day|each|total|night|person|session|class|month|year|week|day)\s*$/i.test(tail)) return true;
+    if (/\b(?:and|or|the|to|for|with|per|from|incl|including)\s*$/i.test(tail)) return true;
+    if (/[—–\-/]\s*$/.test(tail) || /(?:\.\.\.|…)/.test(text)) return true;
+  }
   const words = text.replace(/\([^)]*\)/g, " ").split(/\s+/).filter((w) => /[A-Za-z]/.test(w));
   const caps = words.filter((w) => w.length >= 2 && w === w.toUpperCase() && !/^(?:EUR|GBP|USD)$/.test(w.replace(/[^A-Z]/g, "")));
   if (words.length >= 3 && caps.length / words.length >= 0.6) return true;
+  // ALL-CAPS heading splice carrying a price (fresh 35013b5 clinic:
+  // "FREE CONSULTATION BOOK YOUR SMILE CHECK TODAY — EUR 65"):
+  // 3+ consecutive caps words, or majority caps, with a price.
+  if (prices.length && caps.length >= 3) {
+    const capsRun = text.replace(/\([^)]*\)/g, " ").split(/\s+/)
+      .reduce((run, w) => {
+        const isCaps = /^[A-Z][A-Z'&-]{2,}$/.test(w.replace(/[^A-Za-z'&-]/g, ""))
+          && !/^(?:EUR|GBP|USD)$/.test(w.replace(/[^A-Z]/g, ""));
+        return isCaps ? { cur: run.cur + 1, max: Math.max(run.max, run.cur + 1) } : { cur: 0, max: run.max };
+      }, { cur: 0, max: 0 }).max;
+    if (capsRun >= 3 || caps.length / Math.max(1, words.length) >= 0.5) return true;
+  }
   // Truncated fragment immediately before a price: "… TH — EUR 290"
   if (/\b[A-Z]{1,2}\s*[—–-]\s*(?:EUR|€|GBP|£|USD|\$)\s?\d/.test(text)) return true;
   // Two+ prices where any price segment is a fragment, not an item name
-  const prices = text.match(/(?:EUR|€|GBP|£|USD|\$)\s?\d[\d,]*(?:\.\d{2})?/g) ?? [];
   if (prices.length >= 2) {
     const segments = text.split(/[—–;]/).map((x) => x.trim()).filter(Boolean);
     const fragment = segments.some((seg) => {

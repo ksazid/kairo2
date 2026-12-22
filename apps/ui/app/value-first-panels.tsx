@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
-  askLaterQuestions, audienceQuestionOptions, branchPickOptions, displayBrandName, offerQuestionOptions, packFromFields, placesAttemptStatus, pricedOfferCompanion, rankMediaUrls, residualQuestions, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
+  askLaterQuestions, audienceQuestionOptions, branchPickOptions, decodePreviewMedia, displayBrandName, offerQuestionOptions, packFromFields, placesAttemptStatus, pricedOfferCompanion, rankMediaUrls, residualQuestions, stampOwnerProvenance, suggestedSectorPack, saveAllInParallel, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
   type BrainFieldLike, type FreePost, type PlacesBranchFallback, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
@@ -69,16 +69,22 @@ export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallb
  // Media binds to sector+post item: irrelevant brand photos (clinic
  // pool/person) are excluded per post, labelled sample fills instead.
  // OLD PATH DISABLED: index cycling through every brand photo.
- const persistedPreview=(()=>{try{const raw=effectiveFields.find(f=>f.fieldKey==="content.preview-media"&&f.state!=="stale")?.value;const parsed=raw?JSON.parse(raw):[];return Array.isArray(parsed)?parsed.filter(x=>x&&typeof x.url==="string"):[];}catch{return[];}})();
+ // decode salvages legacy slice-truncated rows (fresh 35013b5).
+ // OLD PATH DISABLED 2026-12-22: raw JSON.parse in try/catch,
+ // truncated selection silently became placeholder initials.
+ const persistedPreview=decodePreviewMedia(effectiveFields.find(f=>f.fieldKey==="content.preview-media"&&f.state!=="stale")?.value);
  const previewPhoto=(index:number):StockPhoto|undefined=>{
   const post=posts[index];
   const relevant=rankMediaUrls(brandPhotoUrls,{pack:packFromFields(effectiveFields,brand),headline:post?.headline,item:post?.headline});
   if(relevant.length)return{id:`brand-photo-${index}`,url:relevant[index%relevant.length]!,attribution:"Your photo"};
-  if(stock.assets.length)return stock.assets[index%stock.assets.length];
   // Reload persistence: exact preview selection stored server-side
-  // wins over placeholder when live stock search returns empty.
-  const saved=persistedPreview[index%Math.max(1,persistedPreview.length)];
-  return saved?{id:String(saved.id??`preview-${index}`),url:saved.url,attribution:String(saved.attribution??"Licensed stock")}:undefined;
+  // renders before any live stock re-search (which can drift or
+  // alt-lock empty). OLD PATH DISABLED: live stock first,
+  // persisted only when stock empty.
+  const saved=persistedPreview.length?persistedPreview[index%persistedPreview.length]:undefined;
+  if(saved)return{id:String(saved.id??`preview-${index}`),url:saved.url,attribution:String(saved.attribution??"Licensed stock")};
+  if(stock.assets.length)return stock.assets[index%stock.assets.length];
+  return undefined;
  };
  const dd=doDont(effectiveFields);
  const [saving,setSaving]=useState<ReadonlySet<string>>(new Set());

@@ -269,11 +269,31 @@ export function residualQuestionsFromFields(
   const brain = brandBrainFromFields(fields, pack, observedDate);
   const bySlot = new Map(brain.slots.map((s) => [s.key, s]));
   const out: ResidualQuestion[] = [];
+  /* Town never silently missing (fresh 35013b5, 3/5): country-only
+     geography ("Malta", even companion-confirmed) or no geography
+     at all — incl. generic pack where the sector brain has no
+     slots — becomes a named typed town question first. Owner
+     multi-location ("Across Malta") is deliberate, not missing.
+     OLD PATH DISABLED 2026-12-22: Confirmed "Malta" closed the
+     location slot; generic pack returned no questions. */
+  const geoField = live(fields, "identity.geography");
+  const geoValue = geoField?.value.trim() ?? "";
+  const townMissing = !geoValue || /^malta$/i.test(geoValue);
+  if (townMissing) {
+    out.push({
+      slot: "location", label: "Location",
+      fieldKey: "identity.geography", section: "identity",
+      question: "Which town are you in?",
+      options: [],
+      ...(geoField?.version ? { version: geoField.version } : {}),
+    });
+  }
   // Targeted owner questions (max 3 open): town, price/offer
   // confirm-or-update, main push, then CTA fills any free slot.
   const slots = ["location", PRICE_SLOT[pack] ?? "offerPrice",
     ...(SERVICE_SLOT[pack] ? [SERVICE_SLOT[pack]!] : []), "ctaContact"];
   for (const slot of slots) {
+    if (slot === "location" && townMissing) continue; // typed town question above
     const mapped = SLOT_FIELD_MAP[slot];
     const brainSlot = bySlot.get(slot);
     if (!mapped || !brainSlot || brainSlot.status === "Confirmed"
