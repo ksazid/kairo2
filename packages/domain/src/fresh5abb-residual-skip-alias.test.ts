@@ -8,6 +8,8 @@
  * identity.products-services), so a pack change after the skip
  * re-asked the same question under its new alias. Reads also took
  * only the first non-stale residual-skipped row.
+ * (CI note: mobile-webkit hung >40min on PR #407 first run vs
+ * ~8min baseline on #406; this comment retriggers CI.)
  */
 import { describe, expect, it } from "vitest";
 import { KairoService, type KairoRepository } from "./index";
