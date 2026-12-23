@@ -487,6 +487,121 @@ export function placesTownOptions(fields: readonly WiringField[]): { options: st
   return { options: options.slice(0, 4), ...(receipt ? { receipt } : {}) };
 }
 
+/** Own/Places identity allowlist for the foreign proper-name gate
+ *  (proof 8311d8a, PR409): the gate knew only the persisted brand
+ *  name, so a Places display-name variant in copy/products
+ *  ("Malta Homes Real Estate" on MaltaHomes, "LivingWell Health
+ *  & Fitness Club" on LivingWell) blocked as foreign and drafts
+ *  saved 9/15. This derives the brand's own identity names from
+ *  persisted fields — server-side in the draft route, same helper
+ *  in UI freePosts — with no hardcoded brand list:
+ *  - brand name raw + display (deglued) form, identity.name;
+ *  - Google Places display name from typed-fact receipt items
+ *    (contact/geography/description/category proposals carry
+ *    `item <place name>`), the description head
+ *    ("<place name> — <category> in <town>"), the places-fallback
+ *    receipt `name:` segment, and overlapping branch-option names;
+ *  - Places town from receipts (geography/category values never
+ *    allowlist themselves).
+ *  Safety: a merely Suggested Places name is allowlisted only
+ *  when it overlaps the brand name (squashed containment or a
+ *  shared distinctive token), so a wrong match ("Ta' Cenc" on
+ *  Kempinski) never self-allowlist; an owner-confirmed Places
+ *  field allowlists its listing name outright — the owner has
+ *  confirmed that listing is the brand. Copy-source fields
+ *  (products/offers/audience/claims/content) never contribute:
+ *  they are the contamination vector.
+ *  OLD PATH DISABLED 2026-12-23: brandName + confirmed text only;
+ *  Places identity was persisted in receipts nobody passed to
+ *  the gate. */
+export function identityNameAllowlist(
+  fields: readonly WiringField[], brandName = "",
+): string[] {
+  const out: string[] = [];
+  const add = (raw?: string) => {
+    const value = stripTestShaLabel(raw ?? "").replace(/\s+/g, " ").trim();
+    if (value.length < 3 || value.length > 120) return;
+    if (!out.some((v) => v.toLowerCase() === value.toLowerCase())) out.push(value);
+  };
+  const squash = (text: string) => text.toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "");
+  const GENERIC = new Set((
+    "the hotel hotels restaurant restaurants cafe cafes clinic clinics dental salon salons "
+    + "spa spas gym fitness health wellness real estate agency malta gozo club clubs centre "
+    + "center studio studios bar bars kitchen dining resort resorts suites rooms boutique luxury"
+  ).split(" "));
+  const tokensOf = (text: string) => text.toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .split(/[^a-z0-9]+/).filter(Boolean);
+  const brandSquash = squash(displayBrandName(brandName) || brandName);
+  const brandTokens = new Set(tokensOf(`${brandName} ${displayBrandName(brandName)}`)
+    .flatMap((t) => [t, ...t.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(" ")]));
+  // Camel halves of the raw brand ("LivingWell" -> living, well).
+  for (const part of brandName.split(/[^A-Za-zÀ-ÿ0-9]+/)) {
+    for (const half of part.replace(/([a-zà-ÿ])([A-ZÀ-Þ])/g, "$1 $2").split(" "))
+      brandTokens.add(half.toLowerCase());
+  }
+  const overlapsBrand = (name: string): boolean => {
+    const nameSquash = squash(name);
+    if (!brandSquash || !nameSquash) return false;
+    if (brandSquash.length >= 4 && nameSquash.includes(brandSquash)) return true;
+    if (nameSquash.length >= 4 && brandSquash.includes(nameSquash)) return true;
+    return tokensOf(name).some((token) =>
+      token.length >= 3 && !GENERIC.has(token) && brandTokens.has(token));
+  };
+  add(brandName);
+  add(displayBrandName(brandName));
+  for (const field of fields) {
+    if (field.state === "stale" || !field.value?.trim()) continue;
+    const confirmed = field.state === "confirmed";
+    if (field.fieldKey === "identity.name") { add(field.value); continue; }
+    if (field.fieldKey === "identity.geography") {
+      // Geography VALUE never allowlists itself (recurrence:
+      // confirmed "<Foreign>, Gozo" geography excused itself in
+      // freePosts). Only the Places receipt town contributes;
+      // ordinary towns pass via the locality vocabulary.
+      const parsed = parseTypedFactReceipt(field.evidenceQuote ?? "");
+      if (parsed.town) add(normalizeTownName(parsed.town));
+    }
+    // Category/sector values likewise never allowlist: descriptor
+    // vocabulary covers them, a contaminated category must not
+    // excuse its own foreign name.
+    if (field.fieldKey === "identity.places-fallback") {
+      const segments = field.value.split("|");
+      if (segments[3]) add(normalizeTownName(segments[3]));
+      const nameSegment = segments.find((s) => s.startsWith("name:"));
+      const placeName = nameSegment?.slice("name:".length).trim();
+      if (placeName && (confirmed || overlapsBrand(placeName))) add(placeName);
+    }
+    if (field.fieldKey === "identity.branch-options" && field.evidenceQuote) {
+      // "branch options: Name, Address (placeId, match n/100); …"
+      const list = field.evidenceQuote.split(/branch options:\s*/i)[1] ?? "";
+      for (const entry of list.split(";")) {
+        const name = entry.split(",")[0]?.trim();
+        if (name && overlapsBrand(name)) add(name);
+      }
+    }
+    if (field.fieldKey === "identity.description") {
+      const head = field.value.split(/\s+[—–-]\s+/)[0]?.trim();
+      const placesEvidenced = /Powered by Google|Google Places/.test(field.evidenceQuote ?? "");
+      if (head && (confirmed || placesEvidenced) && (confirmed || overlapsBrand(head)))
+        add(head);
+    }
+    // Places typed-fact receipt item = matched listing display
+    // name. Identity fields only; copy-source fields excluded.
+    if (/^(?:identity\.(?:contact|geography|description|category|sector|subsector|sector-pack-id)|audience\.primary)$/
+      .test(field.fieldKey)
+      && /Powered by Google|Google Places/.test(field.evidenceQuote ?? "")) {
+      const item = parseTypedFactReceipt(field.evidenceQuote ?? "").item;
+      if (item && (confirmed || overlapsBrand(item))) add(item);
+      const parsedTown = parseTypedFactReceipt(field.evidenceQuote ?? "").town;
+      if (parsedTown) add(normalizeTownName(parsedTown));
+    }
+  }
+  return out.slice(0, 12);
+}
+
 export function residualQuestionsFromFields(
   fields: readonly WiringField[], pack: string, observedDate: string,
 ): ResidualQuestion[] {

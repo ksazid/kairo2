@@ -153,8 +153,10 @@ describe("bootstrap wiring: blocked-only places fallback", () => {
       enterpriseDayCalls: 1, enterpriseDailyCap: null,
       enterpriseMonthRemaining: 899, enterpriseDayRemaining: null,
       reason: "contact-missing", counter: "in-memory" });
+    // Receipt value ends with the Places display-name segment
+    // (proof 8311d8a identity allowlist persistence).
     expect(repository.fields.find((f) => f.fieldKey === "identity.places-fallback")?.value)
-      .toMatch(/\|1\/900\|1\/no-daily-cap\|contact-missing$/);
+      .toMatch(/\|1\/900\|1\/no-daily-cap\|contact-missing\|name:Ta' Frenc$/);
     expect(repository.fields.find((f) => f.fieldKey === "identity.places-fallback")?.evidenceQuote)
       .toContain("Enterprise 1/900 mo · 1 day, no daily cap (contact-missing)");
   });
@@ -198,7 +200,7 @@ describe("bootstrap wiring: blocked-only places fallback", () => {
       enterpriseReason: "counter-unavailable" });
     expect(contactCalls).toBe(0);
     expect(repository.fields.find((f) => f.fieldKey === "identity.places-fallback")?.value)
-      .toMatch(/\|\|\|counter-unavailable$/);
+      .toMatch(/\|\|\|counter-unavailable\|name:Ta' Frenc$/);
   });
   it("disabled (default env): attempted status surfaced honestly, blocked identity path unchanged", async () => {
     const repository = repo("Hair Haven", "https://hairhaven.mt");

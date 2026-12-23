@@ -797,6 +797,8 @@ const LOCALITY_PHRASE = new Set([
   "mellieha bay", "golden bay", "ramla bay", "paradise bay", "anchor bay",
   "ghajn tuffieha", "tas sellum", "tigne point", "grand harbour",
   "grand harbor", "marsamxett harbour", "st pauls", "san martin",
+  // Il-Belt is Valletta's Maltese name (locality, never a venue).
+  "il belt", "tal belt",
 ]);
 /** Title-case words that are ordinary copy, not proper names:
  *  descriptors, imperatives, connectors and common nouns that
@@ -853,7 +855,16 @@ const TITLE_COMMON = new Set((
   // Common product/dish vocabulary (recurrence 2026-12-23: domain
   // gate in UI freePosts dropped "General English", "Set Menu"
   // and "Seafood Platter" as foreign names).
-  + "general intensive private set seafood platter platters sharing board boards"
+  + "general intensive private set seafood platter platters sharing board boards "
+  // Sector descriptor vocabulary (proof 8311d8a): Places display
+  // names carry descriptors ("Malta Homes Real Estate",
+  // "LivingWell Health & Fitness Club", "TemptAsian Restaurant");
+  // Real/Club/Asian/Fusion are descriptors, never foreign names.
+  // No brand names here — own/Places identity is the allowlist.
+  + "real club clubs asian fusion cuisine cuisines sushi thai indian chinese japanese "
+  + "cosmetic cosmetics dentistry swimming centre center centres centers studio studios "
+  + "gallery galleries tours tour diving veterinary eye bar bars fine living well pro pan "
+  + "letting loan loans membership memberships rehabilitation laser removal canal root"
 ).split(" "));
 const COMMON_POSSESSIVE = new Set((
   "women men children chef owner guest guests customer customers patient patients client "
@@ -904,19 +915,40 @@ export function crossBrandName(
   opts: CrossBrandNameOptions = {},
 ): string | undefined {
   if (!value?.trim()) return undefined;
+  /* Own-identity token variants (proof 8311d8a): glued and spaced
+     forms of the same name are the same name — "MaltaHomes" =
+     "Malta Homes", "LivingWell" = "Living Well", "ProClinic" =
+     "Pro Clinic", Places "LivingWell Health & Fitness Club"
+     covers its spaced/glued variants. Every identity string
+     (brand, domain, geography, confirmed, allowlist) contributes
+     its tokens, camel halves and squashed consecutive joins.
+     OLD PATH DISABLED 2026-12-23: brand camel halves only, so a
+     Places display-name variant whose descriptor token was not
+     vocabulary blocked as foreign. */
+  const identityTokens = (text: string): string[] => {
+    const tokens = properTokensOf(text);
+    const halves = text.split(/\s+/).flatMap((token) =>
+      token.replace(/([a-zà-ÿ])([A-ZÀ-Þ])/g, "$1 $2")
+        .replace(/([A-ZÀ-Þ]+)([A-ZÀ-Þ][a-zà-ÿ])/g, "$1 $2")
+        .split(/[^A-Za-zÀ-ÿ0-9]+/).map(properKey).filter(Boolean));
+    const joins: string[] = [];
+    for (const seq of [tokens, halves]) {
+      for (let i = 0; i < seq.length; i += 1) {
+        let joined = "";
+        for (let j = i; j < Math.min(seq.length, i + 4); j += 1) {
+          joined += seq[j];
+          if (j > i) joins.push(joined);
+        }
+      }
+    }
+    return [...tokens, ...halves, ...joins];
+  };
   const allowed = new Set<string>([
-    ...properTokensOf(brandName ?? ""),
-    // Camel/digit-split brand tokens ("GozoEstates" -> gozo, estates;
-    // "Yes2Health" -> yes, health) so the brand's own glued name passes.
-    ...(brandName ?? "").split(/\s+/).flatMap((token) =>
-      token.replace(/([a-zà-ÿ])([A-ZÀ-Þ])/g, "$1 $2").split(/[^A-Za-zÀ-ÿ]+/)
-        .map(properKey).filter(Boolean)),
-    ...(domainToken ? [properKey(domainToken),
-      ...domainToken.replace(/([a-z])([A-Z])/g, "$1 $2").split(/[^A-Za-z]+/)
-        .map(properKey).filter(Boolean)] : []),
-    ...properTokensOf(opts.geography ?? ""),
-    ...properTokensOf(opts.confirmedText ?? ""),
-    ...(opts.allowlist ?? []).flatMap(properTokensOf),
+    ...identityTokens(brandName ?? ""),
+    ...(domainToken ? identityTokens(domainToken) : []),
+    ...identityTokens(opts.geography ?? ""),
+    ...identityTokens(opts.confirmedText ?? ""),
+    ...(opts.allowlist ?? []).flatMap(identityTokens),
     ...PLACE_POSSESSIVE,
   ]);
   const evidenced = new Set(properTokensOf(opts.evidencedText ?? ""));
@@ -2502,6 +2534,9 @@ export interface CleanupContext {
   geography?: string;
   /** Owner-confirmed field text: proper names in it are allowed. */
   confirmedText?: string;
+  /** Own/Places identity names (identityNameAllowlist): display-name
+   *  variants of this brand, never foreign (proof 8311d8a). */
+  allowlist?: readonly string[];
 }
 
 /** Drop list segments carrying a foreign proper name, keeping the
@@ -2753,6 +2788,7 @@ export function cleanBrandFieldProposals(
       const gateOpts: CrossBrandNameOptions = {
         ...(context.geography ? { geography: context.geography } : {}),
         ...(context.confirmedText ? { confirmedText: context.confirmedText } : {}),
+        ...(context.allowlist?.length ? { allowlist: context.allowlist } : {}),
         ...(evidenceText ? { evidencedText: evidenceText } : {}),
       };
       const domainToken = domainTokenFromUrls(context.sourceUrls);
@@ -2787,6 +2823,7 @@ export function cleanBrandFieldProposals(
       && crossBrandName(evidenceQuote, brandName, domainTokenFromUrls(context.sourceUrls), {
         ...(context.geography ? { geography: context.geography } : {}),
         ...(context.confirmedText ? { confirmedText: context.confirmedText } : {}),
+        ...(context.allowlist?.length ? { allowlist: context.allowlist } : {}),
       })) evidenceQuote = value;
     const medium = MEDIUM_INFERRED_FIELDS.has(proposal.fieldKey)
       || ((proposal.fieldKey === "content.visual-direction" || proposal.fieldKey === "content.imagery-direction") && proposal.evidence === "inferred");

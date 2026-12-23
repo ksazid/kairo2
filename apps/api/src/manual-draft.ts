@@ -79,7 +79,16 @@ export class ManualDraftService {
         confirmedText: typeof raw.__confirmedText === "string" && raw.__confirmedText.trim()
           ? raw.__confirmedText : undefined,
         geography: typeof raw.__geography === "string" ? raw.__geography : undefined,
-        sectorPack: typeof raw.__sectorPack === "string" ? raw.__sectorPack : undefined });
+        sectorPack: typeof raw.__sectorPack === "string" ? raw.__sectorPack : undefined,
+        // Own/Places identity allowlist (proof 8311d8a): server-set
+        // by simple-creation-routes from persisted identity fields
+        // (client __* overwritten there); bounded strings only.
+        allowlist: Array.isArray(raw.__allowlist)
+          ? raw.__allowlist.filter((v): v is string =>
+              typeof v === "string" && v.trim().length >= 3 && v.length <= 120).slice(0, 12)
+          : undefined,
+        domainToken: typeof raw.__domainToken === "string" && raw.__domainToken.trim()
+          ? raw.__domainToken.trim() : undefined });
     if (admission.verdict === "block") {
       const reasons = admission.slots.filter((slot) => slot.verdict === "block")
         .flatMap((slot) => slot.reasons).join(", ");

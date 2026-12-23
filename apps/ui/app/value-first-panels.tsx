@@ -153,7 +153,7 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
   return{id:"sector-sample-placeholder",url:"/kairo-media-placeholder.svg",
    attribution:"Sector sample — add your photo"};
  };
- const dd=doDont(effectiveFields);
+ const dd=doDont(effectiveFields,brand);
  const [saving,setSaving]=useState<ReadonlySet<string>>(new Set());
  const [saved,setSaved]=useState<Record<string,string>>({});
  const [errors,setErrors]=useState<Record<string,string>>({});

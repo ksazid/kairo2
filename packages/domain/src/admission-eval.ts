@@ -92,6 +92,10 @@ export interface AdmissionIdentityContext {
   brandName?: string;
   confirmedText?: string;
   domainToken?: string;
+  /** Own/Places identity names (identityNameAllowlist, proof
+   *  8311d8a): display-name variants of this brand are never
+   *  foreign and never garble. Server-derived, no brand list. */
+  allowlist?: readonly string[];
 }
 function evaluateField(
   field: AdmissionField, brandId?: string,
@@ -103,6 +107,12 @@ function evaluateField(
   let score = 100;
   let repaired: string | undefined;
   let mediaFallback: SlotAdmission["mediaFallback"];
+  // Own/Places identity names: never foreign, never garble
+  // (proof 8311d8a — "LivingWell" is a name, "HealthClub" garble).
+  const identityNames = [
+    ...(context.brandName ? [context.brandName] : []),
+    ...(context.allowlist ?? []),
+  ];
 
   // Cross-brand binding is absolute: foreign facts never admit.
   if (brandId && field.brandId && field.brandId !== brandId) {
@@ -261,8 +271,8 @@ function evaluateField(
           .split(";").map((phrase) => phrase.trim()).filter(Boolean);
         const phraseJunk = (phrase: string) =>
           isTruncatedClaim(phrase) || isJunkClaimPhrase(phrase)
-          || isGarbleClaimPhrase(phrase);
-        const repairedClaims = repairGarbleText(value);
+          || isGarbleClaimPhrase(phrase, identityNames);
+        const repairedClaims = repairGarbleText(value, identityNames);
         if (claimPhrases(value).some(phraseJunk)
           || isConcatenatedJunk(value) || isGluedNameGarble(value)) {
           if (repairedClaims !== value
@@ -302,30 +312,41 @@ function evaluateField(
      compatible for existing apps callers).
      OLD PATH DISABLED 2026-12-23: admission had no proper-name
      check at all; contaminated drafts saved clean. */
-  if ((context.brandName || context.confirmedText)
+  if ((context.brandName || context.confirmedText || context.allowlist?.length)
     && /^(?:content\.(?:headline|caption)|identity\.(?:contact|products-services|offers|geography)|audience\.|boundaries\.claims-to-avoid)/.test(field.fieldKey)
     && crossBrandName(value, context.brandName, context.domainToken, {
       // A geography value never allowlists itself.
       ...(context.geography && field.fieldKey !== "identity.geography"
         ? { geography: context.geography } : {}),
       ...(context.confirmedText ? { confirmedText: context.confirmedText } : {}),
+      ...(context.allowlist?.length ? { allowlist: context.allowlist } : {}),
     })) {
     reasons.push("foreign-brand-name"); score -= 90; repaired = undefined;
   }
-  /* Draft-copy token garble (r2): "BlackNovember" in a headline/
-     caption repairs by splitting; a truncated final token
-     ("…proces") blocks — copy cut mid-word never saves. */
-  if (/^content\.(?:headline|caption)$/.test(field.fieldKey)
+  /* Draft-copy token garble (r2 + proof 8311d8a LivingWell):
+     "BlackNovember"/"HealthClub" in a headline/caption/CTA
+     repairs by splitting; a truncated token anywhere ("…proces",
+     mid-caption "trainin" offer garble) blocks — copy cut
+     mid-word never saves. Own/Places name tokens exempt.
+     OLD PATH DISABLED 2026-12-23: truncated FINAL token only,
+     unrepairable mid-copy garble saved verbatim. */
+  if (/^(?:content\.(?:headline|caption)|identity\.contact)$/.test(field.fieldKey)
     && !reasons.includes("foreign-brand-name")) {
     // Terminal punctuation = completed sentence ("...owner's
     // manual."), not mid-word slicing; claims gate stays strict.
     if (isTruncatedFinalToken(value) && !/[.!?…]["'”’)]?\s*$/.test(value.trim())) {
       reasons.push("truncated-copy"); score -= 80; repaired = undefined;
-    } else if (hasGarbleToken(value)) {
-      const garbleRepaired = repairGarbleText(value);
-      if (garbleRepaired !== value && !hasGarbleToken(garbleRepaired)) {
+    } else if (hasGarbleToken(value, identityNames)) {
+      const garbleRepaired = repairGarbleText(value, identityNames);
+      if (garbleRepaired !== value && !hasGarbleToken(garbleRepaired, identityNames)) {
         reasons.push("garble-repaired");
         score -= 15; repaired = garbleRepaired; value = garbleRepaired;
+      } else if (garbleRepaired === value || hasGarbleToken(garbleRepaired, identityNames)) {
+        // Unrepairable garble (truncated token): block, never save.
+        // A completed sentence ending in a prefix-word ("manual.")
+        // is owner copy: hasGarbleToken already exempts vocabulary,
+        // and the final-token check above handled punctuation.
+        reasons.push("garble-copy"); score -= 80; repaired = undefined;
       }
     }
   }
@@ -388,6 +409,7 @@ export function evaluateAdmission(
     ...(opts.brandName ? { brandName: opts.brandName } : {}),
     ...(opts.confirmedText ? { confirmedText: opts.confirmedText } : {}),
     ...(opts.domainToken ? { domainToken: opts.domainToken } : {}),
+    ...(opts.allowlist?.length ? { allowlist: opts.allowlist } : {}),
   }));
   const rank: Record<AdmissionVerdict, number> = { admit: 0, repair: 1, "ask-owner": 2, block: 3 };
   const verdict = slots.reduce<AdmissionVerdict>(

@@ -379,12 +379,39 @@ export class BrandBrainBootstrapService {
       ...(placesResult?.typedFacts?.length ? { typedFacts: placesResult.typedFacts } : {}),
       ...(placesResult?.usage ? { usage: placesResult.usage } : {}),
       ...(placesResult?.placeId ? { placeId: placesResult.placeId } : {}),
+      ...(placesResult?.placeName ? { placeName: placesResult.placeName } : {}),
       autoConfirmed: [] as [], manualContinues: true as const,
       attempted: true, attemptCount: 1, retryOf: syntheticFallback ? "blocked-crawl" as const : "contact-missing" as const,
       reason: placesAttemptError ? "api-error" as const
         : placesResult!.status === "no-match" ? "no-match" as const
         : placesResult!.status === "cap-exceeded" ? "cap-exceeded" as const : undefined,
     } : undefined;
+    /* Places receipt value (single builder, both merge sites):
+       status|mode|attempted|town|match|entMonth/cap|entDay/cap|
+       reason|name:<Places display name>. The trailing name segment
+       (proof 8311d8a) persists the matched listing's own name so
+       identityNameAllowlist can allowlist its variant at draft
+       save after reload/confirmation; index parsers ignore it.
+       OLD PATH DISABLED 2026-12-23: no name segment, Places
+       identity dropped for readable brands (contact/geography
+       proposals only) and the foreign gate blocked own variants. */
+    const placesReceiptValue = (): string => {
+      if (!placesSummary) return "";
+      const usageSegments = placesSummary.usage?.receipt?.enterpriseMonthCalls != null
+        && placesSummary.usage.receipt.enterpriseDayCalls != null
+        ? [`${placesSummary.usage.receipt.enterpriseMonthCalls}/${placesSummary.usage.receipt.enterpriseMonthlyCap}`,
+           `${placesSummary.usage.receipt.enterpriseDayCalls}/${placesSummary.usage.receipt.enterpriseDailyCap ?? "no-daily-cap"}`,
+           placesSummary.usage.receipt.reason]
+        : placesSummary.usage?.receipt?.reason === "counter-unavailable"
+          ? ["", "", "counter-unavailable"]
+          : placesSummary.placeName ? ["", "", ""] : [];
+      return [placesSummary.status, placesSummary.mode, "attempted",
+        placesSummary.town ?? "", placesSummary.matchScore ?? "",
+        ...usageSegments,
+        ...(placesSummary.placeName
+          ? [`name:${placesSummary.placeName.replace(/\|/g, " ").trim()}`] : [])]
+        .join("|").replace(/\|+$/, "");
+    };
     const analysisState = scopedReadFailed
       ? { analysis: "unavailable" as const, analysisRetry: true as const,
           analysisMessage: "We could not read that page. Suggested details below need your confirmation — retry analysis or add details manually." }
@@ -406,18 +433,7 @@ export class BrandBrainBootstrapService {
         // (status|mode|attempted|town|match|entMonth/cap|entDay/cap|reason);
         // absent when counts are unknown (disabled/counter down),
         // so older values/parsers are unchanged.
-        value: [placesSummary.status, placesSummary.mode, "attempted",
-          placesSummary.town ?? "", placesSummary.matchScore ?? "",
-          ...(placesSummary.usage?.receipt?.enterpriseMonthCalls != null
-            && placesSummary.usage.receipt.enterpriseDayCalls != null
-            ? [`${placesSummary.usage.receipt.enterpriseMonthCalls}/${placesSummary.usage.receipt.enterpriseMonthlyCap}`,
-               `${placesSummary.usage.receipt.enterpriseDayCalls}/${placesSummary.usage.receipt.enterpriseDailyCap ?? "no-daily-cap"}`,
-               placesSummary.usage.receipt.reason]
-            // Counter down: counts unknown, but the blocked reason
-            // still persists so reload shows manual-contact wording.
-            : placesSummary.usage?.receipt?.reason === "counter-unavailable"
-              ? ["", "", "counter-unavailable"] : [])]
-          .join("|").replace(/\|+$/, ""),
+        value: placesReceiptValue(),
         sourceIds: [], evidence: "inferred" as const,
         evidenceQuote: `${placesSummary.attribution} · Google Places fallback after blocked crawl: ${placesSummary.status}`
           + `${placesSummary.matchScore !== undefined ? ` · match ${placesSummary.matchScore}/100` : ""}`
@@ -455,16 +471,7 @@ export class BrandBrainBootstrapService {
         proposal.fieldKey === "identity.contact" || proposal.fieldKey === "identity.geography"),
       {
         section: "identity", fieldKey: "identity.places-fallback",
-        value: [placesSummary.status, placesSummary.mode, "attempted",
-          placesSummary.town ?? "", placesSummary.matchScore ?? "",
-          ...(placesSummary.usage?.receipt?.enterpriseMonthCalls != null
-            && placesSummary.usage.receipt.enterpriseDayCalls != null
-            ? [`${placesSummary.usage.receipt.enterpriseMonthCalls}/${placesSummary.usage.receipt.enterpriseMonthlyCap}`,
-               `${placesSummary.usage.receipt.enterpriseDayCalls}/${placesSummary.usage.receipt.enterpriseDailyCap ?? "no-daily-cap"}`,
-               placesSummary.usage.receipt.reason]
-            : placesSummary.usage?.receipt?.reason === "counter-unavailable"
-              ? ["", "", "counter-unavailable"] : [])]
-          .join("|").replace(/\|+$/, ""),
+        value: placesReceiptValue(),
         sourceIds: [], evidence: "inferred" as const,
         evidenceQuote: `${placesSummary.attribution} · Google Places contact lookup (website contact missing): ${placesSummary.status}`
           + `${placesSummary.matchScore !== undefined ? ` · match ${placesSummary.matchScore}/100` : ""}`

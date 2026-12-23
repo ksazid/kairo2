@@ -213,6 +213,21 @@ const TEMPORAL_WORD = new Set((
 const COLOUR_WORD = new Set((
   "black white red blue green golden gold silver pink purple orange yellow grey gray brown"
 ).split(" "));
+/** Sector descriptor words that are phrase words, never half of a
+ *  brand name on their own: glued to another common word
+ *  ("HealthClub", "PersonalTraining", "AsianFusion" — proof
+ *  8311d8a LivingWell garble) they are a lost space. Brand-name
+ *  suffixes (hotel/clinic/salon/spa/homes/estates/living/well)
+ *  are deliberately absent: deglueBrandName owns those, and a
+ *  concatenated brand ("LivingWell", "GozoEstates") is not garble.
+ *  OLD PATH DISABLED 2026-12-23: temporal/colour halves only, so
+ *  descriptor-glued copy saved verbatim. */
+const DESCRIPTOR_WORD = new Set((
+  "club clubs training classes swimming fusion cuisine dentistry cosmetic "
+  + "centre center centres centers studio studios gallery galleries tours tour "
+  + "diving veterinary membership memberships rehabilitation physiotherapy "
+  + "orthodontics whitening implants removal laser canal root"
+).split(" "));
 /** Common English / sector vocabulary. A camel token whose halves
  *  are all in here AND carry a temporal/colour half is phrase
  *  garble; a token that IS in here is a complete word, never a
@@ -263,7 +278,28 @@ const COMMON_WORD = new Set((
   + "award awards winning rated review reviews star stars value values price prices "
   + "accommodation facilities amenities location locations destination destinations journey journeys "
   + "moment moments memory memories story stories tradition traditions passion passionate "
-  + "handmade handcrafted designed made built created"
+  + "handmade handcrafted designed made built created "
+  // Generic sector descriptors (proof 8311d8a): title-case descriptor
+  // phrases ("Real Estate", "Health Club", "Asian Fusion",
+  // "Cosmetic Dentistry", "Wellness Centre") are vocabulary, never
+  // a foreign proper name. Descriptors only — no brand names here;
+  // own/Places identity travels via the allowlist instead.
+  // OLD PATH DISABLED 2026-12-23: descriptor gaps read as foreign
+  // names and blocked Places-matched brands at draft save.
+  + "real club clubs asian fusion cuisine cuisines sushi thai indian chinese japanese "
+  + "cosmetic cosmetics dentistry swimming centre center centres centers studio studios "
+  + "gallery galleries tours tour diving veterinary eye nail bar bars fine living well "
+  + "letting loan loans personal group groups train trains dine relax enjoy memberships "
+  + "rehabilitation laser removal canal root general intensive private set seafood platter "
+  + "platters sharing board boards pan medical boat boats travel art plan plans "
+  + "deluxe superior executive standard dim sum rolls roll noodle noodles dumpling dumplings "
+  + "ramen wok celebrate unwind indulge savour savor recharge reconnect bowl bowls "
+  // Complete everyday words that are prefixes of longer vocabulary
+  // ("person" -> "personal") are words, never truncated garble.
+  + "person table tables friend friends place places thing things time times world life "
+  + "love heart soul spirit energy strength balance focus adventure adventures dream dreams "
+  + "dish dishes plate plates bottle bottles chef chefs aroma guide guides start starts "
+  + "first three picks swipeable useful practical insight clear choice choices welcome"
 ).split(" "));
 /** Maltese words are vocabulary, not garble ("ftira", "Ggantija"). */
 const MALTESE_WORD = new Set((
@@ -293,30 +329,71 @@ function camelParts(token: string): string[] {
     .split("\u0001").filter(Boolean);
 }
 
+/** Own-identity exemption for the garble gate: a token that is
+ *  (part of) the brand's own / Places display name is a name, not
+ *  garble, however concatenated it looks ("LivingWell" on
+ *  LivingWell). Compared squashed, so glued/spaced variants match.
+ *  OLD PATH DISABLED 2026-12-23: garble judged identity-blind, so
+ *  widening descriptor garble would have split own brand names. */
+function isOwnIdentityToken(token: string, identity?: readonly string[]): boolean {
+  if (!identity?.length) return false;
+  const squash = (text: string) => text.toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "");
+  const key = squash(bareToken(token));
+  if (!key) return false;
+  return identity.some((name) => {
+    if (squash(name) === key) return true;
+    // Token is one word of the identity name, or the glued join of
+    // consecutive identity words ("LivingWell" in
+    // "LivingWell Health & Fitness Club" / "Living Well Health Club").
+    const words = name.split(/[^A-Za-zÀ-ÿ0-9]+/).map(squash).filter(Boolean);
+    if (words.includes(key)) return true;
+    for (let i = 0; i < words.length; i += 1) {
+      let joined = "";
+      for (let j = i; j < words.length && joined.length < key.length; j += 1) {
+        joined += words[j];
+        if (joined === key) return true;
+      }
+    }
+    return false;
+  });
+}
+
 /** Deterministic split of a concatenated phrase token, or undefined
  *  when the token is not that shape. Camel form needs every half
- *  to be common vocabulary with a temporal/colour half; lowercase
- *  form needs a long temporal word glued to a common word. */
-export function splitGarbleToken(token: string): string[] | undefined {
+ *  to be common vocabulary with a temporal/colour/descriptor half;
+ *  lowercase form needs a long temporal/descriptor word glued to a
+ *  common word. Own-identity tokens never split. */
+export function splitGarbleToken(
+  token: string, identity?: readonly string[],
+): string[] | undefined {
   const bare = bareToken(token);
   if (!bare || /\d/.test(bare)) return undefined; // Yes2Health is a brand
+  if (isOwnIdentityToken(bare, identity)) return undefined;
   const lower = bare.toLowerCase();
   if (COMMON_WORD.has(lower) || MALTESE_WORD.has(lower)) return undefined;
   const parts = camelParts(bare);
   if (parts.length >= 2) {
     const halves = parts.map((part) => part.toLowerCase());
     const phraseLike = halves.every((half) => COMMON_WORD.has(half))
-      && halves.some((half) => TEMPORAL_WORD.has(half) || COLOUR_WORD.has(half));
+      && halves.some((half) => TEMPORAL_WORD.has(half) || COLOUR_WORD.has(half)
+        || DESCRIPTOR_WORD.has(half));
     return phraseLike ? parts : undefined;
   }
-  // Lowercase concatenation ("blacknovember" after a claims list
-  // was lowercased): long temporal word + common remainder.
-  for (const temporal of TEMPORAL_WORD) {
-    if (temporal.length < 5) continue;
-    if (lower.startsWith(temporal) && COMMON_WORD.has(lower.slice(temporal.length)))
-      return [bare.slice(0, temporal.length), bare.slice(temporal.length)];
-    if (lower.endsWith(temporal) && COMMON_WORD.has(lower.slice(0, -temporal.length)))
-      return [bare.slice(0, -temporal.length), bare.slice(-temporal.length)];
+  // Lowercase concatenation ("blacknovember" / "healthclub" after a
+  // claims list was lowercased): long temporal/descriptor word +
+  // common remainder, whole token long enough to not be a word.
+  if (lower.length >= 9) {
+    for (const word of [...TEMPORAL_WORD, ...DESCRIPTOR_WORD]) {
+      if (word.length < 4) continue;
+      if (lower.startsWith(word) && lower.length - word.length >= 4
+        && COMMON_WORD.has(lower.slice(word.length)))
+        return [bare.slice(0, word.length), bare.slice(word.length)];
+      if (lower.endsWith(word) && lower.length - word.length >= 4
+        && COMMON_WORD.has(lower.slice(0, -word.length)))
+        return [bare.slice(0, -word.length), bare.slice(-word.length)];
+    }
   }
   return undefined;
 }
@@ -340,16 +417,18 @@ export function isTruncatedToken(token: string): boolean {
 
 /** One garbled token: concatenated phrase words or a truncated
  *  mid-word fragment. Maltese words and legit concatenated brand
- *  names ("ForteDent", "Yes2Health", "GozoEstates") pass. */
-export function isGarbleToken(token: string): boolean {
-  return splitGarbleToken(token) !== undefined || isTruncatedToken(token);
+ *  names ("ForteDent", "Yes2Health", "GozoEstates") pass; a token
+ *  that is the brand's own / Places name (identity) always passes. */
+export function isGarbleToken(token: string, identity?: readonly string[]): boolean {
+  if (isOwnIdentityToken(token, identity)) return false;
+  return splitGarbleToken(token, identity) !== undefined || isTruncatedToken(token);
 }
 
 /** Repair one token when the repair is deterministic (split a
  *  concatenated phrase token); truncated tokens are not guessable
  *  and return unchanged so callers drop the phrase instead. */
-export function repairGarbleToken(token: string): string {
-  const parts = splitGarbleToken(token);
+export function repairGarbleToken(token: string, identity?: readonly string[]): string {
+  const parts = splitGarbleToken(token, identity);
   if (!parts) return token;
   const lead = token.match(/^[^\p{L}\p{N}]*/u)?.[0] ?? "";
   const tail = token.match(/[^\p{L}\p{N}]*$/u)?.[0] ?? "";
@@ -357,16 +436,17 @@ export function repairGarbleToken(token: string): string {
 }
 
 /** Repair every concatenated phrase token in a value
- *  ("BlackNovember sale" -> "Black November sale"). */
-export function repairGarbleText(value: string): string {
+ *  ("BlackNovember sale" -> "Black November sale",
+ *  "HealthClub" -> "Health Club"; own name untouched). */
+export function repairGarbleText(value: string, identity?: readonly string[]): string {
   return value.split(/(\s+)/)
-    .map((part) => (/^\s+$/.test(part) ? part : repairGarbleToken(part)))
+    .map((part) => (/^\s+$/.test(part) ? part : repairGarbleToken(part, identity)))
     .join("");
 }
 export const repairGarblePhrase = repairGarbleText;
 
-export function hasGarbleToken(value: string): boolean {
-  return value.split(/\s+/).some((token) => isGarbleToken(token));
+export function hasGarbleToken(value: string, identity?: readonly string[]): boolean {
+  return value.split(/\s+/).some((token) => isGarbleToken(token, identity));
 }
 
 /** Claims phrase ending in a cut-off token ("…maker proces"):
@@ -381,8 +461,8 @@ export function isTruncatedFinalToken(value: string): boolean {
 
 /** The shared claims-garble set: concatenated token anywhere, or
  *  a truncated final token. Every claims surface uses this. */
-export function isGarbleClaimPhrase(value: string): boolean {
-  return hasGarbleToken(value) || isTruncatedFinalToken(value);
+export function isGarbleClaimPhrase(value: string, identity?: readonly string[]): boolean {
+  return hasGarbleToken(value, identity) || isTruncatedFinalToken(value);
 }
 
 /* ------------------------------------------------------------------ */
