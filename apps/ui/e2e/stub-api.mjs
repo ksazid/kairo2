@@ -344,7 +344,7 @@ function activation(brandId) {
   const sectorMissing = setupMode === "sector" || (brandId === "brand-1" && sectorReviewRequired && !confirmedSector);
   const needsAudience = brandId === "brand-1" && sectorReviewAlsoMissingAudience;
   const ready = (setupMode === "ready" || setupMode === "journey") || (brandId === "brand-1" && !sectorMissing && !needsAudience);
-  const sector = confirmedSector ?? (sectorMissing ? null : "ai-technology");
+  const sector = confirmedSector ?? (sectorMissing ? null : firstWeekFixture ? "hospitality" : "ai-technology");
   return {
     brain: [
       ...(firstWeekFixture && brandId === "brand-1" ? [
