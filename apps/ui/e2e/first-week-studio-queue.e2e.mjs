@@ -48,6 +48,8 @@ test("Yes confirms each field, gate clears, first-week cards have artwork/why/CT
   await expect(page.getByText("Call to action:")).toHaveCount(3);
   await expect(page.getByRole("link", { name: "Replace image" })).toHaveCount(3);
   await expect(page.getByText("Add your photo")).toHaveCount(3);
+  await expect(page.locator(".value-first-artwork img")).toHaveCount(0);
+  await expect(page.getByText("Sample design · Add your photo")).toHaveCount(3);
   await expect(page.locator(".value-first-post strong", { hasText: "Celebration cakes at Manouche" }).first()).toBeVisible();
 
   // Change design is post-specific, never three identical generic links.

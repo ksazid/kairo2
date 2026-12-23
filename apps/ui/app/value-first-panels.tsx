@@ -37,7 +37,7 @@ function PostArtwork({brandName,post,stock,onImageError}:{brandName:string;post:
   <span className="value-first-artwork-brand">
    <i style={{background:post.palette.accent,color:post.palette.bg}}>{monogram(brandName)}</i><span title={brandName}>{cardDisplayText(brandName,60)}</span>
   </span>
-  {stock?<span className="value-first-artwork-photo"><img src={stock.url} alt="" onError={()=>onImageError?.(stock.url)} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/><small>{stock.attribution==="Your photo"?"Your photo":`Sample imagery · ${stock.attribution}`}</small></span>:<span className="value-first-artwork-photo" style={{background:post.palette.accent,color:post.palette.bg}}><strong>{monogram(brandName)}</strong><small>Sample design · no photo</small></span>}
+  {stock?<span className="value-first-artwork-photo"><img src={stock.url} alt="" onError={()=>onImageError?.(stock.url)} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/><small>{stock.attribution==="Your photo"?"Your photo":`Sample imagery · ${stock.attribution}`}</small></span>:<span className="value-first-artwork-photo" style={{background:post.palette.accent,color:post.palette.bg}}><strong>{monogram(brandName)}</strong><small>Sample design · Add your photo</small></span>}
   <strong title={post.headline}>{cardDisplayText(post.headline,96)}</strong>
   <span className="value-first-artwork-cta" title={post.cta} style={{background:post.palette.fg,color:post.palette.bg}}>{cardDisplayText(post.cta,48)}</span>
  </div>;
