@@ -45,7 +45,9 @@ describe("fresh5abb residual skip alias (UI)", () => {
 
   it("ack returns the server-stored union value, shape unchanged", () => {
     const route = readFileSync(new URL("../app/api/brain/route.ts", import.meta.url), "utf8");
-    expect(route).toContain("value: stored?.value ?? validated");
+    expect(route).toContain('stored?.state !== "confirmed" || !stored.value');
+    expect(route).toContain("value: stored.value");
+    expect(route).not.toContain("value: stored?.value ?? validated");
     expect(route).toContain("saved: true, fieldKey");
     const api = readFileSync(new URL("./brand-brain-api.ts", import.meta.url), "utf8");
     expect(api).toContain("Promise<BrandBrainFieldDto>");
