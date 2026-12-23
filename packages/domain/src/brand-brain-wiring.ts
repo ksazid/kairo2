@@ -15,6 +15,10 @@ import { parseTypedFactReceipt, sanitizeAudienceValue } from "./typed-fact";
 import { deglueBrandName, hasGarbleClause, isGluedNameGarble, isPriceGarble, isTaglineOrNavJunk, normalizeTownName, repairTextEncoding, suppressGarbleClauses, suppressPriceFragments } from "./extraction-quality-gate";
 export { deglueBrandName, isTaglineOrNavJunk, normalizeTownName };
 export { hasGarbleClause, isPriceGarble, suppressGarbleClauses };
+export {
+  hasGarbleToken, isGarbleClaimPhrase, isGarbleToken, isTruncatedFinalToken,
+  isTruncatedToken, repairGarblePhrase, repairGarbleText, repairGarbleToken,
+} from "./extraction-quality-gate";
 export { sanitizeAudienceValue } from "./typed-fact";
 export { formatPriceProvenance, hasProvenancedPrice, normalizePriceProvenance, parsePriceProvenance, priceContext, pricedOfferCompatible, type PriceContext } from "./price-provenance";
 export { categoryExpertiseLabel, identityFirstOfferOptions, primaryOfferCluster } from "./straight-path";
@@ -65,20 +69,46 @@ const PRICE_SLOT: Record<string, string> = {
  *  "TEST Clinic — 69f6ff9 The Dental Practice" -> "The Dental Practice". */
 const TEST_SHA_TOKEN = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/gi;
 const SECTOR_LABEL = "(?:Clinics?(?:,?\\s*(?:Dental|&|and)\\s*Aesthetics?)?|Dental(?:\\s*&\\s*Aesthetics?)?|Hotels?(?:\\s*(?:&|and|/)\\s*Experiences?)?|Restaurants?(?:\\s*(?:&|and|/)\\s*Caf[eé]s?)?|Caf[eé]s?|Real\\s+Estate|Salons?(?:,?\\s*(?:Spas?|&|and)\\s*(?:Fitness|Barbers?))?|Spas?|Fitness(?:\\s*(?:&|and)\\s*Coaching)?|Sector|Brand)";
+/** Common words that may follow a capitalised TEST in real copy
+ *  ("TEST DRIVE", "TEST DRAFT") — never a workspace brand label.
+ *  TEST DRAFT stays distinct: it is a draft state, not a brand. */
+const TEST_FOLLOWER_WORD = /^(?:DRAFT|DRIVE|DRIVES|RESULTS?|BOOKING|APPOINTMENT|SESSION|CLASS|MENU|OFFER|EVENT|DAY|WEEK|MODE|RUN|VERSION|PHASE|GROUP|CASE|CASES|QUESTION|QUESTIONS|ANSWER|ANSWERS|PAPER|EXAM|EXAMS)$/;
 /** Strip proof/workspace labels wherever they sit, in every layer
  *  (display, headline, caption, CTA, offer): "TEST <sha> Sector -
- *  Name" and "<sha> Sector - Name" mid-sentence included (fresh
- *  f069237: TEST prefix leaked into captions because only the
- *  display name was stripped, and only at string start).
- *  Uppercase TEST only: a lowercase "blood test" is real copy.
+ *  Name", "<sha> Sector - Name", and the bare forms that leaked in
+ *  fresh 7457f5b r2 — "TEST Kempinski" and "TEST r2 Hotel -
+ *  Kempinski" — mid-sentence included (fresh f069237: TEST prefix
+ *  leaked into captions because only the display name was
+ *  stripped, and only at string start). This is the single source
+ *  for TEST stripping; hasTestShaLabel derives from it below.
+ *  Uppercase TEST only: a lowercase "blood test" is real copy,
+ *  and "TEST DRAFT" is a draft state, kept distinct.
  *  OLD PATH DISABLED 2026-12-22: case-insensitive TEST anywhere +
- *  sector strip anchored at ^ only. */
+ *  sector strip anchored at ^ only.
+ *  OLD PATH DISABLED 2026-12-23 (r2): only TEST+sha / TEST+sector+
+ *  dash / TEST+dash shapes stripped, so bare "TEST <Name>" and
+ *  "TEST r2 Hotel - <Name>" leaked into display and drafts. */
 export function stripTestShaLabel(value = ""): string {
   return repairTextEncoding(value)
+    // "TEST r2 Hotel - Name" / "TEST <sha> Sector - Name" /
+    // "TEST r2 - Name": round/sha token + optional sector + dash.
+    .replace(new RegExp(`\\bTEST\\b(?!\\s+DRAFT\\b)\\s+(?:(?:r\\d+|round\\s*\\d+|v\\d+)\\s+)?(?:[0-9a-f]{7,40}\\s+)?(?:${SECTOR_LABEL}\\s*)?[-—–:]\\s*`, "gi"), " ")
     .replace(new RegExp(`\\bTEST\\b\\s+(?:[0-9a-f]{7,40}\\s+)?${SECTOR_LABEL}\\s*[-—–:]\\s*`, "gi"), " ")
     .replace(new RegExp(`\\b[0-9a-f]{7,40}\\s+${SECTOR_LABEL}\\s*[-—–:]\\s*`, "gi"), " ")
     .replace(/\bTEST\b(?!\s+DRAFT\b)\s*[-—–:]\s*/g, " ")
     .replace(/\bTEST\b(?!\s+DRAFT\b)(?=\s+[0-9a-f]{7,40}\b)/g, " ")
+    // Bare "TEST <Proper Name>" / "TEST r2 <Proper Name>", leading
+    // or mid-sentence: TEST is the workspace label, the capitalised
+    // name that follows is the brand and stays. A common-word
+    // follower (DRAFT/DRIVE/RESULTS…) is real copy and stays whole.
+    .replace(/\bTEST\b\s+(?:(?:r\d+|round\s*\d+|v\d+)\s+)?(?=[A-ZÀ-Þ][\p{L}'-]*\b)/gu,
+      (match, offset: number, whole: string) => {
+        const follower = whole.slice(offset + match.length)
+          .match(/^[A-ZÀ-Þ][\p{L}'-]*/u)?.[0] ?? "";
+        return TEST_FOLLOWER_WORD.test(follower.toUpperCase()) ? match : " ";
+      })
+    // A lone trailing/standalone TEST label ("Kempinski TEST").
+    .replace(/\bTEST\b(?!\s+DRAFT\b)(?=\s*(?:[.!?]|$))/g, " ")
     .replace(TEST_SHA_TOKEN, " ")
     .replace(/^\s*(?:Clinic|Hotel|Restaurant|Real Estate|Salon|Fitness)\s*[-—–:]\s*/i, "")
     .replace(/[ \t]+[-—–:][ \t]*$/,"")
@@ -86,16 +116,26 @@ export function stripTestShaLabel(value = ""): string {
     // Paragraph breaks preserved; only inline runs collapse.
     .replace(/[ \t]{2,}/g, " ").trim();
 }
-/** True when copy still carries a proof/workspace label. */
+/** True when copy still carries a proof/workspace label. Single
+ *  source: the label exists exactly when stripping changes the
+ *  value (encoding repair / whitespace alone do not count), so
+ *  detection can never diverge from stripping again (r2: bare
+ *  "TEST Kempinski" stripped nowhere and detected nowhere).
+ *  OLD PATH DISABLED 2026-12-23: hand-rolled TEST+sha/dash regex
+ *  that missed every bare-TEST shape the strip also missed. */
 export function hasTestShaLabel(value = ""): boolean {
-  return /\bTEST\b\s+(?:[0-9a-f]{7,40}\b|[-—–:])/.test(value)
-    || /\bTEST\b\s+[0-9a-f]{7,40}\s+\w+\s*[-—–:]/.test(value);
+  const comparable = repairTextEncoding(value)
+    .replace(/[ \t]{2,}/g, " ").trim();
+  return stripTestShaLabel(value) !== comparable;
 }
 export function displayBrandName(name = ""): string {
   // Deglue extraction-concatenated names at display too, so a stored
   // "GeorgeHotel" never renders/captions glued (fresh f069237).
-  const cleaned = deglueBrandName(stripTestShaLabel(name)).trim();
-  return cleaned || name;
+  // No raw fallback: a name that is only a TEST/sha label displays
+  // as empty, never as the raw label (r2 "TEST Kempinski" leak).
+  // OLD PATH DISABLED 2026-12-23: `cleaned || name` resurrected
+  // the raw TEST label whenever stripping emptied the name.
+  return deglueBrandName(stripTestShaLabel(name)).trim();
 }
 const live = (fields: readonly WiringField[], fieldKey: string) =>
   fields.find((f) => f.fieldKey === fieldKey && f.state === "confirmed" && f.value?.trim())

@@ -5,7 +5,7 @@ import { isIP } from "node:net";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import type { PublicBrandReference, PublicBrandReferenceReader } from "@kairo/domain/brand-brain-bootstrap";
 import { isNavActionItem } from "@kairo/domain/brand-field-cleanup";
-import { extractAddressFromText, extractHtmlPage } from "./oss-extraction";
+import { extractAddressFromText, extractHtmlPage, truncateAtWordBoundary } from "./oss-extraction";
 import { isBotShell, locationFromDomain } from "@kairo/domain/final-fix";
 import { blockedAlternatePaths, diagnoseBlocked, robotsAllowedPaths, salvageStructuredEvidence } from "@kairo/domain/blocked-crawler";
 import { defuddleShadow, detectLanguageVote, findLocalitiesSync, stripJunkSegments, validateOffers } from "./oss-clean-fields";
@@ -57,6 +57,9 @@ export interface PublicBrandReferenceHttpReaderOptions {
 }
 
 const MAX_EXCERPT = 12_000;
+// Excerpt/title/summary caps cut at word boundaries (fresh7457r2:
+// .slice(0, MAX_EXCERPT) left mid-word fragments stored as facts).
+// OLD PATH DISABLED: raw .slice() on excerpt text.
 const MAX_PDF_INFLATED_STREAM = 1_000_000;
 
 export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReader {
@@ -153,7 +156,7 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
     // excerpt text. OLD PATH DISABLED: first alternate's extraction
     // only, pricing/gallery subpage offers/photos dropped.
     const mergedRef = mergeReferenceExtraction(usable[0]!, usable.slice(1));
-    return { ...mergedRef, excerpt: `Suggested alternate evidence (homepage blocked/thin; owner must confirm). ${loc ? `Location: ${loc}. ` : ""}${mergedRef.excerpt}`.slice(0, MAX_EXCERPT) };
+    return { ...mergedRef, excerpt: truncateAtWordBoundary(`Suggested alternate evidence (homepage blocked/thin; owner must confirm). ${loc ? `Location: ${loc}. ` : ""}${mergedRef.excerpt}`, MAX_EXCERPT) };
   }
 
   /** Bounded same-host subpage enrichment for price/media: only
@@ -300,7 +303,7 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
     const context = contentType === "application/json" || contentType.endsWith("+json")
       ? extractJsonContext(text)
       : contentType && contentType.startsWith("text/") && contentType !== "text/html"
-        ? { excerpt: normalizeWhitespace(text).slice(0, MAX_EXCERPT) }
+        ? { excerpt: truncateAtWordBoundary(normalizeWhitespace(text), MAX_EXCERPT) }
         : await extractHtmlContext(text, url, this.now().toISOString());
     const publicPageMetadata = this.includePublicPageMetadata && (!contentType || contentType === "text/html" || contentType === "application/xhtml+xml")
       ? readOpenGraphMetadata(text) : undefined;
@@ -490,8 +493,10 @@ function isPublicAddress(address: string, family: 4 | 6): boolean {
 
 function readOpenGraphMetadata(html: string): NonNullable<PublicBrandReference["publicPageMetadata"]> | undefined {
   const url = metaValue(html, "property", "og:url")?.slice(0, 2048);
-  const title = metaValue(html, "property", "og:title")?.slice(0, 300);
-  const description = metaValue(html, "property", "og:description")?.slice(0, 1000);
+  const ogTitle = metaValue(html, "property", "og:title");
+  const title = ogTitle ? truncateAtWordBoundary(ogTitle, 300) : undefined;
+  const ogDescription = metaValue(html, "property", "og:description");
+  const description = ogDescription ? truncateAtWordBoundary(ogDescription, 1000) : undefined;
   return url || title || description ? { ...(url ? { url } : {}), ...(title ? { title } : {}), ...(description ? { description } : {}) } : undefined;
 }
 
@@ -506,7 +511,7 @@ async function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: strin
       // a marker misclassified. Challenge shells salvage nothing.
       const salvaged = page.health.state === "blocked" ? salvageStructuredEvidence(html) : undefined;
       if (salvaged) return { ...(page.title ? { title: page.title } : {}),
-        excerpt: `Suggested structured evidence (page flagged ${page.health.reasons.join(",")}; owner must confirm). ${salvaged}`.slice(0, MAX_EXCERPT) };
+        excerpt: truncateAtWordBoundary(`Suggested structured evidence (page flagged ${page.health.reasons.join(",")}; owner must confirm). ${salvaged}`, MAX_EXCERPT) };
       throw new PublicBrandReferenceError("blocked-site", `Public Brand reference is ${page.health.state}: ${page.health.reasons.join("; ") || "owner-supplied facts required"}`);
     }
     const extraction = buildExtraction(page, pageUrl, retrievedAt);
@@ -526,7 +531,7 @@ async function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: strin
     // Structured evidence lines ride in the excerpt as well as the typed
     // extraction field: downstream normalized documents keep only text, and
     // the domain deep extractor parses these quote-derived lines back out.
-    const excerpt = joinUnique([
+    const excerpt = truncateAtWordBoundary(joinUnique([
       page.title, page.description,
       extraction?.categories?.length ? `Categories: ${extraction.categories.join(", ")}.` : undefined,
       extraction?.products?.length ? `Products: ${extraction.products.map((product) => product.name).join("; ")}.` : undefined,
@@ -539,22 +544,24 @@ async function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: strin
       structured || undefined,
       page.socialLinks.length ? `Social: ${page.socialLinks.map((x) => cleanUrl(x.url)).join(", ")}` : undefined,
       stripJunkSegments(ensembleText !== page.text ? ensembleText : cleanOssText(html, page.text)),
-    ]).slice(0, MAX_EXCERPT).replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+    ]), MAX_EXCERPT).replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
     if (excerpt) return { ...(page.title ? { title: page.title } : {}), ...(page.description ? { summary: page.description } : {}), excerpt, links: page.links.map((l) => cleanUrl(l.url)).slice(0, 100), ...(extraction ? { extraction } : {}) };
   } catch (error) {
     if (error instanceof PublicBrandReferenceError) throw error;
     // fall through to regex extractor
   }
-  const title = firstNonEmpty([
+  const titleRaw = firstNonEmpty([
     metaValue(html, "property", "og:title"),
     metaValue(html, "name", "twitter:title"),
     decodeEntities(firstMatch(html, /<title\b[^>]*>([\s\S]*?)<\/title>/i)),
-  ])?.slice(0, 300);
-  const summary = firstNonEmpty([
+  ]);
+  const title = titleRaw ? truncateAtWordBoundary(titleRaw, 300) : undefined;
+  const summaryRaw = firstNonEmpty([
     metaValue(html, "name", "description"),
     metaValue(html, "property", "og:description"),
     metaValue(html, "name", "twitter:description"),
-  ])?.slice(0, 1_000);
+  ]);
+  const summary = summaryRaw ? truncateAtWordBoundary(summaryRaw, 1_000) : undefined;
   const structured = extractStructuredDataContext(html);
   // Location rung: footer/contact address before boilerplate stripping.
   const footerHtml = [...html.matchAll(/<footer\b[^>]*>([\s\S]*?)<\/footer>/gi)].map((m) => m[1] ?? "").join(" ");
@@ -577,7 +584,7 @@ async function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: strin
     || firstMatch(withoutNoise, /<body\b[^>]*>([\s\S]*?)<\/body>/i)
     || withoutNoise;
   const visible = normalizeWhitespace(removeKnownFallbackBoilerplate(cleanVisibleHtmlText(decodeEntities(body.replace(/<[^>]+>/g, " ")))));
-  const excerpt = joinUnique([title, summary, fallbackAddress ? `Location: ${fallbackAddress}.` : undefined, structured, visible]).slice(0, MAX_EXCERPT);
+  const excerpt = truncateAtWordBoundary(joinUnique([title, summary, fallbackAddress ? `Location: ${fallbackAddress}.` : undefined, structured, visible]), MAX_EXCERPT);
   const links = extractSameDomainLinks(html, pageUrl);
   return { ...(title ? { title } : {}), ...(summary ? { summary } : {}), excerpt, ...(links.length ? { links } : {}) };
 }
@@ -724,10 +731,10 @@ export function mergeReferenceExtraction(
     `Offer: ${offer.name ? `${offer.name} — ` : ""}${offer.currency} ${offer.amount.toFixed(2)} (${offer.channel} · ${offer.observedAt.slice(0, 10)}).`));
   const photoLine = images.length ? `Brand photos: ${images.map((i) => i.url).join(" ")}` : undefined;
   const subExcerpts = extras.map((r) =>
-    `Subpage evidence (${r.url}; owner must confirm): ${r.excerpt.slice(0, 2_500)}`);
-  const excerpt = joinUnique([
+    `Subpage evidence (${r.url}; owner must confirm): ${truncateAtWordBoundary(r.excerpt, 2_500)}`);
+  const excerpt = truncateAtWordBoundary(joinUnique([
     ...offerLines, photoLine, primary.excerpt, ...subExcerpts,
-  ]).slice(0, MAX_EXCERPT);
+  ]), MAX_EXCERPT);
   return {
     ...primary, excerpt,
     links: dedupe(all.flatMap((r) => r.links ?? []), (l) => l).slice(0, 100),
@@ -816,7 +823,7 @@ function extractStructuredDataContext(html: string): string | undefined {
     }
     if (values.join(" ").length >= 4_000) break;
   }
-  const normalized = joinUnique(values).slice(0, 4_000);
+  const normalized = truncateAtWordBoundary(joinUnique(values), 4_000);
   return normalized || undefined;
 }
 
@@ -843,11 +850,11 @@ function extractJsonContext(text: string): { title?: string; summary?: string; e
     const parsed = JSON.parse(text);
     const strings: string[] = [];
     collectJsonStrings(parsed, strings, 0);
-    const excerpt = joinUnique(strings).slice(0, MAX_EXCERPT);
+    const excerpt = truncateAtWordBoundary(joinUnique(strings), MAX_EXCERPT);
     if (!excerpt) throw new Error("empty");
     const record = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined;
-    const title = record && typeof record.name === "string" ? normalizeWhitespace(record.name).slice(0, 300) : undefined;
-    const summary = record && typeof record.description === "string" ? normalizeWhitespace(record.description).slice(0, 1_000) : undefined;
+    const title = record && typeof record.name === "string" ? truncateAtWordBoundary(normalizeWhitespace(record.name), 300) : undefined;
+    const summary = record && typeof record.description === "string" ? truncateAtWordBoundary(normalizeWhitespace(record.description), 1_000) : undefined;
     return { ...(title ? { title } : {}), ...(summary ? { summary } : {}), excerpt };
   } catch {
     throw new PublicBrandReferenceError("invalid-response", "Public Brand JSON contained no usable text");
@@ -875,7 +882,7 @@ function extractPdfContext(body: Buffer): { title?: string; excerpt: string } {
   if (/\/Encrypt\b/.test(source)) throw new PublicBrandReferenceError("unsupported-content", "Encrypted public Brand PDFs are not supported");
 
   const titleToken = source.match(/\/Title\s*(\((?:\\.|[^\\)])*\)|<[0-9a-fA-F\s]+>)/)?.[1];
-  const title = titleToken ? normalizeWhitespace(decodePdfToken(titleToken)).slice(0, 300) || undefined : undefined;
+  const title = titleToken ? truncateAtWordBoundary(normalizeWhitespace(decodePdfToken(titleToken)), 300) || undefined : undefined;
   const fragments: string[] = [];
   collectPdfTextBlocks(source, fragments);
 
@@ -899,7 +906,7 @@ function extractPdfContext(body: Buffer): { title?: string; excerpt: string } {
     }
   }
 
-  const excerpt = joinUnique([title, ...fragments]).slice(0, MAX_EXCERPT);
+  const excerpt = truncateAtWordBoundary(joinUnique([title, ...fragments]), MAX_EXCERPT);
   if (!isUsablePdfText(excerpt)) {
     throw new PublicBrandReferenceError("invalid-response", "Public Brand PDF contained no safely extractable text");
   }

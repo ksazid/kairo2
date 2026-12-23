@@ -14,7 +14,10 @@ export {
   isValidCoreAudienceValue, isValidCoreCategoryValue, isValidCoreOfferValue,
   isValidCoreProductsValue, looksTruncatedBrandValue, truncateAtWordBoundary,
 } from "./brand-grounding";
-import { checkSectorCategoryConsistency, fieldGarbleRatio, isQualityField } from "./extraction-quality-gate";
+import {
+  checkSectorCategoryConsistency, fieldGarbleRatio, isConcatenatedJunk,
+  isGarbleClaimPhrase, isPriceGarble, isQualityField,
+} from "./extraction-quality-gate";
 
 
 const FIELD_KEYS = {
@@ -70,10 +73,19 @@ function isUsableInferredField(field: BrandBrainFieldDto, allFields: readonly Br
       return !segments.some((part) => isNavActionItem(part)) && deduped.size === segments.length;
     }
     case "boundaries.claims-to-avoid": {
+      // Same truncated+junk+garble set as cleanup/admission/
+      // shadow-core (r2 "proces" tail, "BlackNovember"): garbled
+      // claims never count toward readiness/brand-to-100.
+      // Case preserved for garble detection; dedupe lowercased.
+      // OLD PATH DISABLED 2026-12-23: truncated/junk only, on
+      // lowercased claims — camel garble was invisible here.
       const claims = value.replace(/^verify before repeating:\s*/i, "")
-        .split(";").map((claim) => claim.trim().toLowerCase()).filter(Boolean);
-      return claims.length > 0 && new Set(claims).size === claims.length
-        && !claims.some((claim) => isTruncatedClaim(claim) || isJunkClaimPhrase(claim));
+        .split(";").map((claim) => claim.trim()).filter(Boolean);
+      return claims.length > 0
+        && new Set(claims.map((claim) => claim.toLowerCase())).size === claims.length
+        && !isConcatenatedJunk(value) && !isPriceGarble(value)
+        && !claims.some((claim) => isTruncatedClaim(claim)
+          || isJunkClaimPhrase(claim) || isGarbleClaimPhrase(claim));
     }
     case "identity.category":
     case "identity.sector":

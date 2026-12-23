@@ -43,7 +43,15 @@ function PostArtwork({brandName,post,stock,onImageError}:{brandName:string;post:
  </div>;
 }
 
-export function ValueFirstPanel({brandId,brandName,websiteUrl,fields,placesFallback,onConfirmAll,onConfirmStep,onResidualSkip,cleanCount}:{
+/** Brand-keyed wrapper (fresh7457r2): confirmedKeys/Values, skips,
+ * saved drafts and errors are per-brand state. Remount on brandId
+ * change so brand A's confirmed offer can never feed brand B's
+ * freePosts via withConfirmedStepValues. Call sites also pass
+ * key={brandId}. OLD PATH DISABLED: unkeyed panel reused state. */
+export function ValueFirstPanel(props:Parameters<typeof ValueFirstPanelInner>[0]){
+ return <ValueFirstPanelInner key={props.brandId??"no-brand"} {...props}/>;
+}
+function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallback,onConfirmAll,onConfirmStep,onResidualSkip,cleanCount}:{
  brandId?:string;brandName?:string;websiteUrl?:string;fields:Array<BrainFieldLike>;
  /** Places mock/live branch options (Suggested, owner pick only). */
  placesFallback?:PlacesBranchFallback;

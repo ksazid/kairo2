@@ -89,7 +89,7 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
         </article>;})}</div><TrustLegend/></section>
         <section className="hero"><h2>Create</h2><p>{previewMode ? "Explore an example while Kairo gets to know your brand" : `Start with: ${featuredCopy.title}`}</p><HeroControls key={insightTitle && insight ? `insight:${data.brandId}:${insight.campaignId}:${insight.assetId}:${insight.versionId}` : "home"} brandId={data.brandId} selectedFormat={selectedFormat} insightTitle={insightTitle} insightUnavailable={Boolean(insight && !insightTitle)}/></section>
         <DiscoveryReadinessNotice readiness={readiness}/>
-        {data.authenticated&&data.brandId?<AskLaterCard brandId={data.brandId} brandName={data.brandName} fields={(activation as {brain?:Array<{fieldKey:string;value:string;state:string;version?:number}>}|null)?.brain??[]}/>:null}
+        {data.authenticated&&data.brandId?<AskLaterCard key={data.brandId} brandId={data.brandId} brandName={data.brandName} fields={(activation as {brain?:Array<{fieldKey:string;value:string;state:string;version?:number}>}|null)?.brain??[]}/>:null}
         {continueRows.length===0 ? <section className="recommendation">
           <div className="recommend-head"><h2><Check aria-hidden="true"/>Kairo recommends</h2><div>{previewMode ? <span className="preview-badge">Preview only</span> : <span><TrendingUp aria-hidden="true"/>Trending</span>}<TrustChip label={classifyTrustLabel({state:"suggested"})}/></div></div>
           <div className={`recommend-grid${featuredMockup ? "" : " no-visual"}`}>

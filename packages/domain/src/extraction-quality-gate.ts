@@ -193,6 +193,199 @@ export function isGluedNameGarble(value: string): boolean {
 }
 
 /* ------------------------------------------------------------------ */
+/* Token garble: concatenated phrase words + truncated tails           */
+/* (fresh 7457f5b r2: claims carried "BlackNovember" and a phrase     */
+/* ending in the cut-off token "proces"). One definition shared by    */
+/* claims cleanup, admission, readiness and shadow-core.              */
+/* OLD PATH DISABLED 2026-12-23: each claims surface checked its own  */
+/* truncated/junk subset, so a camel-glued month and a mid-word tail  */
+/* passed every surface that did not happen to list that shape.       */
+/* ------------------------------------------------------------------ */
+
+/** Temporal words that are phrase words, never half of a brand name:
+ *  glued to another common word ("BlackNovember", "SummerSale")
+ *  they are a lost space, deterministically repairable by splitting. */
+const TEMPORAL_WORD = new Set((
+  "january february march april may june july august september october november december "
+  + "spring summer autumn fall winter monday tuesday wednesday thursday friday saturday sunday "
+  + "christmas easter halloween valentine valentines"
+).split(" "));
+const COLOUR_WORD = new Set((
+  "black white red blue green golden gold silver pink purple orange yellow grey gray brown"
+).split(" "));
+/** Common English / sector vocabulary. A camel token whose halves
+ *  are all in here AND carry a temporal/colour half is phrase
+ *  garble; a token that IS in here is a complete word, never a
+ *  truncated tail. Legit concatenated brand names survive because
+ *  at least one half is not common vocabulary ("ForteDent",
+ *  "GozoEstates") or the token carries a digit ("Yes2Health"). */
+const COMMON_WORD = new Set((
+  // temporal / colour / event
+  "january february march april may june july august september october november december "
+  + "spring summer autumn fall winter monday tuesday wednesday thursday friday saturday sunday "
+  + "christmas easter halloween valentine valentines black white red blue green golden gold "
+  + "silver pink purple orange yellow grey gray brown sale sales offer offers special specials "
+  + "weekend week weeks month months season seasonal escape getaway break breaks holiday holidays "
+  + "stay stays night nights day days daily weekly monthly annual morning evening sunset sunrise "
+  + "market hour hours minute minutes year years today tomorrow limited exclusive discount discounts "
+  + "savings save deal deals package packages voucher vouchers gift gifts gifting card cards free "
+  + "new fresh now book booking bookings reservation reservations available including includes include "
+  // hospitality / food
+  + "hotel hotels resort resorts suite suites room rooms guest guests visitor visitors tourist tourists "
+  + "restaurant restaurants cafe cafes bakery bakeries bistro bistros kitchen dining dinner lunch "
+  + "breakfast brunch menu menus coffee wine wines food taste tastes tasting flavour flavours flavor "
+  + "traditional maltese rabbit beach pool spa garden gardens terrace rooftop sea view views island "
+  + "islands village harbour harbor luxury boutique family families couple couples local locals "
+  + "traveller travellers traveler travelers diner diners shopper shoppers resident residents "
+  + "neighbour neighbours neighbor neighbors retreat discover explore enjoy visit visits visiting "
+  + "welcome open opening close closed across throughout within malta gozo "
+  // clinics / salons / fitness
+  + "dental clinic clinics health wellness fitness gym class classes membership consultation "
+  + "consultations whitening implant implants orthodontics cleaning checkup appointment appointments "
+  + "treatment treatments massage facial facials hair beauty skin body mind smile smiles care caring "
+  + "aesthetics aesthetic manicure pedicure waxing barber barbers salon salons coaching training "
+  + "workout workouts pilates yoga physiotherapy specialist specialists professional professionals "
+  + "patient patients client clients customer customers member members student students child children "
+  + "women men people business businesses team teams founder founders leader leaders "
+  // real estate / retail / craft
+  + "home homes property properties lettings rentals rental buyer buyers seller sellers landlord "
+  + "landlords tenant tenants apartment apartments penthouse penthouses villa villas maisonette "
+  + "townhouse farmhouse valuation valuations viewing viewings estate estates agency agencies "
+  + "craft crafted glass stone stones wood wooden leather satchel satchels handbag handbags "
+  + "collection collections meadow mini tote crossbody clutch wallet wallets purse purses scarf "
+  + "scarves dress dresses clothing fashion jewellery jewelry pottery ceramics vase vases tumbler "
+  + "tumblers candleholder candleholders lighting shop shops store stores range ranges "
+  // claim / quality vocabulary (complete forms; truncated prefixes
+  // of these are the garble signal, e.g. "proces" -> "process")
+  + "process processes procedure procedures experience experiences service services quality expert "
+  + "experts trusted leading original best first only guaranteed guarantee guarantees result results "
+  + "permanent miracle cure cures number since founded established heritage run owned independent "
+  + "award awards winning rated review reviews star stars value values price prices "
+  + "accommodation facilities amenities location locations destination destinations journey journeys "
+  + "moment moments memory memories story stories tradition traditions passion passionate "
+  + "handmade handcrafted designed made built created"
+).split(" "));
+/** Maltese words are vocabulary, not garble ("ftira", "Ggantija"). */
+const MALTESE_WORD = new Set((
+  "ftira pastizzi kinnie ggantija gzira mellieha birkirkara valletta sliema mdina rabat mosta "
+  + "naxxar attard balzan lija swieqi pembroke msida hamrun paola fgura zabbar zejtun qawra "
+  + "bugibba marsaskala marsaxlokk burmarrad tarxien siggiewi dingli xlendi marsalforn comino "
+  + "victoria gwann xbiex qali nenu kris familja"
+).split(" "));
+
+const bareToken = (token: string): string =>
+  token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+
+/** Shared vocabulary check for proper-name gating: a title-case
+ *  token that is ordinary English/sector vocabulary ("Meadow",
+ *  "Collection", "November") is not a foreign proper name. */
+export function isCommonVocabularyWord(token: string): boolean {
+  const lower = bareToken(token).toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return COMMON_WORD.has(lower) || MALTESE_WORD.has(lower);
+}
+
+/** Camel humps of a token ("BlackNovember" -> ["Black","November"]). */
+function camelParts(token: string): string[] {
+  return token
+    .replace(/([a-zà-ÿ])([A-ZÀ-Þ])/g, "$1\u0001$2")
+    .replace(/([A-ZÀ-Þ]+)([A-ZÀ-Þ][a-zà-ÿ])/g, "$1\u0001$2")
+    .split("\u0001").filter(Boolean);
+}
+
+/** Deterministic split of a concatenated phrase token, or undefined
+ *  when the token is not that shape. Camel form needs every half
+ *  to be common vocabulary with a temporal/colour half; lowercase
+ *  form needs a long temporal word glued to a common word. */
+export function splitGarbleToken(token: string): string[] | undefined {
+  const bare = bareToken(token);
+  if (!bare || /\d/.test(bare)) return undefined; // Yes2Health is a brand
+  const lower = bare.toLowerCase();
+  if (COMMON_WORD.has(lower) || MALTESE_WORD.has(lower)) return undefined;
+  const parts = camelParts(bare);
+  if (parts.length >= 2) {
+    const halves = parts.map((part) => part.toLowerCase());
+    const phraseLike = halves.every((half) => COMMON_WORD.has(half))
+      && halves.some((half) => TEMPORAL_WORD.has(half) || COLOUR_WORD.has(half));
+    return phraseLike ? parts : undefined;
+  }
+  // Lowercase concatenation ("blacknovember" after a claims list
+  // was lowercased): long temporal word + common remainder.
+  for (const temporal of TEMPORAL_WORD) {
+    if (temporal.length < 5) continue;
+    if (lower.startsWith(temporal) && COMMON_WORD.has(lower.slice(temporal.length)))
+      return [bare.slice(0, temporal.length), bare.slice(temporal.length)];
+    if (lower.endsWith(temporal) && COMMON_WORD.has(lower.slice(0, -temporal.length)))
+      return [bare.slice(0, -temporal.length), bare.slice(-temporal.length)];
+  }
+  return undefined;
+}
+
+/** A token cut off mid-word: a strict prefix of a common word,
+ *  missing 1-3 letters, and not itself a complete word
+ *  ("proces", "experienc", "whiteni", "consultati"). Complete
+ *  vocabulary, Maltese words and digit-bearing brand tokens pass. */
+export function isTruncatedToken(token: string): boolean {
+  const bare = bareToken(token);
+  if (!/^[A-Za-zÀ-ÿ]{5,}$/.test(bare)) return false;
+  const lower = bare.toLowerCase();
+  if (COMMON_WORD.has(lower) || MALTESE_WORD.has(lower)) return false;
+  if (camelParts(bare).length >= 2) return false; // brand-shaped, judged above
+  for (const word of COMMON_WORD) {
+    if (word.length > lower.length && word.length - lower.length <= 3
+      && word.startsWith(lower)) return true;
+  }
+  return false;
+}
+
+/** One garbled token: concatenated phrase words or a truncated
+ *  mid-word fragment. Maltese words and legit concatenated brand
+ *  names ("ForteDent", "Yes2Health", "GozoEstates") pass. */
+export function isGarbleToken(token: string): boolean {
+  return splitGarbleToken(token) !== undefined || isTruncatedToken(token);
+}
+
+/** Repair one token when the repair is deterministic (split a
+ *  concatenated phrase token); truncated tokens are not guessable
+ *  and return unchanged so callers drop the phrase instead. */
+export function repairGarbleToken(token: string): string {
+  const parts = splitGarbleToken(token);
+  if (!parts) return token;
+  const lead = token.match(/^[^\p{L}\p{N}]*/u)?.[0] ?? "";
+  const tail = token.match(/[^\p{L}\p{N}]*$/u)?.[0] ?? "";
+  return `${lead}${parts.join(" ")}${tail}`;
+}
+
+/** Repair every concatenated phrase token in a value
+ *  ("BlackNovember sale" -> "Black November sale"). */
+export function repairGarbleText(value: string): string {
+  return value.split(/(\s+)/)
+    .map((part) => (/^\s+$/.test(part) ? part : repairGarbleToken(part)))
+    .join("");
+}
+export const repairGarblePhrase = repairGarbleText;
+
+export function hasGarbleToken(value: string): boolean {
+  return value.split(/\s+/).some((token) => isGarbleToken(token));
+}
+
+/** Claims phrase ending in a cut-off token ("…maker proces"):
+ *  the final word is a truncated prefix, so the phrase was cut
+ *  mid-word and must drop, never render as a boundary claim. */
+export function isTruncatedFinalToken(value: string): boolean {
+  const tokens = value.replace(/\([^)]*\)\s*$/, "").trim()
+    .split(/[\s,;:]+/).filter(Boolean);
+  const last = tokens.at(-1);
+  return last !== undefined && isTruncatedToken(last);
+}
+
+/** The shared claims-garble set: concatenated token anywhere, or
+ *  a truncated final token. Every claims surface uses this. */
+export function isGarbleClaimPhrase(value: string): boolean {
+  return hasGarbleToken(value) || isTruncatedFinalToken(value);
+}
+
+/* ------------------------------------------------------------------ */
 /* Offer = nav / tagline junk (fresh f069237)                          */
 /* ------------------------------------------------------------------ */
 

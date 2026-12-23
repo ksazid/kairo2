@@ -20,11 +20,20 @@
  */
 import {
   cleanServiceList, currenciesIn, deglueBrandName, expectedCurrencyForGeography,
-  isConcatenatedJunk, hasGarbleClause, isGluedNameGarble, isNavMenuGarble, isPriceGarble,
-  isTaglineOrNavJunk, isUsableMediaUrl, normalizeFieldText, normalizeTownName, suppressGarbleClauses, suppressPriceFragments,
+  hasGarbleToken, isConcatenatedJunk, hasGarbleClause, isGarbleClaimPhrase,
+  isGluedNameGarble, isNavMenuGarble, isPriceGarble, isTruncatedFinalToken,
+  isTaglineOrNavJunk, isUsableMediaUrl, normalizeFieldText, normalizeTownName,
+  repairGarbleText, suppressGarbleClauses, suppressPriceFragments,
   validateGeography,
 } from "./extraction-quality-gate";
 export { expectedCurrencyForGeography };
+import {
+  crossBrandName, isJunkClaimPhrase, isTruncatedClaim,
+} from "./brand-field-cleanup";
+export {
+  crossBrandName, dropForeignNameSegments, foreignProperName,
+  type CrossBrandNameOptions,
+} from "./brand-field-cleanup";
 import { hasTestShaLabel, isBlockedClaimCopy, stripTestShaLabel } from "./brand-brain-wiring";
 import { hasProvenancedPrice } from "./price-provenance";
 import { sanitizeAudienceValue, slotForFieldKey } from "./typed-fact";
@@ -75,7 +84,19 @@ function verdictFor(score: number, repairable: boolean): AdmissionVerdict {
    here, while generation had its own narrower Malta/UK check —
    the two disagreed on which fragments were foreign. One
    definition now in extraction-quality-gate, re-exported above. */
-function evaluateField(field: AdmissionField, brandId?: string, context: { geography?: string; sectorPack?: string } = {}): SlotAdmission {
+/** Optional identity context for the foreign proper-name gate.
+ *  All optional for backward compatibility: without brandName or
+ *  confirmedText the gate cannot judge ownership and stays off,
+ *  exactly as before (apps callers unchanged until they pass it). */
+export interface AdmissionIdentityContext {
+  brandName?: string;
+  confirmedText?: string;
+  domainToken?: string;
+}
+function evaluateField(
+  field: AdmissionField, brandId?: string,
+  context: { geography?: string; sectorPack?: string } & AdmissionIdentityContext = {},
+): SlotAdmission {
   const slot = slotForFieldKey(field.fieldKey);
   const raw = field.value ?? "";
   const reasons: string[] = [];
@@ -227,8 +248,32 @@ function evaluateField(field: AdmissionField, brandId?: string, context: { geogr
       // list is junk, never a stored boundary.
       const warningList = /^boundaries\.|^voice\.prohibited-wording/.test(field.fieldKey);
       if (warningList) {
-        if (isConcatenatedJunk(value) || isGluedNameGarble(value)) {
-          reasons.push("claims-garble"); score -= 80; repaired = undefined;
+        /* Shared claims set (fresh 7457f5b r2): truncated final
+           token ("…proces"), junk claim phrase and concatenated
+           garble ("BlackNovember") judged identically here, in
+           cleanup, readiness and shadow-core. A concatenated
+           token is deterministically repairable by splitting;
+           a truncated/junk phrase blocks.
+           OLD PATH DISABLED 2026-12-23: concatenated-junk/glued
+           checks only — "proces" tail and "BlackNovember" admitted. */
+        const claimPhrases = (text: string) => text
+          .replace(/^verify before repeating:\s*/i, "")
+          .split(";").map((phrase) => phrase.trim()).filter(Boolean);
+        const phraseJunk = (phrase: string) =>
+          isTruncatedClaim(phrase) || isJunkClaimPhrase(phrase)
+          || isGarbleClaimPhrase(phrase);
+        const repairedClaims = repairGarbleText(value);
+        if (claimPhrases(value).some(phraseJunk)
+          || isConcatenatedJunk(value) || isGluedNameGarble(value)) {
+          if (repairedClaims !== value
+            && !claimPhrases(repairedClaims).some(phraseJunk)
+            && !isConcatenatedJunk(repairedClaims)
+            && !isGluedNameGarble(repairedClaims)) {
+            reasons.push("claims-garble-repaired");
+            score -= 15; repaired = repairedClaims; value = repairedClaims;
+          } else {
+            reasons.push("claims-garble"); score -= 80; repaired = undefined;
+          }
         }
         if (isPriceGarble(value)) {
           const clean = priceRepair(value);
@@ -246,6 +291,40 @@ function evaluateField(field: AdmissionField, brandId?: string, context: { geogr
         else score -= 70;
       }
       break;
+    }
+  }
+  /* Foreign proper-name gate (fresh 7457f5b r2): with identity
+     context supplied, a capitalised multiword/apostrophe name
+     that is not the brand/domain/geography/confirmed/locality
+     ("Ta' Cenc" in a Kempinski headline/caption/CTA, products,
+     offers, audience, geography or claims) blocks the save.
+     Without brandName/confirmedText it stays off (backward
+     compatible for existing apps callers).
+     OLD PATH DISABLED 2026-12-23: admission had no proper-name
+     check at all; contaminated drafts saved clean. */
+  if ((context.brandName || context.confirmedText)
+    && /^(?:content\.(?:headline|caption)|identity\.(?:contact|products-services|offers|geography)|audience\.|boundaries\.claims-to-avoid)/.test(field.fieldKey)
+    && crossBrandName(value, context.brandName, context.domainToken, {
+      // A geography value never allowlists itself.
+      ...(context.geography && field.fieldKey !== "identity.geography"
+        ? { geography: context.geography } : {}),
+      ...(context.confirmedText ? { confirmedText: context.confirmedText } : {}),
+    })) {
+    reasons.push("foreign-brand-name"); score -= 90; repaired = undefined;
+  }
+  /* Draft-copy token garble (r2): "BlackNovember" in a headline/
+     caption repairs by splitting; a truncated final token
+     ("…proces") blocks — copy cut mid-word never saves. */
+  if (/^content\.(?:headline|caption)$/.test(field.fieldKey)
+    && !reasons.includes("foreign-brand-name")) {
+    if (isTruncatedFinalToken(value)) {
+      reasons.push("truncated-copy"); score -= 80; repaired = undefined;
+    } else if (hasGarbleToken(value)) {
+      const garbleRepaired = repairGarbleText(value);
+      if (garbleRepaired !== value && !hasGarbleToken(garbleRepaired)) {
+        reasons.push("garble-repaired");
+        score -= 15; repaired = garbleRepaired; value = garbleRepaired;
+      }
     }
   }
   // GBP junk (fresh 5d3e78): a clean foreign-currency price for a
@@ -295,13 +374,19 @@ function evaluateField(field: AdmissionField, brandId?: string, context: { geogr
  *  > admit); overall score is the minimum slot score. */
 export function evaluateAdmission(
   fields: readonly AdmissionField[],
-  opts: { brandId?: string; geography?: string; sectorPack?: string } = {},
+  opts: { brandId?: string; geography?: string; sectorPack?: string }
+    & AdmissionIdentityContext = {},
 ): AdmissionEval {
   const geography = opts.geography
     ?? fields.find((f) => /geography|location/.test(f.fieldKey))?.value;
   const sectorPack = opts.sectorPack
     ?? fields.find((f) => f.fieldKey === "identity.sector-pack-id")?.value;
-  const slots = fields.map((field) => evaluateField(field, opts.brandId, { geography, sectorPack }));
+  const slots = fields.map((field) => evaluateField(field, opts.brandId, {
+    geography, sectorPack,
+    ...(opts.brandName ? { brandName: opts.brandName } : {}),
+    ...(opts.confirmedText ? { confirmedText: opts.confirmedText } : {}),
+    ...(opts.domainToken ? { domainToken: opts.domainToken } : {}),
+  }));
   const rank: Record<AdmissionVerdict, number> = { admit: 0, repair: 1, "ask-owner": 2, block: 3 };
   const verdict = slots.reduce<AdmissionVerdict>(
     (worst, slot) => (rank[slot.verdict] > rank[worst] ? slot.verdict : worst), "admit");
@@ -313,20 +398,27 @@ export function evaluateAdmission(
   return { score, verdict, slots, receipt };
 }
 
-/** Admission for one Brand Brain field save. */
+/** Admission for one Brand Brain field save. Pass brandName /
+ *  confirmedText / domainToken to enable the foreign-name gate. */
 export function evaluateFieldAdmission(
-  fieldKey: string, value: string, opts: { brandId?: string; fieldBrandId?: string } = {},
+  fieldKey: string, value: string,
+  opts: { brandId?: string; fieldBrandId?: string; geography?: string; sectorPack?: string }
+    & AdmissionIdentityContext = {},
 ): SlotAdmission {
   return evaluateAdmission(
     [{ fieldKey, value, ...(opts.fieldBrandId ? { brandId: opts.fieldBrandId } : {}) }],
-    { brandId: opts.brandId },
+    opts,
   ).slots[0]!;
 }
 
-/** Admission for a draft save (title/caption/CTA as copy slots). */
+/** Admission for a draft save (title/caption/CTA as copy slots).
+ *  Pass brandName (and confirmedText/geography/domainToken when
+ *  known) so a foreign proper name in headline/caption/CTA
+ *  blocks; omitting them keeps the previous behaviour exactly. */
 export function evaluateDraftAdmission(
   draft: { title?: string; caption?: string; cta?: string },
-  opts: { brandId?: string; geography?: string; sectorPack?: string } = {},
+  opts: { brandId?: string; geography?: string; sectorPack?: string }
+    & AdmissionIdentityContext = {},
 ): AdmissionEval {
   const fields: AdmissionField[] = [];
   if (draft.title) fields.push({ fieldKey: "content.headline", value: draft.title });

@@ -16,6 +16,10 @@ export default async function SetupPage({ searchParams }: { searchParams: Search
     {params.setup === "created-needs-enrichment" && data.brandId
       ? <p role="status">Kairo could not finish reading your link — the site may block automated reading with a bot check. Confirm what it found below, add details manually, or <a href={`/brand?brand=${encodeURIComponent(data.brandId)}&section=sources&setup=created-needs-enrichment`}>retry reading / review the source</a>.</p>
       : null}
-    <FlowBClient brandId={data.brandId} brandName={data.brandName} fields={data.activation?.brain ?? []} instagram={data.instagram}/>
+    {/* Brand-keyed (fresh7457r2): switching brand remounts, so
+        confirmed values/notice from brand A can never render or
+        generate drafts for brand B. OLD PATH DISABLED: unkeyed
+        client kept useState(initial) across brand switches. */}
+    <FlowBClient key={data.brandId ?? "no-brand"} brandId={data.brandId} brandName={data.brandName} fields={data.activation?.brain ?? []} instagram={data.instagram}/>
   </KairoShell>;
 }

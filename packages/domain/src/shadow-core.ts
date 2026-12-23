@@ -6,8 +6,9 @@
  * Hunter/writer input, template media) may bypass it.
  */
 import { applyExtractionGuardrails, isBlockedExtraction } from "./extraction-guardrails";
-import { cleanServiceList, deglueBrandName, isConcatenatedJunk, isPriceGarble, isUsableMediaUrl, localitiesIn, normalizeFieldText, normalizeTownName, validateGeography } from "./extraction-quality-gate";
-import { stripTestShaLabel } from "./brand-brain-wiring";
+import { cleanServiceList, deglueBrandName, isConcatenatedJunk, isGarbleClaimPhrase, isPriceGarble, isUsableMediaUrl, localitiesIn, normalizeFieldText, normalizeTownName, validateGeography } from "./extraction-quality-gate";
+import { isJunkClaimPhrase, isTruncatedClaim } from "./brand-field-cleanup";
+import { hasTestShaLabel, stripTestShaLabel } from "./brand-brain-wiring";
 
 export { applyExtractionGuardrails, isBlockedExtraction };
 export { isConcatenatedJunk };
@@ -111,8 +112,16 @@ export function projectBrainFields<T extends ShadowField>(fields: readonly T[]):
     }
     // Garbled claims warning-list rows never render: honest
     // generic verify wording shows instead of concatenated junk.
+    // Same truncated+junk+garble set as cleanup/admission/
+    // readiness (r2 "proces" tail, "BlackNovember" token).
+    // OLD PATH DISABLED 2026-12-23: concatenated/price garble
+    // only — truncated and camel-glued claims rendered on read.
     if (field.fieldKey === "boundaries.claims-to-avoid"
-      && (isConcatenatedJunk(field.value) || isPriceGarble(field.value))) continue;
+      && (isConcatenatedJunk(field.value) || isPriceGarble(field.value)
+        || field.value.replace(/^verify before repeating:\s*/i, "")
+          .split(";").map((claim) => claim.trim()).filter(Boolean)
+          .some((claim) => isTruncatedClaim(claim)
+            || isJunkClaimPhrase(claim) || isGarbleClaimPhrase(claim)))) continue;
     // Read projection cleans stored rows too (fresh f069237):
     // TEST labels, glued names and broken photo URLs in pre-gate
     // rows never reach chips/drafts/media on reload.
@@ -127,7 +136,9 @@ export function projectBrainFields<T extends ShadowField>(fields: readonly T[]):
       out.push(value === field.value ? field : { ...field, value });
       continue;
     }
-    if (typeof field.value === "string" && /\bTEST\b\s+[0-9a-f]{7,40}\b/.test(field.value)) {
+    // Single-source TEST detection (r2): bare "TEST <Name>" rows
+    // clean on read too, not only TEST+sha shapes.
+    if (typeof field.value === "string" && hasTestShaLabel(field.value)) {
       out.push({ ...field, value: stripTestShaLabel(field.value) });
       continue;
     }

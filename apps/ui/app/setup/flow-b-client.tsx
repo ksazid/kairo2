@@ -11,8 +11,15 @@ import { ValueFirstPanel } from "../value-first-panels";
 import { contactReceiptFromFields, residualQuestions, residualSkippedValue, withConfirmedSteps, type YesRightStep } from "../../lib/value-first";
 import { INSTAGRAM_PROFESSIONAL_GUIDANCE, type InstagramConnectionStatus } from "../../lib/instagram-connection-status";
 
-/** Flow B shell: one job per step, existing engines underneath. */
-export function FlowBClient({ brandId, brandName, fields: initial, instagram }: {
+/** Flow B shell: one job per step, existing engines underneath.
+ * Brand-keyed wrapper (fresh7457r2): fields/notice state is
+ * per-brand; a brandId change remounts the inner client even if a
+ * call site forgets key={brandId}. OLD PATH DISABLED: single
+ * component, useState(initial) survived brand switches. */
+export function FlowBClient(props: Parameters<typeof FlowBClientInner>[0]) {
+  return <FlowBClientInner key={props.brandId ?? "no-brand"} {...props}/>;
+}
+function FlowBClientInner({ brandId, brandName, fields: initial, instagram }: {
   brandId?: string; brandName?: string; instagram?: InstagramConnectionStatus;
   fields: Array<FlowBField & { section: string; version?: number }>;
 }) {
@@ -74,7 +81,7 @@ export function FlowBClient({ brandId, brandName, fields: initial, instagram }: 
       <section className="k-card" aria-label="Confirm and first week">
         <h2>Steps 2–3 — confirm 2 things, see your first week</h2>
         <p>Template suggestion sits inside each post. Use “Change design” on a post to open Template Studio.</p>
-        <ValueFirstPanel brandId={brandId} brandName={brandName} fields={fields}
+        <ValueFirstPanel key={brandId ?? "no-brand"} brandId={brandId} brandName={brandName} fields={fields}
           cleanCount={cleanConfirmableFields(fields).length} onConfirmAll={confirmAll} onConfirmStep={confirmStep}
           onResidualSkip={(slot)=>setFields((prev)=>{
             // Canonical alias-expanded union (fresh 5abb322): a price
