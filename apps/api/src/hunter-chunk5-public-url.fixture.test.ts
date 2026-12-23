@@ -242,7 +242,8 @@ describe.skipIf(!FIXTURE_CERTIFICATION)("Hunter Chunk 5 captured-page fixture co
     expect(needsConfirmation.statusCode).toBe(200);
     expect(needsConfirmation.json()).toMatchObject({
       hunterReady: false,
-      readiness: { gaps: expect.arrayContaining(["boundaries"]) },
+      // Boundaries are deferred. The sector still requires an owner decision.
+      readiness: { gaps: ["sector"] },
       schedule: null,
       discoveryRun: null,
     });
@@ -256,6 +257,7 @@ describe.skipIf(!FIXTURE_CERTIFICATION)("Hunter Chunk 5 captured-page fixture co
       payload: { section: "boundaries", value: "No excluded topics", expectedVersion: boundary.version },
     });
     expect(confirmNone.statusCode, confirmNone.body).toBe(200);
+    expect(confirmNone.json()).toMatchObject({ state: "confirmed", value: "No excluded topics" });
 
     const blockedRun = await app.inject({ method: "POST", url: `/api/v1/brands/${created.brand.id}/recommendations`, headers: AUTH });
     expect(blockedRun.statusCode, blockedRun.body).toBe(409);
