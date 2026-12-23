@@ -1,6 +1,6 @@
 import type { ManualDraftService } from "./manual-draft";
 import type{FastifyInstance,FastifyReply,FastifyRequest}from"fastify";
-import{KairoService,type KairoRepository}from"@kairo/domain";
+import{displayBrandName,foreignProperName,KairoService,type KairoRepository}from"@kairo/domain";
 import type{IdentityVerifier}from"./auth";
 import type{BeginHomeMediaUploadInput,HomeMediaService}from"./home-media";
 import{SimpleCreationService,type StartSimpleCreationInput}from"./simple-creation";
@@ -47,8 +47,24 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    // for every draft. OLD PATH DISABLED: admission had no
    // geography, foreign-currency copy admitted silently.
    const admissionFields=await core.listBrandBrain(a.id,brand.id).catch(()=>[]);
-   body.__geography=admissionFields.find(f=>f.fieldKey==="identity.geography"&&f.state!=="stale")?.value;
+   // Foreign-name admission context (fresh7457r2): brand name
+   // from the persisted brand (covers template and plain saves;
+   // client __* values overwritten), confirmed text from
+   // owner-confirmed identity/voice fields only. Copy-source
+   // fields (products/offers/audience/geography/claims/content)
+   // are excluded: they are the contamination vector and must
+   // never self-allowlist a foreign name ("Ta' Cenc" confirmed
+   // into products would otherwise excuse itself in the draft).
+   // A geography that is itself foreign for this brand is
+   // dropped, not passed as an allowlist. OLD PATH DISABLED
+   // 2026-12-23: geography/sector only, no identity context.
+   body.__brandName=brand.name;
+   const geographyRaw=admissionFields.find(f=>f.fieldKey==="identity.geography"&&f.state!=="stale")?.value;
+   body.__geography=geographyRaw&&!foreignProperName(geographyRaw,displayBrandName(brand.name))?geographyRaw:undefined;
    body.__sectorPack=admissionFields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale")?.value;
+   body.__confirmedText=admissionFields
+     .filter(f=>f.state==="confirmed"&&!/^(?:identity\.(?:products-services|offers|geography)|audience\.|boundaries\.claims-to-avoid|content\.)/.test(f.fieldKey))
+     .map(f=>f.value).join("\n")||undefined;
    if(body.template!==undefined){
      if(!d.homeMedia) return r.status(503).send({detail:"Template media rendering is unavailable: private media storage is not configured."});
      const brandFields=admissionFields;

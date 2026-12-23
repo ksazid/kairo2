@@ -15,7 +15,13 @@
 import type { BrandBrainProposal } from "./brand-brain-bootstrap";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
 import { canonicalFieldForKey, validateCanonicalValue } from "./evidence-ladder";
-import { deglueBrandName, isNavMenuGarble } from "./extraction-quality-gate";
+import {
+  deglueBrandName, hasGarbleToken, isCommonVocabularyWord, isGarbleClaimPhrase,
+  isNavMenuGarble, isTruncatedFinalToken, repairGarbleText,
+} from "./extraction-quality-gate";
+export {
+  hasGarbleToken, isGarbleClaimPhrase, isTruncatedFinalToken, repairGarbleText,
+} from "./extraction-quality-gate";
 
 export const MEDIUM_INFERRED_FIELDS = new Set([
   "audience.primary", "audience.pains", "audience.motivations", "audience.sophistication",
@@ -757,24 +763,237 @@ const PLACE_POSSESSIVE = new Set([
   "birkirkara", "sliema", "mdina", "cambridge", "uk", "italy", "france",
 ]);
 
+/** Geography/locality allowlist (places, never brands): Malta and
+ *  Gozo localities plus generic place words, so "St Julian's",
+ *  "Ta' Xbiex" and "Mellieha" pass the foreign-name gate while a
+ *  foreign proper name ("Ta' Cenc" on Kempinski) does not. This is
+ *  a place list, not a brand list — no brand is hardcoded. */
+const LOCALITY_TOKEN = new Set((
+  "malta gozo comino valletta sliema julians pauls bay xbiex qali gwann giljan "
+  + "mellieha mdina rabat mosta naxxar attard balzan lija swieqi pembroke msida gzira hamrun "
+  + "paola fgura zabbar zejtun qawra bugibba marsaskala marsaxlokk burmarrad tarxien siggiewi "
+  + "dingli xlendi marsalforn victoria birkirkara birgu birzebbuga bormla senglea isla kalkara "
+  + "marsa qormi venera luqa gudja ghaxaq mqabba qrendi safi zurrieq kirkop lawrenz kercem "
+  + "gharb ghasri munxar nadur qala sannat xaghra xewkija zebbug fontana ghajnsielem mgarr "
+  + "lucia lucija pawl peters georges thomas ramla tuffieha ghajn paradise anchor armier "
+  + "marfa cirkewwa hondoq sellum tigne floriana pietà pieta marsamxett grand harbour harbor "
+  + "england scotland wales ireland london cambridge italy france spain germany netherlands "
+  + "belgium india dubai europe mediterranean uk usa america australia canada sicily "
+  + "amsterdam rotterdam berlin munich hamburg paris lyon madrid barcelona lisbon rome milan "
+  + "naples venice athens vienna prague warsaw budapest stockholm oslo copenhagen helsinki "
+  + "reykjavik dublin belfast edinburgh cardiff manchester liverpool leeds glasgow bristol "
+  + "brighton oxford york bath exeter norwich leicester sheffield newcastle southampton "
+  + "portsmouth plymouth aberdeen swansea newport holland luxembourg switzerland austria "
+  + "poland czechia slovakia hungary croatia slovenia serbia albania greece turkey cyprus "
+  + "portugal denmark sweden norway finland iceland estonia latvia lithuania romania "
+  + "bulgaria ukraine morocco tunisia algeria egypt israel lebanon jordan qatar kuwait "
+  + "bahrain oman emirates pakistan bangladesh nepal thailand vietnam malaysia singapore "
+  + "indonesia philippines japan china korea taiwan zealand york angeles francisco kong"
+).split(" "));
+const LOCALITY_PHRASE = new Set([
+  "st julians", "saint julians", "san giljan", "st pauls bay", "san pawl",
+  "ta xbiex", "ta qali", "san gwann", "santa venera", "santa lucia",
+  "santa lucija", "san lawrenz", "st peters", "st georges", "st thomas",
+  "mellieha bay", "golden bay", "ramla bay", "paradise bay", "anchor bay",
+  "ghajn tuffieha", "tas sellum", "tigne point", "grand harbour",
+  "grand harbor", "marsamxett harbour", "st pauls", "san martin",
+]);
+/** Title-case words that are ordinary copy, not proper names:
+ *  descriptors, imperatives, connectors and common nouns that
+ *  legitimately appear capitalised in products/offers/headlines. */
+const TITLE_COMMON = new Set((
+  "the a an and or of de la le di da del della von van in on at to for with your our us "
+  + "san santa saint st ta tal il "
+  + "hotel hotels resort resorts spa spas restaurant restaurants cafe cafes bakery bakeries "
+  + "bistro bistros clinic clinics dental salon salons fitness gym gyms suite suites room rooms "
+  + "collection collections menu menus grand royal palace plaza tower towers bay beach beaches "
+  + "garden gardens terrace terraces rooftop sea island islands town city village villages "
+  + "harbour harbor marina waterfront promenade square squares street streets road roads "
+  + "avenue lane lanes triq sqaq alley hill hills valley valleys cliff cliffs cave caves "
+  + "temple temples church churches cathedral museum museums castle castles fort forts "
+  + "lighthouse market markets festival festivals feast feasts carnival regatta fireworks "
+  + "discover explore enjoy welcome book reserve plan start celebrate experience escape "
+  + "stay stays visit call join taste savour savor indulge relax unwind recharge reconnect "
+  + "new year years eve day days night nights morning mornings evening evenings sunset sunsets "
+  + "sunrise golden hour hours black friday white christmas easter summer winter spring autumn "
+  + "fall january february march april may june july august september october november december "
+  + "monday tuesday wednesday thursday friday saturday sunday weekend weekends sale sales "
+  + "offer offers special specials limited exclusive premium luxury boutique traditional maltese "
+  + "mediterranean european international national central north south east west upper lower "
+  + "old five star stars mini midi maxi classic signature original heritage vintage edition "
+  + "editions teeth whitening hair colouring coloring hot stone deep tissue bed breakfast "
+  + "rabbit stew sea bass grilled octopus ftira pastizzi kinnie couples families guests "
+  + "visitors tourists locals residents travellers travelers diners shoppers patients clients "
+  + "customers members students children women men people businesses professionals teams "
+  + "founders leaders managers partners directors owners chefs bakers makers artists designers "
+  + "doctors dentists teachers buyers sellers landlords tenants homeowners renters investors "
+  + "operators merchants retailers creators followers subscribers audience community "
+  + "afternoon tea teas roast roasts sunday lunch lunches dinner dinners chicken biryani "
+  + "nihari karahi naan pasta pizza burger burgers salad salads soup soups starter starters "
+  + "dessert desserts cake cakes pastry pastries bread breads cheese cheeses fish fishes "
+  + "meat meats beef pork lamb duck prawn prawns shrimp shrimps calamari octopus mussels "
+  + "oysters salmon tuna cod bass bream rabbit chicken chickens egg eggs mushroom mushrooms "
+  + "truffle truffles garlic lemon lemons tomato tomatoes potato potatoes rice rices curry "
+  + "curries grill grills grilled fried baked roasted steamed fresh local seasonal daily "
+  + "blowdry blow dry styling colouring coloring haircut haircuts shave shaves beard beards "
+  + "facial facials manicure manicures pedicure pedicures waxing threading tinting lashes "
+  + "brows nails nail massage massages treatment treatments therapy therapies personal "
+  + "training group groups class classes session sessions programme programmes program programs "
+  + "course courses lesson lessons school schools education language languages english maltese "
+  + "learner learners teacher teachers student students exam exams certificate certificates "
+  + "road mountain city kids bike bikes bicycle bicycles cycling cyclist cyclists helmet helmets "
+  + "motorcycle motorcycles motorbike motorbikes car cars vehicle vehicles hybrid hybrids "
+  + "electric diesel petrol automatic manual dealer dealers distributor distributors showroom "
+  + "showrooms servicing repairs repair parts accessories accessory tyre tyres tire tires "
+  + "tile tiles print prints printed dress dresses womenswear menswear resort wear wears "
+  + "flaneur glassware vase vases lampwork jewellery jewelry tumbler tumblers candleholder "
+  + "candleholders pottery ceramics bag bags tote totes satchel satchels handbag handbags "
+  + "wallet wallets purse purses scarf scarves belt belts shoe shoes footwear clothing "
+  + "fashion retail wholesale online store stores shop shops boutique boutiques "
+  // Common product/dish vocabulary (recurrence 2026-12-23: domain
+  // gate in UI freePosts dropped "General English", "Set Menu"
+  // and "Seafood Platter" as foreign names).
+  + "general intensive private set seafood platter platters sharing board boards"
+).split(" "));
+const COMMON_POSSESSIVE = new Set((
+  "women men children chef owner guest guests customer customers patient patients client "
+  + "clients member members family families couple couples visitor visitors traveller "
+  + "travellers traveler travelers local locals resident residents shopper shoppers diner "
+  + "diners student students teacher teachers doctor doctors dentist dentists baker bakers "
+  + "maker makers artist artists designer designers founder founders leader leaders manager "
+  + "managers partner partners director directors everyone everybody someone somebody"
+).split(" "));
+
+export interface CrossBrandNameOptions {
+  /** Confirmed geography text: its proper names are the brand's own. */
+  geography?: string;
+  /** Owner-confirmed field text: proper names in it are allowed. */
+  confirmedText?: string;
+  /** Extra allowed proper names/tokens supplied by the caller. */
+  allowlist?: readonly string[];
+  /** Own-site evidence text: a capitalised multiword name evidenced
+   *  there is an offering (distributor brands, named collections),
+   *  not contamination. Apostrophe/possessive foreign names are
+   *  never excused by evidence — "Ta' Cenc" mentioned on a page is
+   *  still another brand in Kempinski fields. */
+  evidencedText?: string;
+}
+
+const properKey = (token: string): string => token.toLowerCase()
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .replace(/[’‘']/g, "").replace(/[^a-z0-9]+/g, "");
+const properTokensOf = (text: string): string[] =>
+  text.split(/[^A-Za-zÀ-ÿ0-9]+/).map(properKey).filter(Boolean);
+
 /**
- * A possessive proper name that is neither the brand nor its domain
- * ("Julian's …" on Manouche) is cross-brand leakage. Place possessives
- * ("St Julian's", "Malta's") are locations, not other brands.
- */
-export function crossBrandName(value: string, brandName?: string, domainToken?: string): string | undefined {
-  const allowed = new Set([
-    ...(brandName ?? "").toLowerCase().split(/[^a-zà-ÿ]+/i).filter(Boolean),
-    ...(domainToken ? [domainToken.toLowerCase()] : []),
+ * Foreign proper name in a value, or undefined when every proper
+ * name is the brand's own. Systemic, no hardcoded brand list:
+ * a capitalised multiword / apostrophe proper name ("Ta' Cenc",
+ * "Cenc Hotel", "Hotel Juliani", possessive "Julian's") that is
+ * not in the brand tokens, domain token, geography, confirmed
+ * text or locality allowlist is cross-brand contamination
+ * (fresh 7457f5b r2: Kempinski drafts contained Ta' Cenc).
+ * Localities pass ("St Julian's", "Ta' Xbiex", "Mellieha");
+ * title-case common vocabulary passes ("The Meadow Collection",
+ * "Black November Sale", "Book Now").
+ * OLD PATH DISABLED 2026-12-23: possessive-only detection, applied
+ * to visual fields only — a bare foreign proper name in products/
+ * offers/audience/geography/claims/drafts passed every gate. */
+export function crossBrandName(
+  value: string, brandName?: string, domainToken?: string,
+  opts: CrossBrandNameOptions = {},
+): string | undefined {
+  if (!value?.trim()) return undefined;
+  const allowed = new Set<string>([
+    ...properTokensOf(brandName ?? ""),
+    // Camel/digit-split brand tokens ("GozoEstates" -> gozo, estates;
+    // "Yes2Health" -> yes, health) so the brand's own glued name passes.
+    ...(brandName ?? "").split(/\s+/).flatMap((token) =>
+      token.replace(/([a-zà-ÿ])([A-ZÀ-Þ])/g, "$1 $2").split(/[^A-Za-zÀ-ÿ]+/)
+        .map(properKey).filter(Boolean)),
+    ...(domainToken ? [properKey(domainToken),
+      ...domainToken.replace(/([a-z])([A-Z])/g, "$1 $2").split(/[^A-Za-z]+/)
+        .map(properKey).filter(Boolean)] : []),
+    ...properTokensOf(opts.geography ?? ""),
+    ...properTokensOf(opts.confirmedText ?? ""),
+    ...(opts.allowlist ?? []).flatMap(properTokensOf),
     ...PLACE_POSSESSIVE,
   ]);
-  for (const match of value.matchAll(/\b(?:(St|Saint)\s+)?([A-Z][\p{L}'-]+)'s\b/gu)) {
+  const evidenced = new Set(properTokensOf(opts.evidencedText ?? ""));
+  const tokenAllowed = (raw: string, allowEvidenced = false, strict = false): boolean => {
+    if (allowEvidenced && evidenced.has(properKey(raw))) return true;
+    const key = properKey(raw);
+    if (!key || key.length <= 2) return true;
+    if (allowed.has(key) || LOCALITY_TOKEN.has(key)) return true;
+    // Strict (article/saint proper names): common vocabulary never
+    // excuses "Ta' Nenu" / "Tal-Familja" — a Maltese dictionary
+    // word after Ta'/Tal- is exactly how a foreign venue name
+    // looks (recurrence 2026-12-23). Brand/geography/confirmed/
+    // locality above still pass. OLD PATH DISABLED: vocabulary
+    // excuse applied to every shape, apostrophe names included.
+    if (!strict && (TITLE_COMMON.has(key) || isCommonVocabularyWord(raw))) return true;
+    if (/^[A-Z0-9]{2,}$/.test(raw)) return true; // acronym: PADI, EUR, KTM
+    // Glued brand token whose camel halves are all allowed/common
+    // ("GozoEstates" = Gozo + Estates) is vocabulary, not foreign.
+    const halves = raw.replace(/([a-zà-ÿ])([A-ZÀ-Þ])/g, "$1 $2")
+      .split(/[^A-Za-zÀ-ÿ]+/).filter(Boolean);
+    return halves.length >= 2 && halves.every((half) => tokenAllowed(half, allowEvidenced, strict));
+  };
+
+  // 1. Apostrophe / saint proper names: "Ta' Cenc", "Tal-Familja",
+  //    "San Lawrenz". Locality phrases and brand-owned names pass.
+  //    (Tal-/L-/Il- carry their own hyphen separator; requiring a
+  //    second separator missed every Tal- name — recurrence.)
+  for (const match of value.matchAll(
+    /\b(Ta'\s*|Tal-\s*|L-\s*|Il-\s*|(?:San|Santa|St\.?|Saint)[\s-])([A-ZÀ-Þ][\p{L}'-]+)/gu)) {
+    const phrase = match[0].trim();
+    const phraseKey = properTokensOf(phrase).join(" ");
+    if (LOCALITY_PHRASE.has(phraseKey)) continue;
+    if (tokenAllowed(match[2]!, false, true)) continue;
+    return phrase;
+  }
+  // 2. Possessive proper name ("Julian's …" on Manouche). Place
+  //    possessives and common-noun possessives ("Women's") pass.
+  for (const match of value.matchAll(
+    /\b(?:(St|Saint|San|Santa)\s+)?([A-ZÀ-Þ][\p{L}'-]+)'s\b/gu)) {
     if (match[1]) continue; // St Julian's is a locality
-    const name = match[2]!.toLowerCase();
-    if (!allowed.has(name)) return match[2];
+    const name = match[2]!;
+    if (COMMON_POSSESSIVE.has(properKey(name)) || tokenAllowed(name)) continue;
+    return name;
+  }
+  // 3. Capitalised multiword sequence with a non-vocabulary token:
+  //    "Cenc Hotel", "Hotel Juliani", "ForteDent Clinic" (foreign
+  //    brand). Every token common/locality/brand-owned passes.
+  const connector = /^(?:of|de|la|le|di|da|del|della|von|van|and|&)$/i;
+  const isCapitalised = (token: string): boolean =>
+    /^[A-ZÀ-Þ][\p{L}0-9'-]*$/u.test(token) && /[a-zà-ÿ]/.test(token);
+  for (const clause of value.split(/[.!?;,\n:—–]+/)) {
+    const tokens = clause.split(/[\s,()[\]{}"“”]+/)
+      .map((token) => token.replace(/^[^\p{L}\p{N}&]+|[^\p{L}\p{N}&]+$/gu, ""))
+      .filter(Boolean);
+    let sequence: string[] = [];
+    const flush = (): string | undefined => {
+      const caps = sequence.filter((token) => !connector.test(token));
+      sequence = [];
+      if (caps.length < 2) return undefined;
+      const foreign = caps.filter((token) => !tokenAllowed(token, true));
+      return foreign.length ? caps.join(" ") : undefined;
+    };
+    for (const token of tokens) {
+      if (isCapitalised(token) || (connector.test(token) && sequence.length)) {
+        sequence.push(token);
+      } else {
+        const hit = flush();
+        if (hit) return hit;
+      }
+    }
+    const hit = flush();
+    if (hit) return hit;
   }
   return undefined;
 }
+/** Alias naming the gate by what it detects. */
+export const foreignProperName = crossBrandName;
 
 /** Mid-word cap fragment tail: "...location in v", "The Art of Gi". */
 export function hasFragmentTail(value: string): boolean {
@@ -784,10 +1003,14 @@ export function hasFragmentTail(value: string): boolean {
   return /\b(?:of|the|in|to|for)\s+[A-Z][a-z]$/u.test(text);
 }
 
-/** Truncated claim fragment: ellipsis or a dangling function word. */
+/** Truncated claim fragment: ellipsis, a dangling function word,
+ *  or a final token cut off mid-word ("…maker proces", r2).
+ *  OLD PATH DISABLED 2026-12-23: function-word/ellipsis tails
+ *  only — a mid-word final token passed as a complete claim. */
 export function isTruncatedClaim(value: string): boolean {
   const text = value.replace(/\s+/g, " ").trim();
-  return hasFragmentTail(text) || /(?:…|\.\.\.)\s*$/.test(text)
+  return hasFragmentTail(text) || isTruncatedFinalToken(text)
+    || /(?:…|\.\.\.)\s*$/.test(text)
     || /\b(?:and|or|the|of|to|with|for|a|an|in|on|are|is|by|from|that|which)\s*$/i.test(text)
     // Cap-cut clause tail: "…gift buyers and visitors with a store"
     // (Mdina Glass) — a facility noun dangling after with a/an.
@@ -799,8 +1022,10 @@ export function isTruncatedClaim(value: string): boolean {
  * already contained in a longer complete one (and vice versa).
  */
 export function dedupeClaimPhrases(phrases: readonly string[]): string[] {
-  const complete = [...new Set(phrases.map((phrase) => phrase.replace(/\s+/g, " ").trim().replace(/[.;]+$/, "").toLowerCase()).filter(Boolean))]
-    .filter((phrase) => !isTruncatedClaim(phrase));
+  // Repair concatenated phrase tokens first ("BlackNovember" ->
+  // "Black November"); truncated/garble phrases then drop whole.
+  const complete = [...new Set(phrases.map((phrase) => repairGarbleText(phrase).replace(/\s+/g, " ").trim().replace(/[.;]+$/, "").toLowerCase()).filter(Boolean))]
+    .filter((phrase) => !isTruncatedClaim(phrase) && !hasGarbleToken(phrase));
   return complete.filter((phrase, index) => !complete.some((other, otherIndex) =>
     otherIndex !== index && other.length > phrase.length && other.includes(phrase)));
 }
@@ -1687,6 +1912,11 @@ const FOREIGN_CLAIM_PLACES = [
 export function isJunkClaimPhrase(phrase: string, evidenceText = ""): boolean {
   const text = phrase.replace(/\s+/g, " ").trim().replace(/[.;]+$/, "");
   if (!text || isTruncatedClaim(text)) return true;
+  // Shared claims-garble set (r2): concatenated phrase token
+  // ("BlackNovember") or truncated final token ("…proces") is
+  // junk as stored; boundaryClaimPhrases repairs the former
+  // before this check, so a repaired phrase can still survive.
+  if (isGarbleClaimPhrase(text)) return true;
   // Contact-form labels are not claims ("best days or times (optional)
   // anything else?", "only on you", bare "only" — Move Better Studio).
   if (/\(optional\)|\banything else\b|\bbest (?:days?|times?|time to contact)\b|\bpreferred (?:days?|times?|contact)\b|\bonly on you\b|^(?:the\s+)?only$/i.test(text)) return true;
@@ -1723,7 +1953,10 @@ export function isJunkClaimPhrase(phrase: string, evidenceText = ""): boolean {
 }
 
 /** Concise evidenced claim phrases that need owner proof before repeating. */
-export function boundaryClaimPhrases(text: string, evidenceText = text): string[] {
+export function boundaryClaimPhrases(rawText: string, evidenceText = rawText): string[] {
+  // Deterministic garble repair first: "BlackNovember" claims
+  // become "Black November" instead of dropping or rendering glued.
+  const text = repairGarbleText(rawText);
   const facts = evidencedFacts(text);
   const phrases: string[] = [];
   if (facts.craftPlace) phrases.push(facts.craftPlace);
@@ -1749,7 +1982,8 @@ export function boundaryClaimPhrases(text: string, evidenceText = text): string[
 function cleanBoundaries(value: string, pageTitle?: string, evidenceText = ""): string | undefined {
   // A claim buried in structured-data/social noise is not recoverable.
   if (isHardNoiseText(value)) return undefined;
-  const text = stripNoise(stripOfferNamePrefix(value.replace(/^verify before repeating:\s*/i, "")));
+  const text = stripNoise(stripOfferNamePrefix(
+    repairGarbleText(value.replace(/^verify before repeating:\s*/i, ""))));
   if (!text || isReviewOrCollabText(text)) return undefined;
   // No evidenced claim -> unknown, never a manufactured boundary.
   if (!BOUNDARY_CLAIM.test(text)) return undefined;
@@ -2264,6 +2498,35 @@ export interface CleanupContext {
   vocabulary?: readonly string[];
   /** Source URLs, so a name matching the brand domain is not cross-brand. */
   sourceUrls?: readonly string[];
+  /** Confirmed geography: its proper names are the brand's own. */
+  geography?: string;
+  /** Owner-confirmed field text: proper names in it are allowed. */
+  confirmedText?: string;
+}
+
+/** Drop list segments carrying a foreign proper name, keeping the
+ *  clean remainder ("Spa treatments, Ta' Cenc tours" on Kempinski
+ *  -> "Spa treatments"). Undefined when nothing clean survives.
+ *  A value with no foreign name returns unchanged. */
+export function dropForeignNameSegments(
+  value: string, brandName?: string, domainToken?: string,
+  opts: CrossBrandNameOptions = {},
+): string | undefined {
+  if (!crossBrandName(value, brandName, domainToken, opts)) return value;
+  const prefix = value.match(/^verify before repeating:\s*/i)?.[0] ?? "";
+  const body = value.slice(prefix.length);
+  for (const separator of ["; ", ", "]) {
+    const parts = body.split(separator).map((part) => part.trim()).filter(Boolean);
+    if (parts.length < 2) continue;
+    const kept = parts.filter((part) =>
+      !crossBrandName(part, brandName, domainToken, opts));
+    if (kept.length && kept.length < parts.length) {
+      const joined = kept.join(separator);
+      if (!crossBrandName(joined, brandName, domainToken, opts))
+        return `${prefix}${joined}`;
+    }
+  }
+  return undefined;
 }
 
 function domainTokenFromUrls(urls: readonly string[] | undefined): string | undefined {
@@ -2475,6 +2738,30 @@ export function cleanBrandFieldProposals(
     if (brandName && context.pageTitle && value.includes(context.pageTitle)) {
       value = value.split(context.pageTitle).join(brandName);
     }
+    /* Foreign proper-name gate (fresh 7457f5b r2): a capitalised
+       multiword/apostrophe name that is not the brand, its domain,
+       confirmed geography/text or a locality ("Ta' Cenc" on
+       Kempinski) drops from products/offers/claims segment-wise
+       and drops audience/geography whole. Competitors-watchlist
+       is exempt: foreign names are its whole point. Localities
+       ("St Julian's", "Ta' Xbiex", "Mellieha") pass.
+       OLD PATH DISABLED 2026-12-23: crossBrandName checked
+       possessives in visual fields only, so Ta' Cenc reached
+       Kempinski products/offers/audience/geography/claims. */
+    const foreignGated = /^(?:identity\.(?:products-services|offers|geography)|audience\.|boundaries\.claims-to-avoid)/.test(proposal.fieldKey);
+    if (foreignGated) {
+      const gateOpts: CrossBrandNameOptions = {
+        ...(context.geography ? { geography: context.geography } : {}),
+        ...(context.confirmedText ? { confirmedText: context.confirmedText } : {}),
+        ...(evidenceText ? { evidencedText: evidenceText } : {}),
+      };
+      const domainToken = domainTokenFromUrls(context.sourceUrls);
+      const cleaned = /^(?:identity\.(?:products-services|offers)|boundaries\.claims-to-avoid)$/.test(proposal.fieldKey)
+        ? dropForeignNameSegments(value, brandName, domainToken, gateOpts)
+        : crossBrandName(value, brandName, domainToken, gateOpts) ? undefined : value;
+      if (!cleaned) continue; // foreign name only: unknown stays unknown
+      value = cleaned;
+    }
     let quoteCandidate = (proposal.fieldKey === "identity.products-services" || proposal.fieldKey === "content.terminology") ? value : proposal.evidenceQuote ?? (rawValue !== value || MEDIUM_INFERRED_FIELDS.has(proposal.fieldKey) ? rawValue : undefined);
     if (proposal.fieldKey === "positioning.value-proposition" && quoteCandidate && context.pageTitle && quoteCandidate.includes(context.pageTitle)) {
       // Page title is not a quote for the whole claim; keep only the
@@ -2490,9 +2777,17 @@ export function cleanBrandFieldProposals(
       const phrases = boundaryClaimPhrases(quoteCandidate);
       quoteCandidate = phrases.length ? `${brandName ?? "Brand"} — ${phrases.join("; ")}` : value;
     }
-    const evidenceQuote = quoteCandidate && !isHardNoiseText(quoteCandidate)
+    let evidenceQuote = quoteCandidate && !isHardNoiseText(quoteCandidate)
       ? (() => { const q = correctNearMissSpellings(stripMarkdown(quoteCandidate).replace(SOCIAL_URL, " ").replace(/\s+/g, " ").trim(), vocabulary, brandName);
           return q.length <= 320 ? q : q.slice(0, 320).replace(/\s+\S*$/, ""); })() : undefined;
+    // A dropped foreign segment must not leak back via the receipt:
+    // a gated field's quote carrying a foreign name falls back to
+    // the cleaned value itself.
+    if (evidenceQuote && foreignGated
+      && crossBrandName(evidenceQuote, brandName, domainTokenFromUrls(context.sourceUrls), {
+        ...(context.geography ? { geography: context.geography } : {}),
+        ...(context.confirmedText ? { confirmedText: context.confirmedText } : {}),
+      })) evidenceQuote = value;
     const medium = MEDIUM_INFERRED_FIELDS.has(proposal.fieldKey)
       || ((proposal.fieldKey === "content.visual-direction" || proposal.fieldKey === "content.imagery-direction") && proposal.evidence === "inferred");
     out.push({

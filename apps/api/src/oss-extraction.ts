@@ -145,8 +145,32 @@ function cleanText(value: string | undefined | null): string {
   return (value ?? "").replace(/\s+/g, " ").trim();
 }
 
+/** Word-boundary truncation (fresh7457r2: cap slices left
+ * mid-word fragments — "proces", "Body treat" — that were stored
+ * as field values and rendered as claims/copy). Backtrack to the
+ * last whitespace when the cap cuts a word; a single token longer
+ * than the cap (URL/hash) keeps the hard slice rather than
+ * emptying the value. OLD PATH DISABLED: value.slice(0, max). */
+export function truncateAtWordBoundary(value: string, max: number): string {
+  if (value.length <= max) return value;
+  const cut = value.slice(0, max);
+  const cutsWord = /[\p{L}\p{N}]/u.test(value[max] ?? "") && /[\p{L}\p{N}]/u.test(cut.at(-1) ?? "");
+  const boundary = cutsWord ? cut.lastIndexOf(" ") : -1;
+  const kept = boundary > 0 ? cut.slice(0, boundary) : cut;
+  return kept.replace(/[\s,;:·|–—-]+$/u, "").trimEnd();
+}
 function truncate(value: string, max: number): string {
-  return value.length <= max ? value : value.slice(0, max).trimEnd();
+  return truncateAtWordBoundary(value, max);
+}
+/** Inline-element text with spaces between elements (fresh7457r2:
+ * <span>Black</span><span>November</span> glued to
+ * "BlackNovember" via Cheerio .text()). Clone so the live DOM
+ * body extraction is untouched. OLD PATH DISABLED: node.text(). */
+function elementText(node: ReturnType<CheerioRoot>): string {
+  const clone = node.clone();
+  clone.find("br").replaceWith(" ");
+  clone.find("*").append(" ");
+  return cleanText(clone.text());
 }
 
 function resolveUrl(href: string | undefined, base: string): string | undefined {
@@ -719,7 +743,7 @@ export function extractHtmlPage(
     if (headings.length >= 40) return;
     const node = $(element);
     if (node.parents("nav, header, footer").length > 0) return;
-    const text = cleanText(node.text());
+    const text = elementText(node);
     const level = Number((node.prop("tagName") as string | undefined)?.slice(1));
     if (text && level >= 1 && level <= 3 && !isJunkSegment(text)) headings.push({ level, text: truncate(text, 300) });
   });
@@ -738,7 +762,7 @@ export function extractHtmlPage(
     if (!isSameSite(resolved, pageUrl)) return;
     const url = stripTrackingParams(resolved);
     const text = truncate(
-      cleanText(node.text()) || cleanText(node.attr("aria-label")) || cleanText(node.attr("title")),
+      elementText(node) || cleanText(node.attr("aria-label")) || cleanText(node.attr("title")),
       200,
     );
     const inNav = node.parents("nav, header, [role='navigation']").length > 0;

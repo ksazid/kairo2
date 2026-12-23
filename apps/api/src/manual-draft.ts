@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ConcurrencyConflictError, deglueBrandName, DomainValidationError, evaluateDraftAdmission, stripTestShaLabel } from "@kairo/domain";
+import { ConcurrencyConflictError, deglueBrandName, displayBrandName, DomainValidationError, evaluateDraftAdmission, stripTestShaLabel } from "@kairo/domain";
 import { createContentAsset, createInitialContentVersion, createManualCampaign, type Campaign, type ContentAsset, type ContentVersion } from "@kairo/domain/campaign";
 import type { CampaignRepository } from "@kairo/domain/campaign-service";
 import type { ResearchRepository } from "@kairo/domain/research-service";
@@ -63,9 +63,21 @@ export class ManualDraftService {
        claim, price garble, cross-brand) never saves, deterministic
        repairs apply, receipt persists in the draft intent.
        OLD PATH DISABLED 2026-12-22: caption saved as sent. */
+    // Foreign proper-name gate (fresh7457r2): brandName +
+    // confirmed geography/text are server-set by the route
+    // (simple-creation-routes overwrites any client __* values
+    // from the persisted brand/fields), so a Kempinski draft
+    // carrying "Ta' Cenc" blocks at save while own-name/locality
+    // copy admits. OLD PATH DISABLED 2026-12-23: admission ran
+    // without identity context; contaminated drafts saved clean
+    // and only UI freePosts input filtering stood in the way.
     const admission = evaluateDraftAdmission(
       { title, caption, cta: typeof raw.cta === "string" ? raw.cta : undefined },
       { brandId,
+        brandName: typeof raw.__brandName === "string"
+          ? displayBrandName(raw.__brandName) || undefined : undefined,
+        confirmedText: typeof raw.__confirmedText === "string" && raw.__confirmedText.trim()
+          ? raw.__confirmedText : undefined,
         geography: typeof raw.__geography === "string" ? raw.__geography : undefined,
         sectorPack: typeof raw.__sectorPack === "string" ? raw.__sectorPack : undefined });
     if (admission.verdict === "block") {
@@ -81,10 +93,12 @@ export class ManualDraftService {
     }
     // Receipt persists on repair/ask-owner; a clean admit leaves
     // the owner's objective verbatim.
-    const intent = (admission.verdict === "admit"
+    // TEST/proof label stripped from intent/audience too
+    // (fresh7457r2 strip leak). OLD PATH DISABLED: stored as sent.
+    const intent = stripTestShaLabel((admission.verdict === "admit"
       ? optional(raw.intent, "Editorial intent", 1000)
-      : `${optional(raw.intent, "Editorial intent", 800)} [${admission.receipt}]`.trim()).slice(0, 1000);
-    const audience = optional(raw.audience, "Audience", 500);
+      : `${optional(raw.intent, "Editorial intent", 800)} [${admission.receipt}]`.trim()).slice(0, 1000));
+    const audience = stripTestShaLabel(optional(raw.audience, "Audience", 500));
     const cta = stripTestShaLabel(optional(raw.cta, "Call to action", 500));
     const format = raw.format;
     if (format !== "image" && format !== "carousel" && format !== "reel") throw new DomainValidationError("Choose an image, carousel, or Reel draft.");

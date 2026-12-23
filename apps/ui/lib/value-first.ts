@@ -12,6 +12,7 @@ export { decodePreviewMedia, packFromFields, rankMediaUrls, sanitizeAudienceValu
 import { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, expandResidualSkipSlot, expandResidualSkipSlots, hasGarbleClause, hasProvenancedPrice, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizePriceProvenance, normalizeTownName, priceContext, pricedOfferCompatible, residualQuestionsFromFields, RESIDUAL_PRICE_SLOTS, RESIDUAL_SERVICE_SLOTS, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, suppressGarbleClauses, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
 export { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, expandResidualSkipSlot, expandResidualSkipSlots, hasGarbleClause, hasProvenancedPrice, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizeTownName, priceContext, pricedOfferCompatible, RESIDUAL_PRICE_SLOTS, RESIDUAL_SERVICE_SLOTS, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, suppressGarbleClauses, type ResidualQuestion };
 import { expectedCurrencyForGeography, isConcatenatedJunk, suppressPriceFragments } from "@kairo/domain/extraction-quality-gate";
+import { foreignProperName as domainForeignProperName, isTruncatedClaim } from "@kairo/domain/brand-field-cleanup";
 export { expectedCurrencyForGeography, suppressPriceFragments };
 /** Specificity wiring (2026-12-21, shadow 25/25): named residual
  *  questions (max 3) from sector Brand Brain slots mapped to live
@@ -45,17 +46,40 @@ export function bestTimes(now=new Date()){
  return slots.map(([day,time])=>({day,time,label:`${day} ${time}`,past:day==="Today"&&now.getHours()>=18}));
 }
 export const APPROVAL_DEFAULT="approve-each" as const;
+/** Foreign proper name in confirmed copy (fresh7457r2: Kempinski
+ * drafts carried "Ta' Cenc"). Single source: the domain gate
+ * (crossBrandName/foreignProperName) — capitalised multiword /
+ * apostrophe / possessive names that are not the brand's own,
+ * with locality ("St Julian's", "Malta", "San Lawrenz") and
+ * title-case common-vocabulary guards. No geography/confirmedText
+ * is passed here: the confirmed fields are the suspect inputs
+ * themselves and must never self-allowlist contamination.
+ * OLD PATH DISABLED 2026-12-23: local possessive/article/
+ * venue-phrase check that missed a lone foreign multiword name
+ * ("Hotel Juliani") the domain gate catches. */
+export function foreignProperName(value:string,brand:string):string|undefined{
+ return domainForeignProperName(stripTestShaLabel(value),displayBrandName(brand));
+}
 export function doDont(fields:Array<{fieldKey:string;value:string;state:string}>){
- const get=(k:string)=>fields.find(f=>f.fieldKey===k&&f.state!=="stale")?.value??"";
+ // TEST/proof labels stripped on every surface (fresh7457r2 leak).
+ // OLD PATH DISABLED: raw field values rendered as stored.
+ const get=(k:string)=>stripTestShaLabel(fields.find(f=>f.fieldKey===k&&f.state!=="stale")?.value??"");
  // Contaminated tone (another sector's voice) never shows as Do.
  const tone=get("voice.tone");
  const cleanTone=tone&&!isContaminatedToneSuggestion(tone,suggestedSectorPack(fields))?tone:"";
  const claimsRaw=get("boundaries.claims-to-avoid");
+ // Claims garble aligned with domain helpers (fresh7457r2:
+ // "BlackNovember" glued spans, truncated tails): concatenated
+ // junk + price garble + garble clauses + truncated claim, plus a
+ // local glued-camel token check the domain helpers do not cover
+ // yet. Panel falls back to generic verify wording.
+ // OLD PATH DISABLED: isConcatenatedJunk/isPriceGarble only.
+ const gluedCamel=claimsRaw.split(/\s+/).some(w=>/[a-zà-ÿ]{3}[A-ZÀ-Þ][a-zà-ÿ]{2}/.test(w.replace(/[^\p{L}]/gu,"")));
+ const claimsGarble=!claimsRaw||isConcatenatedJunk(claimsRaw)||isPriceGarble(claimsRaw)
+  ||hasGarbleClause(claimsRaw)||isTruncatedClaim(claimsRaw)||gluedCamel;
  return {do:[cleanTone,get("voice.signature-phrases")].filter(Boolean),
   dont:[get("voice.prohibited-wording"),get("boundaries.excluded-topics")].filter(v=>v&&!/no excluded/i.test(v)),
-  // Garbled claims list never renders (live claims garble);
-  // panel falls back to generic verify wording.
-  claims:claimsRaw&&!isConcatenatedJunk(claimsRaw)&&!isPriceGarble(claimsRaw)?claimsRaw:""};
+  claims:claimsGarble?"":claimsRaw};
 }
 export type ManualDraftFormat="image"|"carousel"|"reel";
 export function manualDraftFormat(templateFormat:string):ManualDraftFormat{
@@ -166,7 +190,10 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  // ("Whitening whiteni", "Website price") that entered copy.
  // A garble part drops whole; a clean priced part keeps its name.
  // OLD PATH DISABLED: strip price first, garble-check remainder.
- const products=productsRaw.split(/[,;]/).map(v=>cleanCopy(stripTestShaLabel(v.trim()))).filter(v=>v&&!isPriceGarble(v)).map(v=>suppressPriceFragments(v,null).replace(/\s*[—–/-]\s*$/,"").trim()).filter(v=>v&&!isPriceGarble(v)&&!isBlockedClaimCopy(v)&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
+ // Foreign proper-name parts drop whole (fresh7457r2: a confirmed
+ // "Ta' Cenc …" part reached Kempinski drafts). OLD PATH
+ // DISABLED: every confirmed part pooled by display name only.
+ const products=productsRaw.split(/[,;]/).map(v=>cleanCopy(stripTestShaLabel(v.trim()))).filter(v=>v&&!isPriceGarble(v)&&!foreignProperName(v,brand)).map(v=>suppressPriceFragments(v,null).replace(/\s*[—–/-]\s*$/,"").trim()).filter(v=>v&&!isPriceGarble(v)&&!foreignProperName(v,brand)&&!isBlockedClaimCopy(v)&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
  const specific=specificServiceNames(products.join(", "));
  // Whole-category expertise (gaps3): confirmed "Nails, barbering
  // and grooming" for a barber brand leads with barbering, never
@@ -176,8 +203,9 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
     regression): product falls back to the offer phrase, price rides
     in offerPhrase below. OLD PATH DISABLED: [] without products. */
  const confirmedOfferForProduct=confirmedOfferCopy(confirmed.find(f=>f.fieldKey==="identity.offers")?.value??"",{expectedCurrency});
- const productFallback=confirmedOfferForProduct.phrase
+ const productFallbackRaw=confirmedOfferForProduct.phrase
   .replace(/(?:EUR|€|GBP|£|USD|\$)\s?[\d,]+(?:\.\d{2})?/,"").replace(/\s*[—,-]\s*$/,"").trim();
+ const productFallback=foreignProperName(productFallbackRaw,brand)?"":productFallbackRaw;
  const rawProduct=/property sales/i.test(products.join(" "))&&/rentals?/i.test(products.join(" "))
   ?"Property sales and rentals":expertise??specific[0]??products[0];
  // Long offer phrase/list: headline uses sector phrase, caption keeps fact.
@@ -186,14 +214,16 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
   ??(productFallback||undefined);
  const audienceRaw=confirmed.find(f=>f.fieldKey==="audience.primary")?.value;
  // Website quote never enters copy, even if previously confirmed.
- const audience=audienceRaw?sanitizeAudienceValue(suppressPriceFragments(stripTestShaLabel(audienceRaw),null)):undefined;
+ const audienceClean=audienceRaw?sanitizeAudienceValue(suppressPriceFragments(stripTestShaLabel(audienceRaw),null)):undefined;
+ const audience=audienceClean&&!foreignProperName(audienceClean,brand)?audienceClean:undefined;
  if(!product)return[];
  /* Specificity (2026-12-21 shadow): confirmed location + evidenced
     price (channel+date in identity.offers) enter drafts; Suggested/
     unconfirmed never does. OLD PATH DISABLED: generic copy with no
     location/price/service specifics. */
  const geographyRaw=confirmed.find(f=>f.fieldKey==="identity.geography")?.value;
- const geography=geographyRaw?normalizeTownName(suppressPriceFragments(stripTestShaLabel(geographyRaw),null)).replace(/, Malta$/,""):undefined;
+ const geographyClean=geographyRaw?normalizeTownName(suppressPriceFragments(stripTestShaLabel(geographyRaw),null)).replace(/, Malta$/,""):undefined;
+ const geography=geographyClean&&!foreignProperName(geographyClean,brand)?geographyClean:undefined;
  // Multi-location typed geography ("Across Malta") reads as-is.
  const where=geography?(/^(?:across|throughout)\s/i.test(geography)?` ${geography.charAt(0).toLowerCase()+geography.slice(1)}`:` in ${geography}`):"";
  // Draft-writer fix (shadow 9/9): confirmed offer PHRASE enters copy,
@@ -210,7 +240,7 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  // stripped EVERY price (incl. legit EUR) whenever any fragment
  // was foreign, and only on this one phrase.
  const offerPhraseRaw=offerCopy.phrase;
- const offerPhraseClean=cleanCopy(offerPhraseRaw);
+ const offerPhraseClean=foreignProperName(offerPhraseRaw,brand)?"":cleanCopy(stripTestShaLabel(offerPhraseRaw));
  const offerPhrase=offerPhraseClean&&offerPhraseClean.toLowerCase()!==String(rawProduct).toLowerCase()
   ?(pricedOfferCompatible(offerCopy.phrase,String(rawProduct??""),suggestedSectorPack(fields))
     ?` ${offerPhraseClean.charAt(0).toUpperCase()+offerPhraseClean.slice(1)}.`
@@ -230,11 +260,19 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  // every surface, same clause gate; an emptied headline falls back
  // to a clean sector/brand line, never garble. OLD PATH DISABLED:
  // cleanCopy (foreign fragments) only.
- const cleanDraft=(text:string)=>suppressGarbleClauses(cleanCopy(text),expectedCurrency);
- const finish=(posts:FreePost[]):FreePost[]=>posts.map(p=>({
-  ...p,headline:cleanDraft(p.headline)||clampHeadline(`Start with ${brand}`,fields,brand),
-  caption:cleanDraft(p.caption)||`${product} at ${brand}${where}.`,
-  why:cleanDraft(p.why),cta:cleanDraft(p.cta)||"Talk to our team"}));
+ // TEST label stripped on every composed surface too, not only
+ // inputs (fresh7457r2 strip leak). OLD PATH DISABLED: cleanCopy
+ // (price fragments) only on composed drafts.
+ const cleanDraft=(text:string)=>suppressGarbleClauses(cleanCopy(stripTestShaLabel(text)),expectedCurrency);
+ const finish=(posts:FreePost[]):FreePost[]=>posts.map(p=>{
+  const headline=cleanDraft(p.headline),caption=cleanDraft(p.caption),why=cleanDraft(p.why),cta=cleanDraft(p.cta);
+  // Last gate: a foreign proper name on any surface falls back to
+  // a clean brand line, never ships (fresh7457r2).
+  return {...p,
+   headline:headline&&!foreignProperName(headline,brand)?headline:clampHeadline(`Start with ${brand}`,fields,brand),
+   caption:caption&&!foreignProperName(caption,brand)?caption:`${product} at ${brand}${where}.`,
+   why:why&&!foreignProperName(why,brand)?why:`Built only on what you confirmed for ${brand}.`,
+   cta:cta&&!foreignProperName(cta,brand)?cta:"Talk to our team"};});
  if(service){
   const lower=/^[A-Z][a-z]/.test(product)?product[0]!.toLowerCase()+product.slice(1):product;
   return finish([
