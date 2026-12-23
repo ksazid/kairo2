@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { BRAND_PALETTE_ERROR, BRAND_PALETTE_FIELD, normalizeBrandPalette } from "../../../lib/brand-kit";
 import { addBrandBrainSource, getBrandBrainActivation, putBrandBrainField, refreshBrandBrainSource, saveBrandBrainField, saveBrandDiscoveryTopic, setBrandBrainSourceStatus } from "../../../lib/brand-brain-api";
-import { isCleanSuggestion } from "../../../lib/brand-to-100";
+import { matchReview } from "../../../lib/match-review";
+import { stableReviewFields } from "../../../lib/brand-to-100";
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
@@ -30,36 +31,22 @@ export async function POST(request: Request) {
         // so a union/expansion the client did not send was invisible
         // and a lost skip looked saved.
         const stored = await putBrandBrainField({ brandId, fieldKey, section, value: validated });
-        return NextResponse.json({ saved: true, fieldKey, value: stored?.value ?? validated });
+        if (stored?.state !== "confirmed" || !stored.value) {
+          return NextResponse.json({ error: "Skip was not persisted." }, { status: 409 });
+        }
+        return NextResponse.json({ saved: true, fieldKey, value: stored.value });
       }
       const activation = await saveBrandBrainField({ brandId, fieldKey, section, value: validated, ...(expectedVersion !== undefined ? { expectedVersion } : {}) });
       return NextResponse.json(activation);
     }
 
     if (action === "confirm-fields") {
-      // 1-tap confirm-all clean suggestions: distinct fields save
-      // concurrently, activation refreshes once at the end.
-      const list = Array.isArray(body?.fields) ? body.fields.slice(0, 40) : [];
-      if (!list.length) return NextResponse.json({ error: "No clean suggestions to confirm." }, { status: 400 });
-      // Whole list as context: wrong-sector values are excluded even
-      // when a stale client still offers them for confirm-all.
-      const contextFields = (list as Array<Record<string, unknown>>).map((item) => ({
-        fieldKey: text(item?.fieldKey, 100), section: text(item?.section, 40),
-        value: text(item?.value, 10_000), state: "inferred",
-      }));
-      const byKey = new Map<string, { fieldKey: string; section: string; value: string; expectedVersion?: number }>();
-      for (const item of list as Array<Record<string, unknown>>) {
-        const fieldKey = text(item?.fieldKey, 100);
-        const section = text(item?.section, 40);
-        const value = text(item?.value, 10_000);
-        if (!fieldKey || !section || !value) continue;
-        // Confirm-all excludes junk even if a stale client sent it.
-        if (!isCleanSuggestion({ fieldKey, section, value, state: "inferred" }, contextFields)) continue;
-        const expectedVersion = item?.expectedVersion === 0 ? 0 : positiveInteger(item?.expectedVersion);
-        byKey.set(fieldKey, { fieldKey, section, value, ...(expectedVersion !== undefined ? { expectedVersion } : {}) });
-      }
-      if (!byKey.size) return NextResponse.json({ error: "No clean suggestions to confirm." }, { status: 400 });
-      await Promise.all([...byKey.values()].map((field) => putBrandBrainField({ brandId, ...field })));
+      const list = Array.isArray(body?.fields) ? body.fields : [];
+      const current = (await getBrandBrainActivation(brandId)).brain ?? [];
+      const eligible = stableReviewFields(current);
+      const writes = matchReview(list, eligible);
+      if (!writes) return NextResponse.json({ error: "Review the latest suggestions before confirming." }, { status: 409 });
+      await Promise.all(writes.map(field => putBrandBrainField({ brandId, ...field })));
       return NextResponse.json(await getBrandBrainActivation(brandId));
     }
 

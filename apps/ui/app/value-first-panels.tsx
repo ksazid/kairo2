@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
-  askLaterQuestions, audienceQuestionOptions, branchPickOptions, contactReceiptFromFields, decodePreviewMedia, displayBrandName, offerQuestionOptions, packFromFields, placesAttemptStatus, pricedOfferCompanion, rankMediaUrls, residualQuestions, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, stampOwnerProvenance, suggestedSectorPack, saveAllSequential, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
+  askLaterQuestions, audienceQuestionOptions, branchPickOptions, contactReceiptFromFields, decodePreviewMedia, displayBrandName, packFromFields, placesAttemptStatus, rankMediaUrls, residualQuestions, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, stampOwnerProvenance, suggestedSectorPack, saveAllSequential, stableRequestId, yesRightSteps,
   type BrainFieldLike, type FreePost, type PlacesBranchFallback, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
@@ -43,15 +43,11 @@ function PostArtwork({brandName,post,stock,onImageError}:{brandName:string;post:
  </div>;
 }
 
-/** Brand-keyed wrapper (fresh7457r2): confirmedKeys/Values, skips,
- * saved drafts and errors are per-brand state. Remount on brandId
- * change so brand A's confirmed offer can never feed brand B's
- * freePosts via withConfirmedStepValues. Call sites also pass
- * key={brandId}. OLD PATH DISABLED: unkeyed panel reused state. */
+/** Remount after a brand switch to clear pending UI actions. */
 export function ValueFirstPanel(props:Parameters<typeof ValueFirstPanelInner>[0]){
  return <ValueFirstPanelInner key={props.brandId??"no-brand"} {...props}/>;
 }
-function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallback,onConfirmAll,onConfirmStep,onResidualSkip,cleanCount}:{
+function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallback,onConfirmStep,onResidualSkip}:{
  brandId?:string;brandName?:string;websiteUrl?:string;fields:Array<BrainFieldLike>;
  /** Places mock/live branch options (Suggested, owner pick only). */
  placesFallback?:PlacesBranchFallback;
@@ -63,12 +59,12 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
  cleanCount:number;
 }){
  const brand=displayBrandName(brandName??"Your brand");
- const [confirmedKeys,setConfirmedKeys]=useState<ReadonlySet<string>>(new Set());
+
  // Refetch stock after each confirm tap: sector is usually confirmed
  // after mount, and the first fetch (sector unconfirmed) returns [].
- const stock=useStockPhotos(brandId,confirmedKeys.size);
- const [confirmedValues,setConfirmedValues]=useState<ReadonlyMap<string,string>>(new Map());
- const [audienceSkipped,setAudienceSkipped]=useState(false);
+ const stock=useStockPhotos(brandId,fields.filter(f=>f.state==="confirmed").length);
+
+
  // Residual/ask skips persist server-side (content.residual-skipped)
  // so reload never re-asks (fresh f069237). OLD PATH DISABLED
  // 2026-12-22: component-local Set only, lost on remount.
@@ -105,17 +101,19 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
      body:JSON.stringify({action:"edit-field",brandId,fieldKey:RESIDUAL_SKIPPED_FIELD,section:"content-strategy",value:wanted})});
     if(!res.ok)throw new Error("skip not saved");
     const ack=await res.json().catch(()=>null) as {value?:string}|null;
-    if(ack?.value!==undefined&&!ack.value.split(/[\s,]+/).includes(slot))throw new Error("skip not stored");
+    if(!ack?.value || !ack.value.split(/[\s,]+/).includes(slot))throw new Error("skip not stored");
+    if(slot.startsWith("ask:")) setSkippedAsk(prev=>new Set(prev).add(slot.slice(4)));
+    else {setSkippedResidual(prev=>new Set(prev).add(slot));onResidualSkip?.(slot);}
    }catch{setConfirmError("Skip could not be saved — it may reappear after reload. Try again.");}
   };
   skipQueue.current=skipQueue.current.then(run,run);
   await skipQueue.current;
  }
- // Apply locally-confirmed Yes steps on top of the parent snapshot so the
- // cards and gate reflect the Yes immediately, not after a refetch.
- const effectiveFields=withConfirmedStepValues(withConfirmedSteps(fields,confirmedKeys),confirmedValues);
+ // The parent refreshes from the server after each accepted answer.
+ const effectiveFields=fields;
  const steps=yesRightSteps(effectiveFields,{brandName:brand,websiteUrl});
- const posts=freePosts(brand,effectiveFields,brandId);
+ const sectorChosen=fields.some(f=>f.fieldKey==="identity.sector-pack-id"&&f.state==="confirmed"&&f.value.trim());
+ const posts=sectorChosen && steps.some(s=>s.label==="Offer"&&s.confirmed) ? freePosts(brand,effectiveFields,brandId) : [];
  // Real brand images extracted from the brand site beat labelled
  // sample stock; stock remains fallback only.
  const brandPhotoUrls=(effectiveFields.find(f=>f.fieldKey==="content.brand-photos"&&f.state!=="stale")?.value??"")
@@ -164,7 +162,7 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
  const [saveAllMs,setSaveAllMs]=useState<number|null>(null);
  const inFlight=useRef<Set<string>>(new Set());
 
- async function confirmStep(rawStep:YesRightStep,opts?:{skipPricedCompanion?:boolean}){
+ async function confirmStep(rawStep:YesRightStep){
   // Owner answer = price provenance (channel+date) for draft writer.
   const stamped=rawStep.fieldKey==="identity.offers"
    ?{...rawStep,value:stampOwnerProvenance(rawStep.value,new Date().toISOString().slice(0,10))}:rawStep;
@@ -177,23 +175,7 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
   if(step.confirmed||confirming)return;
   setConfirming(step.fieldKey);setConfirmError("");
   try{
-   const ok=onConfirmStep?await onConfirmStep(step):true;
-   if(!ok)throw new Error("Could not confirm. Try again.");
-   const next=new Set(confirmedKeys);next.add(step.fieldKey);
-   const values=new Map(confirmedValues).set(step.fieldKey,step.value);
-   /* Offer tap also confirms the priced Suggested offer (same tap,
-      no extra question) so price reaches the drafts in 3 taps.
-      OLD PATH DISABLED: products-services only. */
-   const companion=!opts?.skipPricedCompanion
-    &&["identity.products-services","offerings.products","identity.offerings"].includes(step.fieldKey)
-    ?pricedOfferCompanion(effectiveFields,{brandName:brand,websiteUrl}):undefined;
-   if(companion){
-    const companionOk=onConfirmStep?await onConfirmStep(companion):true;
-    if(companionOk){next.add(companion.fieldKey);values.set(companion.fieldKey,companion.value);}
-   }
-   setConfirmedKeys(next);setConfirmedValues(values);
-   // Legacy bulk path only when no per-step handler is wired.
-   if(!onConfirmStep&&cleanCount)onConfirmAll();
+   if(!onConfirmStep || !await onConfirmStep(step)) throw new Error("Could not confirm. Try again.");
   }catch(failure){
    setConfirmError(failure instanceof Error?failure.message:"Could not confirm. Try again.");
   }finally{setConfirming(null);}
@@ -264,16 +246,16 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
       onClick={()=>void confirmStep({label:"Location",value:option,confirmed:false,fieldKey:"identity.geography",section:"identity"})}>{cardDisplayText(option,240)}</button>)}
    </div>
   </div>:null;})()}
-  {askLaterQuestions(effectiveFields,{brandName:brand,websiteUrl}).filter(q=>["identity.sector-pack-id","audience.primary","identity.products-services"].includes(q.fieldKey)&&!(q.fieldKey==="audience.primary"&&steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet")))&&!(q.fieldKey==="identity.products-services"&&!steps.some(s=>s.label==="Offer")&&suggestedSectorPack(effectiveFields,{brandName:brand,websiteUrl})==="generic")&&!skippedAsk.has(q.fieldKey)).map(q=><div key={q.fieldKey} className="value-first-audience-question">
+  {askLaterQuestions(effectiveFields,{brandName:brand,websiteUrl}).filter(q=>["identity.sector-pack-id","identity.products-services"].includes(q.fieldKey)&&!(q.fieldKey==="audience.primary"&&steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet")))&&!(q.fieldKey==="identity.products-services"&&!steps.some(s=>s.label==="Offer")&&suggestedSectorPack(effectiveFields,{brandName:brand,websiteUrl})==="generic")&&!skippedAsk.has(q.fieldKey)).map(q=><div key={q.fieldKey} className="value-first-audience-question">
    <strong>{q.question}</strong>
    <small>Kairo’s suggestion is first — tap only if it is right, or pick another. Nothing counts as fact until you tap.</small>
    <div className="value-first-chips">
     {q.options.map(option=><button key={option} type="button" disabled={confirming!==null} title={option}
       onClick={()=>void confirmStep({label:q.label,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>{cardDisplayText(q.optionLabels?.[q.options.indexOf(option)]??option,240)}</button>)}
-    {q.fieldKey==="audience.primary"?<button type="button" disabled={confirming!==null} onClick={()=>void confirmStep({label:q.label,value:"Everyone in our community",confirmed:false,fieldKey:q.fieldKey,section:q.section})}>Everyone — general audience</button>:q.fieldKey==="identity.sector-pack-id"?null:<button type="button" disabled={confirming!==null} onClick={()=>{setSkippedAsk(prev=>new Set(prev).add(q.fieldKey));void persistSkip(`ask:${q.fieldKey}`);}}>Skip for now</button>}
+    {q.fieldKey==="audience.primary"?<button type="button" disabled={confirming!==null} onClick={()=>void confirmStep({label:q.label,value:"Everyone in our community",confirmed:false,fieldKey:q.fieldKey,section:q.section})}>Everyone — general audience</button>:q.fieldKey==="identity.sector-pack-id"?null:<button type="button" disabled={confirming!==null} onClick={()=>{void persistSkip(`ask:${q.fieldKey}`);}}>Skip for now</button>}
    </div>
   </div>)}
-  {steps.map(s=><div key={s.fieldKey} className="value-first-step"><span><strong>{s.label}</strong><small title={s.value}>{cardDisplayText(s.value,240)}</small></span>
+  {steps.filter(s=>s.label==="Offer").map(s=><div key={s.fieldKey} className="value-first-step"><span><strong>{s.label}</strong><small title={s.value}>{cardDisplayText(s.value,240)}</small></span>
    {s.value.startsWith("Not known yet")?<b>Missing</b>:s.confirmed?<b>Yes, that’s right ✓</b>
     :<button type="button" disabled={confirming!==null} aria-busy={confirming===s.fieldKey}
       onClick={()=>void confirmStep(s)}>{confirming===s.fieldKey?"Confirming…":"Yes, that’s right"}</button>}</div>)}
@@ -283,10 +265,14 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
    <div className="value-first-chips">
     <input aria-label="Type your main offer" placeholder="Type your main offer" value={manualOffer} onChange={e=>setManualOffer(e.target.value)} style={{minHeight:44,flex:"1 1 220px"}} />
     <button type="button" disabled={confirming!==null||!manualOffer.trim()}
-     onClick={()=>void confirmStep({label:"Offer",value:manualOffer.trim(),confirmed:false,fieldKey:"identity.products-services",section:"identity"},{skipPricedCompanion:true})}>Confirm offer</button>
+     onClick={()=>void confirmStep({label:"Offer",value:manualOffer.trim(),confirmed:false,fieldKey:"identity.products-services",section:"identity"})}>Confirm offer</button>
    </div>
   </div>:null}
-  {steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet"))&&!audienceSkipped?<div className="value-first-audience-question">
+  <details><summary>Optional audience and targeting</summary>
+  {steps.filter(s=>s.label==="Audience"&&!s.value.startsWith("Not known yet")).map(s=><div key={s.fieldKey}>
+   {s.value} {s.confirmed?<b>Confirmed</b>:<button type="button" disabled={confirming!==null} onClick={()=>void confirmStep(s)}>Confirm audience</button>}
+  </div>)}
+  {steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet"))?<div className="value-first-audience-question">
    <strong>Who is this mainly for?</strong>
    <small>Kairo could not find this on your site, so it will not guess. Tap one only if it is right — that confirms it.</small>
    <div className="value-first-chips">
@@ -297,6 +283,7 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
     <button type="button" disabled={confirming!==null} onClick={()=>void confirmStep({label:"Audience",value:"Everyone in our community",confirmed:false,fieldKey:"audience.primary",section:"audience"})}>Everyone — general audience</button>
    </div>
   </div>:null}
+  </details>
   {/* Specificity wiring: named residual questions (max 3) from sector
       Brand Brain slots. Answering confirms geography/offers/services
       and the drafts below regenerate immediately with the specifics.
@@ -310,7 +297,7 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
       the question's own small print carried no contact receipt.
       OLD PATH DISABLED: !asked && status!=="confirmed" gate. */
    return <div className="value-first-audience-question"><strong>Contact</strong><small>{skippedResidual.has("ctaContact")&&contact.status!=="confirmed"?"Contact skipped — no contact shown in posts until you add one":contact.receipt}</small></div>;})()}
-  {residualQuestions(effectiveFields,{brandName:brand,websiteUrl}).filter(q=>!skippedResidual.has(q.slot)).map(q=><div key={q.slot} className="value-first-audience-question">
+  {residualQuestions(effectiveFields,{brandName:brand,websiteUrl}).filter(q=>!skippedResidual.has(q.slot)).map(q=>{const question=<div key={q.slot} className="value-first-audience-question">
    <strong>{q.question}</strong>
    <small title={q.receipt}>{q.slot==="ctaContact"?(q.options.length?"Tap only if it is right — that confirms it and updates your posts.":"Type it, or skip for now — your answer confirms it and updates your posts."):q.receipt?`Found: ${cardDisplayText(q.receipt,180)}. Tap only if it is right — that confirms it and updates your posts.`:"Kairo could not find this on your site, so it will not guess. Your answer confirms it and updates your posts."}</small>
    <div className="value-first-chips">
@@ -322,9 +309,11 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
      <button type="button" disabled={confirming!==null||!(residualDrafts[q.slot]??"").trim()}
       onClick={()=>void confirmStep({label:q.label,value:(residualDrafts[q.slot]??"").trim(),confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>Confirm</button>
     </>}
-    <button type="button" disabled={confirming!==null} onClick={()=>{setSkippedResidual(prev=>new Set(prev).add(q.slot));onResidualSkip?.(q.slot);void persistSkip(q.slot);}}>Skip for now</button>
+    <button type="button" disabled={confirming!==null} onClick={()=>{void persistSkip(q.slot);}}>Skip for now</button>
    </div>
-  </div>)}
+  </div>;
+   return q.slot==="location"?question:<details key={q.slot}><summary>Optional · {q.label}</summary>{question}</details>;
+  })}
   {confirmError?<p role="alert">{confirmError}</p>:null}
   {posts.length?<>
    <div className="value-first-posts">{posts.map(p=><article key={p.template} className="value-first-post">
@@ -355,7 +344,7 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
     {!brandId?<small>Choose a Brand first to save drafts.</small>:null}
    </div>
   </>
-   :<p>Confirm a product/offer above and your 3 free post previews appear here — nothing invented.</p>}
+   :<p>Confirm your sector and a product or service above and your 3 free post previews appear here — nothing invented.</p>}
   <div className="value-first-dodont"><div><strong>Do</strong>{dd.do.length?dd.do.map(v=><p key={v} title={v}>{cardDisplayText(v,180)}</p>):<p>Add voice tone / signature phrases.</p>}</div>
    <div><strong>Don’t</strong>{dd.dont.length?dd.dont.map(v=><p key={v} title={v}>{cardDisplayText(v,180)}</p>):<p>Add never-say words / excluded topics.</p>}</div>
    <div><strong>Claims to avoid</strong><p title={dd.claims||undefined}>{dd.claims?cardDisplayText(dd.claims,180):"Verify superlatives, prices and awards before repeating."}</p></div></div>

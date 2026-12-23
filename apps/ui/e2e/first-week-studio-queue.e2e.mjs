@@ -30,15 +30,16 @@ async function geometry(page, selector) {
 test("Yes confirms each field, gate clears, first-week cards have artwork/why/CTA/Replace", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/setup?brand=brand-1");
-  await expect(page.getByText("Confirm the audience and offer above")).toBeVisible();
-  const yes = page.getByRole("button", { name: "Yes, that’s right" });
-  await expect(yes).toHaveCount(2);
-  await yes.first().click();
-  await expect(page.getByText("Yes, that’s right ✓")).toHaveCount(1);
+  await expect(page.locator(".value-first-post")).toHaveCount(0);
+  await expect(page.getByText("Confirm your sector and a product", {exact:false})).toBeVisible();
   await page.getByRole("button", { name: "Yes, that’s right" }).click();
-  // Gate must clear immediately after the second Yes (was stale).
-  await expect(page.getByText("Confirm the audience and offer above")).toHaveCount(0);
-  await expect(page.getByText("Yes, that’s right ✓")).toHaveCount(2);
+  await expect(page.getByText("Yes, that’s right ✓")).toHaveCount(1);
+  // A confirmed service is sufficient. Audience stays optional until explicitly accepted.
+  await expect(page.locator(".value-first-post")).toHaveCount(3);
+  await page.getByText("Optional audience and targeting").click();
+  await page.getByRole("button", {name:"Confirm audience"}).click();
+  await expect(page.locator("details").filter({hasText:"Optional audience and targeting"}).getByText("Confirmed",{exact:true})).toBeVisible();
+  await expect(page.getByText("Confirm your sector and a product", {exact:false})).toHaveCount(0);
 
   const cards = page.locator(".value-first-post");
   await expect(cards).toHaveCount(3);
@@ -67,7 +68,6 @@ test("Yes confirms each field, gate clears, first-week cards have artwork/why/CT
 test("save-all runs sequentially and reports elapsed time", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/setup?brand=brand-1");
-  await page.getByRole("button", { name: "Yes, that’s right" }).first().click();
   await page.getByRole("button", { name: "Yes, that’s right" }).click();
   await expect(page.locator(".value-first-post")).toHaveCount(3);
   // Warm the dev-server route compile so timing measures save concurrency,
@@ -88,12 +88,11 @@ test("save-all runs sequentially and reports elapsed time", async ({ page }) => 
 test("Change design opens Studio on that post; thumbnails show only this brand", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/setup?brand=brand-1");
-  await page.getByRole("button", { name: "Yes, that’s right" }).first().click();
   await page.getByRole("button", { name: "Yes, that’s right" }).click();
   await page.getByRole("link", { name: "Change design" }).nth(1).click();
   await expect(page).toHaveURL(/template=first-time/);
   await expect(page.getByRole("textbox", { name: "Headline", exact: true })).toHaveValue("First time at Manouche?");
-  await expect(page.getByRole("textbox", { name: "Call to action", exact: true })).toHaveValue("Start here");
+  await expect(page.getByRole("textbox", { name: "Call to action", exact: true })).toHaveValue("See the menu");
   // No other brand anywhere in Studio thumbnails (was TheDukeMan SVGs).
   const studioText = await page.locator("#template-studio").innerText();
   expect(studioText).not.toMatch(/Duke/i);
@@ -147,7 +146,6 @@ for (const width of [320, 540]) {
   test(`first-week + queue geometry at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/setup?brand=brand-1");
-    await page.getByRole("button", { name: "Yes, that’s right" }).first().click();
     await page.getByRole("button", { name: "Yes, that’s right" }).click();
     await expect(page.locator(".value-first-post")).toHaveCount(3);
     let geo = await geometry(page, ".value-first-post, .value-first-artwork");
