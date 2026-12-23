@@ -92,7 +92,7 @@ test("Change design opens Studio on that post; thumbnails show only this brand",
   await page.getByRole("link", { name: "Change design" }).nth(1).click();
   await expect(page).toHaveURL(/template=first-time/);
   await expect(page.getByRole("textbox", { name: "Headline", exact: true })).toHaveValue("First time at Manouche?");
-  await expect(page.getByRole("textbox", { name: "Call to action", exact: true })).toHaveValue("Start here");
+  await expect(page.getByRole("textbox", { name: "Call to action", exact: true })).toHaveValue("See the menu");
   // No other brand anywhere in Studio thumbnails (was TheDukeMan SVGs).
   const studioText = await page.locator("#template-studio").innerText();
   expect(studioText).not.toMatch(/Duke/i);
