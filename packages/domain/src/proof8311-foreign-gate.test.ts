@@ -85,18 +85,19 @@ describe("proof8311 own/Places name variants are not foreign", () => {
     }
   });
 
-  it("true foreign name still blocks with own allowlist present", () => {
+  it("true foreign name repairs away with own allowlist present (a879)", () => {
     const ev = evaluateDraftAdmission(
       { title: "Dinner at Ta' Cenc", caption: "Sunset at Ta' Cenc Hotel & Spa tonight." },
       { brandName: "Kempinski", geography: "San Lawrenz, Gozo", allowlist: ["Kempinski Hotel San Lawrenz"] },
     );
-    expect(ev.verdict).toBe("block");
-    expect(ev.slots.flatMap((s) => s.reasons)).toContain("foreign-brand-name");
+    expect(ev.verdict).toBe("repair");
+    expect(ev.slots.flatMap((s) => s.reasons)).toContain("foreign-brand-repaired");
+    expect(ev.slots.map((s) => s.repairedValue ?? "").join(" ")).not.toMatch(/Ta' Cenc/);
     expect(crossBrandName("Ta' Cenc tours", "Kempinski", undefined,
       { allowlist: ["Kempinski Hotel San Lawrenz"] })).toBe("Ta' Cenc");
     // Field admission path too.
     expect(evaluateFieldAdmission("identity.products-services", "Ta' Cenc tours, Spa treatments",
-      { brandName: "Kempinski", allowlist: ["Kempinski Hotel"] }).verdict).toBe("block");
+      { brandName: "Kempinski", allowlist: ["Kempinski Hotel"] }).verdict).toBe("repair");
   });
 });
 

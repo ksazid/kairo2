@@ -1027,6 +1027,110 @@ export function crossBrandName(
 /** Alias naming the gate by what it detects. */
 export const foreignProperName = crossBrandName;
 
+/** Sample/stock credit contamination (proof a879): attribution for
+ *  sample media ("Photo by Jane Doe on Unsplash", "Credit: Pexels",
+ *  "Sample image: …") is metadata, never brand copy. Strip the
+ *  credit clause; keep the owner's own sentence. */
+export function stripSampleCredits(value: string): string {
+  if (!value) return value;
+  const credit = /\b(?:photo|image|picture|media|sample(?:\s+(?:photo|image|picture|media))?|stock(?:\s+(?:photo|image))?)\s+(?:by|from|via|credit)\b|\b(?:photo|image|picture|media|sample|stock)\s+credit\b|\b(?:sample|stock)\s+(?:imagery|photo|image|picture|media)\b|\bcredit\s*:|\b(?:source|via)\s*:?\s*(?:unsplash|pexels|pixabay|freepik|shutterstock|getty(?:\s+images)?|istock(?:photo)?|adobe\s+stock)\b|\bon\s+(?:unsplash|pexels|pixabay|freepik|shutterstock|getty(?:\s+images)?|istock(?:photo)?)\b|©\s*[A-ZÀ-Þ]/i;
+  if (!credit.test(value)
+    && !/\b(?:sample|stock)\s+(?:photo|image|picture|media)\s*:/i.test(value)) return value;
+  const kept = value
+    .replace(/\b(?:sample|stock)\s+(?:photo|image|picture|media)\s*:\s*/gi, " ")
+    .replace(/\([^)]*(?:unsplash|pexels|pixabay|freepik|shutterstock|getty|istock|photo\s+by|image\s+by|credit\s*:)[^)]*\)/gi, " ")
+    .split(/(?<=[.!?])\s+|\s*[;•]\s*/)
+    .map((part) => part.trim())
+    .filter((part) => part && !credit.test(part));
+  return kept.join(" ").replace(/\s+/g, " ").replace(/\s+([,.!?;:])/g, "$1").trim();
+}
+
+const escapeRegExp = (text: string): string =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** True competitor claim: comparative/switching copy aimed at the
+ *  foreign name. Only this blocks a whole draft; a stray foreign
+ *  token/clause is repaired away (proof a879: gate blocked 12/15
+ *  for suppressible tokens). */
+export function isTrueCompetitorClaim(
+  value: string, foreignName: string,
+): boolean {
+  const name = escapeRegExp(foreignName.trim()
+    .replace(/^(?:unlike|better than|cheaper than|switch from)\s+/i, ""));
+  if (!name) return false;
+  return new RegExp(
+    `(?:\\b(?:better|cheaper|faster|more|less|best|top|number\\s+one|#1|superior|unlike|versus|vs\\.?|compared\\s+(?:to|with)|alternative\\s+to|switch(?:ing)?\\s+from|move\\s+from|leave|beat(?:s|ing)?|outperform\\w*|why\\s+choose\\s+us\\s+over)\\b[^.!?;]{0,60}\\b${name}\\b)`
+    + `|(?:\\b${name}\\b[^.!?;]{0,40}\\b(?:customers?|guests?|patients?|clients?|members?|diners?)\\b[^.!?;]{0,30}\\b(?:switch|move|choose|prefer|love)\\b)`,
+    "i").test(value);
+}
+
+export interface ForeignRepairResult {
+  /** Repaired copy, or undefined when unrepairable/competitor claim. */
+  value?: string;
+  foreign?: string;
+  competitorClaim: boolean;
+  repaired: boolean;
+}
+
+/** Repair-first foreign handling (proof a879 redesign): strip
+ *  sample credits, suppress the clause/segment carrying a foreign
+ *  proper name (or just the name phrase), keep clean own copy.
+ *  Block (value undefined) only for a true competitor claim or
+ *  when nothing meaningful survives.
+ *  OLD PATH DISABLED 2026-12-23: any foreign token blocked the
+ *  whole draft at save (3/15 saved). */
+export function repairForeignNameCopy(
+  value: string, brandName?: string, domainToken?: string,
+  opts: CrossBrandNameOptions = {},
+): ForeignRepairResult {
+  let text = stripSampleCredits(value ?? "");
+  const creditStripped = text !== (value ?? "").replace(/\s+/g, " ").trim();
+  let foreign = crossBrandName(text, brandName, domainToken, opts);
+  if (!foreign) {
+    return { value: text, competitorClaim: false, repaired: creditStripped };
+  }
+  if (isTrueCompetitorClaim(text, foreign)) {
+    return { foreign, competitorClaim: true, repaired: false };
+  }
+  const firstForeign = foreign;
+  for (let round = 0; round < 8 && foreign; round += 1) {
+    if (isTrueCompetitorClaim(text, foreign)) {
+      return { foreign, competitorClaim: true, repaired: false };
+    }
+    // 1. Suppress the sentence/clause carrying the foreign name
+    //    when a meaningful clean remainder survives.
+    const clauses = text.split(/(?<=[.!?])\s+|\s*;\s*/).filter(Boolean);
+    const cleanClauses = clauses.filter((clause) =>
+      !crossBrandName(clause, brandName, domainToken, opts));
+    if (cleanClauses.length && cleanClauses.length < clauses.length
+      && cleanClauses.join(" ").split(/\s+/).filter(Boolean).length >= 3) {
+      text = cleanClauses.join(" ");
+    } else {
+      // 2. Remove just the foreign phrase (with its preposition /
+      //    possessive), keep the rest of the sentence.
+      const name = escapeRegExp(foreign);
+      const next = text
+        .replace(new RegExp(`\\b(?:at|from|by|near|via|with|to|of)\\s+(?:the\\s+)?${name}(?:'s)?\\b`, "gi"), " ")
+        .replace(new RegExp(`\\b${name}(?:'s)?\\b`, "gi"), " ")
+        .replace(/\s+/g, " ").replace(/\s+([,.!?;:])/g, "$1")
+        .replace(/^[,;:\s—–-]+/, "").replace(/[,;:\s—–-]+$/, "").trim();
+      if (!next || next === text) break;
+      text = next;
+    }
+    foreign = crossBrandName(text, brandName, domainToken, opts);
+  }
+  const words = text.split(/\s+/).filter(Boolean);
+  if (foreign || words.length < 1 || !/[A-Za-zÀ-ÿ]{3,}/.test(text)) {
+    return { foreign: foreign ?? firstForeign, competitorClaim: false, repaired: false };
+  }
+  // Dangling connector tail after suppression is garble, not copy.
+  text = text.replace(/\b(?:and|or|the|of|to|with|for|a|an|in|on|at|by|from)\s*$/i, "").trim();
+  if (text.split(/\s+/).filter(Boolean).length < 1) {
+    return { foreign: firstForeign, competitorClaim: false, repaired: false };
+  }
+  return { value: text, foreign: firstForeign, competitorClaim: false, repaired: true };
+}
+
 /** Mid-word cap fragment tail: "...location in v", "The Art of Gi". */
 export function hasFragmentTail(value: string): boolean {
   const text = value.replace(/\s+/g, " ").trim();

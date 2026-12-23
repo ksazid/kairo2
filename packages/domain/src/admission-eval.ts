@@ -29,10 +29,12 @@ import {
 export { expectedCurrencyForGeography };
 import {
   crossBrandName, isJunkClaimPhrase, isTruncatedClaim,
+  repairForeignNameCopy, stripSampleCredits,
 } from "./brand-field-cleanup";
 export {
   crossBrandName, dropForeignNameSegments, foreignProperName,
-  type CrossBrandNameOptions,
+  isTrueCompetitorClaim, repairForeignNameCopy, stripSampleCredits,
+  type CrossBrandNameOptions, type ForeignRepairResult,
 } from "./brand-field-cleanup";
 import { hasTestShaLabel, isBlockedClaimCopy, stripTestShaLabel } from "./brand-brain-wiring";
 import { hasProvenancedPrice } from "./price-provenance";
@@ -220,7 +222,13 @@ function evaluateField(
       break;
     }
     case "audience": {
-      if (!sanitizeAudienceValue(value)) { reasons.push("audience-not-segment"); score -= 70; }
+      // Foreign repair first (a879): "Couples visiting Ta' Cenc"
+      // is a segment once the foreign clause suppresses.
+      const audFix = (context.brandName || context.allowlist?.length)
+        ? repairForeignNameCopy(value, context.brandName, context.domainToken,
+            { allowlist: context.allowlist ?? [] }) : undefined;
+      const audValue = audFix?.value ?? value;
+      if (!sanitizeAudienceValue(audValue)) { reasons.push("audience-not-segment"); score -= 70; }
       break;
     }
     case "sector": {
@@ -312,16 +320,36 @@ function evaluateField(
      compatible for existing apps callers).
      OLD PATH DISABLED 2026-12-23: admission had no proper-name
      check at all; contaminated drafts saved clean. */
+  /* Repair-first (proof a879): sample credits strip and foreign
+     clauses/tokens suppress; only a true competitor claim (or
+     nothing meaningful surviving) blocks the whole draft/field.
+     OLD PATH DISABLED 2026-12-23: any foreign token = -90 block,
+     3/15 saved. */
+  const creditClean = stripSampleCredits(value);
+  if (creditClean !== value) {
+    reasons.push("sample-credit-stripped"); score -= 10;
+    repaired = creditClean; value = creditClean;
+  }
   if ((context.brandName || context.confirmedText || context.allowlist?.length)
-    && /^(?:content\.(?:headline|caption)|identity\.(?:contact|products-services|offers|geography)|audience\.|boundaries\.claims-to-avoid)/.test(field.fieldKey)
-    && crossBrandName(value, context.brandName, context.domainToken, {
+    && /^(?:content\.(?:headline|caption)|identity\.(?:contact|products-services|offers|geography)|audience\.|boundaries\.claims-to-avoid)/.test(field.fieldKey)) {
+    const gateOpts = {
       // A geography value never allowlists itself.
       ...(context.geography && field.fieldKey !== "identity.geography"
         ? { geography: context.geography } : {}),
       ...(context.confirmedText ? { confirmedText: context.confirmedText } : {}),
       ...(context.allowlist?.length ? { allowlist: context.allowlist } : {}),
-    })) {
-    reasons.push("foreign-brand-name"); score -= 90; repaired = undefined;
+    };
+    if (crossBrandName(value, context.brandName, context.domainToken, gateOpts)) {
+      const fix = repairForeignNameCopy(value, context.brandName, context.domainToken, gateOpts);
+      if (fix.competitorClaim) {
+        reasons.push("foreign-competitor-claim"); score -= 90; repaired = undefined;
+      } else if (fix.value && field.fieldKey !== "identity.geography") {
+        reasons.push("foreign-brand-repaired"); score -= 20;
+        repaired = fix.value; value = fix.value;
+      } else {
+        reasons.push("foreign-brand-name"); score -= 90; repaired = undefined;
+      }
+    }
   }
   /* Draft-copy token garble (r2 + proof 8311d8a LivingWell):
      "BlackNovember"/"HealthClub" in a headline/caption/CTA
@@ -331,7 +359,8 @@ function evaluateField(
      OLD PATH DISABLED 2026-12-23: truncated FINAL token only,
      unrepairable mid-copy garble saved verbatim. */
   if (/^(?:content\.(?:headline|caption)|identity\.contact)$/.test(field.fieldKey)
-    && !reasons.includes("foreign-brand-name")) {
+    && !reasons.includes("foreign-brand-name")
+    && !reasons.includes("foreign-competitor-claim")) {
     // Terminal punctuation = completed sentence ("...owner's
     // manual."), not mid-word slicing; claims gate stays strict.
     if (isTruncatedFinalToken(value) && !/[.!?…]["'”’)]?\s*$/.test(value.trim())) {
