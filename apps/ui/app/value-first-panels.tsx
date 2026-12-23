@@ -32,12 +32,12 @@ async function saveManualDraft(input:{brandId:string;title:string;caption:string
  *  labelled photo placeholder (never a stock/fake photo). */
 function PostArtwork({brandName,post,stock,onImageError}:{brandName:string;post:FreePost;stock?:StockPhoto;onImageError?:(url:string)=>void}){
  return <div className="value-first-artwork" role="img"
-   aria-label={`Artwork preview: ${post.headline}${stock?stock.attribution==="Your photo"?" — your photo":` — sample imagery, ${stock.attribution}`:" — photo placeholder, add your photo"}`}
+   aria-label={`Artwork preview: ${post.headline}${stock?stock.attribution==="Your photo"?" — your photo":` — sample imagery, ${stock.attribution}`:" — sample typography, no photo"}`}
    style={{background:post.palette.bg,color:post.palette.fg,borderColor:post.palette.accent}}>
   <span className="value-first-artwork-brand">
    <i style={{background:post.palette.accent,color:post.palette.bg}}>{monogram(brandName)}</i><span title={brandName}>{cardDisplayText(brandName,60)}</span>
   </span>
-  {stock?<span className="value-first-artwork-photo"><img src={stock.url} alt="" onError={()=>onImageError?.(stock.url)} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/><small>{stock.attribution==="Your photo"?"Your photo":`Sample imagery · ${stock.attribution}`}</small></span>:<span className="value-first-artwork-photo">Add your photo</span>}
+  {stock?<span className="value-first-artwork-photo"><img src={stock.url} alt="" onError={()=>onImageError?.(stock.url)} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/><small>{stock.attribution==="Your photo"?"Your photo":`Sample imagery · ${stock.attribution}`}</small></span>:<span className="value-first-artwork-photo" style={{background:post.palette.accent,color:post.palette.bg}}><strong>{monogram(brandName)}</strong><small>Sample design · Add your photo</small></span>}
   <strong title={post.headline}>{cardDisplayText(post.headline,96)}</strong>
   <span className="value-first-artwork-cta" title={post.cta} style={{background:post.palette.fg,color:post.palette.bg}}>{cardDisplayText(post.cta,48)}</span>
  </div>;
@@ -135,21 +135,17 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
   // are interim only, before any validated selection exists, and
   // onError still excludes them. OLD PATH DISABLED: raw brand
   // photo first, persisted/stock only when none relevant.
-  const savedPool=persistedPreview.filter(asset=>!brokenMedia.has(asset.url));
+  const usable=(asset:{url:string})=>!brokenMedia.has(asset.url)&&rankMediaUrls([asset.url],{pack:packFromFields(effectiveFields,brand),headline:post?.headline}).length>0;
+  const savedPool=persistedPreview.filter(usable);
   const saved=savedPool.length?savedPool[index%savedPool.length]:undefined;
   if(saved)return{id:String(saved.id??`preview-${index}`),url:saved.url,attribution:String(saved.attribution??"Licensed stock")};
-  const stockPool=stock.assets.filter(asset=>!brokenMedia.has(asset.url));
+  const stockPool=stock.assets.filter(usable);
   if(stockPool.length)return stockPool[index%stockPool.length];
   const relevant=rankMediaUrls(brandPhotoUrls,{pack:packFromFields(effectiveFields,brand),headline:post?.headline,item:post?.headline})
    .filter(url=>!brokenMedia.has(url));
   if(relevant.length)return{id:`brand-photo-${index}`,url:relevant[index%relevant.length]!,attribution:"Your photo"};
-  // Blank media falls back to a labelled sector sample, never an
-  // empty "Add your photo" box (fresh 1df7f11): stock search may
-  // still be loading/empty, but the card always shows labelled
-  // sample imagery and the save re-searches sector stock server-side.
-  // OLD PATH DISABLED: undefined -> blank placeholder box.
-  return{id:"sector-sample-placeholder",url:"/kairo-media-placeholder.svg",
-   attribution:"Sector sample — add your photo"};
+  // No suitable photo. Render the brand typography without a fake stock URL.
+  return undefined;
  };
  const dd=doDont(effectiveFields,brand);
  const [saving,setSaving]=useState<ReadonlySet<string>>(new Set());
@@ -201,7 +197,7 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
     template:{id:p.template,brandName:brand,headline:p.headline,body:p.caption,cta:p.cta,palette:p.palette,
      ...(priceMatch?{price:priceMatch}:{}),
      ...(brandPhotoUrl?{imageSource:"owner",brandPhotoUrl}
-       :previewStock&&previewStock.id!=="sector-sample-placeholder"
+       :previewStock
          ?{imageSource:"stock",stockPhotoUrl:previewStock.url,stockAttribution:previewStock.attribution}
        // Labelled sample placeholder: server searches sector stock
        // at save; never claim stock with no photo (fresh 1df7f11).
