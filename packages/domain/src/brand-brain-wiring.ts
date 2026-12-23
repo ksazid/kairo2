@@ -168,7 +168,8 @@ export function isNotStatedPhrase(value = ""): boolean {
  *  not-stated wording must never be the first/Yes-confirmable option.
  *  `evidence` is text OUTSIDE the suggestion itself (brand name,
  *  category, description) — a café suggestion cannot evidence itself. */
-export function unsafeOfferText(value: string, pack: string): boolean {
+export function unsafeOfferText(raw: string, pack: string): boolean {
+  const value = stripPriceProvenance(raw);
   if (pack === "hospitality" && /\b(?:gioiell\w*|jewell?ery|jewell?ers?|goldsmiths?|bijouterie|orafi?)\b/i.test(value)) return true;
   return hasGarbleClause(value) || /(?:https?:\/\/|www\.|<[^>]+>|&(?:nbsp|amp);|[|]{2,}|\.{3}|…|\b(?:read more|add to cart|privacy policy|accept cookies|view details)\b)/i.test(value);
 }

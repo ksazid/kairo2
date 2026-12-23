@@ -11,6 +11,7 @@ describe("fresh onboarding regression", () => {
   it("withholds cross-trade and fragment offers", () => {
     expect(unsafeOfferText("Giannini, Gioielleria", "hospitality")).toBe(true);
     expect(unsafeOfferText("Massage … View details", "salons-spas")).toBe(true);
+    expect(unsafeOfferText("Initial consultation — EUR 50.00 (source channel: website; observed 2026-12-21; https://apex.example.mt/pricing)", "clinics")).toBe(false);
     expect(unsafeOfferText("Fresh pasta", "hospitality")).toBe(false);
   });
   it("asks on conflicting address and Places towns", () => {
