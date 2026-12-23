@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
-  askLaterQuestions, audienceQuestionOptions, branchPickOptions, contactReceiptFromFields, decodePreviewMedia, displayBrandName, offerQuestionOptions, packFromFields, placesAttemptStatus, pricedOfferCompanion, rankMediaUrls, residualQuestions, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, stampOwnerProvenance, suggestedSectorPack, saveAllSequential, stableRequestId, withConfirmedStepValues, withConfirmedSteps, yesRightSteps,
+  askLaterQuestions, audienceQuestionOptions, branchPickOptions, contactReceiptFromFields, decodePreviewMedia, displayBrandName, offerQuestionOptions, packFromFields, placesAttemptStatus, rankMediaUrls, residualQuestions, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, stampOwnerProvenance, suggestedSectorPack, saveAllSequential, stableRequestId, yesRightSteps,
   type BrainFieldLike, type FreePost, type PlacesBranchFallback, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
@@ -43,15 +43,11 @@ function PostArtwork({brandName,post,stock,onImageError}:{brandName:string;post:
  </div>;
 }
 
-/** Brand-keyed wrapper (fresh7457r2): confirmedKeys/Values, skips,
- * saved drafts and errors are per-brand state. Remount on brandId
- * change so brand A's confirmed offer can never feed brand B's
- * freePosts via withConfirmedStepValues. Call sites also pass
- * key={brandId}. OLD PATH DISABLED: unkeyed panel reused state. */
+/** Remount after a brand switch to clear pending UI actions. */
 export function ValueFirstPanel(props:Parameters<typeof ValueFirstPanelInner>[0]){
  return <ValueFirstPanelInner key={props.brandId??"no-brand"} {...props}/>;
 }
-function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallback,onConfirmAll,onConfirmStep,onResidualSkip,cleanCount}:{
+function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallback,onConfirmStep,onResidualSkip}:{
  brandId?:string;brandName?:string;websiteUrl?:string;fields:Array<BrainFieldLike>;
  /** Places mock/live branch options (Suggested, owner pick only). */
  placesFallback?:PlacesBranchFallback;
@@ -63,11 +59,11 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
  cleanCount:number;
 }){
  const brand=displayBrandName(brandName??"Your brand");
- const [confirmedKeys,setConfirmedKeys]=useState<ReadonlySet<string>>(new Set());
+
  // Refetch stock after each confirm tap: sector is usually confirmed
  // after mount, and the first fetch (sector unconfirmed) returns [].
- const stock=useStockPhotos(brandId,confirmedKeys.size);
- const [confirmedValues,setConfirmedValues]=useState<ReadonlyMap<string,string>>(new Map());
+ const stock=useStockPhotos(brandId,fields.filter(f=>f.state==="confirmed").length);
+
  const [audienceSkipped,setAudienceSkipped]=useState(false);
  // Residual/ask skips persist server-side (content.residual-skipped)
  // so reload never re-asks (fresh f069237). OLD PATH DISABLED
@@ -111,9 +107,8 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
   skipQueue.current=skipQueue.current.then(run,run);
   await skipQueue.current;
  }
- // Apply locally-confirmed Yes steps on top of the parent snapshot so the
- // cards and gate reflect the Yes immediately, not after a refetch.
- const effectiveFields=withConfirmedStepValues(withConfirmedSteps(fields,confirmedKeys),confirmedValues);
+ // The parent refreshes from the server after each accepted answer.
+ const effectiveFields=fields;
  const steps=yesRightSteps(effectiveFields,{brandName:brand,websiteUrl});
  const posts=freePosts(brand,effectiveFields,brandId);
  // Real brand images extracted from the brand site beat labelled
@@ -164,7 +159,7 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
  const [saveAllMs,setSaveAllMs]=useState<number|null>(null);
  const inFlight=useRef<Set<string>>(new Set());
 
- async function confirmStep(rawStep:YesRightStep,opts?:{skipPricedCompanion?:boolean}){
+ async function confirmStep(rawStep:YesRightStep){
   // Owner answer = price provenance (channel+date) for draft writer.
   const stamped=rawStep.fieldKey==="identity.offers"
    ?{...rawStep,value:stampOwnerProvenance(rawStep.value,new Date().toISOString().slice(0,10))}:rawStep;
@@ -177,23 +172,7 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
   if(step.confirmed||confirming)return;
   setConfirming(step.fieldKey);setConfirmError("");
   try{
-   const ok=onConfirmStep?await onConfirmStep(step):true;
-   if(!ok)throw new Error("Could not confirm. Try again.");
-   const next=new Set(confirmedKeys);next.add(step.fieldKey);
-   const values=new Map(confirmedValues).set(step.fieldKey,step.value);
-   /* Offer tap also confirms the priced Suggested offer (same tap,
-      no extra question) so price reaches the drafts in 3 taps.
-      OLD PATH DISABLED: products-services only. */
-   const companion=!opts?.skipPricedCompanion
-    &&["identity.products-services","offerings.products","identity.offerings"].includes(step.fieldKey)
-    ?pricedOfferCompanion(effectiveFields,{brandName:brand,websiteUrl}):undefined;
-   if(companion){
-    const companionOk=onConfirmStep?await onConfirmStep(companion):true;
-    if(companionOk){next.add(companion.fieldKey);values.set(companion.fieldKey,companion.value);}
-   }
-   setConfirmedKeys(next);setConfirmedValues(values);
-   // Legacy bulk path only when no per-step handler is wired.
-   if(!onConfirmStep&&cleanCount)onConfirmAll();
+   if(!onConfirmStep || !await onConfirmStep(step)) throw new Error("Could not confirm. Try again.");
   }catch(failure){
    setConfirmError(failure instanceof Error?failure.message:"Could not confirm. Try again.");
   }finally{setConfirming(null);}
@@ -283,7 +262,7 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
    <div className="value-first-chips">
     <input aria-label="Type your main offer" placeholder="Type your main offer" value={manualOffer} onChange={e=>setManualOffer(e.target.value)} style={{minHeight:44,flex:"1 1 220px"}} />
     <button type="button" disabled={confirming!==null||!manualOffer.trim()}
-     onClick={()=>void confirmStep({label:"Offer",value:manualOffer.trim(),confirmed:false,fieldKey:"identity.products-services",section:"identity"},{skipPricedCompanion:true})}>Confirm offer</button>
+     onClick={()=>void confirmStep({label:"Offer",value:manualOffer.trim(),confirmed:false,fieldKey:"identity.products-services",section:"identity"})}>Confirm offer</button>
    </div>
   </div>:null}
   {steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet"))&&!audienceSkipped?<div className="value-first-audience-question">

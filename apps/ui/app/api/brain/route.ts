@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { BRAND_PALETTE_ERROR, BRAND_PALETTE_FIELD, normalizeBrandPalette } from "../../../lib/brand-kit";
 import { addBrandBrainSource, getBrandBrainActivation, putBrandBrainField, refreshBrandBrainSource, saveBrandBrainField, saveBrandDiscoveryTopic, setBrandBrainSourceStatus } from "../../../lib/brand-brain-api";
 import { matchReview } from "../../../lib/match-review";
-import { isCleanSuggestion } from "../../../lib/brand-to-100";
+import { stableReviewFields } from "../../../lib/brand-to-100";
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     if (action === "confirm-fields") {
       const list = Array.isArray(body?.fields) ? body.fields : [];
       const current = (await getBrandBrainActivation(brandId)).brain ?? [];
-      const eligible = current.filter(row => isCleanSuggestion(row, current));
+      const eligible = stableReviewFields(current);
       const writes = matchReview(list, eligible);
       if (!writes) return NextResponse.json({ error: "Review the latest suggestions before confirming." }, { status: 409 });
       await Promise.all(writes.map(field => putBrandBrainField({ brandId, ...field })));

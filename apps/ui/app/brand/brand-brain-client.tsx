@@ -57,7 +57,7 @@ import {
   type BrandSourceUi,
 } from "../../lib/brand-brain-runtime";
 import { GapChecklist, GuidedFlowStrip } from "../../components/guided-flow";
-import { cleanConfirmableFields, onboardingResidualFields } from "../../lib/brand-to-100";
+import { stableReviewFields, onboardingResidualFields } from "../../lib/brand-to-100";
 // OLD PATH DISABLED 2026-12-20: missingDeepFields full 17-manual list
 // kept in brand-to-100 for improve-later; live panel uses residual max 3.
 import { BrandGroundingPanel } from "./brand-grounding-panel";
@@ -211,7 +211,7 @@ export function BrandBrainClient({ brandId, brandName, activation, initialTab = 
     }
   }
 
-  const cleanToConfirm = cleanConfirmableFields(runtime?.brain ?? []);
+  const cleanToConfirm = stableReviewFields(runtime?.brain ?? []);
   const missingDeep = onboardingResidualFields(runtime?.brain ?? []);
 
   async function confirmAllClean() {
@@ -245,6 +245,9 @@ export function BrandBrainClient({ brandId, brandName, activation, initialTab = 
       });
       const body = await response.json() as BrandBrainRuntimeData & { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Kairo could not confirm this field.");
+      if (!body?.brain?.some(row => row.fieldKey === step.fieldKey && row.state === "confirmed" && row.value === step.value)) {
+      throw new Error("This answer still needs review. Refresh to see the saved value.");
+    }
       applyRuntime(body);
       setNotice(`${step.label} confirmed. Readiness was recalculated.`);
       return true;

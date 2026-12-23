@@ -200,3 +200,9 @@ export function onboardingResidualFields(fields: readonly BrainFieldLike[]) {
     .sort((a, b) => priority.indexOf(a.fieldKey) - priority.indexOf(b.fieldKey))
     .slice(0, 3);
 }
+
+/** Only stable fields may use a shared approval. An offer never includes approval of its price. */
+export function stableReviewFields(fields: readonly BrainFieldLike[]) {
+  return fields.filter(field => field.fieldKey === "identity.language" &&
+    field.state === "inferred" && isCleanSuggestion(field, fields));
+}

@@ -3,12 +3,12 @@ import Link from "next/link";
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { flowBBlockedReason, flowBSteps, type FlowBField } from "../../lib/flow-b";
-import { cleanConfirmableFields } from "../../lib/brand-to-100";
+import { stableReviewFields } from "../../lib/brand-to-100";
 // OLD PATH DISABLED 2026-12-21 (specificity wiring): unnamed residual
 // count from onboardingResidualFields. Preserved, not deleted:
 // import { onboardingResidualFields } from "../../lib/brand-to-100";
 import { ValueFirstPanel } from "../value-first-panels";
-import { contactReceiptFromFields, residualQuestions, residualSkippedValue, withConfirmedSteps, type YesRightStep } from "../../lib/value-first";
+import { contactReceiptFromFields, residualQuestions, residualSkippedValue, type YesRightStep } from "../../lib/value-first";
 import { INSTAGRAM_PROFESSIONAL_GUIDANCE, type InstagramConnectionStatus } from "../../lib/instagram-connection-status";
 
 /** Flow B shell: one job per step, existing engines underneath.
@@ -30,7 +30,7 @@ function FlowBClientInner({ brandId, brandName, fields: initial, instagram }: {
   const brand = brandId ? `?brand=${encodeURIComponent(brandId)}` : "";
 
   async function confirmAll() {
-    const clean = cleanConfirmableFields(fields);
+    const clean = stableReviewFields(fields);
     if (!brandId || !clean.length) return;
     try {
       const res = await fetch("/api/brain", { method: "POST", headers: { "content-type": "application/json" },
@@ -51,9 +51,10 @@ function FlowBClientInner({ brandId, brandName, fields: initial, instagram }: {
       body: JSON.stringify({ action: "edit-field", brandId, fieldKey: step.fieldKey, section: step.section, value: step.value, ...(step.version ? { expectedVersion: step.version } : {}) }) });
     const body = await res.json().catch(() => null) as { brain?: typeof fields; error?: string } | null;
     if (!res.ok) throw new Error(body?.error ?? "Could not confirm. Try again.");
-    // Server brain wins; local merge guarantees the gate clears even if a
-    // response shape ever omits brain.
-    setFields((prev) => withConfirmedSteps(body?.brain ?? prev, new Set([step.fieldKey])));
+    if (!body?.brain?.some(row => row.fieldKey === step.fieldKey && row.state === "confirmed" && row.value === step.value)) {
+      throw new Error("This answer still needs review. Refresh to see the saved value.");
+    }
+    setFields(body.brain);
     setNotice(`${step.label} confirmed.`);
     return true;
   }
@@ -79,10 +80,10 @@ function FlowBClientInner({ brandId, brandName, fields: initial, instagram }: {
       <div className="flow-b-actions"><Link className="k-btn" href="/brands/new">Add your brand link</Link><Link className="k-btn-secondary" href="/brands/new?connect=instagram">Connect Instagram (optional)</Link></div>
     </section> : <>
       <section className="k-card" aria-label="Confirm and first week">
-        <h2>Steps 2–3 — confirm 2 things, see your first week</h2>
+        <h2>Steps 2–3 — review your facts, see your first week</h2>
         <p>Template suggestion sits inside each post. Use “Change design” on a post to open Template Studio.</p>
         <ValueFirstPanel key={brandId ?? "no-brand"} brandId={brandId} brandName={brandName} fields={fields}
-          cleanCount={cleanConfirmableFields(fields).length} onConfirmAll={confirmAll} onConfirmStep={confirmStep}
+          cleanCount={stableReviewFields(fields).length} onConfirmAll={confirmAll} onConfirmStep={confirmStep}
           onResidualSkip={(slot)=>setFields((prev)=>{
             // Canonical alias-expanded union (fresh 5abb322): a price
             // skip under one pack name must also cover the same
