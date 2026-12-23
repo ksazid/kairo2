@@ -296,7 +296,9 @@ describe.skipIf(!FIXTURE_CERTIFICATION)("Hunter Chunk 5 captured-page fixture co
     expect(beforeRun.json()).toMatchObject({
       hunterReady: true,
       readiness: { gaps: [] },
-      discoveryPlan: { excludedTopics: [] },
+      // The captured page guarantees competitor pricing. Owner topic preferences
+      // cannot remove the separate claims-to-avoid restriction.
+      discoveryPlan: { excludedTopics: ["Verify before repeating: guaranteed"] },
       schedule: null,
       discoveryRun: null,
     });
