@@ -103,6 +103,9 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
        if(/truth gate|Choose a known template|is required|previously rendered|Photo-hero/.test(msg))throw e;
        renderFallback=msg==="render-deadline"?"Artwork render exceeded 8s deadline; draft saved without artwork, retry to render.":`Artwork render failed (${msg.slice(0,120)}); draft saved without artwork.`;
      }
+     // A text-only save consumes the idempotency key and strands a blank card.
+     if(typeof body.intent==="string" && body.intent.startsWith("Free post preview") && !rendered?.mediaAssetIds.length)
+       return r.status(503).send({detail:"Artwork unavailable. Retry this draft.",code:"artwork_unavailable"});
      body.mediaAssetIds=rendered?.mediaAssetIds??[]; delete body.template;
      if(rendered?.stockAttribution&&typeof body.caption==="string"&&!body.caption.includes(rendered.stockAttribution))body.caption=`${body.caption.trim()}\n\nSample imagery · ${rendered.stockAttribution}`;
      const saved=await d.manualDraft.save(a.id,brand.workspaceId,brand.id,body);
@@ -137,8 +140,14 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    // is confirmed. OLD PATH DISABLED: persisted sample returned
    // unchecked for every pack.
    const persistedPack=packFromFields(fields,brand.name);
-   if(persisted.length&&persisted.every(asset=>asset.attribution!=="Your photo")
-     &&rankMediaUrls(persisted.map(asset=>asset.url),{pack:persistedPack}).length===persisted.length)
+   if(persisted.length&&persisted.length<=6&&persisted.every(asset=>{
+       try { const url=new URL(asset.url);
+         return asset.attribution!=="Your photo" && url.protocol==="https:" &&
+           ["images.unsplash.com","images.pexels.com"].includes(url.host);
+       } catch { return false; }
+     })
+     &&rankMediaUrls(persisted.map(asset=>asset.url),{pack:persistedPack}).length===persisted.length
+     &&(await reachableMediaUrls(persisted.map(asset=>asset.url))).length===persisted.length)
      return{connected:true,provider:"persisted",assets:persisted,persisted:true};
    const pack = packFromFields(fields,brand.name);
    const count0 = Math.min(6, Math.max(1, Number(q.query.count)||3));

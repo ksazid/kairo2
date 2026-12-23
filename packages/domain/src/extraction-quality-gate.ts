@@ -575,6 +575,13 @@ export function isUsableMediaUrl(value: string): boolean {
   const hay = `${parsed.hostname}${parsed.pathname}`.toLowerCase();
   if (/logo|icon|sprite|pixel|favicon|placeholder|blank\.|spacer|1x1|tracking|beacon/.test(hay)) return false;
   if (/\.svg(?:$|\?)/i.test(parsed.pathname)) return false;
+  // Inspect URL-encoded paths and image proxy parameters as well.
+  let asset: string;
+  try { asset = decodeURIComponent(parsed.pathname + parsed.search).toLowerCase(); }
+  catch { return false; }
+  if (/(?:facebook|instagram|twitter|linkedin|whatsapp|tiktok|pinterest|placeholder|logo|favicon|sprite|no[-_ ]?image|default[-_ ]?image|social[-_ ]?(?:share|media|icons?))/.test(asset)
+    || /(?:^|[\W_])(?:fb|ig|insta|icon)(?:[\W_]|\d|$)/.test(asset)
+    || /(?:^|\.)(?:facebook|instagram)\.com$/i.test(parsed.hostname)) return false;
   const w = parsed.searchParams.get("w") ?? parsed.searchParams.get("width");
   const h = parsed.searchParams.get("h") ?? parsed.searchParams.get("height");
   if ((w && Number(w) > 0 && Number(w) < 50) || (h && Number(h) > 0 && Number(h) < 50)) return false;

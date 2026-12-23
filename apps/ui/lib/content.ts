@@ -110,7 +110,7 @@ export function toContentItems(details: CampaignDetailView[], reviews: Record<st
     const review = reviews[asset.id];
     const status = statusFor(command, review, current?.id);
     const format = normalizeFormat(asset.format);
-    const libraryMedia = current?.libraryAssetRefs?.filter((item) => item.kind === (format === "reel" ? "video" : "image")).map((item) => item.previewRef ?? (item.libraryAssetId ? mediaPreviews[item.libraryAssetId] : undefined)).filter((url): url is string => Boolean(url)) ?? [];
+    const libraryMedia = current?.libraryAssetRefs?.filter((item) => item.kind === (format === "reel" ? "video" : "image")).map((item) => (item.libraryAssetId ? mediaPreviews[item.libraryAssetId] : undefined) || item.previewRef).filter((url): url is string => Boolean(url)) ?? [];
     // A rendered carousel's first slide is the actual card artwork; library
     // refs (when present) are only its source photos. Prefer the rendered
     // thumbnail so Studio carousels never sit at "Preview pending".

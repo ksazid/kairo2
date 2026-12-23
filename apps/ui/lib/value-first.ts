@@ -9,7 +9,7 @@ export { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts };
 export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>,brandId?:string){return queryCitedFacts(factsFromBrandFields(brand,fields,brandId),"",brandId);}
 import { decodePreviewMedia, packFromFields, parseTypedFactReceipt, rankMediaUrls, sanitizeAudienceValue } from "@kairo/domain/typed-fact";
 export { decodePreviewMedia, packFromFields, rankMediaUrls, sanitizeAudienceValue };
-import { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, expandResidualSkipSlot, expandResidualSkipSlots, hasGarbleClause, hasGarbleToken, hasProvenancedPrice, identityNameAllowlist, repairGarbleText, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizePriceProvenance, normalizeTownName, priceContext, pricedOfferCompatible, residualQuestionsFromFields, RESIDUAL_PRICE_SLOTS, RESIDUAL_SERVICE_SLOTS, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, suppressGarbleClauses, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
+import { conflictingTown, unsafeOfferText, confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, expandResidualSkipSlot, expandResidualSkipSlots, hasGarbleClause, hasGarbleToken, hasProvenancedPrice, identityNameAllowlist, repairGarbleText, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizePriceProvenance, normalizeTownName, priceContext, pricedOfferCompatible, residualQuestionsFromFields, RESIDUAL_PRICE_SLOTS, RESIDUAL_SERVICE_SLOTS, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, suppressGarbleClauses, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
 export { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, expandResidualSkipSlot, expandResidualSkipSlots, hasGarbleClause, hasGarbleToken, hasProvenancedPrice, identityNameAllowlist, repairGarbleText, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizeTownName, priceContext, pricedOfferCompatible, RESIDUAL_PRICE_SLOTS, RESIDUAL_SERVICE_SLOTS, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, suppressGarbleClauses, type ResidualQuestion };
 import { expectedCurrencyForGeography, isConcatenatedJunk, suppressPriceFragments } from "@kairo/domain/extraction-quality-gate";
 import { foreignProperName as domainForeignProperName, isTruncatedClaim, repairForeignNameCopy, stripSampleCredits } from "@kairo/domain/brand-field-cleanup";
@@ -555,7 +555,7 @@ export function isJunkOfferSuggestion(value:string):boolean{
   ;
 }
 export function isContaminatedOfferSuggestion(value:string,pack:string):boolean{
- if(isJunkOfferSuggestion(value))return true;
+ if(isJunkOfferSuggestion(value)||unsafeOfferText(value,pack))return true;
  if(/\b(?:website|webpage|schema|home page|read more|learn more|click here|book now|contact us|opening hours|related products?|related services?|you may also like|recently viewed|featured products?)\b/i.test(value))return true;
  const cross:Array<[RegExp,string[]]>=[
   [/\b(?:hair (?:removal|treatments?|styling|colour|color)|manicures?|pedicures?|nail (?:treatments?|salon|bar)|blow[- ]?dry|waxing|beauty treatments?)\b/i,["salons-spas"]],
@@ -975,7 +975,7 @@ export function askLaterQuestions(fields:Array<BrainFieldLike>,context?:SectorSu
 const fallback=[tonePack[pack]??"Warm and welcoming","Expert and clear","Playful and lively"].filter((v,i,a)=>a.indexOf(v)===i);out.push({fieldKey:"voice.tone",section:"voice",label:"Tone",question:"How should posts sound?",options:[...(suggestion?[suggestion]:[]),...fallback.filter(o=>o.toLowerCase()!==suggestion?.toLowerCase())].slice(0,3),...(s?.version?{version:s.version}:{})});}
  const geo=confirmed("identity.geography")?undefined:fields.find(f=>f.fieldKey==="identity.geography"&&f.state==="inferred"&&f.value.trim());
  const cleanGeoRaw=geo?straightLocationSuggestion(geo.value):undefined;
- const cleanGeo=cleanGeoRaw&&!isUnanchoredPropertyTown(suggestedSectorPack(fields,context),cleanGeoRaw,(geo as {evidenceQuote?:string})?.evidenceQuote??"")?cleanGeoRaw:undefined;
+ const cleanGeo=cleanGeoRaw&&!conflictingTown(fields,cleanGeoRaw)&&!isUnanchoredPropertyTown(suggestedSectorPack(fields,context),cleanGeoRaw,(geo as {evidenceQuote?:string})?.evidenceQuote??"")?cleanGeoRaw:undefined;
  if(cleanGeo)out.push({fieldKey:"identity.geography",section:"identity",label:"Location",question:"Is this your location?",options:[cleanGeo],...(geo!.version?{version:geo!.version}:{})});
  if(!confirmed("goals.objectives"))out.push({fieldKey:"goals.objectives",section:"goals",label:"Objective",question:"What should posts mainly drive?",...withSuggestion("goals.objectives",["Bookings and enquiries","Visits and footfall","Online orders"])});
  return out;

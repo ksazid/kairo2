@@ -12,7 +12,7 @@ import { evaluateSectorBrandBrain, type SectorBrandBrain } from "./sector-brand-
 import { isUnevidencedClusterOffer } from "./straight-path";
 import { formatPriceProvenance, normalizePriceProvenance, parsePriceProvenance, stripPriceProvenance } from "./price-provenance";
 import { parseTypedFactReceipt, sanitizeAudienceValue } from "./typed-fact";
-import { deglueBrandName, hasGarbleClause, isGluedNameGarble, isPriceGarble, isTaglineOrNavJunk, normalizeTownName, repairTextEncoding, suppressGarbleClauses, suppressPriceFragments } from "./extraction-quality-gate";
+import { localitiesIn, deglueBrandName, hasGarbleClause, isGluedNameGarble, isPriceGarble, isTaglineOrNavJunk, normalizeTownName, repairTextEncoding, suppressGarbleClauses, suppressPriceFragments } from "./extraction-quality-gate";
 export { deglueBrandName, isTaglineOrNavJunk, normalizeTownName };
 export { hasGarbleClause, isPriceGarble, suppressGarbleClauses };
 export {
@@ -168,6 +168,22 @@ export function isNotStatedPhrase(value = ""): boolean {
  *  not-stated wording must never be the first/Yes-confirmable option.
  *  `evidence` is text OUTSIDE the suggestion itself (brand name,
  *  category, description) — a café suggestion cannot evidence itself. */
+export function unsafeOfferText(value: string, pack: string): boolean {
+  if (pack === "hospitality" && /\b(?:gioiell\w*|jewell?ery|jewell?ers?|goldsmiths?|bijouterie|orafi?)\b/i.test(value)) return true;
+  return hasGarbleClause(value) || /(?:https?:\/\/|www\.|<[^>]+>|&(?:nbsp|amp);|[|]{2,}|\.{3}|…|\b(?:read more|add to cart|privacy policy|accept cookies|view details)\b)/i.test(value);
+}
+
+/** Ask for a typed answer when town sources disagree. Never infer a replacement. */
+export function conflictingTown(fields: readonly WiringField[], value: string): boolean {
+  const town = localitiesIn(value);
+  if (!town.length) return false;
+  const evidence = fields.filter(f => f.state !== "stale" &&
+    /^identity\.(?:geography|address|contact|places-fallback)$/.test(f.fieldKey))
+    .map(f => f.fieldKey === "identity.places-fallback" ? f.value.split("|")[3] ?? "" :
+      [f.value, f.evidenceQuote].join(" ")).join(" ");
+  return localitiesIn(evidence).some(other => !town.includes(other));
+}
+
 export function isJunkSuggestion(value = "", opts: { pack?: string; evidence?: string } = {}): boolean {
   const t = value.trim().toLowerCase();
   if (!t) return true;
@@ -484,7 +500,7 @@ export function placesTownOptions(fields: readonly WiringField[]): { options: st
         "Suggested — owner must confirm"].filter(Boolean).join(" · ");
     }
   }
-  return { options: options.slice(0, 4), ...(receipt ? { receipt } : {}) };
+  return { options: options.filter(t => !conflictingTown(fields, t)).slice(0, 4), ...(receipt ? { receipt } : {}) };
 }
 
 /** Own/Places identity allowlist for the foreign proper-name gate
@@ -662,6 +678,8 @@ export function residualQuestionsFromFields(
     const suggestedRaw = brainSlot.status === "Suggested" && brainSlot.value
       ? brainSlot.value : undefined;
     const suggested = suggestedRaw && !isJunkSuggestion(suggestedRaw, { pack, evidence })
+      && !((isServiceSlot || mapped.fieldKey === "identity.offers") && unsafeOfferText(f?.value || suggestedRaw, pack))
+      && !(slot === "location" && conflictingTown(fields, suggestedRaw))
       && !(slot === "location" && isUnanchoredPropertyTown(pack, suggestedRaw, f?.evidenceQuote ?? ""))
       ? suggestedRaw : undefined;
     out.push({
