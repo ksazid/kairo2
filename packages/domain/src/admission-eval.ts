@@ -22,7 +22,7 @@ import {
   cleanServiceList, currenciesIn, deglueBrandName, expectedCurrencyForGeography,
   hasGarbleToken, isConcatenatedJunk, hasGarbleClause, isGarbleClaimPhrase,
   isGluedNameGarble, isNavMenuGarble, isPriceGarble, isTruncatedFinalToken,
-  isTaglineOrNavJunk, isUsableMediaUrl, normalizeFieldText, normalizeTownName,
+  isLogoLikeMedia, isTaglineOrNavJunk, isUsableMediaUrl, normalizeFieldText, normalizeTownName,
   repairGarbleText, suppressGarbleClauses, suppressPriceFragments,
   validateGeography,
 } from "./extraction-quality-gate";
@@ -242,7 +242,7 @@ function evaluateField(
     }
     case "media": {
       const urls = value.split(/\s+/).filter(Boolean);
-      const usable = urls.filter((url) => isUsableMediaUrl(url));
+      const usable = urls.filter((url) => isUsableMediaUrl(url) && !isLogoLikeMedia(url, "", context.brandName ?? ""));
       if (!usable.length) {
         reasons.push("media-broken");
         score -= 55;

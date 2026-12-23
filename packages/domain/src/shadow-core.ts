@@ -6,7 +6,7 @@
  * Hunter/writer input, template media) may bypass it.
  */
 import { applyExtractionGuardrails, isBlockedExtraction } from "./extraction-guardrails";
-import { cleanServiceList, deglueBrandName, isConcatenatedJunk, isGarbleClaimPhrase, isPriceGarble, isUsableMediaUrl, localitiesIn, normalizeFieldText, normalizeTownName, validateGeography } from "./extraction-quality-gate";
+import { cleanServiceList, deglueBrandName, isConcatenatedJunk, isGarbleClaimPhrase, isLogoLikeMedia, isPriceGarble, isUsableMediaUrl, localitiesIn, normalizeFieldText, normalizeTownName, validateGeography } from "./extraction-quality-gate";
 import { isJunkClaimPhrase, isTruncatedClaim } from "./brand-field-cleanup";
 import { hasTestShaLabel, stripTestShaLabel } from "./brand-brain-wiring";
 
@@ -131,7 +131,8 @@ export function projectBrainFields<T extends ShadowField>(fields: readonly T[]):
       continue;
     }
     if (field.fieldKey === "content.brand-photos") {
-      const value = field.value.split(/\s+/).filter((url) => isUsableMediaUrl(url)).join(" ");
+      const brandName = fields.find((f) => f.fieldKey === "identity.name")?.value ?? "";
+      const value = field.value.split(/\s+/).filter((url) => isUsableMediaUrl(url) && !isLogoLikeMedia(url, "", brandName)).join(" ");
       if (!value) continue;
       out.push(value === field.value ? field : { ...field, value });
       continue;

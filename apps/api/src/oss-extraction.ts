@@ -1,6 +1,7 @@
 import { load } from "cheerio";
 import { detectLanguageFranc, htmlToCleanText, isJunkSegment, parsePriceAmount, stripJunkSegments } from "./oss-clean-fields";
 import { isNavActionItem } from "@kairo/domain/brand-field-cleanup";
+import { isLogoLikeMedia, isUsableMediaUrl } from "@kairo/domain/extraction-quality-gate";
 
 /**
  * Tier-1 OSS extraction primitives for brand onboarding.
@@ -131,6 +132,7 @@ export interface OssPageExtraction {
 }
 
 export interface ExtractHtmlPageOptions {
+  brandName?: string;
   statusCode?: number;
   maxTextLength?: number;
   maxLinks?: number;
@@ -811,16 +813,39 @@ export function extractHtmlPage(
     if (categories.length >= 40) break;
   }
 
+  // Brand hint for logo gate: caller, else og site_name/title —
+  // extraction must not run brand-blind (QA 37129be).
+  const brandHint = options.brandName ?? openGraph.site_name
+    ?? meta["application-name"]
+    ?? ($("title").first().text().split(/[|\-–—:]/)[0]?.trim() || undefined);
   const images: OssPageExtraction["images"] = [];
   const seenImages = new Set<string>();
   $("img").each((_, element) => {
     if (images.length >= maxImages) return;
     const node = $(element);
-    const srcsetFirst = node.attr("srcset")?.split(",")[0]?.trim().split(/\s+/)[0];
-    const url = resolveUrl(node.attr("src") ?? node.attr("data-src") ?? srcsetFirst, pageUrl);
+    // Largest srcset candidate, not first-small (QA false-block).
+    const srcsetBest = (node.attr("srcset") ?? "").split(",")
+      .map((c) => c.trim().split(/\s+/))
+      .sort((a, b) => (parseInt(b[1] ?? "0") || 0) - (parseInt(a[1] ?? "0") || 0))[0]?.[0];
+    const url = resolveUrl(srcsetBest || node.attr("src") || node.attr("data-src"), pageUrl);
     if (!url || seenImages.has(url)) return;
-    seenImages.add(url);
     const alt = cleanText(node.attr("alt")) || undefined;
+    // Logo context gate (fresh 9ce0d50, 4Strength): header/nav/
+    // footer marks, logo class/id/alt, and small declared
+    // dimensions are brand marks, never draft photos — even when
+    // the filename carries no logo token. OLD PATH DISABLED:
+    // every <img> collected, first one promoted to hero below.
+    const marker = `${node.attr("class") ?? ""} ${node.attr("id") ?? ""} ${alt ?? ""}`;
+    const inChrome = node.parents("header, nav, footer, [role='navigation'], [role='banner']").length > 0;
+    const declaredW = Number(node.attr("width")) || 0;
+    const declaredH = Number(node.attr("height")) || 0;
+    const smallDeclared = (declaredW > 0 && declaredW <= 320 && declaredH > 0 && declaredH <= 320)
+      || (declaredW > 0 && declaredW <= 160) || (declaredH > 0 && declaredH <= 120);
+    // Header hero exception: large photographic header image passes;
+    // small logo in header still blocks (QA blanket-chrome false-block).
+    const headerHero = inChrome && declaredW >= 800 && declaredH >= 400;
+    if ((inChrome && !headerHero) || smallDeclared || isLogoLikeMedia(url, marker, brandHint) || !isUsableMediaUrl(url)) return;
+    seenImages.add(url);
     images.push({ url, ...(alt ? { alt: truncate(alt, 200) } : {}) });
   });
 
@@ -901,7 +926,11 @@ export function extractHtmlPage(
   );
   const siteName =
     openGraph.site_name ?? meta["application-name"] ?? organizations[0]?.name ?? undefined;
-  const heroImage = resolveUrl(openGraph.image ?? twitter.image, pageUrl) ?? images[0]?.url;
+  // og/twitter only: images[0] is usually the header logo, and
+  // promoting it made the logo the hero/draft photo (4Strength).
+  // OLD PATH DISABLED: ?? images[0]?.url fallback.
+  const heroCandidate = resolveUrl(openGraph.image ?? twitter.image, pageUrl);
+  const heroImage = heroCandidate && isUsableMediaUrl(heroCandidate) && !isLogoLikeMedia(heroCandidate, "", brandHint) ? heroCandidate : undefined;
 
   return {
     url: pageUrl,

@@ -10,6 +10,8 @@ import { renderTemplateJpeg } from "./template-render";
 import { clinicStockQueries, searchSectorUnsplash, trackUnsplashDownload, unsplashConfigFromEnv, type DemoSector } from "./unsplash-stock";
 import { pexelsConfigFromEnv, searchSectorStock } from "./pexels-stock";
 import { sectorMediaQueries } from "@kairo/domain/final-fix";
+import { isLogoLikeMedia } from "@kairo/domain/extraction-quality-gate";
+import sharp from "sharp";
 import {
   mediaQueriesForItem, packFromFields, pricedFactsFromValue,
   rankMediaUrls, sanitizeAudienceValue,
@@ -143,7 +145,8 @@ export function brandPhotoUrlsFromFields(
   const item = context.item
     ?? brandFields.find((f) => f.fieldKey === "identity.products-services" && f.state === "confirmed")?.value
     ?? "";
-  return rankMediaUrls(urls, { pack, item, headline: context.headline });
+  const brandName = brandFields.find((f) => f.fieldKey === "identity.name" && f.state !== "stale")?.value ?? "";
+  return rankMediaUrls(urls, { pack, item, headline: context.headline, brandName });
 }
 /** http brand photos upgrade to https instead of being dropped
  *  (permanent regression: https-only guard lost real photos).
@@ -159,7 +162,7 @@ export function upgradeBrandPhotoUrl(raw: string): string | undefined {
 /** SSRF guard for server-side brand-photo fetch: https only, no
  *  localhost/private/link-local hosts, no logo/icon assets. */
 export function isSafeBrandPhotoUrl(raw: string): boolean {
-  if (/logo|icon|sprite|pixel|favicon/i.test(raw)) return false;
+  if (isLogoLikeMedia(raw)) return false;
   try {
     const url = new URL(raw);
     if (url.protocol !== "https:" || url.username || url.password) return false;
@@ -191,8 +194,19 @@ export function sharedAssetFetch(url: string, fetchImpl: typeof fetch, timeoutMs
       const contentType = res.headers?.get?.("content-type") ?? "";
       if (!res.ok || (contentType && !contentType.startsWith("image/"))) return undefined;
       const bytes = new Uint8Array(await res.arrayBuffer());
-      return bytes.length && bytes.length <= 12_000_000
-        ? { bytes, contentType: contentType || "image/jpeg" } : undefined;
+      if (!bytes.length || bytes.length > 12_000_000) return undefined;
+      // Content gate (QA 37129be residual): URL/alt cannot tell a
+      // transparent crest named hero.jpg/png from a photo. Sharp is
+      // already a dependency: non-opaque alpha or flat low-entropy
+      // artwork is a mark, not draft photography. Fail-open on
+      // decode error (URL gate already passed; stock must not break).
+      try {
+        const img = sharp(bytes);
+        const [meta, stats] = await Promise.all([img.metadata(), img.stats()]);
+        if (meta.hasAlpha && !stats.isOpaque) return undefined;
+        if (typeof stats.entropy === "number" && stats.entropy < 2) return undefined;
+      } catch { /* undecodable here; renderer will surface it */ }
+      return { bytes, contentType: contentType || "image/jpeg" };
     } catch { return undefined; }
   })();
   if (assetCache.size >= 64) assetCache.clear();
@@ -325,7 +339,7 @@ export async function renderTemplateMedia(
     const payloadPhoto = typeof t.brandPhotoUrl === "string" ? upgradeBrandPhotoUrl(t.brandPhotoUrl) : undefined;
     const packForMedia = packFromFields(brandFields, brand);
     const relevantPayload = payloadPhoto
-      ? rankMediaUrls([payloadPhoto], { pack: packForMedia, headline }) : [];
+      ? rankMediaUrls([payloadPhoto], { pack: packForMedia, headline, brandName: brand }) : [];
     const candidates = [...new Set([
       ...relevantPayload,
       ...brandPhotoUrlsFromFields(brandFields, { pack: packForMedia, headline }),

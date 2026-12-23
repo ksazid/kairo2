@@ -127,7 +127,7 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    // JSON.stringify(assets).slice(0,4000) corrupted the selection,
    // reload fell back to placeholder). OLD PATH DISABLED: raw
    // JSON.parse, truncated row discarded.
-   const persisted=decodePreviewMedia(persistedRaw);
+   const persisted=decodePreviewMedia(persistedRaw,brand.name);
    // Persisted selection is revalidated (fresh f069237): a broken
    // "Your photo" selection persisted earlier must not win forever.
    // Sample-stock selections stay; brand-photo selections are
@@ -146,7 +146,7 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
            ["images.unsplash.com","images.pexels.com"].includes(url.host);
        } catch { return false; }
      })
-     &&rankMediaUrls(persisted.map(asset=>asset.url),{pack:persistedPack}).length===persisted.length
+     &&rankMediaUrls(persisted.map(asset=>asset.url),{pack:persistedPack,brandName:brand.name}).length===persisted.length
      &&(await reachableMediaUrls(persisted.map(asset=>asset.url))).length===persisted.length)
      return{connected:true,provider:"persisted",assets:persisted,persisted:true};
    const pack = packFromFields(fields,brand.name);
@@ -157,15 +157,15 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    // OLD PATH DISABLED 2026-12-22: stock search only, brand photos
    // never persisted as the preview selection.
    const brandPhotoUrls=(fields.find(f=>f.fieldKey==="content.brand-photos"&&f.state!=="stale")?.value??"")
-     .split(/\s+/).filter(u=>isUsableMediaUrl(u));
-   const rankedBrandPhotos=(await reachableMediaUrls(rankMediaUrls(brandPhotoUrls,{pack}).slice(0,count0+2))).slice(0,count0);
+     .split(/\s+/).filter(u=>isUsableMediaUrl(u)); // rank below is brand-aware
+   const rankedBrandPhotos=(await reachableMediaUrls(rankMediaUrls(brandPhotoUrls,{pack,brandName:brand.name}).slice(0,count0+2))).slice(0,count0);
    if(rankedBrandPhotos.length){
      const assets=rankedBrandPhotos.map((url,i)=>({id:`brand-photo-${i}`,url,attribution:"Your photo"}));
      // Owner-state persistence: no knowledge source required.
      // OLD PATH DISABLED: skipped silently when no source row,
      // reload re-searched and placeholder returned.
      try{const sources=await core.listKnowledgeSources(a.id,brand.id).catch(()=>[]);
-       await core.recordInferredBrandBrainField(a.id,brand.id,{section:"content-strategy",fieldKey:"content.preview-media",value:encodePreviewMedia(assets),sourceIds:sources[0]?.id?[sources[0].id]:[]});
+       await core.recordInferredBrandBrainField(a.id,brand.id,{section:"content-strategy",fieldKey:"content.preview-media",value:encodePreviewMedia(assets,4000,brand.name),sourceIds:sources[0]?.id?[sources[0].id]:[]});
      }catch{/* persistence best-effort; assets still returned */}
      return{connected:true,provider:"brand",assets,persisted:true};
    }
@@ -193,7 +193,7 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    // shows the exact preview media the owner saw. encode drops
    // trailing assets to fit; never slice-truncate JSON.
    try{const sources=await core.listKnowledgeSources(a.id,brand.id).catch(()=>[]);
-     await core.recordInferredBrandBrainField(a.id,brand.id,{section:"content-strategy",fieldKey:"content.preview-media",value:encodePreviewMedia(assets.map(x=>({id:String(x.id),url:x.url,attribution:x.attribution,...(x.photographer?{photographer:x.photographer}:{})}))),sourceIds:sources[0]?.id?[sources[0].id]:[]});
+     await core.recordInferredBrandBrainField(a.id,brand.id,{section:"content-strategy",fieldKey:"content.preview-media",value:encodePreviewMedia(assets.map(x=>({id:String(x.id),url:x.url,attribution:x.attribution,...(x.photographer?{photographer:x.photographer}:{})})),4000,brand.name),sourceIds:sources[0]?.id?[sources[0].id]:[]});
    }catch{/* persistence best-effort; assets still returned */}
    return {connected:true,provider,sector,assets};
  });

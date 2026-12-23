@@ -9,7 +9,7 @@ import {
   checkSectorCategoryConsistency,
   crossSectorTemplateLeak,
   cleanServiceList, deglueBrandName, isPriceGarble, isTaglineOrNavJunk,
-  isUsableMediaUrl, normalizeFieldText, normalizeTownName,
+  isLogoLikeMedia, isUsableMediaUrl, normalizeFieldText, normalizeTownName,
   reconcileAudience,
   reconcileLocalityMentions,
   validateGeography,
@@ -125,7 +125,10 @@ export function validateAndDeduplicateBrandBrainProposals(
     if (fieldKey === "identity.name") cleanValue = deglueBrandName(cleanValue);
     if (fieldKey === "identity.geography") cleanValue = normalizeTownName(cleanValue);
     if (fieldKey === "content.brand-photos") {
-      cleanValue = cleanValue.split(/\s+/).filter((url) => isUsableMediaUrl(url)).join(" ");
+      // Brand-aware: brand-named logo never persists into the field
+      // (QA 37129be). OLD PATH DISABLED: isUsable only.
+      const brandName = proposals.find((p) => p.fieldKey === "identity.name")?.value ?? "";
+      cleanValue = cleanValue.split(/\s+/).filter((url) => isUsableMediaUrl(url) && !isLogoLikeMedia(url, "", brandName)).join(" ");
       if (!cleanValue) continue;
     }
     if (!cleanValue) continue;
