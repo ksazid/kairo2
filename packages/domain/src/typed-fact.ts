@@ -16,8 +16,8 @@
  * write-gate cap); no DB migration, design unchanged.
  */
 import { parsePriceProvenance } from "./price-provenance";
-import { isUsableMediaUrl, normalizeTownName, repairTextEncoding, townKeyOf } from "./extraction-quality-gate";
-export { isUsableMediaUrl };
+import { isLogoLikeMedia, isUsableMediaUrl, normalizeTownName, repairTextEncoding, townKeyOf } from "./extraction-quality-gate";
+export { isLogoLikeMedia, isUsableMediaUrl };
 
 export type FactSlot =
   | "name" | "sector" | "location" | "audience" | "heroOffer"
@@ -305,23 +305,32 @@ export function mediaRelevanceScore(
   urlOrAlt: string, context: { pack?: string; item?: string; headline?: string } = {},
 ): number {
   const text = mediaText(urlOrAlt).toLowerCase();
-  if (/logo|icon|sprite|pixel|favicon/.test(text)) return -100;
-  let score = /hero|cover|banner|gallery/.test(text) ? 2 : 0;
+  // Word-boundary mark tokens (re-QA 5ba19f7): substring matching
+  // rank-excluded iconic-harbour-view.jpg; discovery must not
+  // score as cover either.
+  if (/\b(?:logo|logos|icon|icons|sprite|pixel|favicon)\b/.test(text)) return -100;
+  let score = /\b(?:hero|cover|banner|gallery)\b/.test(text) ? 2 : 0;
   const pack = context.pack ?? "";
   if (MEDIA_POSITIVE_BY_PACK[pack]?.test(text)) score += 10;
   if (MEDIA_FORBIDDEN_BY_PACK[pack]?.test(text)) score -= 20;
   const itemTokens = `${context.item ?? ""} ${context.headline ?? ""}`.toLowerCase()
     .split(/[^a-z]+/).filter((t) => t.length > 3 && !/^(?:with|from|your|this|that|treatments?|services?)$/.test(t));
-  for (const token of new Set(itemTokens)) if (text.includes(token)) score += 4;
+  // Whole-word item match: "class" must not score on "classic",
+  // "spa" not on "space" (substring audit, re-QA 5ba19f7).
+  for (const token of new Set(itemTokens)) {
+    if (new RegExp(`\\b${token}(?:s|es)?\\b`).test(text)) score += 4;
+  }
   return score;
 }
 /** Relevant brand photos only, best first. A photo with a
  *  cross-sector subject (negative score) is excluded for this
  *  post; neutral real photos (score >= 0) still beat sample. */
 export function rankMediaUrls(
-  urls: readonly string[], context: { pack?: string; item?: string; headline?: string } = {},
+  urls: readonly string[], context: { pack?: string; item?: string; headline?: string; brandName?: string } = {},
 ): string[] {
-  return [...new Set(urls.filter((url) => isUsableMediaUrl(url)))]
+  // Brand-named logo files (4strength-gym.png) rejected here so
+  // every consumer (preview, stock route, template render) agrees.
+  return [...new Set(urls.filter((url) => isUsableMediaUrl(url) && !isLogoLikeMedia(url, "", context.brandName ?? "")))]
     .map((url, i) => ({ url, i, score: mediaRelevanceScore(url, context) }))
     .filter((x) => x.score >= 0)
     .sort((a, b) => b.score - a.score || a.i - b.i)
@@ -389,11 +398,13 @@ export interface PreviewMediaAsset {
   id: string; url: string; attribution: string; photographer?: string;
 }
 export function encodePreviewMedia(
-  assets: readonly PreviewMediaAsset[], limit = 4000,
+  assets: readonly PreviewMediaAsset[], limit = 4000, brandName = "",
 ): string {
   const kept: PreviewMediaAsset[] = [];
   for (const asset of assets) {
-    if (!asset?.url || !isUsableMediaUrl(asset.url)) continue;
+    // Brand-named/hero.png logos never persist as preview media
+    // (QA 37129be persistence leak). OLD PATH DISABLED: isUsable only.
+    if (!asset?.url || !isUsableMediaUrl(asset.url) || isLogoLikeMedia(asset.url, "", brandName)) continue;
     const next = [...kept, asset];
     if (JSON.stringify(next).length > limit && kept.length >= 1) break;
     kept.push(asset);
@@ -401,12 +412,13 @@ export function encodePreviewMedia(
   }
   return JSON.stringify(kept.slice(0, Math.max(1, kept.length)));
 }
-export function decodePreviewMedia(raw: string | undefined | null): PreviewMediaAsset[] {
+export function decodePreviewMedia(raw: string | undefined | null, brandName = ""): PreviewMediaAsset[] {
   if (!raw) return [];
   const clean = (rows: unknown[]): PreviewMediaAsset[] => rows
     .filter((x): x is Record<string, unknown> =>
       Boolean(x) && typeof x === "object" && typeof (x as Record<string, unknown>).url === "string"
-      && isUsableMediaUrl(String((x as Record<string, unknown>).url)))
+      && isUsableMediaUrl(String((x as Record<string, unknown>).url))
+      && !isLogoLikeMedia(String((x as Record<string, unknown>).url), "", brandName))
     .map((x) => ({
       id: String(x.id ?? x.url), url: String(x.url),
       attribution: String(x.attribution ?? "Licensed stock"),

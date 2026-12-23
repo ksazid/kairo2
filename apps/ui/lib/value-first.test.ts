@@ -39,7 +39,7 @@ describe("first-week cards (artwork/why/CTA, post-specific design, parallel save
   for(const post of posts){expect(post.why.length).toBeGreaterThan(20);expect(post.cta.length).toBeGreaterThan(3);expect(post.day).toMatch(/Day \d/);}
   expect(new Set(posts.map(p=>p.palette.bg)).size).toBe(3);
   expect(new Set(posts.map(p=>p.cta)).size).toBe(3);
-  expect(posts[0]?.why).toContain("Diners in Malta");
+  expect(posts[0]?.why).toContain("diners in Malta");
  });
  it("Change design / Replace image hrefs are post-specific, never generic identical",()=>{
   const posts=freePosts("Manouche",confirmed);

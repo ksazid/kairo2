@@ -11,7 +11,7 @@ import { decodePreviewMedia, packFromFields, parseTypedFactReceipt, rankMediaUrl
 export { decodePreviewMedia, packFromFields, rankMediaUrls, sanitizeAudienceValue };
 import { conflictingTown, unsafeOfferText, confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, expandResidualSkipSlot, expandResidualSkipSlots, hasGarbleClause, hasGarbleToken, hasProvenancedPrice, identityNameAllowlist, repairGarbleText, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizePriceProvenance, normalizeTownName, priceContext, pricedOfferCompatible, residualQuestionsFromFields, RESIDUAL_PRICE_SLOTS, RESIDUAL_SERVICE_SLOTS, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, suppressGarbleClauses, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
 export { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, expandResidualSkipSlot, expandResidualSkipSlots, hasGarbleClause, hasGarbleToken, hasProvenancedPrice, identityNameAllowlist, repairGarbleText, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizeTownName, priceContext, pricedOfferCompatible, RESIDUAL_PRICE_SLOTS, RESIDUAL_SERVICE_SLOTS, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, suppressGarbleClauses, type ResidualQuestion };
-import { expectedCurrencyForGeography, isConcatenatedJunk, suppressPriceFragments } from "@kairo/domain/extraction-quality-gate";
+import { expectedCurrencyForGeography, isConcatenatedJunk, sentenceCasePhrase, suppressPriceFragments } from "@kairo/domain/extraction-quality-gate";
 import { foreignProperName as domainForeignProperName, isTruncatedClaim, repairForeignNameCopy, stripSampleCredits } from "@kairo/domain/brand-field-cleanup";
 export { repairForeignNameCopy, stripSampleCredits };
 export { expectedCurrencyForGeography, suppressPriceFragments };
@@ -322,17 +322,19 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
    why:why&&!foreignName(why)?why:`Built only on what you confirmed for ${brand}.`,
    cta:cta&&!foreignName(cta)?cta:"Talk to our team"};});
  if(service){
-  const lower=/^[A-Z][a-z]/.test(product)?product[0]!.toLowerCase()+product.slice(1):product;
+  // Sentence-case whole phrase: first-char-only shipped
+  // "personal Training" (fresh 9ce0d50). Acronyms/towns kept.
+  const lower=sentenceCasePhrase(product,[brand,where]);
   return finish([
    {template:"tip-of-day",label:service.labels[0],format:"post",day:"Day 1 · Post",
     headline:clampHeadline(`${product}${where}: what ${service.noun} need to know`,fields,brand),
     caption:`${product} at ${brand}${where}.${offerPhrase} Practical guidance for ${service.noun}.`,
-    why:`Leads with your confirmed expertise in ${lower}${audience?` for ${audience}`:""} — useful insight first, no invented claims.${offerReceipt}`,
+    why:`Leads with your confirmed expertise in ${lower}${audience?` for ${sentenceCasePhrase(audience,[brand,where])}`:""} — useful insight first, no invented claims.${offerReceipt}`,
     cta:ctas[0],styleId:"clean",palette:preset("clean").palette},
    {template:"question-hook",label:service.labels[1],format:"post",day:"Day 3 · Post",
     headline:clampHeadline(`New to ${brand}? Start here`,fields,brand),
     caption:`Start with ${product} at ${brand}${where} — what it covers and who it helps.${offerPhrase}`,
-    why:`Welcomes newcomers${audience?` (${audience})`:""} with the clearest first step: ${product}.`,
+    why:`Welcomes newcomers${audience?` (${sentenceCasePhrase(audience,[brand,where])})`:""} with the clearest first step: ${product}.`,
     cta:ctas[1],styleId:"playful",palette:preset("playful").palette},
    {template:"checklist-carousel",label:service.labels[2],format:"carousel",day:"Day 5 · Carousel",
     headline:clampHeadline(`Your guide to ${lower}${where}`,fields,brand),
@@ -345,12 +347,12 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
   {template:"hero-dish",label:"Hero product",format:"post",day:"Day 1 · Post",
    headline:clampHeadline(`${product}${where} at ${brand}`,fields,brand),
    caption:`${product} at ${brand}${where}.${offerPhrase}${audience?` For ${audience}.`:""}`,
-   why:`Leads with your confirmed offer${audience?` for ${audience}`:""} — one clear reason to visit, no invented claims.${offerReceipt}`,
+   why:`Leads with your confirmed offer${audience?` for ${sentenceCasePhrase(audience,[brand,where])}`:""} — one clear reason to visit, no invented claims.${offerReceipt}`,
    cta:ctas[0],styleId:"clean",palette:preset("clean").palette},
   {template:"first-time",label:"First time here",format:"post",day:"Day 3 · Post",
    headline:clampHeadline(`First time at ${brand}?`,fields,brand),
    caption:`Start with ${product} at ${brand}${where}.${offerPhrase}`,
-   why:`Welcomes first-timers${audience?` (${audience})`:""} with the easiest first choice: ${product}.`,
+   why:`Welcomes first-timers${audience?` (${sentenceCasePhrase(audience,[brand,where])})`:""} with the easiest first choice: ${product}.`,
    cta:ctas[1],styleId:"playful",palette:preset("playful").palette},
   {template:"menu-tour",label:"Tour",format:"carousel",day:"Day 5 · Carousel",
    headline:clampHeadline(`A tour of ${brand}`,fields,brand),

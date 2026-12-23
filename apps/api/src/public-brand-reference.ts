@@ -5,6 +5,7 @@ import { isIP } from "node:net";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import type { PublicBrandReference, PublicBrandReferenceReader } from "@kairo/domain/brand-brain-bootstrap";
 import { isNavActionItem } from "@kairo/domain/brand-field-cleanup";
+import { isLogoLikeMedia, isUsableMediaUrl } from "@kairo/domain/extraction-quality-gate";
 import { extractAddressFromText, extractHtmlPage, truncateAtWordBoundary } from "./oss-extraction";
 import { isBotShell, locationFromDomain } from "@kairo/domain/final-fix";
 import { blockedAlternatePaths, diagnoseBlocked, robotsAllowedPaths, salvageStructuredEvidence } from "@kairo/domain/blocked-crawler";
@@ -644,7 +645,7 @@ function buildExtraction(page: OssPage, pageUrl: URL, retrievedAt: string): Publ
   const seenImageUrls = new Set<string>();
   const images = imageCandidates.flatMap((image) => {
     const url = cleanUrl(image.url);
-    if (!url || seenImageUrls.has(url) || /logo|icon|sprite|pixel|favicon/i.test(url)) return [];
+    if (!url || seenImageUrls.has(url) || !isUsableMediaUrl(url) || isLogoLikeMedia(url, "alt" in image ? image.alt ?? "" : "", page.siteName ?? page.title ?? "")) return [];
     seenImageUrls.add(url);
     return [{ url, ...("alt" in image && image.alt ? { alt: image.alt } : {}) }];
   }).slice(0, 12);
@@ -718,7 +719,7 @@ export function mergeReferenceExtraction(
   const imageRank = (url: string) => /hero|og[-_]?image|banner|cover/i.test(url) ? 0
     : /gallery|photos?|images?|uploads?/i.test(url) ? 1 : 2;
   const images = dedupe(all.flatMap((r) => r.extraction?.images ?? []), (i) => i.url)
-    .filter((i) => !/logo|icon|sprite|pixel|favicon/i.test(i.url))
+    .filter((i) => isUsableMediaUrl(i.url) && !isLogoLikeMedia(i.url, i.alt ?? "", primary.publicPageMetadata?.title ?? primary.title ?? ""))
     .sort((a, b) => imageRank(a.url) - imageRank(b.url)).slice(0, 12);
   const extraction = {
     ...(primary.extraction ?? {}),

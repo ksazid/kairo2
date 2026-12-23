@@ -566,26 +566,349 @@ export function normalizeTownName(value: string): string {
  *  shape never becomes "Your photo" (fresh f069237); reachability
  *  is checked server-side before persisting, and the UI falls back
  *  to labelled stock on image error. */
+/* Admission rule (QA 37129be fix loop): a draft photo needs photo
+ * evidence — descriptive content words in filename/alt, photographic
+ * dimensions, or a neutral filename with no mark signal. Explicit
+ * mark tokens (word-boundary), brand-only filenames (incl. version/
+ * place suffixes), chrome context and transparent-shape names block.
+ * Descriptive content words save a brand-named file (brand-dish.jpg
+ * is a photo; brand-v2.png is a mark). Ambiguous marks fall back to
+ * labelled stock downstream — honest, never "Your photo".
+ * Residual: an opaque crest saved as hero.jpg with no mark signal in
+ * URL/alt/context is indistinguishable here; fetch-time alpha/entropy
+ * check in template-media is the second line. */
+const LOGO_MARK_WORDS = new Set([
+  "logo", "brandmark", "wordmark", "emblem", "monogram",
+  "favicon", "watermark", "badge", "branding", "sprite", "mstile",
+  "placeholder", "spacer", "beacon", "tracking", "icon",
+]);
+/** Soft mark signals (re-QA 5ba19f7): sponsor/partner/mark/crest
+ *  name a mark, but also real scenes (partner gym interior, crest
+ *  suite). They block unless strong photo evidence overrides:
+ *  >=2 distinct content words, or a specific content word with
+ *  photographic dimensions. sponsor-mark.png / crest.png block;
+ *  partners/gym-interior.jpg and crest-suite-interior.jpg pass. */
+const SOFT_MARK_WORDS = new Set([
+  "sponsor", "sponsored", "partner", "mark", "crest",
+  "affiliate", "banner", "advert", "advertisement", "promo",
+  "promotion",
+]);
+/** Token forms are derived, never hand-listed per QA round
+ *  (256f861: singular mark listed, plural marks/ dir leaked).
+ *  Every hard/soft token matches singular + plural (marks, logos,
+ *  badges, crests, sponsors, affiliates, banners, identities)
+ *  in stem, alt and directory segments alike. */
+const singularMarkWord = (w: string): string =>
+  w.endsWith("ies") && w.length > 4 ? `${w.slice(0, -3)}y`
+    : w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1)
+    : w;
+const matchesMarkWord = (w: string, set: ReadonlySet<string>): boolean =>
+  set.has(w) || set.has(singularMarkWord(w));
+/** Directory-only soft signals beyond the soft token list:
+ *  identity/ and press-kit/ hold marks AND real photos, so photo
+ *  evidence overrides (press-kit/pool-terrace.jpg passes). */
+const SOFT_DIR_WORDS = new Set(["identity"]);
+const SOFT_DIR_SEGMENTS = new Set([
+  "press-kit", "presskit", "media-kit", "mediakit", "brand-kit",
+]);
+/** Generic venue words: alone after a brand-led stem they do not
+ *  prove a photograph (4strength-gym-studio.png is a mark file);
+ *  a specific subject (brand-dish.jpg) does. */
+const GENERIC_CONTENT_WORDS = new Set([
+  "studio", "gallery", "photo", "photos", "shop", "store", "clinic",
+  "salon", "spa", "gym", "restaurant", "cafe", "bar", "home",
+]);
+const LOGO_MARK_PHRASES = /brand[-_ ]?mark|word[-_ ]?mark|site[-_ ]?(?:icon|branding)|apple[-_ ]?touch|android[-_ ]?chrome|social[-_ ]?(?:share|media|icons?)|no[-_ ]?image|default[-_ ]?image/i;
+/** Content nouns that prove a photograph subject. */
+const PHOTO_CONTENT_WORDS = new Set([
+  "dish", "dishes", "food", "menu", "dining", "restaurant", "cafe",
+  "kitchen", "chef", "plate", "cocktail", "coffee", "breakfast",
+  "lunch", "dinner", "brunch", "dessert", "pizza", "pasta", "sushi",
+  "burger", "salad", "seafood", "wine", "bar", "terrace", "harbour",
+  "harbor", "view", "views", "sunset", "beach", "pool", "spa",
+  "room", "rooms", "suite", "lobby", "interior", "exterior",
+  "garden", "balcony", "reception", "treatment", "clinic", "dental",
+  "salon", "hair", "nails", "massage", "facial", "gym", "training",
+  "workout", "fitness", "class", "classes", "members", "member",
+  "coach", "coaching", "yoga", "pilates", "property", "apartment",
+  "villa", "house", "home", "living", "bedroom", "bathroom",
+  "gallery", "photo", "photos", "photography", "team", "staff",
+  "people", "guests", "guest", "customers", "patient", "patients",
+  "smile", "wedding", "event", "events", "crowd", "audience",
+  "boat", "sea", "coast",
+  "street", "city", "town", "floor", "office", "equipment", "weights",
+  "treadmill", "studio", "shop", "store", "product", "products",
+]);
+const VERSION_PLACE_WORDS = new Set([
+  "v", "ver", "version", "final", "new", "copy", "main", "primary",
+  "secondary", "light", "dark", "white", "black", "colour", "color",
+  "malta", "gozo", "valletta", "sliema", "gzira", "birkirkara",
+  "mosta", "qawra", "bugibba", "mellieha", "rabat", "mdina", "fgura",
+  "paola", "hamrun", "naxxar", "swieqi", "pembroke", "xbiex",
+  "marsaxlokk", "birzebbuga", "marsaskala", "zabbar", "st", "saint",
+  "san", "julians", "pauls", "gwann", "venera", "lucija", "lawrenz",
+  "img", "image", "asset", "file", "upload", "uploads", "media",
+  "hero", "banner", "cover", "header", "footer", "og", "social",
+  "share", "thumb", "thumbnail", "small", "large", "full", "web",
+  "site", "brand", "official",
+]);
+const mediaWords = (text: string): string[] =>
+  text.toLowerCase()
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .flatMap((w) => {
+      // Glued brand+version (gymv2) and size tokens split apart.
+      const m = w.match(/^([a-z]+?)(v\d+|\d{2,4}x\d{2,4})$/);
+      return m ? [m[1]!, m[2]!] : [w];
+    });
+const hasPhotoContent = (words: readonly string[]): boolean =>
+  words.some((w) => PHOTO_CONTENT_WORDS.has(w));
+const isVersionPlaceWord = (w: string): boolean =>
+  VERSION_PLACE_WORDS.has(w) || /^v\d+$/.test(w) || /^\d+$/.test(w)
+  || /^\d{2,4}x\d{2,4}$/.test(w);
+
+export function isLogoLikeMedia(
+  value: string, alt = "", brandName = "",
+  opts: { admission?: boolean } = {},
+): boolean {
+  const altWords = mediaWords(alt ?? "");
+  // Explicit mark words in alt/class/id marker block (word-boundary:
+  // "iconic harbour view" is a photo, "site-branding" is a mark).
+  if (altWords.some((w) => matchesMarkWord(w, LOGO_MARK_WORDS))) return true;
+  if (LOGO_MARK_PHRASES.test(alt ?? "")) return true;
+  let parsed: URL;
+  try { parsed = new URL((value ?? "").trim()); }
+  catch {
+    // Relative src (extraction pre-resolve): judge the path itself
+    // so /partners/sponsor-mark.png cannot slip the gate.
+    const raw = (value ?? "").trim();
+    if (!raw.includes("/") || /\s/.test(raw)) return false;
+    try { parsed = new URL(raw, "https://placeholder.invalid"); } catch { return false; }
+  }
+  let path: string;
+  try { path = decodeURIComponent(parsed.pathname).toLowerCase(); } catch { return true; }
+  if (LOGO_MARK_PHRASES.test(path)) return true;
+  const segments = path.split("/").filter(Boolean);
+  const file = segments.pop() ?? "";
+  const ext = file.match(/\.([a-z0-9]+)$/)?.[1] ?? "";
+  const stemWords = mediaWords(file.replace(/\.[a-z0-9]+$/i, ""));
+  const dirWords = segments.flatMap((seg) => mediaWords(seg));
+  if (stemWords.some((w) => matchesMarkWord(w, LOGO_MARK_WORDS))) return true;
+  // Any hard mark token as a directory segment (logos/, badges/,
+  // icons/, emblems/ — plural derived) is a mark asset folder.
+  if (dirWords.some((w) => matchesMarkWord(w, LOGO_MARK_WORDS))) return true;
+  if (/(?:^|[-_.])1x1(?:[-_.]|$)|blank\./.test(path)) return true;
+
+  const brandWords = mediaWords(brandName ?? "").filter((w) => !isVersionPlaceWord(w));
+  const brandJoined = brandWords.join("");
+  const stemJoined = stemWords.join("");
+  const altJoined = altWords.join("");
+  // Content words that are part of the brand name itself (Gym in
+  // 4Strength Gym) are identity, not photo evidence.
+  const stemContentWords = stemWords.filter((w) => !brandWords.includes(w) && PHOTO_CONTENT_WORDS.has(w));
+  const altContentWords = altWords.filter((w) => !brandWords.includes(w) && PHOTO_CONTENT_WORDS.has(w));
+  // Directory subject is photo evidence too (/food/rabbit.jpg,
+  // /gallery/pool.jpg): the folder names the scene even when the
+  // stem is a single subject noun outside the content list.
+  const dirContentWords = dirWords.filter((w) => !brandWords.includes(w) && PHOTO_CONTENT_WORDS.has(w));
+  const stemContent = stemContentWords.length > 0;
+  const altContent = altContentWords.length > 0;
+  const distinctContent = new Set([...stemContentWords, ...altContentWords, ...dirContentWords]);
+  const specificContent = [...distinctContent].filter((w) => !GENERIC_CONTENT_WORDS.has(w));
+  const dimToken = path.match(/[-_](\d{2,4})x(\d{2,4})(?=[-_.]|$)/);
+  const queryW = Number(parsed.searchParams.get("w") ?? parsed.searchParams.get("width"));
+  const photographicDims = (dimToken !== null
+      && Math.max(Number(dimToken[1]), Number(dimToken[2])) >= 800
+      && Math.min(Number(dimToken[1]), Number(dimToken[2])) >= 400)
+    || queryW >= 800;
+  // Descriptive alt (>=3 words incl. a content noun, brand words
+  // credited: "Partner gym interior" for 4Strength Gym) is photo
+  // evidence even when the scene noun is also a brand word
+  // (256f861 false-block). Name-only / mark alt never qualifies.
+  const ALT_STOP_WORDS = new Set([
+    "welcome", "to", "our", "the", "a", "an", "of", "at", "in", "on",
+    "for", "with", "and", "visit", "discover", "home", "page",
+    "website", "site", "image", "picture",
+  ]);
+  const descriptiveAltWords = altWords.filter((w) =>
+    !ALT_STOP_WORDS.has(w) && !stemWords.includes(w)
+    && !brandWords.includes(w) && !isVersionPlaceWord(w)
+    && !matchesMarkWord(w, LOGO_MARK_WORDS)
+    && !matchesMarkWord(w, SOFT_MARK_WORDS));
+  const descriptiveAlt = altWords.length >= 3
+    && (altWords.some((w) => PHOTO_CONTENT_WORDS.has(w))
+      || descriptiveAltWords.length >= 2);
+  // Strong photo evidence overrides soft mark signals only; hard
+  // mark words above already returned.
+  const strongPhotoEvidence = distinctContent.size >= 2
+    || (specificContent.length >= 1 && photographicDims)
+    || descriptiveAlt;
+  const softStemAlt = stemWords.some((w) => matchesMarkWord(w, SOFT_MARK_WORDS))
+    || altWords.some((w) => matchesMarkWord(w, SOFT_MARK_WORDS));
+  const softDirOnly = !softStemAlt
+    && (dirWords.some((w) => matchesMarkWord(w, SOFT_MARK_WORDS)
+        || matchesMarkWord(w, SOFT_DIR_WORDS))
+      || segments.some((seg) => SOFT_DIR_SEGMENTS.has(seg)));
+  if (softStemAlt && !strongPhotoEvidence) return true;
+  // Directory-only signal is weaker (partners/ gallery): one
+  // specific subject suffices, since rank/decode paths see no alt.
+  // partners/acme.png and partners/studio.jpg still block.
+  if (softDirOnly && specificContent.length === 0 && distinctContent.size < 2) return true;
+  // Brand-led stem + a single generic venue word is not photo
+  // evidence (4strength-gym-studio.png): require descriptive alt,
+  // photographic dimensions, or a specific subject (brand-dish).
+  if (brandJoined.length >= 4
+    && (stemJoined.startsWith(brandJoined) || stemJoined.endsWith(brandJoined))
+    && distinctContent.size === 1
+    && GENERIC_CONTENT_WORDS.has([...distinctContent][0]!)
+    && altContentWords.length === 0
+    && !photographicDims) return true;
+  // Brand-only filename: stem is the brand plus only version/place/
+  // shape suffixes (4strength-gym-v2, 4strength-gym-malta). A
+  // descriptive alt with real content nouns saves it (brand-exact
+  // filename, photo of the dining room); generic alt does not.
+  if (brandJoined.length >= 4 && !stemContent) {
+    const rest = stemWords.filter((w) => !brandWords.includes(w));
+    const stemIsBrandOnly = stemJoined === brandJoined
+      || (stemJoined.startsWith(brandJoined) || stemJoined.endsWith(brandJoined))
+        && rest.every(isVersionPlaceWord);
+    if (stemIsBrandOnly && !altContent) return true;
+  }
+  // Alt exactly the brand + no photo evidence in filename: a mark
+  // (header logo alt). Descriptive filename saves the real photo.
+  if (brandJoined.length >= 4 && altJoined === brandJoined
+    && (!stemContent
+      || (distinctContent.size === 1
+        && GENERIC_CONTENT_WORDS.has([...distinctContent][0]!)
+        && !photographicDims))) return true;
+  // Transparent-shape names: hero/banner/cover PNG with no content
+  // words is a mark shape, never draft artwork (hero.png decode leak).
+  if (ext === "png" && !stemContent
+    && stemWords.every((w) => isVersionPlaceWord(w))) return true;
+  // Admission inversion (256f861, stop lexicon-chasing): media
+  // with NO photo evidence does not enter draft artwork, whatever
+  // the mark is called. Stem is a single non-content word
+  // (zephyr.png alt "Zephyr", nova.jpg, hash names) or
+  // proper-name-only (acme-corp.png alt "Acme Corp"),
+  // no specific content word, no descriptive alt, no photographic
+  // dimensions -> labelled stock fallback downstream. This catches
+  // future unknown mark names without a token list. Real photos
+  // prove themselves: specific content word (pool.jpg, alt
+  // "Mountain view"), descriptive alt (hero.jpg alt "Pool terrace
+  // at sunset"), or dimensions (gallery-800x600, ?w=1080 stock).
+  // Counted false-blocks: single-word/hash/camera filenames with
+  // no alt or dims fall to labelled stock — honest, never a logo
+  // shown as "Your photo". Multiword unknown compounds without
+  // alt (mountain-lake.jpg, zephyr-labs.jpg) still pass: residual.
+  const evidenceDims = photographicDims
+    || (dimToken !== null
+      && Math.max(Number(dimToken[1]), Number(dimToken[2])) >= 400
+      && Math.min(Number(dimToken[1]), Number(dimToken[2])) >= 250)
+    || queryW >= 640;
+  // Two distinct content words incl. generic venue words also
+  // prove a scene (gallery/clinic.jpg, gallery/shop.jpg —
+  // permanent-regression fixtures); a single generic word does
+  // not (studio.jpg alt "Our studio"). Hero/cover photographic
+  // role in jpg/webp is real-media context (hero.webp fixture);
+  // hero.png stays blocked above as transparent-shape. Trusted
+  // stock hosts are photo evidence (legacy decode salvage).
+  const photoEvidence = specificContent.length >= 1
+    || distinctContent.size >= 2
+    || descriptiveAlt || evidenceDims
+    || (ext !== "png" && ext !== "svg"
+      && [...stemWords, ...dirWords].some((w) => w === "hero" || w === "cover"))
+    || /(?:^|\.)(?:unsplash\.com|pexels\.com)$/i.test(parsed.hostname);
+  if (!photoEvidence && opts.admission !== false) {
+    const remainingStem = stemWords.filter((w) => !isVersionPlaceWord(w));
+    const nameOnlyAlt = altWords.length > 0 && !descriptiveAlt
+      && altWords.every((w) => stemWords.includes(w)
+        || brandWords.includes(w) || isVersionPlaceWord(w));
+    if (remainingStem.length <= 1 || nameOnlyAlt) return true;
+  }
+  // Dimension tokens baked into filenames (WP-style -300x300):
+  // small thumbs block; photographic sizes pass even square PNG
+  // when the stem proves a subject (dish-800x800.png).
+  const dims = path.match(/[-_](\d{2,4})x(\d{2,4})(?=[-_.]|$)/);
+  if (dims) {
+    const [w, h] = [Number(dims[1]), Number(dims[2])];
+    if (Math.max(w, h) < 400) return true;
+    if (w === h && w <= 800 && ext === "png" && !stemContent && !altContent) return true;
+  }
+  return false;
+}
 export function isUsableMediaUrl(value: string): boolean {
   const url = (value ?? "").trim();
   if (!url || /\s/.test(url)) return false;
   let parsed: URL;
   try { parsed = new URL(url); } catch { return false; }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-  const hay = `${parsed.hostname}${parsed.pathname}`.toLowerCase();
-  if (/logo|icon|sprite|pixel|favicon|placeholder|blank\.|spacer|1x1|tracking|beacon/.test(hay)) return false;
+  // Shape/mark check only, no admission inversion: this call has
+  // no alt, and descriptive alt is photo evidence (hero.jpg alt
+  // "Pool terrace at sunset"). Admission runs in isLogoLikeMedia
+  // at every consumer, with alt where available, empty at
+  // rank/decode — usable is not admitted.
+  if (isLogoLikeMedia(url, "", "", { admission: false })) return false;
   if (/\.svg(?:$|\?)/i.test(parsed.pathname)) return false;
   // Inspect URL-encoded paths and image proxy parameters as well.
   let asset: string;
   try { asset = decodeURIComponent(parsed.pathname + parsed.search).toLowerCase(); }
   catch { return false; }
-  if (/(?:facebook|instagram|twitter|linkedin|whatsapp|tiktok|pinterest|placeholder|logo|favicon|sprite|no[-_ ]?image|default[-_ ]?image|social[-_ ]?(?:share|media|icons?))/.test(asset)
-    || /(?:^|[\W_])(?:fb|ig|insta|icon)(?:[\W_]|\d|$)/.test(asset)
+  // Separator-boundary social/mark tokens: instagrammable-dish.jpg
+  // is a photo; instagram-logo / share_watermark are marks.
+  if (/(?:^|[\W_])(?:facebook|instagram|twitter|linkedin|whatsapp|tiktok|pinterest|placeholder|favicon|sprite|watermark)(?:[\W_]|\d|$)/.test(asset)
+    || /(?:^|[\W_])(?:fb|ig|insta)(?:[\W_]|\d|$)/.test(asset)
     || /(?:^|\.)(?:facebook|instagram)\.com$/i.test(parsed.hostname)) return false;
-  const w = parsed.searchParams.get("w") ?? parsed.searchParams.get("width");
-  const h = parsed.searchParams.get("h") ?? parsed.searchParams.get("height");
-  if ((w && Number(w) > 0 && Number(w) < 50) || (h && Number(h) > 0 && Number(h) < 50)) return false;
+  const w = Number(parsed.searchParams.get("w") ?? parsed.searchParams.get("width"));
+  const h = Number(parsed.searchParams.get("h") ?? parsed.searchParams.get("height"));
+  // Only true thumbs/marks block: a w=380 proxy photo is usable
+  // draft artwork; stock URLs request w>=1080 and are unaffected.
+  if ((w > 0 && w < 200) || (h > 0 && h < 150)) return false;
   return true;
+}
+
+/** Sentence-case an offer/service phrase for embedding mid-title:
+ *  "Personal Training" -> "personal training" (fresh 9ce0d50
+ *  garble: first-char-only lowercasing shipped "personal
+ *  Training"). Acronyms (HIIT/PRP/IV), mixed-case brands
+ *  (4Strength), Malta towns, treatment proper nouns (Botox) and
+ *  caller-supplied proper nouns keep casing; all-caps common
+ *  words lowercase (YOGA CLASSES -> yoga classes).
+ *  OLD PATH DISABLED: product[0].toLowerCase() + slice(1). */
+const PROPER_NOUN_WORDS = new Set([
+  "malta", "gozo", "valletta", "sliema", "gzira", "birkirkara", "mosta",
+  "qawra", "bugibba", "mellieha", "rabat", "mdina", "marsaxlokk",
+  "birzebbuga", "marsaskala", "zabbar", "fgura", "paola", "hamrun",
+  "naxxar", "swieqi", "pembroke", "san", "saint", "st", "ta'", "ta",
+  "xbiex", "julian's", "paul's", "gwann", "lawrenz", "venera", "lucija",
+  // Treatment / product proper nouns (QA 37129be: Botox -> botox).
+  "botox", "dysport", "juvederm", "restylane", "profhilo", "hydrafacial",
+  "ipl", "prp", "iv", "hiit",
+]);
+const ACRONYM_WORDS = new Set([
+  "hiit", "prp", "iv", "ipl", "led", "rf", "ems", "pt", "vip",
+  "bbq", "dj", "uk", "eu", "usa", "dna", "faq",
+]);
+export function sentenceCasePhrase(phrase: string, properNouns: readonly string[] = []): string {
+  const keep = new Set<string>(PROPER_NOUN_WORDS);
+  for (const noun of properNouns)
+    for (const word of String(noun ?? "").toLowerCase().split(/[^a-z0-9']+/))
+      if (word && !["in", "at", "the", "a", "an", "of", "for", "and"].includes(word)) keep.add(word);
+  return String(phrase ?? "").split(/(\s+)/).map((token) => {
+    if (!token.trim()) return token;
+    const bare = token.replace(/^[^A-Za-z0-9']+|[^A-Za-z0-9']+$/g, "");
+    if (!bare) return token;
+    const lower = bare.toLowerCase();
+    if (ACRONYM_WORDS.has(lower)) return token.replace(bare, bare.toUpperCase());
+    if (keep.has(lower)) {
+      // Restore canonical capitalisation (ta' -> Ta', botox -> Botox)
+      // unless the source already carries mixed-case branding.
+      if (/[a-z][A-Z]|\d[A-Z]|[A-Z]\d/.test(bare)) return token;
+      return token.replace(bare, bare[0]!.toUpperCase() + bare.slice(1).toLowerCase());
+    }
+    if (/[a-z][A-Z]|\d[A-Z]|[A-Z]\d/.test(bare)) return token; // mixed-case brand
+    return token.replace(bare, lower);
+  }).join("");
 }
 
 

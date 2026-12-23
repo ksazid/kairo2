@@ -124,7 +124,7 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
  // decode salvages legacy slice-truncated rows (fresh 35013b5).
  // OLD PATH DISABLED 2026-12-22: raw JSON.parse in try/catch,
  // truncated selection silently became placeholder initials.
- const persistedPreview=decodePreviewMedia(effectiveFields.find(f=>f.fieldKey==="content.preview-media"&&f.state!=="stale")?.value);
+ const persistedPreview=decodePreviewMedia(effectiveFields.find(f=>f.fieldKey==="content.preview-media"&&f.state!=="stale")?.value,brand);
  const previewPhoto=(index:number):StockPhoto|undefined=>{
   const post=posts[index];
   // Server-validated selection first (live placeholder/broken
@@ -135,13 +135,13 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
   // are interim only, before any validated selection exists, and
   // onError still excludes them. OLD PATH DISABLED: raw brand
   // photo first, persisted/stock only when none relevant.
-  const usable=(asset:{url:string})=>!brokenMedia.has(asset.url)&&rankMediaUrls([asset.url],{pack:packFromFields(effectiveFields,brand),headline:post?.headline}).length>0;
+  const usable=(asset:{url:string})=>!brokenMedia.has(asset.url)&&rankMediaUrls([asset.url],{pack:packFromFields(effectiveFields,brand),headline:post?.headline,brandName:brand}).length>0;
   const savedPool=persistedPreview.filter(usable);
   const saved=savedPool.length?savedPool[index%savedPool.length]:undefined;
   if(saved)return{id:String(saved.id??`preview-${index}`),url:saved.url,attribution:String(saved.attribution??"Licensed stock")};
   const stockPool=stock.assets.filter(usable);
   if(stockPool.length)return stockPool[index%stockPool.length];
-  const relevant=rankMediaUrls(brandPhotoUrls,{pack:packFromFields(effectiveFields,brand),headline:post?.headline,item:post?.headline})
+  const relevant=rankMediaUrls(brandPhotoUrls,{pack:packFromFields(effectiveFields,brand),headline:post?.headline,item:post?.headline,brandName:brand})
    .filter(url=>!brokenMedia.has(url));
   if(relevant.length)return{id:`brand-photo-${index}`,url:relevant[index%relevant.length]!,attribution:"Your photo"};
   // No suitable photo. Render the brand typography without a fake stock URL.

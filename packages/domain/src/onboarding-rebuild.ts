@@ -13,7 +13,7 @@ import { claimReceipt, queryCitedFacts, type CitedFact } from "./cited-facts";
 import { sectorBrandBrainFromStraightPath } from "./sector-brand-brain";
 import { formatPriceProvenance, hasProvenancedPrice, priceContext, pricedOfferCompatible } from "./price-provenance";
 import { rankMediaUrls, sanitizeAudienceValue } from "./typed-fact";
-import { isPriceGarble } from "./extraction-quality-gate";
+import { isLogoLikeMedia, isPriceGarble, isUsableMediaUrl, sentenceCasePhrase } from "./extraction-quality-gate";
 
 export interface StandardScrape {
   name?: string; location?: string; address?: string; contact?: string;
@@ -183,12 +183,13 @@ export function mediaRank(url: string): number {
 export function pickOnboardingMedia(
   pack: string, real: Array<{ url: string; alt: string }>,
   stock: Array<{ url: string; alt: string; attribution?: string }>,
+  brandName = "",
 ): { kind: "real" | "stock" | "placeholder"; url?: string; label: string } {
   // Real media before sample/placeholder (gaps3): og/hero/gallery
   // real photos first, logo/icon/sprite/pixel never a post photo.
   // OLD PATH DISABLED: first non-logo real image in list order.
   const r = [...real]
-    .filter((p) => p.url && !/logo|icon|sprite|pixel|favicon/i.test(p.url))
+    .filter((p) => p.url && isUsableMediaUrl(p.url) && !isLogoLikeMedia(p.url, p.alt, brandName))
     .sort((a, b) => mediaRank(a.url) - mediaRank(b.url))[0];
   if (r) return { kind: "real", url: r.url, label: "Your photo" };
   const s = stock.find((p) => straightMediaAllowed(pack, p.alt));
@@ -217,13 +218,13 @@ export function specificDrafts(brand: string, facts: CitedFact[], mediaLabel: st
   });
   return [
     mk(`${offer}${where} at ${brand}`,
-      `${offer} at ${brand}${where}${price ? ` from ${price}` : ""}.${audience ? ` For ${audience.toLowerCase()}.` : ""} ${cta}.`),
+      `${offer} at ${brand}${where}${price ? ` from ${price}` : ""}.${audience ? ` For ${sentenceCasePhrase(audience, [brand, location ?? ""])}.` : ""} ${cta}.`),
     // Whole-category expertise (gaps3): "Nails, barbering and
     // grooming" for a barber brand leads with barbering, not "Nails".
     // OLD PATH DISABLED: offer.split(",")[0] first-word headline.
     mk(`New to ${brand}? Start with ${categoryExpertiseLabel(offer, brand) ?? offer.split(",")[0]}`,
-      `Start with ${(categoryExpertiseLabel(offer, brand) ?? offer.split(",")[0]!).toLowerCase()} at ${brand}${where} — confirmed by the owner, no invented claims. ${cta}.`),
-    mk(`Your guide to ${(categoryExpertiseLabel(offer, brand) ?? offer.split(",")[0]!).toLowerCase()}${where}`,
+      `Start with ${sentenceCasePhrase(categoryExpertiseLabel(offer, brand) ?? offer.split(",")[0]!, [brand, location ?? ""])} at ${brand}${where} — confirmed by the owner, no invented claims. ${cta}.`),
+    mk(`Your guide to ${sentenceCasePhrase(categoryExpertiseLabel(offer, brand) ?? offer.split(",")[0]!, [brand, location ?? ""])}${where}`,
       `A save-worthy guide from ${brand}: ${offer}. ${cta}.`),
   ];
 }
@@ -250,7 +251,7 @@ export async function runOnboardingStraightPath(input: {
   };
   await confirmOwnerTaps(store, input.brand, taps, input.url);
   const facts = await store.all(input.brand);
-  const media = pickOnboardingMedia(suggestions.pack, scrape.photos, input.stock ?? []);
+  const media = pickOnboardingMedia(suggestions.pack, scrape.photos, input.stock ?? [], input.brand);
   return {
     scrape, suggestions,
     // OLD PATH preserved: residualQuestions() kept for compatibility;
@@ -387,15 +388,18 @@ export function straightPathProposals(
   // Real brand photos flow to media (sample stock is fallback only):
   // typed extraction images, else "Brand photos:" URLs in excerpt.
   const brandPhotos = [...new Set([
-    ...real.flatMap((r) => (r.extraction?.images ?? []).map((i) => i.url)),
+    // Alt-aware: alt naming a logo or exactly the brand is a mark,
+    // even when the filename carries no logo token (4Strength).
+    ...real.flatMap((r) => (r.extraction?.images ?? [])
+      .filter((i) => !isLogoLikeMedia(i.url, i.alt ?? "", brandName)).map((i) => i.url)),
     ...real.flatMap((r) => [...r.excerpt.matchAll(/Brand photos:\s*([^\n]+)/gi)]
       .flatMap((m) => m[1]!.match(/https?:\/\/[^\s"']+/g) ?? [])),
-  ])].filter((url) => !/logo|icon|sprite|pixel|favicon/i.test(url));
+  ])].filter((url) => isUsableMediaUrl(url) && !isLogoLikeMedia(url, "", brandName));
   // Media binds to sector+item: cross-sector subjects (clinic pool/
   // person) are excluded, relevant real photos first (Medina proof).
   // OLD PATH DISABLED: og/hero/gallery rank only, subject ignored.
   const brandPhotosRanked = rankMediaUrls(brandPhotos, {
-    pack: s.pack, item: s.offer.status === "Suggested" ? s.offer.value : "",
+    pack: s.pack, item: s.offer.status === "Suggested" ? s.offer.value : "", brandName,
   }).slice(0, 6);
   if (brandPhotosRanked.length) out.push({
     section: "content-strategy", fieldKey: "content.brand-photos",
