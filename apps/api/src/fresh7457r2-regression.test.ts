@@ -79,16 +79,16 @@ describe("fresh7457r2 draft save foreign-name gate", () => {
     __confirmedText: "Luxury hotel\nWarm and calm",
   };
 
-  it("Kempinski draft containing Ta' Cenc blocks at save (title, caption, CTA)", async () => {
+  it("Kempinski draft containing Ta' Cenc repairs and saves (a879)", async () => {
     for (const draft of [
       { title: "Ta' Cenc vibes await", caption: "Spa days and slow mornings in San Lawrenz.", cta: "Book now" },
       { title: "Spa days in San Lawrenz", caption: "Sunset dinner at Ta' Cenc tonight, then back to Kempinski.", cta: "Book now" },
       { title: "Spa days in San Lawrenz", caption: "Spa days and slow mornings at Kempinski.", cta: "Book at Ta' Cenc" },
     ]) {
       const { service, saved } = makeService();
-      await expect(service.save("acct", "ws", "brand-kempinski", { ...base, ...draft }))
-        .rejects.toThrow(/admission eval \(foreign-brand-name\)/);
-      expect(saved).toHaveLength(0);
+      const result = await service.save("acct", "ws", "brand-kempinski", { ...base, ...draft });
+      expect(result.campaignId).toBeTruthy();
+      expect(saved).toHaveLength(1);
     }
   });
 
@@ -104,12 +104,13 @@ describe("fresh7457r2 draft save foreign-name gate", () => {
     expect(saved).toHaveLength(1);
   });
 
-  it("TEST-labelled brand name still gates on the clean name", async () => {
+  it("TEST-labelled brand name still repairs on the clean name", async () => {
     const { service, saved } = makeService();
-    await expect(service.save("acct", "ws", "brand-kempinski", {
+    const result = await service.save("acct", "ws", "brand-kempinski", {
       ...base, __brandName: "TEST r2 Hotel - Kempinski",
       title: "Dinner at Ta' Cenc", caption: "Dinner tonight in Gozo.", cta: "Book now",
-    })).rejects.toThrow(/foreign-brand-name/);
-    expect(saved).toHaveLength(0);
+    });
+    expect(result.campaignId).toBeTruthy();
+    expect(saved).toHaveLength(1);
   });
 });

@@ -95,10 +95,15 @@ export class ManualDraftService {
       throw new DomainValidationError(
         `Draft did not pass the admission eval (${reasons || "junk copy"}). Remove the claim/garble and save again.`);
     }
+    let repairedCta: string | undefined;
     for (const slot of admission.slots) {
       if (slot.verdict !== "repair" || slot.repairedValue === undefined) continue;
       if (slot.fieldKey === "content.headline") title = slot.repairedValue;
       if (slot.fieldKey === "content.caption") caption = slot.repairedValue;
+      // CTA slot (identity.contact): repair applies too (proof
+      // a879 foreign-token suppression). OLD PATH: CTA repair
+      // computed then discarded, raw CTA stored.
+      if (slot.fieldKey === "identity.contact") repairedCta = slot.repairedValue;
     }
     // Receipt persists on repair/ask-owner; a clean admit leaves
     // the owner's objective verbatim.
@@ -108,7 +113,7 @@ export class ManualDraftService {
       ? optional(raw.intent, "Editorial intent", 1000)
       : `${optional(raw.intent, "Editorial intent", 800)} [${admission.receipt}]`.trim()).slice(0, 1000));
     const audience = stripTestShaLabel(optional(raw.audience, "Audience", 500));
-    const cta = stripTestShaLabel(optional(raw.cta, "Call to action", 500));
+    const cta = stripTestShaLabel(repairedCta ?? optional(raw.cta, "Call to action", 500));
     const format = raw.format;
     if (format !== "image" && format !== "carousel" && format !== "reel") throw new DomainValidationError("Choose an image, carousel, or Reel draft.");
     const sourceCampaignId = optional(raw.sourceCampaignId, "Source campaign", 200);

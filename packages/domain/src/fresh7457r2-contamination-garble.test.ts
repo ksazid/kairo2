@@ -124,15 +124,16 @@ describe("fresh7457r2 foreign proper-name gate", () => {
       .toMatch(/Mellieha/);
   });
 
-  it("evaluateDraftAdmission blocks foreign name in headline/caption/CTA with brandName", () => {
+  it("evaluateDraftAdmission repairs foreign name in headline/caption/CTA (a879), competitor claim blocks", () => {
     for (const draft of [
       { title: "Ta' Cenc vibes await" },
       { caption: "Sunset dinner at Ta' Cenc tonight" },
       { cta: "Book at Ta' Cenc" },
     ]) {
       const ev = evaluateDraftAdmission(draft, { brandName: "Kempinski" });
-      expect(ev.verdict, JSON.stringify(draft)).toBe("block");
-      expect(ev.slots[0]?.reasons).toContain("foreign-brand-name");
+      expect(ev.verdict, JSON.stringify(draft)).toBe("repair");
+      expect(ev.slots[0]?.reasons).toContain("foreign-brand-repaired");
+      expect(ev.slots[0]?.repairedValue).not.toMatch(/Ta' Cenc/);
     }
     // Own brand + localities admit; confirmed text allows the name.
     expect(evaluateDraftAdmission(
@@ -143,6 +144,9 @@ describe("fresh7457r2 foreign proper-name gate", () => {
       { caption: "Dinner at Ta' Cenc tonight" },
       { brandName: "Kempinski", confirmedText: "Ta' Cenc partnership confirmed" },
     ).verdict).not.toBe("block");
+    expect(evaluateDraftAdmission(
+      { caption: "Better than Ta' Cenc for sunset dinners" },
+      { brandName: "Kempinski" }).verdict).toBe("block");
     // Backward compatible: no identity context, no foreign gate.
     expect(evaluateDraftAdmission({ title: "Ta' Cenc vibes await" }).verdict)
       .not.toBe("block");

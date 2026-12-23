@@ -50,9 +50,9 @@ describe("proof8311 draft save own/Places variants", () => {
     }
   });
 
-  it("Kempinski + Ta' Cenc still blocks with own allowlist present", async () => {
+  it("Kempinski + Ta' Cenc repairs and saves with own allowlist present (a879)", async () => {
     const { service, saved } = makeService();
-    await expect(service.save("acct", "ws", "brand-kempinski", {
+    const result = await service.save("acct", "ws", "brand-kempinski", {
       requestId: "123e4567-e89b-42d3-a456-426614174000",
       title: "Dinner at Ta' Cenc",
       caption: "Sunset dinner at Ta' Cenc Hotel & Spa tonight.",
@@ -62,8 +62,9 @@ describe("proof8311 draft save own/Places variants", () => {
       __brandName: "Kempinski", __geography: "San Lawrenz, Gozo",
       __sectorPack: "hotels-experiences",
       __allowlist: ["Kempinski", "Kempinski Hotel San Lawrenz", "San Lawrenz, Gozo"],
-    })).rejects.toThrow(/foreign-brand-name/);
-    expect(saved).toHaveLength(0);
+    });
+    expect(result.campaignId).toBeTruthy();
+    expect(saved).toHaveLength(1);
   });
 
   it("LivingWell HealthClub garble repairs at save, own name kept", async () => {

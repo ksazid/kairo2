@@ -12,7 +12,8 @@ export { decodePreviewMedia, packFromFields, rankMediaUrls, sanitizeAudienceValu
 import { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, expandResidualSkipSlot, expandResidualSkipSlots, hasGarbleClause, hasGarbleToken, hasProvenancedPrice, identityNameAllowlist, repairGarbleText, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizePriceProvenance, normalizeTownName, priceContext, pricedOfferCompatible, residualQuestionsFromFields, RESIDUAL_PRICE_SLOTS, RESIDUAL_SERVICE_SLOTS, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, suppressGarbleClauses, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
 export { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, expandResidualSkipSlot, expandResidualSkipSlots, hasGarbleClause, hasGarbleToken, hasProvenancedPrice, identityNameAllowlist, repairGarbleText, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizeTownName, priceContext, pricedOfferCompatible, RESIDUAL_PRICE_SLOTS, RESIDUAL_SERVICE_SLOTS, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, suppressGarbleClauses, type ResidualQuestion };
 import { expectedCurrencyForGeography, isConcatenatedJunk, suppressPriceFragments } from "@kairo/domain/extraction-quality-gate";
-import { foreignProperName as domainForeignProperName, isTruncatedClaim } from "@kairo/domain/brand-field-cleanup";
+import { foreignProperName as domainForeignProperName, isTruncatedClaim, repairForeignNameCopy, stripSampleCredits } from "@kairo/domain/brand-field-cleanup";
+export { repairForeignNameCopy, stripSampleCredits };
 export { expectedCurrencyForGeography, suppressPriceFragments };
 /** Specificity wiring (2026-12-21, shadow 25/25): named residual
  *  questions (max 3) from sector Brand Brain slots mapped to live
@@ -238,7 +239,7 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  const audienceRaw=confirmed.find(f=>f.fieldKey==="audience.primary")?.value;
  // Website quote never enters copy, even if previously confirmed.
  const audienceClean=audienceRaw?sanitizeAudienceValue(suppressPriceFragments(stripTestShaLabel(audienceRaw),null)):undefined;
- const audience=audienceClean&&!foreignName(audienceClean)?audienceClean:undefined;
+ const audience=audienceClean?(repairForeignNameCopy(audienceClean,brand,undefined,{allowlist:identityAllowlist}).value):undefined;
  if(!product)return[];
  /* Specificity (2026-12-21 shadow): confirmed location + evidenced
     price (channel+date in identity.offers) enter drafts; Suggested/
@@ -246,7 +247,7 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
     location/price/service specifics. */
  const geographyRaw=confirmed.find(f=>f.fieldKey==="identity.geography")?.value;
  const geographyClean=geographyRaw?normalizeTownName(suppressPriceFragments(stripTestShaLabel(geographyRaw),null)).replace(/, Malta$/,""):undefined;
- const geography=geographyClean&&!foreignName(geographyClean)?geographyClean:undefined;
+ const geography=geographyClean&&!foreignName(geographyClean)?geographyClean:undefined; // geography never repairs into a different town
  // Multi-location typed geography ("Across Malta") reads as-is.
  const where=geography?(/^(?:across|throughout)\s/i.test(geography)?` ${geography.charAt(0).toLowerCase()+geography.slice(1)}`:` in ${geography}`):"";
  // Draft-writer fix (shadow 9/9): confirmed offer PHRASE enters copy,
@@ -279,15 +280,21 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
    // suppressed downstream. Dedupe only wordy remainders.
    return /^(?:from\s+)?(?:EUR|€|GBP|£|USD|\$)\s?[\d,]+(?:\.\d{2})?$/i.test(rest)?offerRepaired:rest;}
   return offerRepaired;})();
- const offerPhraseClean=foreignName(offerDeduped)||!garbleFree(offerDeduped)?"":offerDeduped;
+ const offerRepairedForeign=repairForeignNameCopy(offerDeduped,brand,undefined,{allowlist:identityAllowlist}).value??"";
+ const offerPhraseClean=!garbleFree(offerRepairedForeign)?"":offerRepairedForeign;
  const offerPhrase=offerPhraseClean&&offerPhraseClean.toLowerCase()!==String(rawProduct).toLowerCase()
   ?(pricedOfferCompatible(offerCopy.phrase,String(rawProduct??""),suggestedSectorPack(fields))
     ?` ${offerPhraseClean.charAt(0).toUpperCase()+offerPhraseClean.slice(1)}.`
     :` ${offerCtx==="dining"?"Dining":offerCtx==="stay"?"Stay":"Also"}: ${offerPhraseClean}.`):"";
  const price="";
  const offerReceipt=offerCopy.receipt?` Receipt: confirmed offer (${offerCopy.receipt}).`:"";
- const specificCta=(()=>{const pack=confirmed.find(f=>f.fieldKey==="identity.sector-pack-id")?.value;
-  return pack==="clinics"||pack==="salons-spas"?"Book an appointment":pack==="hotels-experiences"?"Check availability":pack==="real-estate"?"Book a viewing":pack==="fitness-coaching"?"Start training":pack==="hospitality"?"Book a table":undefined;})();
+ /* Sector CTA (proof a879 wrong CTA): suggested pack counts —
+    confirmed-only pack missing sent hotels/real-estate/fitness to
+    "Book a table". OLD PATH DISABLED: confirmed pack only. */
+ const ctaPack=suggestedSectorPack(fields);
+ const CTA_BY_PACK:Record<string,[string,string,string]>={clinics:["Book an appointment","Ask a question","Save this guide"],"salons-spas":["Book an appointment","Ask a question","Save this guide"],"hotels-experiences":["Check availability","Plan your stay","Save this guide"],hospitality:["Book a table","See the menu","Save this guide"],"real-estate":["Book a viewing","Ask about homes","Save this guide"],"fitness-coaching":["Start training","Ask about classes","Save this guide"]};
+ const ctas=CTA_BY_PACK[ctaPack]??["Talk to our team","Start here","Save this guide"];
+ const specificCta=ctas[0];
  const preset=(id:StylePresetId)=>STYLE_PRESETS.find(s=>s.id===id)!;
  const service=serviceFraming(confirmed,products);
  // Uniform generation gate (fresh 1df7f11): every draft, every
@@ -302,7 +309,9 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  // TEST label stripped on every composed surface too, not only
  // inputs (fresh7457r2 strip leak). OLD PATH DISABLED: cleanCopy
  // (price fragments) only on composed drafts.
- const cleanDraft=(text:string)=>suppressGarbleClauses(cleanCopy(stripTestShaLabel(text)),expectedCurrency);
+ const cleanDraft=(text:string)=>{const base=suppressGarbleClauses(cleanCopy(stripSampleCredits(stripTestShaLabel(text))),expectedCurrency);
+  const fix=repairForeignNameCopy(base,brand,undefined,{allowlist:identityAllowlist});
+  return fix.value??"";};
  const finish=(posts:FreePost[]):FreePost[]=>posts.map(p=>{
   const headline=cleanDraft(p.headline),caption=cleanDraft(p.caption),why=cleanDraft(p.why),cta=cleanDraft(p.cta);
   // Last gate: a foreign proper name on any surface falls back to
@@ -319,17 +328,17 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
     headline:clampHeadline(`${product}${where}: what ${service.noun} need to know`,fields,brand),
     caption:`${product} at ${brand}${where}.${offerPhrase} Practical guidance for ${service.noun}.`,
     why:`Leads with your confirmed expertise in ${lower}${audience?` for ${audience}`:""} — useful insight first, no invented claims.${offerReceipt}`,
-    cta:specificCta??"Talk to our team",styleId:"clean",palette:preset("clean").palette},
+    cta:ctas[0],styleId:"clean",palette:preset("clean").palette},
    {template:"question-hook",label:service.labels[1],format:"post",day:"Day 3 · Post",
     headline:clampHeadline(`New to ${brand}? Start here`,fields,brand),
     caption:`Start with ${product} at ${brand}${where} — what it covers and who it helps.${offerPhrase}`,
     why:`Welcomes newcomers${audience?` (${audience})`:""} with the clearest first step: ${product}.`,
-    cta:"Start here",styleId:"playful",palette:preset("playful").palette},
+    cta:ctas[1],styleId:"playful",palette:preset("playful").palette},
    {template:"checklist-carousel",label:service.labels[2],format:"carousel",day:"Day 5 · Carousel",
     headline:clampHeadline(`Your guide to ${lower}${where}`,fields,brand),
     caption:(specific.length>=2?`A swipeable guide from ${brand}: ${specific.slice(0,3).join(", ")}.`:`A swipeable guide to ${lower} from ${brand}.`)+offerPhrase,
     why:`A save-worthy guide built only on what you confirmed (${products.slice(0,3).join(", ")}) — easy to share with ${service.noun}.`,
-    cta:"Save this guide",styleId:"bold",palette:preset("bold").palette},
+    cta:ctas[2],styleId:"bold",palette:preset("bold").palette},
   ]);
  }
  return finish([
@@ -337,19 +346,19 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
    headline:clampHeadline(`${product}${where} at ${brand}`,fields,brand),
    caption:`${product} at ${brand}${where}.${offerPhrase}${audience?` For ${audience}.`:""}`,
    why:`Leads with your confirmed offer${audience?` for ${audience}`:""} — one clear reason to visit, no invented claims.${offerReceipt}`,
-   cta:specificCta??"Book a table",styleId:"clean",palette:preset("clean").palette},
+   cta:ctas[0],styleId:"clean",palette:preset("clean").palette},
   {template:"first-time",label:"First time here",format:"post",day:"Day 3 · Post",
    headline:clampHeadline(`First time at ${brand}?`,fields,brand),
    caption:`Start with ${product} at ${brand}${where}.${offerPhrase}`,
    why:`Welcomes first-timers${audience?` (${audience})`:""} with the easiest first choice: ${product}.`,
-   cta:"Start here",styleId:"playful",palette:preset("playful").palette},
+   cta:ctas[1],styleId:"playful",palette:preset("playful").palette},
   {template:"menu-tour",label:"Tour",format:"carousel",day:"Day 5 · Carousel",
    headline:clampHeadline(`A tour of ${brand}`,fields,brand),
    caption:(specific.length>=2?`Three picks at ${brand}: ${specific.slice(0,3).join(", ")}.`:`A first look at ${brand}, starting with ${product}.`)+offerPhrase,
    why:products.length>=3
      ?`A swipeable tour of your confirmed range (${products.slice(0,3).join(", ")}) — save-worthy and easy to share.`
      :`A swipeable first look built only on what you confirmed, starting with ${product}.`,
-   cta:"Save this tour",styleId:"bold",palette:preset("bold").palette},
+   cta:ctas[2],styleId:"bold",palette:preset("bold").palette},
  ]);
 }
 /** Post-specific Change-design / Replace-image deep link into Template
