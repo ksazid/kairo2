@@ -38,6 +38,11 @@ describe("proof a879 foreign repair-first", () => {
       .toBe("Fresh pasta at Cockneys.");
     expect(stripSampleCredits("Sample image: pool at Salini. Credit: Pexels"))
       .not.toMatch(/Pexels|Sample/);
+    // Rendered-retry fingerprint identity: sample label + credit
+    // appended to same caption must strip to the identical copy.
+    expect(stripSampleCredits(
+      "Property sales in Sliema, Malta.\n\nSample imagery · Photo by Fixture on Unsplash"))
+      .toBe("Property sales in Sliema, Malta.");
     const ev = evaluateDraftAdmission(
       { caption: "Training at ProFit Malta. Photo by John Smith on Unsplash." },
       { brandName: "ProFit" });

@@ -132,7 +132,11 @@ export class ManualDraftService {
        different details" instead of returning the same draft
        (Pillars save fail-first/retry). Copy identity only. */
     const captionIdentity = caption.replace(/\n*Sample imagery ·[^\n]*$/i, "").trim();
-    const fingerprint = digest([title, captionIdentity, intent, audience, cta, format, ...(sourced ? [sourceCampaignId, claimId] : [])]);
+    // Admission receipt is save metadata, not copy identity: a
+    // repair (e.g. sample-credit strip on rendered retry) must
+    // fingerprint identically to the clean text save.
+    const intentIdentity = intent.replace(/\s*\[[^\]]*admission[^\]]*\]\s*$/i, "").trim();
+    const fingerprint = digest([title, captionIdentity, intentIdentity, audience, cta, format, ...(sourced ? [sourceCampaignId, claimId] : [])]);
     const createdAt = this.now().toISOString();
     const evidence = sourced ? this.evidence : undefined;
     const assetId = `asset-${token}`;

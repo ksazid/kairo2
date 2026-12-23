@@ -1033,7 +1033,7 @@ export const foreignProperName = crossBrandName;
  *  credit clause; keep the owner's own sentence. */
 export function stripSampleCredits(value: string): string {
   if (!value) return value;
-  const credit = /\b(?:photo|image|picture|media|sample(?:\s+(?:photo|image|picture|media))?|stock(?:\s+(?:photo|image))?)\s+(?:by|from|via|credit)\b|\b(?:photo|image|picture|media|sample|stock)\s+credit\b|\bcredit\s*:|\b(?:source|via)\s*:?\s*(?:unsplash|pexels|pixabay|freepik|shutterstock|getty(?:\s+images)?|istock(?:photo)?|adobe\s+stock)\b|\bon\s+(?:unsplash|pexels|pixabay|freepik|shutterstock|getty(?:\s+images)?|istock(?:photo)?)\b|©\s*[A-ZÀ-Þ]/i;
+  const credit = /\b(?:photo|image|picture|media|sample(?:\s+(?:photo|image|picture|media))?|stock(?:\s+(?:photo|image))?)\s+(?:by|from|via|credit)\b|\b(?:photo|image|picture|media|sample|stock)\s+credit\b|\b(?:sample|stock)\s+(?:imagery|photo|image|picture|media)\b|\bcredit\s*:|\b(?:source|via)\s*:?\s*(?:unsplash|pexels|pixabay|freepik|shutterstock|getty(?:\s+images)?|istock(?:photo)?|adobe\s+stock)\b|\bon\s+(?:unsplash|pexels|pixabay|freepik|shutterstock|getty(?:\s+images)?|istock(?:photo)?)\b|©\s*[A-ZÀ-Þ]/i;
   if (!credit.test(value)
     && !/\b(?:sample|stock)\s+(?:photo|image|picture|media)\s*:/i.test(value)) return value;
   const kept = value
