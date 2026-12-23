@@ -31,7 +31,10 @@ export async function POST(request: Request) {
         // so a union/expansion the client did not send was invisible
         // and a lost skip looked saved.
         const stored = await putBrandBrainField({ brandId, fieldKey, section, value: validated });
-        return NextResponse.json({ saved: true, fieldKey, value: stored?.value ?? validated });
+        if (stored?.state !== "confirmed" || !stored.value) {
+          return NextResponse.json({ error: "Skip was not persisted." }, { status: 409 });
+        }
+        return NextResponse.json({ saved: true, fieldKey, value: stored.value });
       }
       const activation = await saveBrandBrainField({ brandId, fieldKey, section, value: validated, ...(expectedVersion !== undefined ? { expectedVersion } : {}) });
       return NextResponse.json(activation);
