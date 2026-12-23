@@ -242,26 +242,44 @@ describe.skipIf(!FIXTURE_CERTIFICATION)("Hunter Chunk 5 captured-page fixture co
     expect(needsConfirmation.statusCode).toBe(200);
     expect(needsConfirmation.json()).toMatchObject({
       hunterReady: false,
-      readiness: { gaps: expect.arrayContaining(["boundaries"]) },
+      // Boundaries are deferred. The sector still requires an owner decision.
+      readiness: { gaps: ["sector"] },
       schedule: null,
       discoveryRun: null,
     });
 
     const boundary = bootstrap.json().brain.find((field: { fieldKey: string }) => field.fieldKey === "boundaries.excluded-topics");
-    expect(boundary).toMatchObject({ state: "inferred" });
+    // No owner preference was supplied. A template cannot establish one.
+    expect(boundary).toBeUndefined();
     const confirmNone = await app.inject({
       method: "PUT",
       url: `/api/v1/brands/${created.brand.id}/brain/boundaries.excluded-topics`,
       headers: AUTH,
-      payload: { section: "boundaries", value: "No excluded topics", expectedVersion: boundary.version },
+      payload: { section: "boundaries", value: "No excluded topics", expectedVersion: 0 },
     });
     expect(confirmNone.statusCode, confirmNone.body).toBe(200);
+    expect(confirmNone.json()).toMatchObject({ state: "confirmed", value: "No excluded topics" });
 
     const blockedRun = await app.inject({ method: "POST", url: `/api/v1/brands/${created.brand.id}/recommendations`, headers: AUTH });
     expect(blockedRun.statusCode, blockedRun.body).toBe(409);
     expect(blockedRun.json()).toMatchObject({ code: "hunter_not_ready", gaps: expect.arrayContaining(["sector"]) });
     expect(capturedInputs).toHaveLength(0);
     expect(runs.records).toHaveLength(0);
+
+    // Exercise each required owner action using the captured rental evidence.
+    for (const [fieldKey, section, value] of [
+      ["audience.primary", "audience", "Visitors renting a car in Malta"],
+      ["identity.products-services", "identity", "Car and motorbike rental"],
+    ] as const) {
+      const current = bootstrap.json().brain.find((field: { fieldKey: string }) => field.fieldKey === fieldKey);
+      expect(current?.state).not.toBe("confirmed");
+      const answer = await app.inject({
+        method: "PUT", url: `/api/v1/brands/${created.brand.id}/brain/${fieldKey}`,
+        headers: AUTH, payload: { section, value, expectedVersion: current?.version ?? 0 },
+      });
+      expect(answer.statusCode, answer.body).toBe(200);
+      expect(answer.json()).toMatchObject({ state: "confirmed", value });
+    }
 
     // General vehicle rentals are not covered by a specialist sector pack.
     const sector = await app.inject({
@@ -278,29 +296,39 @@ describe.skipIf(!FIXTURE_CERTIFICATION)("Hunter Chunk 5 captured-page fixture co
     expect(beforeRun.json()).toMatchObject({
       hunterReady: true,
       readiness: { gaps: [] },
-      discoveryPlan: { excludedTopics: [] },
+      // The captured page guarantees competitor pricing. Owner topic preferences
+      // cannot remove the separate claims-to-avoid restriction.
+      discoveryPlan: { excludedTopics: ["Verify before repeating: guaranteed"] },
       schedule: null,
       discoveryRun: null,
     });
 
     const manualRun = await app.inject({ method: "POST", url: `/api/v1/brands/${created.brand.id}/recommendations`, headers: AUTH });
     expect(manualRun.statusCode, manualRun.body).toBe(200);
-    expect(manualRun.json()).toMatchObject({ evidenceCount: 1, candidateCount: 1, opportunityCount: 1 });
+    expect(manualRun.json()).toMatchObject({ evidenceCount: 1, candidateCount: 2, opportunityCount: 2 });
     expect(runs.records).toHaveLength(1);
-    expect(runs.records[0]).toMatchObject({ trigger: "manual", status: "succeeded", opportunityCount: 1 });
+    expect(runs.records[0]).toMatchObject({ trigger: "manual", status: "succeeded", opportunityCount: 2 });
     expect(runs.records.some((run) => run.trigger === "scheduled")).toBe(false);
     expect(capturedInputs[0]?.brand.contextVersion).toBe(`${runs.records[0]?.snapshotVersion}|${runs.records[0]?.planVersion}`);
 
     const listedOpportunities = await app.inject({ method: "GET", url: `/api/v1/brands/${created.brand.id}/opportunities`, headers: AUTH });
     expect(listedOpportunities.statusCode).toBe(200);
-    expect(listedOpportunities.json()).toEqual([
+    const ideas = listedOpportunities.json() as Array<{brandId: string; status: string; title: string}>;
+    expect(ideas).toHaveLength(2);
+    expect(new Set(ideas.map(idea => idea.title.trim().toLowerCase())).size).toBe(2);
+    for (const idea of ideas) {
+      expect(idea).toMatchObject({ brandId: created.brand.id, status: "new" });
+      expect(idea.title).toMatch(/mobility|malta|rental|motorbike|car hire/i);
+      expect(idea.title).not.toMatch(/guaranteed|tax services|dog grooming/i);
+    }
+    expect(ideas).toEqual(expect.arrayContaining([
       expect.objectContaining({
         brandId: created.brand.id,
         status: "new",
         title: expect.stringMatching(/useful angle from Smart Mobility Malta$/),
         details: expect.objectContaining({ recommendedFormat: "carousel", recommendedChannel: "instagram", confidence: 0.92 }),
       }),
-    ]);
+    ]));
 
     const afterRun = await app.inject({ method: "GET", url: `/api/v1/brands/${created.brand.id}/brain/activation`, headers: AUTH });
     expect(afterRun.statusCode).toBe(200);

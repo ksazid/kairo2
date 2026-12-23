@@ -13,7 +13,9 @@ interface CertificationSite {
 }
 
 const SITES: CertificationSite[] = [
-  { name: "Smart Mobility Malta", url: "https://smartmobilitymalta.com/", identity: /smart mobility|mobility|vehicle rental|car rental/i, offering: /rent|rental|booking|fleet|vehicle|car|motorcycle/i, context: /malta|airport|gudja/i },
+  // Approved rotation after Smart Mobility Malta failed retrieval twice on 4ffb374
+  // (Actions run 51333768589). Keep a fixed rental homepage and the same checks.
+  { name: "First Car Rental Malta", url: "https://www.firstcarrental.com.mt/", identity: /first car rental/i, offering: /rent|rental|booking|fleet|vehicle|car|motorcycle/i, context: /malta|airport|gudja/i },
   { name: "KPMG Malta", url: "https://kpmg.com/mt/en/services.html", identity: /kpmg/i, offering: /audit|tax|advisory|consulting/i, context: /malta/i },
   { name: "db Hotels & Resorts", url: "https://www.dbhotelsresorts.com/en", identity: /db hotels|db seabank|db san antonio/i, offering: /hotel|resort|all-inclusive|hospitality/i, context: /malta|mellieha|qawra/i },
   { name: "Hard Rock Cafe Malta", url: "https://cafe.hardrock.com/malta-bar-valletta/", identity: /hard rock/i, offering: /food|restaurant|cafe|cocktail/i, context: /malta|valletta/i },
@@ -46,6 +48,7 @@ interface SiteResult {
 describe.skipIf(!LIVE)("Flow 1A 12-site live certification", () => {
   it("keeps every site at >=90 and the matrix at >=95 overall", async () => {
     expect(SITES).toHaveLength(12);
+    expect(new Set(SITES.map(site => new URL(site.url).href)).size).toBe(12);
     const reader = new SanitizingPublicBrandReferenceReader(new SourceIntelligenceBrandReferenceReader());
     const results: SiteResult[] = [];
 
