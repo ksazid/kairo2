@@ -71,6 +71,12 @@ export interface PlacesFallbackResult {
   /** Billing usage for THIS lookup (cache hit = 0 provider calls). */
   usage: PlacesUsage;
   placeId?: string;
+  /** Matched listing display name (proof 8311d8a): persisted in
+   *  the places receipt so the foreign-name gate can allowlist
+   *  the brand's own Places variant after reload/confirmation.
+   *  OLD PATH DISABLED 2026-12-23: name lived only inside
+   *  proposal evidence quotes, dropped for readable brands. */
+  placeName?: string;
 }
 export type PlacesEnterpriseReason = "identify-verify" | "contact-missing" | "not-needed"
   | "branch-pick-awaiting-owner" | "no-candidate" | "cap-exceeded" | "error"
@@ -716,7 +722,8 @@ export class PlacesFallbackService {
       const proposals = placesProposals(top.place, top.score, this.config.mode);
       result = { ...base, status: "suggested", candidates, proposals, usage,
         typedFacts: proposals.map((x) => x.typedFact),
-        matchScore: top.score, town: townFromPlace(top.place), placeId: top.place.placeId };
+        matchScore: top.score, town: townFromPlace(top.place), placeId: top.place.placeId,
+        placeName: top.place.name };
     }
     if (this.config.cacheTtlMs > 0) this.cache.set(key, { at: this.now(), result });
     return result;

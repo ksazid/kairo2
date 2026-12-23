@@ -9,8 +9,8 @@ export { askCitedFacts, claimReceipt, factsFromBrandFields, queryCitedFacts };
 export function citedFactsForBrand(brand:string,fields:Array<BrainFieldLike>,brandId?:string){return queryCitedFacts(factsFromBrandFields(brand,fields,brandId),"",brandId);}
 import { decodePreviewMedia, packFromFields, parseTypedFactReceipt, rankMediaUrls, sanitizeAudienceValue } from "@kairo/domain/typed-fact";
 export { decodePreviewMedia, packFromFields, rankMediaUrls, sanitizeAudienceValue };
-import { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, expandResidualSkipSlot, expandResidualSkipSlots, hasGarbleClause, hasProvenancedPrice, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizePriceProvenance, normalizeTownName, priceContext, pricedOfferCompatible, residualQuestionsFromFields, RESIDUAL_PRICE_SLOTS, RESIDUAL_SERVICE_SLOTS, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, suppressGarbleClauses, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
-export { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, expandResidualSkipSlot, expandResidualSkipSlots, hasGarbleClause, hasProvenancedPrice, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizeTownName, priceContext, pricedOfferCompatible, RESIDUAL_PRICE_SLOTS, RESIDUAL_SERVICE_SLOTS, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, suppressGarbleClauses, type ResidualQuestion };
+import { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, expandResidualSkipSlot, expandResidualSkipSlots, hasGarbleClause, hasGarbleToken, hasProvenancedPrice, identityNameAllowlist, repairGarbleText, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizePriceProvenance, normalizeTownName, priceContext, pricedOfferCompatible, residualQuestionsFromFields, RESIDUAL_PRICE_SLOTS, RESIDUAL_SERVICE_SLOTS, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, suppressGarbleClauses, type ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
+export { confirmedOfferCopy, contactReceiptFromFields, displayBrandName, evidenceExcludingOfferSuggestion, expandResidualSkipSlot, expandResidualSkipSlots, hasGarbleClause, hasGarbleToken, hasProvenancedPrice, identityNameAllowlist, repairGarbleText, isBlockedClaimCopy, isJunkSuggestion, isNotStatedPhrase, isPriceGarble, isTaglineOrNavJunk, isUnanchoredPropertyTown, normalizeTownName, priceContext, pricedOfferCompatible, RESIDUAL_PRICE_SLOTS, RESIDUAL_SERVICE_SLOTS, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, specificServiceNames, stampOwnerProvenance, stripTestShaLabel, suppressGarbleClauses, type ResidualQuestion };
 import { expectedCurrencyForGeography, isConcatenatedJunk, suppressPriceFragments } from "@kairo/domain/extraction-quality-gate";
 import { foreignProperName as domainForeignProperName, isTruncatedClaim } from "@kairo/domain/brand-field-cleanup";
 export { expectedCurrencyForGeography, suppressPriceFragments };
@@ -57,10 +57,16 @@ export const APPROVAL_DEFAULT="approve-each" as const;
  * OLD PATH DISABLED 2026-12-23: local possessive/article/
  * venue-phrase check that missed a lone foreign multiword name
  * ("Hotel Juliani") the domain gate catches. */
-export function foreignProperName(value:string,brand:string):string|undefined{
- return domainForeignProperName(stripTestShaLabel(value),displayBrandName(brand));
+export function foreignProperName(value:string,brand:string,allowlist?:readonly string[]):string|undefined{
+ // Own/Places identity allowlist (proof 8311d8a): display-name
+ // variants derived from identity fields/receipts only
+ // (identityNameAllowlist guard) — copy-source fields still never
+ // self-allowlist. OLD PATH DISABLED 2026-12-23: brand name only,
+ // Places-matched own variants dropped/blocked (9/15 saved).
+ return domainForeignProperName(stripTestShaLabel(value),displayBrandName(brand),undefined,
+  allowlist?.length?{allowlist}:undefined);
 }
-export function doDont(fields:Array<{fieldKey:string;value:string;state:string}>){
+export function doDont(fields:Array<{fieldKey:string;value:string;state:string;evidenceQuote?:string}>,brand=""){
  // TEST/proof labels stripped on every surface (fresh7457r2 leak).
  // OLD PATH DISABLED: raw field values rendered as stored.
  const get=(k:string)=>stripTestShaLabel(fields.find(f=>f.fieldKey===k&&f.state!=="stale")?.value??"");
@@ -69,14 +75,14 @@ export function doDont(fields:Array<{fieldKey:string;value:string;state:string}>
  const cleanTone=tone&&!isContaminatedToneSuggestion(tone,suggestedSectorPack(fields))?tone:"";
  const claimsRaw=get("boundaries.claims-to-avoid");
  // Claims garble aligned with domain helpers (fresh7457r2:
- // "BlackNovember" glued spans, truncated tails): concatenated
- // junk + price garble + garble clauses + truncated claim, plus a
- // local glued-camel token check the domain helpers do not cover
- // yet. Panel falls back to generic verify wording.
- // OLD PATH DISABLED: isConcatenatedJunk/isPriceGarble only.
- const gluedCamel=claimsRaw.split(/\s+/).some(w=>/[a-zà-ÿ]{3}[A-ZÀ-Þ][a-zà-ÿ]{2}/.test(w.replace(/[^\p{L}]/gu,"")));
+ // "BlackNovember" glued spans, truncated tails; proof 8311d8a:
+ // descriptor-glued "HealthClub" garble, own "LivingWell" name
+ // exempt via identity allowlist). Panel falls back to generic
+ // verify wording. OLD PATH DISABLED 2026-12-23: local glued-camel
+ // regex that flagged every concatenated brand name as garble.
  const claimsGarble=!claimsRaw||isConcatenatedJunk(claimsRaw)||isPriceGarble(claimsRaw)
-  ||hasGarbleClause(claimsRaw)||isTruncatedClaim(claimsRaw)||gluedCamel;
+  ||hasGarbleClause(claimsRaw)||isTruncatedClaim(claimsRaw)
+  ||hasGarbleToken(claimsRaw,identityNameAllowlist(fields,brand));
  return {do:[cleanTone,get("voice.signature-phrases")].filter(Boolean),
   dont:[get("voice.prohibited-wording"),get("boundaries.excluded-topics")].filter(v=>v&&!/no excluded/i.test(v)),
   claims:claimsGarble?"":claimsRaw};
@@ -171,6 +177,16 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  const expectedCurrency=expectedCurrencyForGeography(
   fields.find(f=>f.fieldKey==="identity.geography"&&f.state!=="stale")?.value);
  const cleanCopy=(text:string)=>suppressPriceFragments(text,expectedCurrency);
+ // Own/Places identity allowlist (proof 8311d8a): same helper the
+ // server draft gate uses, from identity fields/receipts in the
+ // full field set (Places Suggested receipt included; copy-source
+ // fields never contribute). Every foreign check below uses it,
+ // so UI generation and server admission agree on own variants.
+ // OLD PATH DISABLED 2026-12-23: brand name only in UI, own
+ // Places variant product dropped -> 0 drafts for the brand.
+ const identityAllowlist=identityNameAllowlist(
+  fields.filter(f=>!brandId||!f.brandId||f.brandId===brandId),rawBrand);
+ const foreignName=(value:string)=>foreignProperName(value,brand,identityAllowlist);
  // Price/offer garble never reaches captions even if previously
  // confirmed (fresh 35013b5). OLD PATH DISABLED 2026-12-22: junk/
  // not-stated filter only, garble product became headline/caption.
@@ -193,7 +209,13 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  // Foreign proper-name parts drop whole (fresh7457r2: a confirmed
  // "Ta' Cenc …" part reached Kempinski drafts). OLD PATH
  // DISABLED: every confirmed part pooled by display name only.
- const products=productsRaw.split(/[,;]/).map(v=>cleanCopy(stripTestShaLabel(v.trim()))).filter(v=>v&&!isPriceGarble(v)&&!foreignProperName(v,brand)).map(v=>suppressPriceFragments(v,null).replace(/\s*[—–/-]\s*$/,"").trim()).filter(v=>v&&!isPriceGarble(v)&&!foreignProperName(v,brand)&&!isBlockedClaimCopy(v)&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
+ // Token garble gate (proof 8311d8a LivingWell): descriptor-glued
+ // parts repair ("HealthClub" -> "Health Club", own name exempt);
+ // truncated/unrepairable garble parts drop whole, never caption.
+ // OLD PATH DISABLED 2026-12-23: price/foreign checks only, so
+ // truncated/repeated offer garble reached LivingWell drafts.
+ const garbleFree=(v:string)=>!hasGarbleToken(v,identityAllowlist)&&!isTruncatedClaim(v);
+ const products=productsRaw.split(/[,;]/).map(v=>repairGarbleText(cleanCopy(stripTestShaLabel(v.trim())),identityAllowlist)).filter(v=>v&&!isPriceGarble(v)&&!foreignName(v)&&garbleFree(v)).map(v=>suppressPriceFragments(v,null).replace(/\s*[—–/-]\s*$/,"").trim()).filter(v=>v&&!isPriceGarble(v)&&!foreignName(v)&&garbleFree(v)&&!isBlockedClaimCopy(v)&&!isJunkOfferSuggestion(v)&&!isNotStatedPhrase(v)&&!/^(?:restaurant menu|menu|menus)$/i.test(v));
  const specific=specificServiceNames(products.join(", "));
  // Whole-category expertise (gaps3): confirmed "Nails, barbering
  // and grooming" for a barber brand leads with barbering, never
@@ -205,7 +227,8 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  const confirmedOfferForProduct=confirmedOfferCopy(confirmed.find(f=>f.fieldKey==="identity.offers")?.value??"",{expectedCurrency});
  const productFallbackRaw=confirmedOfferForProduct.phrase
   .replace(/(?:EUR|€|GBP|£|USD|\$)\s?[\d,]+(?:\.\d{2})?/,"").replace(/\s*[—,-]\s*$/,"").trim();
- const productFallback=foreignProperName(productFallbackRaw,brand)?"":productFallbackRaw;
+ const productFallbackRepaired=repairGarbleText(productFallbackRaw,identityAllowlist);
+ const productFallback=foreignName(productFallbackRepaired)||!garbleFree(productFallbackRepaired)?"":productFallbackRepaired;
  const rawProduct=/property sales/i.test(products.join(" "))&&/rentals?/i.test(products.join(" "))
   ?"Property sales and rentals":expertise??specific[0]??products[0];
  // Long offer phrase/list: headline uses sector phrase, caption keeps fact.
@@ -215,7 +238,7 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  const audienceRaw=confirmed.find(f=>f.fieldKey==="audience.primary")?.value;
  // Website quote never enters copy, even if previously confirmed.
  const audienceClean=audienceRaw?sanitizeAudienceValue(suppressPriceFragments(stripTestShaLabel(audienceRaw),null)):undefined;
- const audience=audienceClean&&!foreignProperName(audienceClean,brand)?audienceClean:undefined;
+ const audience=audienceClean&&!foreignName(audienceClean)?audienceClean:undefined;
  if(!product)return[];
  /* Specificity (2026-12-21 shadow): confirmed location + evidenced
     price (channel+date in identity.offers) enter drafts; Suggested/
@@ -223,7 +246,7 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
     location/price/service specifics. */
  const geographyRaw=confirmed.find(f=>f.fieldKey==="identity.geography")?.value;
  const geographyClean=geographyRaw?normalizeTownName(suppressPriceFragments(stripTestShaLabel(geographyRaw),null)).replace(/, Malta$/,""):undefined;
- const geography=geographyClean&&!foreignProperName(geographyClean,brand)?geographyClean:undefined;
+ const geography=geographyClean&&!foreignName(geographyClean)?geographyClean:undefined;
  // Multi-location typed geography ("Across Malta") reads as-is.
  const where=geography?(/^(?:across|throughout)\s/i.test(geography)?` ${geography.charAt(0).toLowerCase()+geography.slice(1)}`:` in ${geography}`):"";
  // Draft-writer fix (shadow 9/9): confirmed offer PHRASE enters copy,
@@ -240,7 +263,23 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
  // stripped EVERY price (incl. legit EUR) whenever any fragment
  // was foreign, and only on this one phrase.
  const offerPhraseRaw=offerCopy.phrase;
- const offerPhraseClean=foreignProperName(offerPhraseRaw,brand)?"":cleanCopy(stripTestShaLabel(offerPhraseRaw));
+ // Offer garble/repetition gate (proof 8311d8a LivingWell):
+ // descriptor-glued offer repairs, truncated offer drops whole,
+ // and an offer that merely repeats the product already leading
+ // the caption is deduped (price remainder kept, repetition cut).
+ // OLD PATH DISABLED 2026-12-23: exact-equality dedupe only, so
+ // "Gym memberships … Also: Gym memberships and trainin" saved.
+ const offerRepaired=repairGarbleText(cleanCopy(stripTestShaLabel(offerPhraseRaw)),identityAllowlist);
+ const offerDeduped=(()=>{const p=String(rawProduct??"").trim();if(!p)return offerRepaired;
+  const lower=offerRepaired.toLowerCase(),pl=p.toLowerCase();
+  if(lower===pl)return "";
+  if(lower.startsWith(pl)){const rest=offerRepaired.slice(p.length).replace(/^[\s—–:,-]+/,"").trim();
+   // Priced offer ("Dental Implants — EUR 30"): product+price is
+   // specificity, not repetition; a bare price clause would be
+   // suppressed downstream. Dedupe only wordy remainders.
+   return /^(?:from\s+)?(?:EUR|€|GBP|£|USD|\$)\s?[\d,]+(?:\.\d{2})?$/i.test(rest)?offerRepaired:rest;}
+  return offerRepaired;})();
+ const offerPhraseClean=foreignName(offerDeduped)||!garbleFree(offerDeduped)?"":offerDeduped;
  const offerPhrase=offerPhraseClean&&offerPhraseClean.toLowerCase()!==String(rawProduct).toLowerCase()
   ?(pricedOfferCompatible(offerCopy.phrase,String(rawProduct??""),suggestedSectorPack(fields))
     ?` ${offerPhraseClean.charAt(0).toUpperCase()+offerPhraseClean.slice(1)}.`
@@ -269,10 +308,10 @@ export function freePosts(rawBrand:string,fields:Array<BrainFieldLike>,brandId?:
   // Last gate: a foreign proper name on any surface falls back to
   // a clean brand line, never ships (fresh7457r2).
   return {...p,
-   headline:headline&&!foreignProperName(headline,brand)?headline:clampHeadline(`Start with ${brand}`,fields,brand),
-   caption:caption&&!foreignProperName(caption,brand)?caption:`${product} at ${brand}${where}.`,
-   why:why&&!foreignProperName(why,brand)?why:`Built only on what you confirmed for ${brand}.`,
-   cta:cta&&!foreignProperName(cta,brand)?cta:"Talk to our team"};});
+   headline:headline&&!foreignName(headline)?headline:clampHeadline(`Start with ${brand}`,fields,brand),
+   caption:caption&&!foreignName(caption)?caption:`${product} at ${brand}${where}.`,
+   why:why&&!foreignName(why)?why:`Built only on what you confirmed for ${brand}.`,
+   cta:cta&&!foreignName(cta)?cta:"Talk to our team"};});
  if(service){
   const lower=/^[A-Z][a-z]/.test(product)?product[0]!.toLowerCase()+product.slice(1):product;
   return finish([

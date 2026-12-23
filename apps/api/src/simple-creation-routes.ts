@@ -1,6 +1,6 @@
 import type { ManualDraftService } from "./manual-draft";
 import type{FastifyInstance,FastifyReply,FastifyRequest}from"fastify";
-import{displayBrandName,foreignProperName,KairoService,type KairoRepository}from"@kairo/domain";
+import{displayBrandName,foreignProperName,identityNameAllowlist,KairoService,type KairoRepository}from"@kairo/domain";
 import type{IdentityVerifier}from"./auth";
 import type{BeginHomeMediaUploadInput,HomeMediaService}from"./home-media";
 import{SimpleCreationService,type StartSimpleCreationInput}from"./simple-creation";
@@ -59,8 +59,22 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    // dropped, not passed as an allowlist. OLD PATH DISABLED
    // 2026-12-23: geography/sector only, no identity context.
    body.__brandName=brand.name;
+   // Own/Places identity allowlist (proof 8311d8a): Places display
+   // name + town + own variants derived server-side from persisted
+   // identity fields/receipts (identityNameAllowlist overlap/
+   // confirmed guard; copy-source fields never contribute), so a
+   // Places-matched brand's own variant ("LivingWell Health &
+   // Fitness Club") admits while Ta' Cenc on Kempinski blocks.
+   // Client __allowlist is overwritten. OLD PATH DISABLED
+   // 2026-12-23: brandName/confirmedText only, Places identity
+   // never reached the gate, own variants saved 9/15.
+   body.__allowlist=identityNameAllowlist(admissionFields,brand.name);
+   // Own domain token from owner-confirmed contact website only.
+   const confirmedContact=admissionFields.find(f=>f.fieldKey==="identity.contact"&&f.state==="confirmed")?.value??"";
+   const contactUrl=confirmedContact.match(/https?:\/\/[^\s·]+/)?.[0];
+   body.__domainToken=(()=>{try{const host=contactUrl?new URL(contactUrl).hostname.toLowerCase().replace(/^www\./,""):"";const token=host.split(".")[0];return token&&token.length>=3?token:undefined;}catch{return undefined;}})();
    const geographyRaw=admissionFields.find(f=>f.fieldKey==="identity.geography"&&f.state!=="stale")?.value;
-   body.__geography=geographyRaw&&!foreignProperName(geographyRaw,displayBrandName(brand.name))?geographyRaw:undefined;
+   body.__geography=geographyRaw&&!foreignProperName(geographyRaw,displayBrandName(brand.name),undefined,{allowlist:body.__allowlist as string[]})?geographyRaw:undefined;
    body.__sectorPack=admissionFields.find(f=>f.fieldKey==="identity.sector-pack-id"&&f.state!=="stale")?.value;
    body.__confirmedText=admissionFields
      .filter(f=>f.state==="confirmed"&&!/^(?:identity\.(?:products-services|offers|geography)|audience\.|boundaries\.claims-to-avoid|content\.)/.test(f.fieldKey))
