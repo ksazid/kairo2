@@ -249,12 +249,13 @@ describe.skipIf(!FIXTURE_CERTIFICATION)("Hunter Chunk 5 captured-page fixture co
     });
 
     const boundary = bootstrap.json().brain.find((field: { fieldKey: string }) => field.fieldKey === "boundaries.excluded-topics");
-    expect(boundary).toMatchObject({ state: "inferred" });
+    // No owner preference was supplied. A template cannot establish one.
+    expect(boundary).toBeUndefined();
     const confirmNone = await app.inject({
       method: "PUT",
       url: `/api/v1/brands/${created.brand.id}/brain/boundaries.excluded-topics`,
       headers: AUTH,
-      payload: { section: "boundaries", value: "No excluded topics", expectedVersion: boundary.version },
+      payload: { section: "boundaries", value: "No excluded topics", expectedVersion: 0 },
     });
     expect(confirmNone.statusCode, confirmNone.body).toBe(200);
     expect(confirmNone.json()).toMatchObject({ state: "confirmed", value: "No excluded topics" });
@@ -264,6 +265,21 @@ describe.skipIf(!FIXTURE_CERTIFICATION)("Hunter Chunk 5 captured-page fixture co
     expect(blockedRun.json()).toMatchObject({ code: "hunter_not_ready", gaps: expect.arrayContaining(["sector"]) });
     expect(capturedInputs).toHaveLength(0);
     expect(runs.records).toHaveLength(0);
+
+    // Exercise each required owner action using the captured rental evidence.
+    for (const [fieldKey, section, value] of [
+      ["audience.primary", "audience", "Visitors renting a car in Malta"],
+      ["identity.products-services", "identity", "Car and motorbike rental"],
+    ] as const) {
+      const current = bootstrap.json().brain.find((field: { fieldKey: string }) => field.fieldKey === fieldKey);
+      expect(current?.state).not.toBe("confirmed");
+      const answer = await app.inject({
+        method: "PUT", url: `/api/v1/brands/${created.brand.id}/brain/${fieldKey}`,
+        headers: AUTH, payload: { section, value, expectedVersion: current?.version ?? 0 },
+      });
+      expect(answer.statusCode, answer.body).toBe(200);
+      expect(answer.json()).toMatchObject({ state: "confirmed", value });
+    }
 
     // General vehicle rentals are not covered by a specialist sector pack.
     const sector = await app.inject({
