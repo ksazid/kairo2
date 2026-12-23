@@ -241,7 +241,7 @@ const COMMON_WORD = new Set((
   + "welcome open opening close closed across throughout within malta gozo "
   // clinics / salons / fitness
   + "dental clinic clinics health wellness fitness gym class classes membership consultation "
-  + "consultations whitening implant implants orthodontics cleaning checkup appointment appointments "
+  + "consultations whitening implant implants orthodontics cleaning check checks checkup manual manuals appointment appointments "
   + "treatment treatments massage facial facials hair beauty skin body mind smile smiles care caring "
   + "aesthetics aesthetic manicure pedicure waxing barber barbers salon salons coaching training "
   + "workout workouts pilates yoga physiotherapy specialist specialists professional professionals "

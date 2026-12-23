@@ -317,7 +317,9 @@ function evaluateField(
      ("…proces") blocks — copy cut mid-word never saves. */
   if (/^content\.(?:headline|caption)$/.test(field.fieldKey)
     && !reasons.includes("foreign-brand-name")) {
-    if (isTruncatedFinalToken(value)) {
+    // Terminal punctuation = completed sentence ("...owner's
+    // manual."), not mid-word slicing; claims gate stays strict.
+    if (isTruncatedFinalToken(value) && !/[.!?…]["'”’)]?\s*$/.test(value.trim())) {
       reasons.push("truncated-copy"); score -= 80; repaired = undefined;
     } else if (hasGarbleToken(value)) {
       const garbleRepaired = repairGarbleText(value);

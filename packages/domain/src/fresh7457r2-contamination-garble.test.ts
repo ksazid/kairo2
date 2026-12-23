@@ -212,6 +212,12 @@ describe("fresh7457r2 token garble", () => {
     expect(evaluateDraftAdmission(
       { caption: "Behind the scenes of our maker proces" },
       { brandName: "Kempinski" }).verdict).toBe("block");
+    // Completed sentence ending in a real word that is also a
+    // prefix of a longer vocab word ("manual." -> "manually")
+    // is owner copy, not truncated slicing (CI migrated-pg).
+    expect(evaluateDraftAdmission(
+      { caption: "Check the pressure while the tyres are cold. See the owner’s manual." },
+      { brandName: "Fixture sources" }).verdict).not.toBe("block");
   });
 
   it("readiness and shadow-core use the same claims garble set", () => {
