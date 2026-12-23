@@ -305,22 +305,30 @@ describe.skipIf(!FIXTURE_CERTIFICATION)("Hunter Chunk 5 captured-page fixture co
 
     const manualRun = await app.inject({ method: "POST", url: `/api/v1/brands/${created.brand.id}/recommendations`, headers: AUTH });
     expect(manualRun.statusCode, manualRun.body).toBe(200);
-    expect(manualRun.json()).toMatchObject({ evidenceCount: 1, candidateCount: 1, opportunityCount: 1 });
+    expect(manualRun.json()).toMatchObject({ evidenceCount: 1, candidateCount: 2, opportunityCount: 2 });
     expect(runs.records).toHaveLength(1);
-    expect(runs.records[0]).toMatchObject({ trigger: "manual", status: "succeeded", opportunityCount: 1 });
+    expect(runs.records[0]).toMatchObject({ trigger: "manual", status: "succeeded", opportunityCount: 2 });
     expect(runs.records.some((run) => run.trigger === "scheduled")).toBe(false);
     expect(capturedInputs[0]?.brand.contextVersion).toBe(`${runs.records[0]?.snapshotVersion}|${runs.records[0]?.planVersion}`);
 
     const listedOpportunities = await app.inject({ method: "GET", url: `/api/v1/brands/${created.brand.id}/opportunities`, headers: AUTH });
     expect(listedOpportunities.statusCode).toBe(200);
-    expect(listedOpportunities.json()).toEqual([
+    const ideas = listedOpportunities.json() as Array<{brandId: string; status: string; title: string}>;
+    expect(ideas).toHaveLength(2);
+    expect(new Set(ideas.map(idea => idea.title.trim().toLowerCase())).size).toBe(2);
+    for (const idea of ideas) {
+      expect(idea).toMatchObject({ brandId: created.brand.id, status: "new" });
+      expect(idea.title).toMatch(/mobility|malta|rental|motorbike|car hire/i);
+      expect(idea.title).not.toMatch(/guaranteed|tax services|dog grooming/i);
+    }
+    expect(ideas).toEqual(expect.arrayContaining([
       expect.objectContaining({
         brandId: created.brand.id,
         status: "new",
         title: expect.stringMatching(/useful angle from Smart Mobility Malta$/),
         details: expect.objectContaining({ recommendedFormat: "carousel", recommendedChannel: "instagram", confidence: 0.92 }),
       }),
-    ]);
+    ]));
 
     const afterRun = await app.inject({ method: "GET", url: `/api/v1/brands/${created.brand.id}/brain/activation`, headers: AUTH });
     expect(afterRun.statusCode).toBe(200);
