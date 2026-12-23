@@ -4,7 +4,7 @@ import{displayBrandName,foreignProperName,identityNameAllowlist,KairoService,typ
 import type{IdentityVerifier}from"./auth";
 import type{BeginHomeMediaUploadInput,HomeMediaService}from"./home-media";
 import{SimpleCreationService,type StartSimpleCreationInput}from"./simple-creation";
-import{renderTemplateMedia}from"./template-media";
+import{renderTemplateMedia,sharedAssetFetch}from"./template-media";
 import{clinicStockQueries,searchSectorUnsplash,unsplashConfigFromEnv}from"./unsplash-stock";
 import{pexelsConfigFromEnv,searchSectorStock,type DemoSector}from"./pexels-stock";
 import{decodePreviewMedia,encodePreviewMedia,isUsableMediaUrl,mediaQueriesForItem,packFromFields,rankMediaUrls}from"@kairo/domain/typed-fact";
@@ -158,7 +158,15 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    // never persisted as the preview selection.
    const brandPhotoUrls=(fields.find(f=>f.fieldKey==="content.brand-photos"&&f.state!=="stale")?.value??"")
      .split(/\s+/).filter(u=>isUsableMediaUrl(u)); // rank below is brand-aware
-   const rankedBrandPhotos=(await reachableMediaUrls(rankMediaUrls(brandPhotoUrls,{pack,brandName:brand.name}).slice(0,count0+2))).slice(0,count0);
+   // Preview = saved admission (fresh 525030c Duke Boutique):
+   // HEAD reachability alone labelled abstract logo-mark
+   // fragments "Your photo" in setup previews while the saved
+   // render's fetch content gate (alpha/entropy) rejected them.
+   // Brand photos must pass the SAME sharedAssetFetch content
+   // gate before the "Your photo" label; unsure -> sector stock
+   // below, labelled. OLD PATH DISABLED: reachableMediaUrls
+   // (HEAD only) as the preview brand-photo check.
+   const rankedBrandPhotos=(await verifiedBrandPhotoUrls(rankMediaUrls(brandPhotoUrls,{pack,brandName:brand.name}).slice(0,count0+2))).slice(0,count0);
    if(rankedBrandPhotos.length){
      const assets=rankedBrandPhotos.map((url,i)=>({id:`brand-photo-${i}`,url,attribution:"Your photo"}));
      // Owner-state persistence: no knowledge source required.
@@ -200,6 +208,15 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
  app.get<{Params:{brandId:string}}>("/api/v1/brands/:brandId/home-media",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;await core.getBrand(a.id,q.params.brandId);if(!d.homeMedia)return unavailable(r,q.id);return d.homeMedia.list(a.id,q.params.brandId);});
  app.post<{Params:{brandId:string};Body:BeginHomeMediaUploadInput}>("/api/v1/brands/:brandId/home-media/uploads",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;const b=await core.getBrand(a.id,q.params.brandId);if(!d.homeMedia)return unavailable(r,q.id);return r.status(201).send(await d.homeMedia.begin(a.id,b.workspaceId,b.id,q.body??({}as BeginHomeMediaUploadInput)));});
  app.post<{Params:{brandId:string;mediaAssetId:string}}>("/api/v1/brands/:brandId/home-media/uploads/:mediaAssetId/complete",async(q,r)=>{const a=await auth(q,r,core,d.identityVerifier);if(!a)return;await core.getBrand(a.id,q.params.brandId);if(!d.homeMedia)return unavailable(r,q.id);return d.homeMedia.complete(a.id,q.params.brandId,q.params.mediaAssetId);});
+}
+/** Content-verified brand photos for preview labelling: the
+ *  same sharedAssetFetch alpha/entropy gate the saved-draft
+ *  render uses, so preview and saved admission agree. A logo
+ *  fragment that is merely reachable never becomes "Your
+ *  photo"; the caller falls through to labelled sector stock. */
+export async function verifiedBrandPhotoUrls(urls:string[],fetchImpl:typeof fetch=fetch):Promise<string[]>{
+ const verdicts=await Promise.all(urls.map(async url=>({url,ok:Boolean(await sharedAssetFetch(url,fetchImpl))})));
+ return verdicts.filter(v=>v.ok).map(v=>v.url);
 }
 /** Bounded reachability check for brand photos before they are
  *  persisted/labelled "Your photo": HEAD (GET fallback), image

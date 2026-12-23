@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { altTextFrom, altTextNeedsSave, captionNeedsSave, contentBucketFor, contentFallback, contentPreviewHref, contentWithCaption, contentWithCaptionAltAndReelPlan, contentWithCaptionAndAlt, filterContent, publishingStatusLabel, reelPlanFrom, reelPlanNeedsSave, toContentItems } from "./content";
+import { altTextFrom, altTextNeedsSave, captionNeedsSave, captionWithoutStockAttribution, contentBucketFor, contentFallback, contentPreviewHref, contentWithCaption, contentWithCaptionAltAndReelPlan, contentWithCaptionAndAlt, filterContent, needsStockPhotoPrompt, publishingStatusLabel, reelPlanFrom, reelPlanNeedsSave, stockAttributionFromCaption, toContentItems } from "./content";
 import { EMPTY_REEL_PLAN } from "@kairo/domain/reel-plan";
 import type { CampaignDetailView, ContentReviewStatusView, PublishCommandView } from "./api";
 
@@ -189,5 +189,28 @@ describe("consumer triage", () => {
     const variant = asset("two"); variant.versions[0]!.content = "Different copy entirely.";
     const variants = toContentItems([{ ...details[0]!, assets: [asset("one"), variant] }] as unknown as CampaignDetailView[], {}, [], {}, []);
     expect(variants.every((item) => !item.possibleDuplicate)).toBe(true);
+  });
+});
+
+describe("stock-now publish photo prompt", () => {
+  const stockCaption = "Your guide to hair and beauty treatments.\n\nSample imagery · Licensed stock · Jane Doe";
+  it("detects stock drafts and strips attribution after owner photo replaces it", () => {
+    expect(stockAttributionFromCaption(stockCaption)).toBe("Licensed stock · Jane Doe");
+    expect(captionWithoutStockAttribution(stockCaption)).toBe("Your guide to hair and beauty treatments.");
+    expect(stockAttributionFromCaption("Owner photo caption.")).toBeUndefined();
+  });
+  it("prompts only for unlocked authenticated image drafts using stock", () => {
+    const base = { caption: stockCaption, format: "image" as const, approved: false, publishingLocked: false, authenticated: true };
+    expect(needsStockPhotoPrompt(base)).toBe(true);
+    // Approved-but-not-locked still prompts (publish/schedule step);
+    // Publish with stock dismisses in UI, never blocks.
+    expect(needsStockPhotoPrompt({ ...base, approved: true })).toBe(true);
+    // Owner/brand photo: no stock line, no prompt.
+    expect(needsStockPhotoPrompt({ ...base, caption: "Our salon today." })).toBe(false);
+    // Locked/published, reel/carousel format, signed-out: no prompt.
+    expect(needsStockPhotoPrompt({ ...base, publishingLocked: true })).toBe(false);
+    expect(needsStockPhotoPrompt({ ...base, format: "reel" })).toBe(false);
+    expect(needsStockPhotoPrompt({ ...base, format: "carousel" })).toBe(false);
+    expect(needsStockPhotoPrompt({ ...base, authenticated: false })).toBe(false);
   });
 });

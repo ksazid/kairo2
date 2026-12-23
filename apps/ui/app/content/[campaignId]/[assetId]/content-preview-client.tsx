@@ -26,7 +26,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import type { ClaimRecoveryOptionsView, ContentReviewStatusView, ExternalInstagramPostLink, PublishCommandView } from "../../../../lib/api";
 import type { ContentItem } from "../../../../lib/content";
 import { contentReviewFindings, evidenceLink, type ContentPreviewActionContext, type ContentPreviewSnapshot } from "../../../../lib/content-preview";
-import { ALT_TEXT_LIMIT, altTextNeedsSave, captionNeedsSave, contentWithCaptionAltAndReelPlan, publishingStatusLabel, reelPlanFrom, reelPlanNeedsSave } from "../../../../lib/content";
+import { ALT_TEXT_LIMIT, altTextNeedsSave, captionNeedsSave, captionWithoutStockAttribution, contentWithCaptionAltAndReelPlan, needsStockPhotoPrompt, publishingStatusLabel, reelPlanFrom, reelPlanNeedsSave, stockAttributionFromCaption } from "../../../../lib/content";
 import { captionPhrases } from "@kairo/domain/reel-plan";
 import { TimezoneSelect } from "../../../timezone-select";
 import { activePublishNotice, isImmediateCommand, providerFailureExplanation, reconcilePublishCommand, type PublishNotice } from "../../../../lib/publishing-state";
@@ -103,6 +103,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
   const [mediaLibrary, setMediaLibrary] = useState<MediaLibraryResponse | null>(null);
   const [selectedMedia, setSelectedMedia] = useState<string[]>([]);
   const [mediaLoading, setMediaLoading] = useState(false);
+  const [stockPromptDismissed, setStockPromptDismissed] = useState(false);
   const [carouselImages, setCarouselImages] = useState<string[]>([]);
   const [carouselReadiness, setCarouselReadiness] = useState<CarouselReadiness>();
   const [editorialSlides, setEditorialSlides] = useState<{ versionId: string; slides: readonly { headline: string; body: string }[] }>();
@@ -638,6 +639,42 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     finally { setMediaLoading(false); }
   }
 
+  /* Stock-now publish prompt (Sazid 2026-12-23): upload replaces
+     labelled stock in one flow — private upload, attach as the
+     draft's production media (new version; server strips the
+     "Sample imagery" line in that version), then the owner
+     re-checks readiness and approves the exact new frame/caption
+     before publish. "Publish with stock" dismisses and the
+     existing approve/publish flow continues unblocked. */
+  async function replaceStockWithUpload(file?: File) {
+    if (!file || !actionContext || mediaLoading || pending) return;
+    setShowErrorByPublish(false);
+    setMediaLoading(true); setError(""); setNotice("");
+    try {
+      const begun = await fetch("/api/content/media", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "beginUpload", brandId: actionContext.brandId, name: file.name, mimeType: file.type, sizeBytes: file.size }) });
+      const upload = await begun.json() as { error?: string; mediaAssetId?: string; uploadUrl?: string; headers?: Record<string, string> };
+      if (!begun.ok || !upload.mediaAssetId || !upload.uploadUrl) throw new Error(upload.error ?? "Kairo could not start the upload.");
+      const sent = await fetch(upload.uploadUrl, { method: "PUT", headers: upload.headers ?? { "content-type": file.type }, body: file });
+      if (!sent.ok) throw new Error("Kairo’s private media storage did not accept the upload.");
+      const completed = await fetch("/api/content/media", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "completeUpload", brandId: actionContext.brandId, mediaAssetId: upload.mediaAssetId }) });
+      const done = await completed.json() as { error?: string };
+      if (!completed.ok) throw new Error(done.error ?? "Kairo could not verify the uploaded media.");
+      const attached = await fetch("/api/content/media", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ brandId: actionContext.brandId, campaignId: item.campaignId, assetId: item.id, expectedVersion: item.currentVersion, libraryAssetIds: [upload.mediaAssetId] }) });
+      const result = await attached.json() as { error?: string; message?: string; version?: number };
+      if (attached.status === 409) { requireLatest("This content changed in another tab or session. Load the latest version before adding your photo."); return; }
+      if (!attached.ok) throw new Error(result.error ?? "Kairo could not attach your photo.");
+      if (!(await bindAppendedVersion(result.version, false))) return;
+      setCaption((current) => captionWithoutStockAttribution(current));
+      setStockPromptDismissed(false);
+      setNotice("Your photo replaced the stock photo. Check readiness and approve this exact version before publishing.");
+      router.refresh();
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "Kairo could not add your photo."); }
+    finally { setMediaLoading(false); }
+  }
+  const stockAttribution = stockAttributionFromCaption(caption);
+  const showStockPhotoPrompt = !stockPromptDismissed && Boolean(actionContext)
+    && needsStockPhotoPrompt({ caption, format: item.format, approved, publishingLocked, authenticated });
+
   return <>
     <div className="content-preview-grid">
       <section className="content-preview-panel" aria-labelledby="preview-heading">
@@ -744,6 +781,15 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       <button type="button" className="editorial-toggle" disabled={pending} onClick={() => void recoverFormat()}>Create corrected copy</button>
     </section> : null}
     {authenticated ? <section className="content-next-step" aria-label="Next step"><h2>Next step</h2><p>{nextStep.message}</p>{publishStatus === "unknown" && publishCommand?.id ? <div><p>Do not schedule or publish this again until you have checked {item.channel}. Kairo will not retry on its own.</p><label><input type="checkbox" checked={checkedDestination} onChange={event => setCheckedDestination(event.target.checked)}/> I checked {item.channel} for this post</label><label>Live post link (only if it is live)<input type="url" value={liveUrl} onChange={event => setLiveUrl(event.target.value)} placeholder="https://…"/></label><div><button type="button" disabled={pending || !checkedDestination || !liveUrl.trim()} onClick={() => run("resolve-unknown", { commandId: publishCommand.id, outcome: "published", confirmedCheckedDestination: true, publishedUrl: liveUrl.trim() })}>It is live — record it</button><button type="button" disabled={pending || !checkedDestination} onClick={() => { if (window.confirm("Confirm this post is not on the destination. Kairo will mark it not published; nothing will be sent until you retry explicitly.")) run("resolve-unknown", { commandId: publishCommand.id, outcome: "not-published", confirmedCheckedDestination: true }); }}>It is not there</button></div></div> : null}</section> : null}
+    {showStockPhotoPrompt ? <section className="content-review-findings" aria-label="Add your own photo">
+      <h2>Add your own photo?</h2>
+      <p>This draft uses a labelled stock photo{stockAttribution ? ` (${stockAttribution})` : ""}, not your own. Add your photo to replace it, or publish with stock — your choice, nothing is blocked.</p>
+      <div className="content-media-picker">
+        <label style={{ minHeight: 44 }}>Add your own photo<input aria-label="Add your own photo" type="file" accept="image/jpeg,image/png,image/webp" disabled={mediaLoading || pending} onChange={(event) => void replaceStockWithUpload(event.target.files?.[0])}/></label>
+        <button type="button" style={{ minHeight: 44 }} disabled={mediaLoading || pending} onClick={() => setStockPromptDismissed(true)}>Publish with stock</button>
+      </div>
+      {mediaLoading ? <p role="status">Adding your photo…</p> : null}
+    </section> : null}
     {confirmingSchedule && approved && !publishingLocked ? <section className="content-schedule-confirmation" aria-label="Confirm schedule"><p>{scheduleConfirmation({ destinationName: publishDestination?.displayName ?? identity, channel: item.channel, localTime: scheduledFor.replace("T", " "), zone: publishingZone ?? "local time" })}</p><button type="button" disabled={pending} onClick={schedule}>Confirm schedule</button><button type="button" onClick={() => setConfirmingSchedule(false)}>Cancel</button></section> : null}
     <section className="content-approval-bar" id="approval" aria-label="Approval actions"><div><span><Lock aria-hidden="true"/></span><p><span className="content-publish-status" role="status"><strong>{linkedPost ? "Linked to live Reel" : submittingPublish ? "Submitting publish request" : publishMessage ?? (approved ? "Approved & locked" : copyChanged ? "Unsaved changes" : effectiveReviewStatus === "passed" ? "Ready to approve" : effectiveReviewStatus === "revision-required" ? "Changes needed" : "Needs review")}</strong><small>{linkedPost ? "This Reel was published outside Kairo. Do not schedule it again." : submittingPublish ? "Waiting for Kairo to acknowledge the request." : publishDetail ?? (scheduled ? "Kairo has accepted the publishing request. It is not live yet." : approved ? "This exact version is locked for its destination." : copyChanged ? "Save this version, then check readiness again — the previous result no longer applies." : effectiveReviewStatus === "passed" ? "Readiness passed for this exact version." : effectiveReviewStatus === "revision-required" ? "Make the required changes and run the review again." : "Run readiness review before approval.")}{safeFailureCode ? ` (${safeFailureCode})` : ""}</small></span>{scheduled && publishCommand?.scheduledFor && publishingZone ? <time dateTime={publishCommand.scheduledFor}>{zonedWallTime(publishCommand.scheduledFor, publishingZone).replace("T", " ")} ({publishingZone})</time> : null}{liveLink ? <a href={liveLink} target="_blank" rel="noopener noreferrer">View on {item.channel}</a> : null}</p></div><div className="content-approval-controls">{canResumeOriginalReel ? <button type="button" disabled={pending || serverAdvanced} onClick={() => {
       if (publishCommand?.id && window.confirm(`Check the original upload and publish to ${identity} only if Instagram says it is ready?`)) {
@@ -766,6 +812,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
         <div><dt>Version</dt><dd>{item.currentVersion} · Approved and locked</dd></div>
         <div><dt>Format</dt><dd>{item.formatLabel}</dd></div>
         <div><dt>Destination</dt><dd>{publishDestination?.displayName} · {item.channel}</dd></div>
+        {stockAttribution ? <div><dt>Photo</dt><dd>Stock photo ({stockAttribution}) — publish with stock, or cancel and add your own photo first.</dd></div> : null}
       </dl>
       {previousForPublishNow?.status === "scheduled" ? <p>This sends the scheduled post early instead of keeping its original time.</p> : null}
       {presentedIntent && intentKey !== presentedIntent ? <p role="status">The approved post or its destination changed. Cancel and review it again.</p> : null}

@@ -188,7 +188,15 @@ export class ContentAssetSelectionService {
       asset,
       parent,
       expectedVersion: input.expectedVersion,
-      content: parent.content,
+      // Stock-now rule (Sazid 2026-12-23): attaching production
+      // (owner/brand) media replaces sample stock, so the stock
+      // attribution line no longer describes this version and is
+      // stripped in the same version — relabel survives reload.
+      // OLD PATH DISABLED: content copied verbatim, "Sample
+      // imagery" caption persisted over the owner's own photo.
+      content: references.length
+        ? parent.content.replace(/\n*Sample imagery ·[^\n]*$/i, "").trimEnd()
+        : parent.content,
       supportingClaimIds: parent.supportingClaimIds,
       actor: "user",
       action: "asset-selection",

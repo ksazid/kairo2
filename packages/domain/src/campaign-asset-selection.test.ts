@@ -115,3 +115,19 @@ describe("VS-61 Content Asset selection", () => {
     expect(edited.assets[0]!.versions.at(-1)!.libraryAssetRefs?.map((item) => item.libraryAssetId)).toEqual(["library-drive:hero"]);
   });
 });
+
+describe("stock-now: owner media replaces sample stock attribution", () => {
+  it("strips the Sample imagery line in the same version when production media attaches", async () => {
+    const f = selectionFixture();
+    f.campaigns.detail.assets[0]!.versions[0]!.content =
+      "Your guide to hair and beauty treatments.\n\nSample imagery · Licensed stock · Jane Doe";
+    const detail = await f.service.select("account-1", "brand-1", "campaign-1", "content-1", {
+      expectedVersion: 1,
+      libraryAssetIds: ["library-drive:hero"],
+    });
+    const current = detail.assets[0]!.versions.at(-1)!;
+    expect(current.version).toBe(2);
+    expect(current.content).toBe("Your guide to hair and beauty treatments.");
+    expect(current.libraryAssetRefs?.map((r) => r.libraryAssetId)).toEqual(["library-drive:hero"]);
+  });
+});

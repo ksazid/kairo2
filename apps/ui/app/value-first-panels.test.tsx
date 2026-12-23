@@ -83,3 +83,27 @@ describe("gaps3 Places branch pick UI (existing panel design)", () => {
     expect(html).toContain("nothing counts as fact until you tap");
   });
 });
+
+describe("stock-now preview admission (Duke fragment leak)", () => {
+  it("unchecked persisted/raw brand media never renders as Your photo; guide title casing clean", () => {
+    const fragment = "https://hotel.example/uploads/duke-mark-fragment.png";
+    const html = renderToStaticMarkup(createElement(ValueFirstPanel, {
+      brandId: "brand-1", brandName: "Hair C Beauty",
+      fields: [
+        { fieldKey: "identity.sector-pack-id", section: "identity", value: "salons-spas", state: "confirmed" },
+        { fieldKey: "identity.products-services", section: "identity", value: "Hair and beauty treatments", state: "confirmed" },
+        { fieldKey: "audience.primary", section: "audience", value: "Local clients", state: "confirmed" },
+        { fieldKey: "identity.location", section: "identity", value: "Zejtun, Malta", state: "confirmed" },
+        { fieldKey: "content.brand-photos", section: "content", value: fragment, state: "confirmed" },
+        { fieldKey: "content.preview-media", section: "content",
+          value: JSON.stringify([{ id: "brand-photo-0", url: fragment, attribution: "Your photo" }]),
+          state: "confirmed" },
+      ],
+      cleanCount: 3, onConfirmAll: () => {},
+    }));
+    expect(html).not.toContain("Your photo");
+    expect(html).not.toContain(fragment);
+    expect(html).toContain("Your guide to hair and beauty treatments");
+    expect(html).not.toContain("Your guide to Hair and Beauty");
+  });
+});

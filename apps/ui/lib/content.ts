@@ -173,6 +173,31 @@ function destinationAccountFor(review: ContentReviewStatusView | null | undefine
   return { destinationAccount: account?.displayName ?? destination.accountRef };
 }
 
+/** Stock-now rule (Sazid 2026-12-23): a draft whose caption
+ *  carries the "Sample imagery · …" attribution line uses
+ *  labelled stock, not the owner's photo. At publish/schedule
+ *  approval the owner is offered "Add your own photo?" —
+ *  optional, never blocking; "Publish with stock" continues. */
+export function stockAttributionFromCaption(caption: string): string | undefined {
+  const match = caption.match(/\n*Sample imagery · ([^\n]+)\s*$/i);
+  return match?.[1]?.trim() || undefined;
+}
+export function captionWithoutStockAttribution(caption: string): string {
+  return caption.replace(/\n*Sample imagery ·[^\n]*$/i, "").trimEnd();
+}
+export function needsStockPhotoPrompt(input: {
+  caption: string; format: ContentFormat; approved: boolean;
+  publishingLocked: boolean; authenticated: boolean;
+}): boolean {
+  // Image posts only: replacing a Reel/carousel's media with a
+  // single uploaded photo would change the format the owner
+  // approved. Owner/brand-photo drafts carry no stock line and
+  // never prompt. Locked (scheduled/published) never prompts.
+  return input.authenticated && input.format === "image"
+    && !input.publishingLocked
+    && Boolean(stockAttributionFromCaption(input.caption));
+}
+
 export function captionNeedsSave(rawContent: string, caption: string): boolean {
   return caption.replace(/\r\n?/g, "\n").trim() !== captionFrom(rawContent);
 }

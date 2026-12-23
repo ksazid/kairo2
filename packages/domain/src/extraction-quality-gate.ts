@@ -889,11 +889,39 @@ const ACRONYM_WORDS = new Set([
   "hiit", "prp", "iv", "ipl", "led", "rf", "ems", "pt", "vip",
   "bbq", "dj", "uk", "eu", "usa", "dna", "faq",
 ]);
+/** Common sector/service words (derived from the demo-sector
+ *  service lexicon + venue nouns): never proper nouns, even when
+ *  they appear inside the brand name. Fresh 525030c: brand
+ *  "Hair C Beauty" polluted the keep-set, shipping the title
+ *  "Your guide to Hair and Beauty treatments". A brand word that
+ *  is a common sector word lowercases mid-phrase; distinctive
+ *  brand words (Aura, Duke, 4Strength) still keep casing. */
+const COMMON_SECTOR_WORDS = new Set([
+  "hair", "beauty", "dental", "dentist", "clinic", "clinics", "hotel",
+  "hotels", "restaurant", "restaurants", "cafe", "salon", "salons",
+  "spa", "fitness", "gym", "training", "treatments", "treatment",
+  "services", "service", "aesthetic", "aesthetics", "medical",
+  "healthcare", "health", "wellness", "barber", "barbering", "nails",
+  "nail", "massage", "facial", "facials", "skin", "laser", "implants",
+  "implant", "orthodontics", "physiotherapy", "rehabilitation",
+  "rooms", "room", "suites", "suite", "stay", "stays", "accommodation",
+  "breakfast", "dining", "kitchen", "menu", "menus", "coffee",
+  "brunch", "lunch", "dinner", "cocktails", "property", "properties",
+  "estate", "sales", "lettings", "rentals", "rental", "valuations",
+  "management", "classes", "class", "coaching", "membership",
+  "personal", "yoga", "pilates", "grooming", "styling", "colour",
+  "color", "extensions", "manicure", "pedicure", "waxing", "guests",
+  "guest", "clients", "client", "patients", "patient", "diners",
+  "customers", "members", "boutique", "resort", "studio", "centre",
+  "center", "house", "home", "kitchen", "bar", "shop", "store",
+  "care", "therapy", "therapies", "consultation", "consultations",
+]);
 export function sentenceCasePhrase(phrase: string, properNouns: readonly string[] = []): string {
   const keep = new Set<string>(PROPER_NOUN_WORDS);
   for (const noun of properNouns)
     for (const word of String(noun ?? "").toLowerCase().split(/[^a-z0-9']+/))
-      if (word && !["in", "at", "the", "a", "an", "of", "for", "and"].includes(word)) keep.add(word);
+      if (word && !COMMON_SECTOR_WORDS.has(word)
+        && !["in", "at", "the", "a", "an", "of", "for", "and"].includes(word)) keep.add(word);
   return String(phrase ?? "").split(/(\s+)/).map((token) => {
     if (!token.trim()) return token;
     const bare = token.replace(/^[^A-Za-z0-9']+|[^A-Za-z0-9']+$/g, "");

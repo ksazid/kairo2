@@ -73,6 +73,20 @@ describe("title casing garble", () => {
     expect(sentenceCasePhrase("Spa Days in Gzira")).toBe("spa days in Gzira");
     expect(sentenceCasePhrase("4Strength Coaching")).toBe("4Strength coaching");
     expect(sentenceCasePhrase("Aesthetic Treatments", ["Aura Aesthetics Malta"])).toBe("aesthetic treatments");
+    // Fresh 525030c: brand words that are common sector words
+    // must not pollute the keep-set ("Hair C Beauty" shipped
+    // "Your guide to Hair and Beauty treatments").
+    expect(sentenceCasePhrase("Hair and Beauty Treatments", ["Hair C Beauty", "Zejtun, Malta"]))
+      .toBe("hair and beauty treatments");
+    expect(sentenceCasePhrase("Dental Clinic Services", ["RH Dental Clinic"])).toBe("dental clinic services");
+    expect(sentenceCasePhrase("Hotel Stays And Spa Days", ["Duke Boutique Hotel"])).toBe("hotel stays and spa days");
+    expect(sentenceCasePhrase("Restaurant Dining", ["Aaron's Kitchen", "Valletta, Malta"])).toBe("restaurant dining");
+    expect(sentenceCasePhrase("Fitness Training Classes", ["4Strength Gym"])).toBe("fitness training classes");
+    // Distinctive brand words + proper nouns still keep casing.
+    expect(sentenceCasePhrase("Aura Treatments In Valletta", ["Aura Aesthetics Malta"]))
+      .toBe("Aura treatments in Valletta");
+    expect(sentenceCasePhrase("Botox And Profhilo Treatments", ["Hair C Beauty"]))
+      .toBe("Botox and Profhilo treatments");
   });
 
   it("specificDrafts guide title has no casing garble", () => {
