@@ -113,7 +113,11 @@ export function typedFactReceipt(fact: TypedFact): string {
 export function parseTypedFactReceipt(receipt = ""): Partial<FactProvenance> & { slot?: FactSlot; item?: string } {
   const out: Partial<FactProvenance> & { slot?: FactSlot; item?: string } = {};
   if (/Powered by Google/i.test(receipt)) out.attribution = "Powered by Google";
-  const match = receipt.match(/match\s+(\d{1,3})\/100/i);
+  // Strict score shape (fix-loop10 A.4): no leading zero,
+  // denominator exactly 100 — "match 091/100" and
+  // "match 91/1000" parse no score, never a forged 91.
+  const match = receipt.match(
+    /\bmatch (0|[1-9]\d?|100)\/100(?!\d)/i);
   if (match) out.matchScore = Number(match[1]);
   const town = receipt.match(/town\s+([^·.]+?)(?:\s*·|\s*\.)/i);
   if (town) out.town = town[1]!.trim();
@@ -123,7 +127,7 @@ export function parseTypedFactReceipt(receipt = ""): Partial<FactProvenance> & {
   if (item) out.item = item[1]!.trim();
   const place = receipt.match(/listing\s+([A-Za-z0-9_-]+)/i);
   if (place) out.placeId = place[1];
-  const admission = receipt.match(/admission\s+\w+\s+(\d{1,3})\/100\s+(admit|repair|ask-owner|block)(?:\s*\(([^)]*)\))?/i);
+  const admission = receipt.match(/admission\s+\w+\s+(0|[1-9]\d?|100)\/100(?!\d)\s+(admit|repair|ask-owner|block)(?:\s*\(([^)]*)\))?/i);
   if (admission) {
     out.admission = {
       score: Number(admission[1]),

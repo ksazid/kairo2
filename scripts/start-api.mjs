@@ -28,8 +28,168 @@ const approvedMigrations = new Set([
   "0063_brand_brain_field_evidence.sql",
   "0064_brand_archived.sql",
   "0065_places_enterprise_usage.sql",
+  "0066_content_version_media_source.sql",
+  "0067_content_version_media_source_ai_none.sql",
+  "0068_content_version_media_source_refs_authority.sql",
+  "0069_content_version_media_source_genai.sql",
+  "0070_content_version_media_source_genai_variants.sql",
+  "0071_content_version_media_source_genai_models.sql",
+  "0072_content_version_media_source_genai_providers.sql",
+  "0073_content_version_media_source_genai_unknown_providers.sql",
+  "0074_content_version_media_source_genai_single_source.sql",
+  "0075_content_version_media_source_genai_providers_versioned.sql",
+  "0076_content_version_media_source_genai_registry.sql",
+  "0077_content_version_media_source_genai_recursive_parity.sql",
+  "0078_content_version_media_source_genai_labelled_parity.sql",
+  "0079_content_version_media_source_genai_separator_parity.sql",
+  "0080_content_version_media_source_genai_label_class_parity.sql",
+  "0081_content_version_media_source_genai_acquisition_disclosure_parity.sql",
+  "0082_content_version_media_source_genai_procured_editorial_parity.sql",
+  "0083_content_version_media_source_genai_purchased_agency_parity.sql",
+  "0084_content_version_media_source_genai_stock_library_provision_parity.sql",
+  "0085_content_version_media_source_genai_acquisition_provision_parity.sql",
+  "0086_content_version_media_source_genai_fresh_acquisition_disclosure_parity.sql",
+  "0087_content_version_media_source_genai_default_deny_parity.sql",
+  "0088_content_version_media_source_genai_external_provenance_parity.sql",
+  "0089_content_version_media_source_genai_external_cue_parity.sql",
+  "0090_content_version_media_source_genai_handout_presenter_parity.sql",
+  "0091_content_version_media_source_genai_actor_host_parity.sql",
+  "0092_content_version_media_source_structured_stock_default_parity.sql",
+  "0093_content_version_media_source_stock_attribution_head_parity.sql",
+  "0094_content_version_media_source_stock_attribution_exact_parity.sql",
+  "0095_content_version_media_source_provider_symmetry_parity.sql",
+  "0096_content_version_media_source_upload_compound_parity.sql",
+  "0097_content_version_media_source_descriptive_compound_parity.sql",
+  "0098_content_version_media_source_unknown_scene_compound_parity.sql",
+  "0099_content_version_media_source_third_party_replace_parity.sql",
+  "0100_content_version_media_source_unknown_actor_replace_parity.sql",
+  "0101_content_version_media_source_hyphen_role_actor_parity.sql",
+  "0102_content_version_media_source_unlisted_hyphen_actor_parity.sql",
 ]);
 const approvedRanges = new Set([
+  // Media-source parity together (QA ee2c703 B): 0066-0071
+  // in one range; runners widen-first before 0066 so
+  // pre-existing ai/none rows cannot fail its narrow check.
+  "0066_content_version_media_source.sql..0071_content_version_media_source_genai_models.sql",
+  // QA 9f40ddd B successor: 0066-0072 together, snapshot
+  // first, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0072_content_version_media_source_genai_providers.sql",
+  // QA 75a6f1d B successor: 0066-0073 together, snapshot
+  // first, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0073_content_version_media_source_genai_unknown_providers.sql",
+  // QA 4b9b08a B successor: 0066-0074 together, snapshot
+  // first, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0074_content_version_media_source_genai_single_source.sql",
+  // QA 72fe152 B successor: 0066-0075 together, snapshot
+  // first, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0075_content_version_media_source_genai_providers_versioned.sql",
+  // QA 9270369 B successor: 0066-0076 together, snapshot
+  // first, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0076_content_version_media_source_genai_registry.sql",
+  // QA 5c718e5 B successor: 0066-0077 together, snapshot
+  // first, guard snapshots attribution before 0066,
+  // hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0077_content_version_media_source_genai_recursive_parity.sql",
+  // QA 03b9af0 B successor: 0066-0078 together, snapshot
+  // first, guard snapshots attribution before 0066,
+  // hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0078_content_version_media_source_genai_labelled_parity.sql",
+  // QA 6dfffc7 B successor: 0066-0079 together, snapshot
+  // first, guard snapshots attribution before 0066,
+  // hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0079_content_version_media_source_genai_separator_parity.sql",
+  // QA bb66961 B successor: 0066-0080 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0080_content_version_media_source_genai_label_class_parity.sql",
+  // QA 5a107cc B successor: 0066-0081 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0081_content_version_media_source_genai_acquisition_disclosure_parity.sql",
+  // QA 7178401 B successor: 0066-0082 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0082_content_version_media_source_genai_procured_editorial_parity.sql",
+  // QA 76d812c B successor: 0066-0083 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0083_content_version_media_source_genai_purchased_agency_parity.sql",
+  // QA 61f4f08 B successor: 0066-0084 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0084_content_version_media_source_genai_stock_library_provision_parity.sql",
+  // QA 0835924 B successor: 0066-0085 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0085_content_version_media_source_genai_acquisition_provision_parity.sql",
+  // Loop23 B successor: 0066-0086 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0086_content_version_media_source_genai_fresh_acquisition_disclosure_parity.sql",
+  // Loop24 B successor: 0066-0087 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0087_content_version_media_source_genai_default_deny_parity.sql",
+  // Loop25 B successor: 0066-0088 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0088_content_version_media_source_genai_external_provenance_parity.sql",
+  // Loop26 B successor: 0066-0089 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0089_content_version_media_source_genai_external_cue_parity.sql",
+  // Loop27 B successor: 0066-0090 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0090_content_version_media_source_genai_handout_presenter_parity.sql",
+  // Loop28 B successor: 0066-0091 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0091_content_version_media_source_genai_actor_host_parity.sql",
+  // Loop29 B successor: 0066-0092 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0092_content_version_media_source_structured_stock_default_parity.sql",
+  // Loop30 B successor: 0066-0093 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0093_content_version_media_source_stock_attribution_head_parity.sql",
+  // Loop31 B successor: 0066-0094 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0094_content_version_media_source_stock_attribution_exact_parity.sql",
+  // Loop34 B successor: 0066-0095 together, snapshot
+  // first, guard snapshots attribution + bare ai before
+  // 0066, hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0095_content_version_media_source_provider_symmetry_parity.sql",
+  // Loop35 B successor: 0066-0096 together, snapshot
+  // first, guard snapshots attribution before 0066,
+  // hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0096_content_version_media_source_upload_compound_parity.sql",
+  // Loop36 B successor: 0066-0097 together, snapshot
+  // first, guard snapshots attribution before 0066,
+  // hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0097_content_version_media_source_descriptive_compound_parity.sql",
+  // Loop37 B successor: 0066-0098 together, snapshot
+  // first, guard snapshots attribution before 0066,
+  // hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0098_content_version_media_source_unknown_scene_compound_parity.sql",
+  // Loop38 B successor: 0066-0099 together, snapshot
+  // first, guard snapshots attribution before 0066,
+  // hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0099_content_version_media_source_third_party_replace_parity.sql",
+  // Loop39 B successor: 0066-0100 together, snapshot
+  // first, guard snapshots attribution before 0066,
+  // hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0100_content_version_media_source_unknown_actor_replace_parity.sql",
+  // Loop41 B successor: 0066-0101 together, snapshot
+  // first, guard snapshots attribution before 0066,
+  // hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0101_content_version_media_source_hyphen_role_actor_parity.sql",
+  // Loop42 B successor: 0066-0102 together, snapshot
+  // first, guard snapshots attribution before 0066,
+  // hybrid flag OFF separate gate.
+  "0066_content_version_media_source.sql..0102_content_version_media_source_unlisted_hyphen_actor_parity.sql",
   "0023_meta_multichannel_connections.sql..0028_performance_pattern_memory.sql",
   "0029_brand_presenters.sql..0030_home_media_inputs.sql",
   "0034_brand_delete_cascade.sql..0036_hunter_run_records.sql",

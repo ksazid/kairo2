@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { Client } from "pg";
+import { widenMediaSourceBefore0066 } from "./media-source-migration-guard.mjs";
 
 const databaseUrl = process.env.DATABASE_URL?.trim();
 if (!databaseUrl) throw new Error("DATABASE_URL is required");
@@ -31,6 +32,8 @@ try {
     const body = source.replace(/^\s*begin;\s*/i, "").replace(/\s*commit;\s*$/i, "");
     await client.query("begin");
     try {
+      // Widen-first guard (QA ee2c703 B), same txn as 0066.
+      await widenMediaSourceBefore0066(client, filename);
       await client.query(body);
       await client.query("insert into kairo_schema_migrations(filename,checksum) values($1,$2)", [filename, checksum]);
       await client.query("commit");
