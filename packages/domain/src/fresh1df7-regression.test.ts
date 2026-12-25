@@ -122,11 +122,11 @@ describe("contact receipt", () => {
     // town, price and service all open: contact must not slice off
     { fieldKey: "identity.products-services", value: "Dental treatments", state: "confirmed" },
   ];
-  it("receipt present even when contact ranks out of max 3; question follows", () => {
+  it("receipt present and contact queued beyond first 3 (Slice 3)", () => {
     const qs = residualQuestionsFromFields(open, "clinics", "2026-12-22");
-    expect(qs.length).toBeLessThanOrEqual(3);
-    // Town+price+service open: contact question ranks out, but the
-    // receipt the panel shows is still derivable (was absent).
+    // No silent cap: contact is named in the queue, not ranked out.
+    expect(qs.length).toBeGreaterThan(3);
+    expect(qs.some((q) => q.slot === "ctaContact")).toBe(true);
     expect(contactReceiptFromFields(open).receipt).toMatch(/No contact found/);
     const answered = residualQuestionsFromFields([
       ...open,

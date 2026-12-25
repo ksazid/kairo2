@@ -54,7 +54,7 @@ describe("fresh5abb residual skip alias expansion", () => {
       ["consultation", "offerPrice", "setMenuPrice", "stayOffer", "treatmentOffer"]);
     expect([...RESIDUAL_SERVICE_SLOTS].sort()).toEqual(
       ["amenity", "cuisine", "focus", "specialties", "treatments"]);
-    expect(expandResidualSkipSlot("location")).toEqual(["location"]);
+    expect(expandResidualSkipSlot("location")).toEqual(["location", "ask:identity.geography"]);
     expect(expandResidualSkipSlot("ctaContact")).toEqual(["ctaContact"]);
   });
 
@@ -112,13 +112,15 @@ describe("fresh5abb residual skip alias expansion", () => {
       .some((q) => q.slot === "consultation")).toBe(false);
   });
 
-  it("ask: skips pass through untouched, never alias-expanded", () => {
+  it("ask: skips alias-sync with residual slots (Slice 3 queue)", () => {
+    // Audience/objective/tone live in both residual + ask-later
+    // queues: skipping either surface persists on the other.
     expect(residualSkippedValue([], "ask:audience.primary"))
-      .toBe("ask:audience.primary");
+      .toBe("audience,ask:audience.primary");
     expect(expandResidualSkipSlot("ask:identity.offers"))
-      .toEqual(["ask:identity.offers"]);
+      .toEqual(["ask:identity.offers"]); // ungrouped ask: untouched
     const skipped = skippedResidualSlots([skipRow("ask:audience.primary")]);
-    expect([...skipped]).toEqual(["ask:audience.primary"]);
+    expect([...skipped].sort()).toEqual(["ask:audience.primary", "audience"]);
     // An ask: skip does not suppress the residual price question.
     const fields = [...base("clinics", HERO_BY_PACK.clinics!),
       skipRow("ask:audience.primary")];

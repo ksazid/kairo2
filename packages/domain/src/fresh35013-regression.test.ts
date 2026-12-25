@@ -69,7 +69,7 @@ describe("fresh 35013b5 town residual + Places variants", () => {
       expect(loc, state).toBeTruthy();
       expect(loc!.question).toMatch(/town/i);
       expect(loc!.options).toEqual([]);
-      expect(qs.length).toBeLessThanOrEqual(3);
+      expect(qs.length).toBeGreaterThan(3); // Slice 3: queue uncapped, all named
       expect(qs[0]!.slot).toBe("location");
     }
   });
@@ -117,7 +117,10 @@ describe("fresh 35013b5 town residual + Places variants", () => {
       { ...resolvePlacesConfig({ PLACES_FALLBACK_ENABLED: "true", GOOGLE_PLACES_API_KEY: "x" }) }, provider);
     const res = await svc.lookup({ brandName: "TEST Clinic — 35013b5 MySmile", websiteUrl: "https://mysmilemalta.com", needContact: true });
     expect(res.status).toBe("suggested");
-    expect(res.town).toBe("Sliema");
+    // Slice 3 gate: 49-class match (name+category+town, no domain
+    // binding) proposes no town; Sliema is a residual candidate.
+    expect(res.town).toBeUndefined();
+    expect(res.townResidual).toMatchObject({ reason: "low-score", candidates: ["Sliema"] });
     expect(res.attribution).toBe("Powered by Google");
     expect(res.usage.proCalls).toBe(calls.length);
     expect(res.usage.enterpriseCalls).toBeLessThanOrEqual(1);

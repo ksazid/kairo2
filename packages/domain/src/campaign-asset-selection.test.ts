@@ -129,5 +129,22 @@ describe("stock-now: owner media replaces sample stock attribution", () => {
     expect(current.version).toBe(2);
     expect(current.content).toBe("Your guide to hair and beauty treatments.");
     expect(current.libraryAssetRefs?.map((r) => r.libraryAssetId)).toEqual(["library-drive:hero"]);
+    // Structured provenance: owner upload select relabels the
+    // persisted version, not just the caption (Slice 2).
+    expect(current.mediaSource).toBe("owner");
+    expect(current.mediaAttribution).toBeUndefined();
+  });
+
+  it("detaching all production media clears the structured source", async () => {
+    const f = selectionFixture();
+    f.campaigns.detail.assets[0]!.versions[0]!.content =
+      "Your guide.\n\nSample imagery · Licensed stock · Jane Doe";
+    await f.service.select("account-1", "brand-1", "campaign-1", "content-1", {
+      expectedVersion: 1, libraryAssetIds: ["library-drive:hero"],
+    });
+    const detail = await f.service.select("account-1", "brand-1", "campaign-1", "content-1", {
+      expectedVersion: 2, libraryAssetIds: [],
+    });
+    expect(detail.assets[0]!.versions.at(-1)!.mediaSource).toBe("none");
   });
 });

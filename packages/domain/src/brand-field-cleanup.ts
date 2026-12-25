@@ -13,6 +13,9 @@
  * - drops anything it cannot clean — unknown stays unknown.
  */
 import type { BrandBrainProposal } from "./brand-brain-bootstrap";
+import {
+  hasCanonicalSplitJunk, hasConjunctionFragmentEdge,
+} from "./terminology-packs";
 import { isPlaceholderBrandValue } from "./brand-placeholder";
 import { canonicalFieldForKey, validateCanonicalValue } from "./evidence-ladder";
 import {
@@ -61,6 +64,13 @@ export function isScraperJunkItem(value: string): boolean {
   if (/^(?:niet|geen)\b/i.test(text) || /\bNIET\s*$/.test(text)) return true;
   // Leading conjunction = nav-list fragment ("& Experience", Phoenicia).
   if (/^(?:&|and\b|or\b)/i.test(text)) return true;
+  // Conjunction fragment edge (fix-loop11 A): trailing /
+  // doubled conjunctions are truncated fragments too.
+  if (hasConjunctionFragmentEdge(text)) return true;
+  // Split-junk parity (fix-loop12 A): pack service beside a
+  // lone nonsense token, any separator, is a junk item.
+  if (hasCanonicalSplitJunk(text, isCommonVocabularyWord))
+    return true;
   if (/(?:…|\.\.\.)\s*$/.test(text)) return true;
   // Dangling conjunction/preposition = sentence cut mid-phrase.
   if (/\b(?:and|or|the|of|to|with|for|en|met|van|voor|een|het|de|aan|bij)\s*$/i.test(text)
@@ -143,6 +153,13 @@ export function isJunkOfferItem(value: string, evidenceText = ""): boolean {
   const text = value.replace(/\s+/g, " ").trim().replace(/[.:]+$/, "");
   if (JUNK_OFFER_ITEM.test(text) || DURATION_OR_FROM_ITEM.test(text)) return true;
   if (/^(?:&|and\b|or\b)/i.test(text)) return true;
+  // Conjunction fragment edge (fix-loop11 A): trailing /
+  // doubled conjunctions are truncated fragments too.
+  if (hasConjunctionFragmentEdge(text)) return true;
+  // Split-junk parity (fix-loop12 A): pack service beside a
+  // lone nonsense token, any separator, is a junk item.
+  if (hasCanonicalSplitJunk(text, isCommonVocabularyWord))
+    return true;
   // Filter-widget artifacts ("No", "Yes", "1-4 Dive Specialties",
   // "2-5 days" facet ranges) are UI chrome, never offers/products.
   if (/^(?:no|yes|all|any|none)$/i.test(text)) return true;
@@ -173,7 +190,7 @@ export function isJunkOfferItem(value: string, evidenceText = ""): boolean {
 /** Restaurant evidence strong enough to outrank a baker/bakery label. */
 export function hasRestaurantEvidence(text: string): boolean {
   return /\brestaurants?\b/i.test(text)
-    && /\b(?:menus?|dining|reservations?|dishes|cuisine|tables?|guests?|diners?|ftira|rabbit|traditional)\b/i.test(text)
+    && /\b(?:menus?|dining|reservations?|dishes|cuisine|tables?|guests?|diners?|ftira|rabbit|traditional|wood[- ]fired pizza|vegan|take[- ]?away|wine list)\b/i.test(text)
     || /\b(?:ftira|rabbit|traditional\s+(?:maltese\s+)?(?:dishes|cuisine))\b/i.test(text)
       && /\b(?:menus?|dining|reservations?|book a table)\b/i.test(text);
 }
@@ -211,6 +228,9 @@ const SALON_SERVICES: ReadonlyArray<readonly [string, RegExp]> = [
   ["nail treatments", /\bnail\s+(?:salon|bar|treatments?|care|extensions?)\b/i],
   ["brows and lashes", /\b(?:brows?|lashes|lash\s+(?:lift|extensions?))\b/i],
   ["massage", /\bmassage\b/i],
+  ["spray tan", /\bspray tan(?:ning)?\b/i],
+  ["hot stone massage", /\bhot stone(?: massage| therapy)?\b/i],
+  ["hair extensions", /\bhair extensions?\b/i],
 ];
 
 export function salonServicesFromEvidence(text: string): string[] {
@@ -261,6 +281,9 @@ const FITNESS_SERVICES: ReadonlyArray<readonly [string, RegExp]> = [
   ["yoga", /\byoga\s+(?:studio|classes|instructor|sessions?)\b/i],
   ["group classes", /\b(?:fitness|training|exercise)\s+classes\b/i],
   ["gym membership", /\bgym\s+(?:membership|members?)\b/i],
+  ["reformer Pilates", /\breformer (?:pilates|classes)\b/i],
+  ["HIIT", /\bhiit(?: classes)?\b|\bhigh intensity interval training\b/i],
+  ["kickboxing", /\bkickboxing\b/i],
 ];
 
 export function fitnessServicesFromEvidence(text: string): string[] {
@@ -300,6 +323,10 @@ const HOTEL_SERVICES: ReadonlyArray<readonly [string, RegExp]> = [
   ["stays", /\b(?:book (?:your|a) stay|direct stays?|overnight stays?|stay with us)\b/i],
   ["breakfast", /\bbreakfast\b[^.]{0,50}\b(?:served|included|daily|guests?)\b|\b(?:served|included)\b[^.]{0,50}\bbreakfast\b/i],
   ["check-in", /\bcheck[- ]?in\b/i],
+  ["airport transfers", /\bairport (?:transfers?|shuttle)\b/i],
+  ["late checkout", /\blate check[- ]?out\b/i],
+  ["room service", /\broom service\b|\bin-room dining\b/i],
+  ["concierge", /\bconcierge\b/i],
 ];
 export function hotelServicesFromEvidence(text: string): string[] {
   return HOTEL_SERVICES.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
@@ -342,6 +369,10 @@ const REAL_ESTATE_SERVICES: ReadonlyArray<readonly [string, RegExp]> = [
   ["lettings", /\b(?:lettings?|properties to let|long lets?|rentals?)\b/i],
   ["property management", /\bproperty management\b/i],
   ["valuations", /\bvaluations?\b/i],
+  ["buy-to-let", /\bbuy[- ]to[- ]let\b/i],
+  ["off-plan properties", /\boff[- ]plan\b/i],
+  ["penthouses", /\bpenthouses?\b/i],
+  ["commercial leasing", /\bcommercial (?:leasing|leases?)\b|\boffice leasing\b|\bretail leasing\b/i],
 ];
 export function realEstateServicesFromEvidence(text: string): string[] {
   return REAL_ESTATE_SERVICES.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
