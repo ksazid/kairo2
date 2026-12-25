@@ -7,7 +7,7 @@ import { hasProvenancedPrice, normalizePriceProvenance } from "./price-provenanc
 import { sanitizeAudienceValue } from "./typed-fact";
 import {
   checkSectorCategoryConsistency,
-  crossSectorTemplateLeak,
+  crossSectorTemplateLeak, evaluateClaimText, isClaimFieldKey,
   cleanServiceList, deglueBrandName, isPriceGarble, isTaglineOrNavJunk,
   isLogoLikeMedia, isUsableMediaUrl, normalizeFieldText, normalizeTownName,
   reconcileAudience,
@@ -16,6 +16,7 @@ import {
 } from "./extraction-quality-gate";
 import { stripTestShaLabel } from "./brand-brain-wiring";
 import { evaluateAdmission } from "./admission-eval";
+import { scrubPiiShape } from "./shape-gate";
 
 export interface BrandBrainWriteGateOptions {
   inspectedSourceIds: ReadonlySet<string>;
@@ -114,8 +115,10 @@ export function validateAndDeduplicateBrandBrainProposals(
     // bootstrap (Places listing evidence routinely exceeds 320;
     // attribution leads, so truncation keeps Powered by Google).
     // OLD PATH DISABLED: sanitizeProposalValue(quote, 320) threw.
-    const evidenceQuote = raw.evidenceQuote && !isNoiseText(raw.evidenceQuote)
-      ? sanitizeProposalValue(raw.evidenceQuote.slice(0, 320), 320) : undefined;
+    const scrubbedQuote = raw.evidenceQuote && !isNoiseText(raw.evidenceQuote)
+      ? scrubPiiShape(raw.evidenceQuote).slice(0, 320) : "";
+    const evidenceQuote = scrubbedQuote
+      ? sanitizeProposalValue(scrubbedQuote, 320) : undefined;
     // Write-gate normalisation (fresh f069237): TEST label stripped
     // from every stored value, glued names de-glued, town encoding
     // canonicalised, unusable photo URLs dropped — at write time,
@@ -168,8 +171,13 @@ export function validateAndDeduplicateBrandBrainProposals(
  *  scored admission before storage. */
 function applyAdmissionGate(proposals: BrandBrainProposal[]): BrandBrainProposal[] {
   const out: BrandBrainProposal[] = [];
+  // Brand identity context so own-name claim tokens are never
+  // garble/foreign at admission (Slice 4 claim parity).
+  const brandName = proposals.find((p) => p.fieldKey === "identity.name")?.value;
   for (const proposal of proposals) {
-    const admission = evaluateAdmission([{ fieldKey: proposal.fieldKey, value: proposal.value }]);
+    const admission = evaluateAdmission(
+      [{ fieldKey: proposal.fieldKey, value: proposal.value }],
+      brandName ? { brandName } : {});
     const slot = admission.slots[0]!;
     if (slot.verdict === "block") continue;
     const value = slot.verdict === "repair" && slot.repairedValue !== undefined
@@ -179,7 +187,9 @@ function applyAdmissionGate(proposals: BrandBrainProposal[]): BrandBrainProposal
     // lead the quote and can never be sliced off by the admission
     // prefix. OLD PATH DISABLED: admission receipt first, Places
     // attribution truncated at 320 on long evidence quotes.
-    const receipt = `${proposal.evidenceQuote ? `${proposal.evidenceQuote} · ` : ""}${admission.receipt}`.slice(0, 320);
+    const receipt = scrubPiiShape(
+      `${proposal.evidenceQuote ? `${proposal.evidenceQuote} · ` : ""}${admission.receipt}`,
+    ).slice(0, 320);
     out.push({ ...proposal, value, evidenceQuote: receipt });
   }
   return out;
@@ -259,7 +269,26 @@ function applyExtractionQualityGate(allProposals: BrandBrainProposal[]): BrandBr
       && /\b(?:dental|clinic|hotel|restaurant|real estate|salon)\b/i.test(sectorEvidence)) {
       continue;
     }
-    if (proposal.fieldKey === "content.visual-direction" || proposal.fieldKey.startsWith("positioning.")) {
+    // Claim parity (Slice 4): description/positioning/motivation
+    // proposals pass evaluateClaimText exactly like offers pass
+    // cleanServiceList — rejected claims drop to Unknown/residual,
+    // deterministic casing/split repairs store repaired, legit
+    // evidenced claims keep value + receipt untouched.
+    // OLD PATH DISABLED 2026-12-23: claim fields pushed verbatim.
+    if (isClaimFieldKey(proposal.fieldKey)) {
+      const brandName = byKey.get("identity.name")?.value;
+      const claim = evaluateClaimText(proposal.value, {
+        fieldKey: proposal.fieldKey,
+        ...(brandName ? { identity: [brandName] } : {}),
+      });
+      if (claim.verdict === "reject") continue;
+      const claimed = claim.verdict === "repair" && claim.value ? claim.value : proposal.value;
+      result.push({ ...proposal, value: proposal.fieldKey.startsWith("positioning.")
+        ? reconcileLocalityMentions(claimed, geographyOk ? geography?.value : undefined)
+        : claimed });
+      continue;
+    }
+    if (proposal.fieldKey === "content.visual-direction") {
       result.push({ ...proposal, value: reconcileLocalityMentions(proposal.value, geographyOk ? geography?.value : undefined) });
       continue;
     }

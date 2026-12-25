@@ -240,7 +240,7 @@ describe("targeted field contract (2026-12-22)", () => {
     expect(paths.join(" ")).not.toMatch(/pricing/);
     expect(paths[0]).toContain("/services");
   });
-  it("residual price question is confirm-or-update, CTA fills free slot", async () => {
+  it("residual price question is confirm-or-update, CTA queued (Slice 3 uncapped)", async () => {
     const { residualQuestionsFromFields } = await import("./brand-brain-wiring");
     const qs = residualQuestionsFromFields([
       { fieldKey: "identity.geography", value: "Sliema, Malta", state: "confirmed" },
@@ -249,7 +249,7 @@ describe("targeted field contract (2026-12-22)", () => {
     ], "clinics", "2026-12-22");
     expect(qs.find((q) => q.fieldKey === "identity.offers")?.question).toMatch(/Confirm this price\/offer, or update/);
     expect(qs.some((q) => q.slot === "ctaContact")).toBe(true);
-    expect(qs.length).toBeLessThanOrEqual(3);
+    expect(qs.length).toBeGreaterThan(3); // audience/objective/tone named too
   });
 });
 

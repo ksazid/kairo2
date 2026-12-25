@@ -8,7 +8,7 @@
 import { applyExtractionGuardrails, isBlockedExtraction } from "./extraction-guardrails";
 import { cleanServiceList, deglueBrandName, isConcatenatedJunk, isGarbleClaimPhrase, isLogoLikeMedia, isPriceGarble, isUsableMediaUrl, localitiesIn, normalizeFieldText, normalizeTownName, validateGeography } from "./extraction-quality-gate";
 import { isJunkClaimPhrase, isTruncatedClaim } from "./brand-field-cleanup";
-import { hasTestShaLabel, stripTestShaLabel } from "./brand-brain-wiring";
+import { hasTestShaLabel, parsePlacesFallbackField, stripTestShaLabel, type WiringField } from "./brand-brain-wiring";
 
 export { applyExtractionGuardrails, isBlockedExtraction };
 export { isConcatenatedJunk };
@@ -73,8 +73,12 @@ export function projectBrainFields<T extends ShadowField>(fields: readonly T[]):
   const geoTownMissing = !geography || /^malta$/i.test(geography.value.trim());
   if (!confirmedGeography && geoTownMissing) {
     const places = fields.find((f) => f.fieldKey === "identity.places-fallback" && f.state !== "stale");
-    const town = normalizeTownName((places?.value.split("|")[3] ?? "").trim());
-    if (places && town && !/^malta$/i.test(town)) {
+    // Validated structured grammar only (fix-loop9 A.4): a
+    // malformed places-fallback value admits no Suggested
+    // geography on read; the town stays residual.
+    const town = parsePlacesFallbackField(
+      places as WiringField | undefined)?.grantTown ?? "";
+    if (places && town) {
       geography = {
         ...places, fieldKey: "identity.geography", section: "identity",
         value: /,\s*malta$/i.test(town) ? town : `${town}, Malta`,

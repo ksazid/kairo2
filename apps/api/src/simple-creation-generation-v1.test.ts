@@ -373,7 +373,7 @@ function createHarness(options: { critic: "passed" | "revision-required" | "runt
   const hunterCalls: string[] = [];
   if (options.hunterPhoto) {
     store.homeMedia = { async requireAssets(_a: string, _b: string, ids: string[]) {
-      return ids.map((id) => ({ id, libraryId: "lib-1", name: "Photo hero.jpg", kind: "image" as const, mimeType: "image/jpeg", sizeBytes: 10, indexedAt: now().toISOString() }));
+      return ids.map((id) => ({ id, libraryId: "lib-1", name: "Photo hero.jpg", kind: "image" as const, mimeType: "image/jpeg", sizeBytes: 10, source: "uploaded" as const, indexedAt: now().toISOString() }));
     } };
   }
   const research = new MemoryResearchRepository();

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { Client } from "pg";
+import { widenMediaSourceBefore0066 } from "./media-source-migration-guard.mjs";
 
 const databaseUrl = process.env.DATABASE_URL?.trim();
 if (!databaseUrl) throw new Error("DATABASE_URL is required");
@@ -65,6 +66,9 @@ try {
 
     await client.query("begin");
     try {
+      // Widen-first guard (QA ee2c703 B): pre-existing ai/none
+      // rows must not fail 0066's narrow check. Same txn.
+      await widenMediaSourceBefore0066(client, filename);
       await client.query(body);
       await client.query(
         "insert into kairo_schema_migrations(filename,checksum) values($1,$2)",

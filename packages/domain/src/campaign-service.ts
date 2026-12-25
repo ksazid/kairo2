@@ -3,7 +3,8 @@ import { readEditorialBriefFromPremise, type EditorialDraftScope } from "@kairo/
 import { editorialComplianceFindings } from "./editorial-compliance";
 import { ConcurrencyConflictError, DomainValidationError, ResourceNotFoundError } from "./index";
 import type { ResearchRepository } from "./research-service";
-import { appendContentVersion, createCampaign, createContentAsset, createInitialContentVersion, normalizeLibraryAssetRefs, type Campaign, type ContentAsset, type ContentChannel, type ContentLibraryAssetReference, type ContentVersion } from "./campaign";
+import { appendContentVersion, createCampaign, createContentAsset, createInitialContentVersion, normalizeLibraryAssetRefs, type Campaign, type ContentAsset, type ContentChannel, type ContentLibraryAssetReference, type ContentVersion, type MediaSource } from "./campaign";
+import { contentWithoutStockAttribution, resolveMediaSource } from "./media-source";
 import type { ContentAssetLibraryRepository } from "./content-asset-library";
 import { assertVideoProjectScope, parseVideoProject, type VideoProject } from "./video-project";
 
@@ -59,11 +60,20 @@ export class CampaignService {
     if (!this.campaigns.setCampaignSaved) throw new DomainValidationError("Saving campaigns is not configured.");
     return this.campaigns.setCampaignSaved(accountId, brandId, campaignId, saved);
   }
-  async createAsset(accountId: string, brandId: string, campaignId: string, input: { channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; content: string; libraryAssetRefs?: ContentLibraryAssetReference[] }): Promise<CampaignDetail> {
+  async createAsset(accountId: string, brandId: string, campaignId: string, input: { channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; content: string; libraryAssetRefs?: ContentLibraryAssetReference[]; mediaSource?: MediaSource; mediaAttribution?: string }): Promise<CampaignDetail> {
     const detail = await this.campaigns.getCampaign(accountId, brandId, campaignId);
     if (!detail) throw new ResourceNotFoundError("Campaign not found");
     if (videoProjectOrNull(input.content)) throw new DomainValidationError("Create the Reel Content Asset first, then initialize its Video Project in Video Studio");
     const asset = createContentAsset({ id: randomUUID(), campaign: detail.campaign, channel: input.channel, format: input.format, audience: input.audience, topic: input.topic, hookType: input.hookType, cta: input.cta, createdAt: this.now().toISOString() });
+    /* Server-authoritative mediaSource (QA e78a852 B.1):
+       client-supplied mediaSource/mediaAttribution are STRIPPED
+       here — a caller labelling stock "owner" must not persist.
+       Provenance is recomputed from the library refs in the
+       version constructor (AI mixed wins; owner/brand only from
+       genuine refs; document/template/unknown/zero refs =>
+       "none"). Caption text never creates provenance.
+       OLD PATHS DISABLED: input.mediaSource trusted verbatim;
+       refs carried no provenance at all (undefined). */
     const version = createInitialContentVersion({ id: randomUUID(), asset, content: input.content, supportingClaimIds: detail.campaign.supportingClaimIds, actor: "user", action: "manual-edit", createdAt: this.now().toISOString(), libraryAssetRefs: normalizeLibraryAssetRefs(input.libraryAssetRefs ?? []) });
     return this.campaigns.saveAssetWithVersion(accountId, { ...asset, currentVersion: 1 }, version);
   }
@@ -96,7 +106,7 @@ export class CampaignService {
     }
     return { assetId };
   }
-  async prepareGeneratedAsset(accountId: string, brandId: string, campaignId: string, input: { channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; seedContent: string; assetId?: string; libraryAssetRefs?: ContentLibraryAssetReference[] }): Promise<ContentAsset> {
+  async prepareGeneratedAsset(accountId: string, brandId: string, campaignId: string, input: { channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; seedContent: string; assetId?: string; libraryAssetRefs?: ContentLibraryAssetReference[]; mediaSource?: MediaSource; mediaAttribution?: string }): Promise<ContentAsset> {
     if (!this.generator) throw new DomainValidationError("Content generation is not configured");
     const detail = await this.campaigns.getCampaign(accountId, brandId, campaignId);
     if (!detail) throw new ResourceNotFoundError("Campaign not found");
@@ -123,7 +133,14 @@ export class CampaignService {
       action: "manual-edit",
       createdAt: this.now().toISOString(),
       libraryAssetRefs: normalizeLibraryAssetRefs(input.libraryAssetRefs ?? []),
+      mediaSource: input.mediaSource, mediaAttribution: input.mediaAttribution,
     });
+    /* Server-internal seeding: the claimed source is only the
+       template-composite claim (e.g. Hunter stock artwork). The
+       version constructor recomputes from refs, so mixed claims
+       cannot hide AI and owner/stock claims cannot override
+       genuine refs (QA e78a852 B.1). OLD PATH DISABLED: shape
+       validation threw or trusted the claim over mixed refs. */
     const seeded = { ...asset, currentVersion: 1 };
     await this.campaigns.saveAssetWithVersion(accountId, seeded, version);
     return seeded;
@@ -156,7 +173,7 @@ export class CampaignService {
     const generated=await this.generator.generate({workspaceId:detail.campaign.workspaceId,brandId,brandContextVersion:input.brandContextVersion,campaign:detail.campaign,asset:entry.asset,parent,action:input.action,...(input.section?{section:input.section}:{}),...(editorial ? { editorial } : {}),claims:(research?.claims ?? []).map(c=>({id:c.id,text:c.text,classification:c.classification,verificationState:c.verificationState})),...(brandBrain ? {brandBrain} : {})});
     const violations = editorialComplianceFindings(editorial, generated.content);
     if (violations.length) throw new DomainValidationError(violations[0]!.message);
-    const inherited={...generated,libraryAssetRefs:normalizeLibraryAssetRefs(parent.libraryAssetRefs??[])};
+    const inheritedRefs=normalizeLibraryAssetRefs(parent.libraryAssetRefs??[]);const inherited={...generated,libraryAssetRefs:inheritedRefs,...resolveMediaSource({mediaSource:parent.mediaSource,mediaAttribution:parent.mediaAttribution,content:parent.content,refs:inheritedRefs})};
     return this.campaigns.appendVersion(accountId,brandId,campaignId,assetId,input.expectedVersion,()=>inherited);
   }
 }
@@ -182,21 +199,35 @@ export class ContentAssetSelectionService {
 
     const references = await this.resolveReferences(accountId, brandId, detail.campaign.workspaceId, ids, current.libraryAssetRefs ?? []);
     if (JSON.stringify(current.libraryAssetRefs ?? []) === JSON.stringify(references)) throw new DomainValidationError("Selected production assets are unchanged");
+    /* Provenance recomputed from the REMAINING refs (QA
+       e78a852 B.2/B.3): AI wins mixed, genuine owner/brand refs
+       select owner/brand, unknown/document/video subsets derive
+       nothing, detach-all persists explicit "none". The parent
+       source is only the template-composite claim, honoured
+       while that artwork remains. OLD PATHS DISABLED: new-media
+       heuristics preserved parent stock/AI over any subset;
+       detach left NULL and the caption line resurrected. */
+    const selected = resolveMediaSource({
+      mediaSource: current.mediaSource,
+      mediaAttribution: current.mediaAttribution,
+      content: current.content,
+      refs: references,
+    });
+    const selectedSource = selected.mediaSource ?? "none";
 
     return this.campaigns.appendVersion(accountId, brandId, campaignId, assetId, input.expectedVersion, (asset, parent) => appendContentVersion({
       id: this.id(),
       asset,
       parent,
       expectedVersion: input.expectedVersion,
-      // Stock-now rule (Sazid 2026-12-23): attaching production
-      // (owner/brand) media replaces sample stock, so the stock
-      // attribution line no longer describes this version and is
-      // stripped in the same version — relabel survives reload.
-      // OLD PATH DISABLED: content copied verbatim, "Sample
-      // imagery" caption persisted over the owner's own photo.
-      content: references.length
-        ? parent.content.replace(/\n*Sample imagery ·[^\n]*$/i, "").trimEnd()
-        : parent.content,
+      // Replacing/detaching media strips stale label lines in the
+      // same version so caption and structured source agree.
+      content: selectedSource === "stock"
+        ? parent.content
+        : contentWithoutStockAttribution(parent.content),
+      mediaSource: selectedSource,
+      ...(selectedSource === "stock" && selected.mediaAttribution
+        ? { mediaAttribution: selected.mediaAttribution } : {}),
       supportingClaimIds: parent.supportingClaimIds,
       actor: "user",
       action: "asset-selection",
@@ -232,6 +263,7 @@ export class ContentAssetSelectionService {
         name: item.name,
         kind: item.kind,
         mimeType: item.mimeType,
+        ...(item.source ? { source: item.source } : {}),
         ...(item.providerRef ? { providerRef: item.providerRef } : {}),
         ...(item.previewRef ? { previewRef: item.previewRef } : {}),
         indexedAt: item.indexedAt,

@@ -76,8 +76,11 @@ describe("places fallback golden brands (mock/shadow fixtures)", () => {
     ["Hair Haven", "https://hairhaven.mt", "Salons", "Malta"],
     ["Ursulino Valletta", "https://www.ursulinovalletta.com", "Restaurants", "Valletta, Malta"],
   ])("%s suggested cited, autoConfirmed empty", async (name, url, sector, geography) => {
-    const r = await mockService().lookup({ brandName: name, websiteUrl: url });
+    // Bootstrap path: needContact fetches Enterprise website and
+    // rescores domain-exact, clearing the Slice 3 town gate (>=80).
+    const r = await mockService().lookup({ brandName: name, websiteUrl: url, needContact: true });
     expect(r.status).toBe("suggested");
+    expect(r.confidenceGate?.townContactAllowed).toBe(true);
     expect(r.proposals.find((p) => p.fieldKey === "identity.sector")?.value).toContain(sector);
     expect(r.proposals.find((p) => p.fieldKey === "identity.geography")?.value).toBe(geography);
     expect(r.proposals.find((p) => p.fieldKey === "identity.category")?.value).toBeTruthy();
@@ -146,7 +149,10 @@ describe("bootstrap wiring: blocked-only places fallback", () => {
     expect(sector?.value).toContain("Restaurants");
     expect(sector?.state).toBe("inferred");
     expect(repository.fields.find((f) => f.fieldKey === "identity.geography")?.value).toBe("Xaghra, Malta");
-    expect(repository.fields.filter((f) => f.state === "confirmed")).toEqual([]);
+    // Places confirms nothing; the only confirmed row is the
+    // structured owner-entered identity.website (fixloop5 B.2).
+    expect(repository.fields.filter((f) => f.state === "confirmed")
+      .map((f) => f.fieldKey)).toEqual(["identity.website"]);
     // Enterprise usage receipt persists for the UI after reload.
     expect(result.placesFallback?.usage?.receipt).toMatchObject({
       enterpriseMonthCalls: 1, enterpriseMonthlyCap: 900,
@@ -173,7 +179,10 @@ describe("bootstrap wiring: blocked-only places fallback", () => {
     const branch = repository.fields.find((f) => f.fieldKey === "identity.branch-options");
     expect(branch?.value).toBe("San Gwann, Malta | Siggiewi, Malta");
     expect(branch?.state).toBe("inferred");
-    expect(repository.fields.filter((f) => f.state === "confirmed")).toEqual([]);
+    // Places confirms nothing; the only confirmed row is the
+    // structured owner-entered identity.website (fixloop5 B.2).
+    expect(repository.fields.filter((f) => f.state === "confirmed")
+      .map((f) => f.fieldKey)).toEqual(["identity.website"]);
   });
   it("counter down in bootstrap: Pro/manual continues, blocked reason persists for reload", async () => {
     const repository = repo("Ta' Frenc", "https://www.tafrenc.mt");

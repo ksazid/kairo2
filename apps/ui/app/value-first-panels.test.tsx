@@ -22,8 +22,12 @@ describe("value-first card text truncation", () => {
       cleanCount: 0,
       onConfirmAll: () => {},
     }));
-    // Visible card text is cut at a word boundary with an ellipsis…
-    expect(html).toContain("Body…");
+    // Whole-value fragment gate (fix-loop8 A.1): the cap-sliced
+    // final item residuals the service slot — no Yes card, owner
+    // types; word-boundary truncation itself is covered in
+    // ai-presentation / brand-dna-view-model tests.
+    expect(html).not.toContain("Body…");
+    expect(html).toContain("Which treatments should we fill first?");
     // Audience fragment (120-char cap slice, sentence-like) is no
     // longer a Yes-step value at all (OPA quote sanitization): the
     // owner gets people options instead of confirming a fragment.
@@ -34,7 +38,7 @@ describe("value-first card text truncation", () => {
     const visible = html.replace(/title="[^"]*"/g, "");
     expect(visible).not.toContain("Body treat");
     expect(visible).not.toContain("running Hun");
-    expect(html).toContain(`title="${offer}"`);
+    expect(html).not.toContain(`title="${offer}"`);
     expect(html).not.toContain(`title="${audience}"`);
   });
 });
@@ -49,7 +53,10 @@ describe("empty-offer owner entry (guardrails dead end)", () => {
     // Sector known from name: sector offer chips first, never
     // Offer Unknown typing (fresh-proof hotel/restaurant failure).
     expect(empty).not.toContain("Offer — Unknown");
-    expect(empty).toContain("What do you mainly offer?");
+    // QA A.5 dedupe: one service ask — the residual question
+    // (typed entry + evidenced chip), not a second ask-later offer.
+    expect(empty).toContain("Which treatments should we fill first?");
+    expect(empty).toContain("Type your answer");
     expect(empty).toContain("Hair and beauty treatments");
     const normal = renderToStaticMarkup(createElement(ValueFirstPanel, {
       brandId: "brand-1", brandName: "Elena Salon",

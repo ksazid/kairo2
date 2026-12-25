@@ -35,6 +35,9 @@ export interface HomeMediaReference {
   libraryId: string;
   name: string;
   kind: HomeMediaKind;
+  /** uploaded/brand-asset = genuine owner media; generated =
+   *  template artwork, never owner-labelled (QA B.1). */
+  source: HomeMediaSource;
   mimeType: string;
   sizeBytes: number;
   indexedAt: string;
@@ -220,6 +223,7 @@ export class PgHomeMediaRepository implements HomeMediaRepository {
         libraryId,
         name: item.fileName,
         kind: item.kind,
+        source: item.source,
         mimeType: item.mimeType,
         sizeBytes: item.sizeBytes,
         indexedAt: item.readyAt ?? item.updatedAt,

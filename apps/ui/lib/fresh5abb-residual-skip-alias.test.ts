@@ -28,7 +28,7 @@ describe("fresh5abb residual skip alias (UI)", () => {
     expect(skippedResidualSlots(reloaded).has("offerPrice")).toBe(true);
   });
 
-  it("service alias + duplicate rows union; ask: untouched", () => {
+  it("service alias + duplicate rows union; ask: alias-syncs (Slice 3)", () => {
     const fields = [
       { fieldKey: "content.residual-skipped", value: "specialties", state: "confirmed" },
       { fieldKey: "content.residual-skipped", value: "ask:audience.primary,location", state: "confirmed" },
@@ -37,10 +37,14 @@ describe("fresh5abb residual skip alias (UI)", () => {
     for (const alias of ["specialties", "cuisine", "amenity", "focus", "treatments"])
       expect(skipped.has(alias)).toBe(true);
     expect(skipped.has("location")).toBe(true);
-    expect([...skipped].filter((s) => s.startsWith("ask:")))
-      .toEqual(["ask:audience.primary"]);
+    // Slice 3: ask: skips alias-sync with residual slots so
+    // skipping audience/location/feature on either surface
+    // persists on the other after reload.
+    expect([...skipped].filter((s) => s.startsWith("ask:")).sort())
+      .toEqual(["ask:audience.primary", "ask:identity.geography",
+        "ask:identity.products-services"]);
     expect(residualSkippedValue([], "ask:audience.primary"))
-      .toBe("ask:audience.primary");
+      .toBe("audience,ask:audience.primary");
   });
 
   it("ack returns the server-stored union value, shape unchanged", () => {

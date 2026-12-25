@@ -41,7 +41,7 @@ describe("contract typed facts UI", () => {
       fieldKey: "identity.places-fallback",
       value: "suggested|live|attempted|Birkirkara|88|41/900|3/no-daily-cap|contact-missing",
       state: "inferred",
-      evidenceQuote: "Powered by Google · Google Places fallback after blocked crawl: suggested",
+      evidenceQuote: "Powered by Google · Google Places fallback after blocked crawl: suggested · match 88/100 · town Birkirkara · slot placesReceipt · Suggested — owner must confirm.",
     }]);
     expect(reloaded?.label).toContain("Enterprise contact usage 41/900 this month · 3 (no daily cap) today");
     expect(reloaded?.label).not.toContain("weren't fetched");

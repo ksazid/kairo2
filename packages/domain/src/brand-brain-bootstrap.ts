@@ -19,6 +19,23 @@ import { blockedIdentityProposals } from "./blocked-crawler";
 import { formatPriceProvenance } from "./price-provenance";
 import { placesFallbackFromEnv, type PlacesFallbackResult, type PlacesFallbackService } from "./places-fallback";
 import {
+  hybridResolverFromEnv, type HybridResolverService,
+} from "./hybrid-resolver";
+import { confirmedPublicContact, packetPublicContacts } from "./public-contact";
+import {
+  applySemanticEvidenceGate, buildSemanticPacket,
+  semanticEvidenceConfigFromEnv, semanticSectorFromPack,
+} from "./semantic-evidence";
+/* ADR-001 evidence-first gateway (flag default OFF). When ON it is
+   admission authority instead of the semantic classifier; packet
+   allowlist/media/approval paths below are preserved. */
+import { applyEvidenceFirstGate } from "./evidence-first";
+import { evidenceFirstConfigFromEnv } from "./semantic-evidence-config";
+import {
+  BRAND_WEBSITE_FIELD_KEY, confirmedWebsiteDomain, identityWebsiteField,
+  withIdentityWebsiteField,
+} from "./brand-brain-wiring";
+import {
   CLEANING_OBJECTIVE, CLEANING_PILLARS, CLEANING_SECTOR_LABEL, CLEANING_TOPICS,
   EDUCATION_OBJECTIVE, EDUCATION_PILLARS, EDUCATION_SECTOR_LABEL, EDUCATION_TOPICS,
   FITNESS_OBJECTIVE, FITNESS_PILLARS, FITNESS_SECTOR_LABEL, FITNESS_TOPICS,
@@ -116,6 +133,9 @@ const PROPOSAL_FIELDS = new Map<string, BrandBrainSection>([
   // Places attempt status (Suggested receipt, never a fact): setup
   // shows retry/no-match honestly after navigation.
   ["identity.places-fallback", "identity"],
+  // Slice 3 bot-check enrichment residual marker (Suggested state,
+  // never a fact): residual queue asks owner to confirm services.
+  ["content.enrichment-residual", "content-strategy"],
   ["positioning.value-proposition", "positioning"],
   ["positioning.differentiation", "positioning"],
   ["positioning.market-position", "positioning"],
@@ -247,7 +267,60 @@ export class BrandBrainBootstrapService {
     // apps/api guided-brand-brain-routes passes placesFallbackFromEnv
     // explicitly; other callers get the same env-gated default.
     private readonly placesFallback: PlacesFallbackService = placesFallbackFromEnv(),
+    // Hybrid resolver: deterministic synonyms first; Groq AI only
+    // on miss/ambiguous/conflict/low-coverage behind
+    // KAIRO_RESOLVER_LLM_ENABLED (default OFF = zero calls,
+    // byte-identical deterministic behavior). Env factory is the
+    // only construction site; key value never in code.
+    private readonly hybridResolver: HybridResolverService = hybridResolverFromEnv(),
+    // Solution 1+2 semantic evidence gate behind
+    // KAIRO_SEMANTIC_EVIDENCE_ENABLED (default OFF = proposals
+    // pass through untouched, byte-identical). Separate from the
+    // hybrid Groq flag above; classifier never confirms. Env is
+    // read per call (same timing as the server residual caller),
+    // never captured at construction; an explicit boolean is a
+    // test/operator override only.
+    private readonly semanticEvidenceOverride?: boolean,
+    // ADR-001 evidence-first override (test/operator only; env
+    // KAIRO_EVIDENCE_FIRST_ENABLED default OFF = parity).
+    private readonly evidenceFirstOverride?: boolean,
   ) {}
+
+  private semanticEnabled(): boolean {
+    return this.semanticEvidenceOverride
+      ?? semanticEvidenceConfigFromEnv().enabled;
+  }
+
+  private evidenceFirstEnabled(): boolean {
+    return this.evidenceFirstOverride
+      ?? evidenceFirstConfigFromEnv().enabled;
+  }
+
+  /** Central gateway over assembled proposals (flags OFF =
+   *  identity). ADR-001 ON: evidence/relationship verifier admits
+   *  Suggested/Ask/Rejected from structural reference blocks.
+   *  Semantic-only ON: existing classifier gate, unchanged. */
+  private semanticGate(
+    proposals: BrandBrainProposal[], brandName?: string,
+    references?: Array<PublicBrandReference & { sourceId: string }>,
+    existingConfirmed?: Record<string, string>,
+  ): BrandBrainProposal[] {
+    const sector = semanticSectorFromPack(
+      proposals.find((p) => p.fieldKey === "identity.sector-pack-id")?.value);
+    if (this.evidenceFirstEnabled()) {
+      return [...applyEvidenceFirstGate(proposals, {
+        enabled: true, sector,
+        ...(brandName ? { brandName } : {}),
+        ...(references ? { references } : {}),
+        ...(existingConfirmed ? { existingConfirmed } : {}),
+      })] as BrandBrainProposal[];
+    }
+    if (!this.semanticEnabled()) return proposals;
+    return [...applySemanticEvidenceGate(proposals, {
+      enabled: true, sector,
+      ...(brandName ? { brandName } : {}),
+    })];
+  }
 
   build(accountId: string, brandId: string, input: BuildBrandBrainRequest): Promise<BrandBrainBuildResponse> {
     const key = `${accountId}:${brandId}:${JSON.stringify(input ?? {})}`;
@@ -275,6 +348,69 @@ export class BrandBrainBootstrapService {
     }
     const before = await this.repository.listBrandBrainFields(accountId, brandId);
     const existingByKey = new Map(before.map((field) => [field.fieldKey, field]));
+
+    /* Website writer production caller (QA 8a72518 Slice B.2):
+       withIdentityWebsiteField had no production caller, so
+       brand-domain photos fell back to labelled stock forever.
+       Onboarding bootstrap now persists confirmed
+       identity.website from structured owner-entered website
+       ONLY: the bootstrap request's publicReferenceUrl, the
+       saved website/url source being analyzed, or the brand's
+       creation publicSourceUrl — each marked websiteConfirmed
+       because the owner entered it as this brand's website in
+       a structured field. Free-text identity.* fields are
+       never scanned (writer contract), publicProfileUrl is
+       excluded, and shared CDN/social hosts write nothing
+       (confirmedWebsiteDomain). An existing owner-confirmed
+       identity.website always wins and is never overwritten.
+       OLD PATH DISABLED: writer existed in domain/UI exports
+       with zero production callers; no identity.website row
+       was ever persisted by onboarding. */
+    const scopedWebsiteUrl = scopedSourceId
+      ? (await this.repository.listKnowledgeSources(accountId, brandId))
+        .find((source) => source.id === scopedSourceId && source.status === "active"
+          && (source.type === "website" || source.type === "url"))?.sourceUrl
+      : undefined;
+    const structuredWebsiteCandidates = [
+      optionalUrl(input.publicReferenceUrl), scopedWebsiteUrl, brand.publicSourceUrl,
+    ].filter((value): value is string => Boolean(value));
+    for (const websiteUrl of structuredWebsiteCandidates) {
+      const writerField = withIdentityWebsiteField(before, {
+        websiteUrl, websiteConfirmed: true,
+      }).find((field) => field.fieldKey === BRAND_WEBSITE_FIELD_KEY
+        && field.state === "confirmed")
+        ?? identityWebsiteField(before, { websiteUrl, websiteConfirmed: true });
+      if (!writerField) continue;
+      const existingWebsite = existingByKey.get(BRAND_WEBSITE_FIELD_KEY);
+      /* Repair path (QA 4e9ec08 Slice B): a valid confirmed
+         website on a DIFFERENT domain always wins and is
+         never overwritten; a confirmed-but-invalid row
+         (shared platform / prose) is replaceable by the
+         structured candidate, and a normalization-only
+         difference (www / trailing dot / path / case) is
+         repaired to the canonical domain. OLD PATH
+         DISABLED: any confirmed row broke the loop, so an
+         invalid confirmed website blocked repair forever. */
+      const existingDomain = existingWebsite?.state === "confirmed"
+        ? confirmedWebsiteDomain(existingWebsite.value) : undefined;
+      if (existingDomain
+        && existingDomain !== confirmedWebsiteDomain(writerField.value)) break;
+      if (existingDomain && existingWebsite?.value === writerField.value) break;
+      try {
+        const persisted = await this.repository.putConfirmedBrandBrainField(
+          accountId, brandId, BRAND_WEBSITE_FIELD_KEY, {
+            section: "identity",
+            value: writerField.value,
+            ...(existingWebsite ? { expectedVersion: existingWebsite.version } : {}),
+          });
+        existingByKey.set(BRAND_WEBSITE_FIELD_KEY, persisted);
+      } catch {
+        // Writer persistence failure never blocks onboarding:
+        // no confirmed website row means labelled stock decides
+        // and the next bootstrap retries the write.
+      }
+      break;
+    }
 
     if (objective) {
       await this.repository.putConfirmedBrandBrainField(accountId, brandId, "goals.objectives", {
@@ -363,9 +499,27 @@ export class BrandBrainBootstrapService {
       || !existingContact.value.trim();
     const placesAlreadyAttempted = Boolean(existingByKey.get("identity.places-fallback")?.value.trim());
     const placesNeeded = syntheticFallback || (contactMissing && !placesAlreadyAttempted && Boolean(fallbackHost));
+    /* Slice 3 Places confidence gate corroboration: website town
+       only from address-context locality evidence (single town;
+       multiple = no single corroboration) or an existing geography
+       field; website contact from the existing contact field.
+       Below 80 / town-conflict, Places town+contact become
+       residual candidates, never Suggested proposals. */
+    const referenceText = successfulReferences
+      .map((r) => `${r.title ?? ""} ${r.summary ?? ""} ${r.excerpt ?? ""}`).join(" ");
+    const addressTowns = syntheticFallback ? [] : addressLocalitiesFromEvidence(referenceText);
+    // Existing geography corroborates only when owner-confirmed;
+    // a Suggested geography must never corroborate itself.
+    const existingGeo = existingByKey.get("identity.geography");
+    const existingGeoTown = existingGeo?.state === "confirmed"
+      ? existingGeo.value?.replace(/,\s*Malta$/i, "").trim() : undefined;
+    const websiteTown = addressTowns.length === 1 ? addressTowns[0]
+      : existingGeoTown && !/^malta$/i.test(existingGeoTown) ? existingGeoTown : undefined;
     if (placesNeeded) {
       try {
-        placesResult = await this.placesFallback.lookup({ brandName: brand.name, websiteUrl: fallbackUrl ?? "", needContact: true });
+        placesResult = await this.placesFallback.lookup({ brandName: brand.name, websiteUrl: fallbackUrl ?? "", needContact: true,
+          ...(websiteTown ? { websiteTown } : {}),
+          ...(existingContact?.value.trim() ? { websiteContact: existingContact.value.trim() } : {}) });
       } catch { placesResult = undefined; placesAttemptError = true; /* manual continues */ }
     }
     const placesSummary = placesNeeded ? {
@@ -376,6 +530,8 @@ export class BrandBrainBootstrapService {
       branchOptions: placesResult?.branchOptions ?? [],
       ...(placesResult?.matchScore !== undefined ? { matchScore: placesResult.matchScore } : {}),
       ...(placesResult?.town ? { town: placesResult.town } : {}),
+      ...(placesResult?.confidenceGate ? { confidenceGate: placesResult.confidenceGate } : {}),
+      ...(placesResult?.townResidual ? { townResidual: placesResult.townResidual } : {}),
       ...(placesResult?.typedFacts?.length ? { typedFacts: placesResult.typedFacts } : {}),
       ...(placesResult?.usage ? { usage: placesResult.usage } : {}),
       ...(placesResult?.placeId ? { placeId: placesResult.placeId } : {}),
@@ -412,6 +568,123 @@ export class BrandBrainBootstrapService {
           ? [`name:${placesSummary.placeName.replace(/\|/g, " ").trim()}`] : [])]
         .join("|").replace(/\|+$/, "");
     };
+    /* Slice 3 resolver wiring (bootstrap path): terminology
+       resolver over identity + website evidence + Places identity.
+       Sector/cluster is Suggested+receipt gap-fill only (straight/
+       Places proposals win); bot-check/unreadable persists an
+       enrichment residual marker so the queue asks after reload.
+       Nothing auto-confirms, offer stays residual. */
+    const confirmedContact = this.semanticEnabled() || this.evidenceFirstEnabled()
+      ? confirmedPublicContact([...existingByKey.values()]) : null;
+    const resolver = await this.hybridResolver.resolve({
+      identity: `${brand.name} ${fallbackHost ?? ""}`,
+      evidence: syntheticFallback ? "" : referenceText,
+      placesIdentity: [placesResult?.placeName,
+        placesResult?.candidates[0]?.place.category].filter(Boolean).join(" "),
+      // Loop24 Slice E: only the owner-confirmed public
+      // contact/address literals may survive the AI packet
+      // scrub; suggested/unknown/private contacts in the
+      // evidence prose scrub exactly as before. Solution 1
+      // packet allowlist is the production caller when the
+      // semantic flag is ON: contacts reach the hybrid packet
+      // only as exact kind-validated allowlist values. Flag OFF
+      // keeps the existing packetPublicContacts path identical.
+      publicContacts: this.semanticEnabled() || this.evidenceFirstEnabled()
+        ? buildSemanticPacket({
+          brandName: brand.name,
+          sectorSuggested: existingByKey.get("identity.sector-pack-id")?.value,
+          townConfirmed: existingByKey.get("identity.geography")?.state === "confirmed"
+            ? existingByKey.get("identity.geography")?.value : undefined,
+          website: existingByKey.get("identity.website")?.state === "confirmed"
+            ? existingByKey.get("identity.website")?.value : undefined,
+          publicContacts: [
+            ...(confirmedContact?.parts ?? [])
+              .filter((part): part is typeof part & { kind: "phone" | "email" | "address" | "website" } => part.kind !== "instruction")
+              .map((part) => ({
+                kind: part.kind, value: part.value,
+                source: confirmedContact!.source,
+              })),
+            ...(existingByKey.get("identity.address")?.state === "confirmed"
+              ? [{
+                kind: "address" as const,
+                value: existingByKey.get("identity.address")!.value,
+                source: "owner-confirmed-public" as const,
+              }] : []),
+          ],
+          confirmedServices: [...existingByKey.values()]
+            .filter((f) => f.fieldKey === "identity.products-services")
+            .map((f) => ({ value: f.value, state: f.state })),
+          ownerApprovedPrices: [...existingByKey.values()]
+            .filter((f) => f.fieldKey === "identity.offers"
+              && f.state === "confirmed")
+            .map((f) => ({ value: f.value, ownerApproved: true })),
+        }).public_contacts.map((contact) => contact.value)
+        : packetPublicContacts([...existingByKey.values()]),
+    });
+    const RESOLVER_PACK: Record<string, string> = {
+      clinics: "clinics", hotels: "hotels-experiences", restaurants: "hospitality",
+      "real-estate": "real-estate",
+      "salons-spas-fitness": resolver.primaryCluster === "gym-fitness"
+        ? "fitness-coaching" : "salons-spas",
+    };
+    const resolverPack = resolver.sector ? RESOLVER_PACK[resolver.sector] : undefined;
+    const referenceSourceIds = syntheticFallback ? []
+      : successfulReferences.map((r) => r.sourceId).filter((id) => id && id !== "synthetic-fallback");
+    const resolverReceipt = (resolver.primaryCluster
+      ? `Terminology resolver Suggested cluster ${resolver.primaryCluster}`
+        + `${resolver.concepts[0] ? ` · receipt matched "${resolver.concepts[0].receipt.matchedTerm}" (${resolver.concepts[0].receipt.source})` : ""}`
+        + ` · Suggested — owner must confirm`
+      : `Terminology resolver Suggested sector ${resolver.sector ?? "unknown"} · Suggested — owner must confirm`)
+      // AI hybrid provenance is labelled on the receipt; flag
+      // off / synonyms hit carries no marker (byte-identical).
+      + ((resolver.hybrid?.outcome === "ai-accepted"
+        || resolver.hybrid?.outcome === "cache-hit")
+        && resolver.hybrid.synonymCandidate
+        ? ` · AI hybrid Suggested mapping "${resolver.hybrid.synonymCandidate?.term}" — owner must confirm`
+        : "");
+    const resolverGapProposals: BrandBrainProposal[] = resolver.sectorIdentity?.confirmable && resolverPack ? [
+      { section: "identity", fieldKey: "identity.sector-pack-id", value: resolverPack,
+        sourceIds: referenceSourceIds, evidence: "inferred", evidenceQuote: resolverReceipt,
+        confidence: "medium" },
+      ...(resolver.primaryCluster ? [{
+        section: "identity" as const, fieldKey: "identity.subsector",
+        value: resolver.primaryCluster, sourceIds: referenceSourceIds,
+        evidence: "inferred" as const, evidenceQuote: resolverReceipt,
+        confidence: "medium" as const,
+      }] : []),
+    ] : [];
+    const enrichmentProposals: BrandBrainProposal[] =
+      syntheticFallback || resolver.botCheck ? [{
+        section: "content-strategy", fieldKey: "content.enrichment-residual",
+        value: "bot-check: site could not be read — confirm main services manually",
+        sourceIds: referenceSourceIds, evidence: "inferred",
+        evidenceQuote: "Bot-check enrichment residual · Suggested — owner must confirm main services manually.",
+        confidence: "medium",
+      }] : [];
+    /* Town residual candidates (low-score / website-town conflict)
+       persist as branch-options so the residual town question
+       offers the pick after reload; branch-pick status likewise.
+       Candidates are not Suggested geography — owner pick confirms. */
+    const townCandidateProposals: BrandBrainProposal[] = (() => {
+      if (!placesResult || placesResult.mode === "disabled") return [];
+      const branchValues = placesResult.status === "branch-pick" && placesResult.branchOptions.length > 1
+        ? placesResult.branchOptions.map((b) => b.town
+            ? `${b.town}${b.country === "MT" ? ", Malta" : b.country ? `, ${b.country}` : ""}`
+            : b.locality ? `${b.locality}${b.country === "MT" ? ", Malta" : ""}` : b.address)
+        : (placesResult.townResidual?.candidates ?? [])
+            .map((t) => /,/.test(t) ? t : `${t}, Malta`);
+      if (!branchValues.length) return [];
+      const detail = placesResult.status === "branch-pick"
+        ? `branch options: ${placesResult.branchOptions.map((b) => `${b.name}, ${b.address} (${b.placeId}, match ${b.score}/100)`).join("; ")}`
+        : `town residual (${placesResult.townResidual!.reason}, match ${placesResult.matchScore ?? "?"}/100): candidates ${branchValues.join(" or ")}`;
+      return [{
+        section: "identity", fieldKey: "identity.branch-options",
+        value: [...new Set(branchValues)].join(" | "),
+        sourceIds: [], evidence: "inferred",
+        evidenceQuote: `${placesResult.attribution} · ${detail} · slot branch · Suggested — owner must confirm.`.slice(0, 320),
+        confidence: "medium",
+      }];
+    })();
     const analysisState = scopedReadFailed
       ? { analysis: "unavailable" as const, analysisRetry: true as const,
           analysisMessage: "We could not read that page. Suggested details below need your confirmation — retry analysis or add details manually." }
@@ -445,23 +718,21 @@ export class BrandBrainBootstrapService {
           + ` · slot placesReceipt · Suggested — owner must confirm.`.slice(0, 320),
         confidence: "medium" as const,
       }] : []),
-      // Branch-pick: persist Suggested branch options so the existing
-      // panel (fields-driven) can expose the owner pick after
+      // Branch-pick / town-residual candidates persist so the
+      // panel + residual town question expose the owner pick after
       // navigation. Nothing auto-confirms; pick confirms geography.
       // OLD PATH DISABLED: branchOptions only in the bootstrap
       // response, which the UI discarded — no pick surface existed.
-      ...(placesResult?.status === "branch-pick" && placesResult.branchOptions.length > 1 ? [{
-        section: "identity", fieldKey: "identity.branch-options",
-        value: placesResult.branchOptions.map((b) => b.town
-          ? `${b.town}${b.country === "MT" ? ", Malta" : b.country ? `, ${b.country}` : ""}`
-          : b.locality ? `${b.locality}${b.country === "MT" ? ", Malta" : ""}` : b.address).join(" | "),
-        sourceIds: [], evidence: "inferred" as const,
-        evidenceQuote: `${placesResult.attribution} · branch options: ${placesResult.branchOptions.map((b) => `${b.name}, ${b.address} (${b.placeId}, match ${b.score}/100)`).join("; ")} · slot branch · Suggested — owner must confirm.`.slice(0, 320),
-        confidence: "medium" as const,
-      }] : []),
+      ...townCandidateProposals,
       ...blockedIdentityProposals(brand.name, fallbackUrl ?? "")
         .filter((p) => !(placesResult?.proposals ?? []).some((q) => q.fieldKey === p.fieldKey)),
     ] as BrandBrainProposal[] : [];
+    if (syntheticFallback) {
+      const blockedKeys = new Set(blockedProposals.map((p) => p.fieldKey));
+      blockedProposals.push(
+        ...[...enrichmentProposals, ...resolverGapProposals]
+          .filter((p) => !blockedKeys.has(p.fieldKey)));
+    }
     /* Readable + contact-missing: merge ONLY the missing slots
        (contact, geography if straight lacks it, places receipt)
        from Places — website evidence stays authoritative for
@@ -469,6 +740,8 @@ export class BrandBrainBootstrapService {
     const placesContactProposals: BrandBrainProposal[] = !syntheticFallback && placesSummary && placesSummary.mode !== "disabled" ? [
       ...(placesResult?.proposals ?? []).filter((proposal) =>
         proposal.fieldKey === "identity.contact" || proposal.fieldKey === "identity.geography"),
+      // Gated town/conflict candidates: residual pick, not geography.
+      ...townCandidateProposals,
       {
         section: "identity", fieldKey: "identity.places-fallback",
         value: placesReceiptValue(),
@@ -487,14 +760,22 @@ export class BrandBrainBootstrapService {
       if (syntheticFallback) return blockedProposals;
       const straight = this.straight(successfulReferences, brand.name);
       const straightKeys = new Set(straight.map((proposal) => proposal.fieldKey));
-      return [...straight,
-        ...placesContactProposals.filter((proposal) =>
-          proposal.fieldKey === "identity.places-fallback" || !straightKeys.has(proposal.fieldKey))];
+      const placesKept = placesContactProposals.filter((proposal) =>
+        proposal.fieldKey === "identity.places-fallback"
+        || proposal.fieldKey === "identity.branch-options"
+        || !straightKeys.has(proposal.fieldKey));
+      // Resolver sector/cluster + enrichment fill gaps only;
+      // straight-path options are never displaced (additive).
+      const keptKeys = new Set([...straightKeys,
+        ...placesKept.map((proposal) => proposal.fieldKey)]);
+      return [...straight, ...placesKept,
+        ...[...enrichmentProposals, ...resolverGapProposals]
+          .filter((proposal) => !keptKeys.has(proposal.fieldKey))];
     };
 
     if (!this.generator) {
       const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), coreProposals());
-      const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
+      const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback, brand.name, successfulReferences);
       return {
         brain,
         generatorStatus: fallback.length ? "generated" : "unavailable",
@@ -519,7 +800,7 @@ export class BrandBrainBootstrapService {
       }), BOOTSTRAP_GENERATOR_TIMEOUT_MS, "Brand Brain generator");
     } catch {
       const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), coreProposals());
-      const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
+      const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback, brand.name, successfulReferences);
       return {
         brain,
         generatorStatus: fallback.length ? "generated" : "unavailable",
@@ -537,7 +818,7 @@ export class BrandBrainBootstrapService {
     proposals = mergeStraightPathProposals(proposals, coreProposals());
     if (!proposals.length) {
       const fallback = mergeStraightPathProposals(mergeDeepProposals(fallbackProposals(successfulReferences), successfulReferences, brand.name), coreProposals());
-      const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback);
+      const brain = await this.persistFallback(accountId, brandId, fallback, syntheticFallback, brand.name, successfulReferences);
       return {
         brain,
         generatorStatus: fallback.length ? "generated" : "unavailable",
@@ -565,6 +846,7 @@ export class BrandBrainBootstrapService {
       }
     }
     proposals = mergeStraightPathProposals(mergeDeepProposals(proposals, successfulReferences, brand.name), coreProposals());
+    proposals = this.semanticGate(proposals, brand.name, successfulReferences, confirmed);
     const gatedProposals = validateAndDeduplicateBrandBrainProposals(proposals, {
       inspectedSourceIds: inspectedSources,
       syntheticFallback,
@@ -604,13 +886,24 @@ export class BrandBrainBootstrapService {
     };
   }
 
-  private async persistFallback(accountId: string, brandId: string, proposals: BrandBrainProposal[], syntheticFallback = false) {
+  private async persistFallback(accountId: string, brandId: string, proposals: BrandBrainProposal[], syntheticFallback = false, brandName?: string, references?: Array<PublicBrandReference & { sourceId: string }>) {
     for (const proposal of proposals) {
       const section = PROPOSAL_FIELDS.get(proposal.fieldKey);
       if (!section || proposal.section !== section) throw new DomainValidationError("Brand Brain proposal is outside the guided allow-list");
     }
     const inspectedSources = new Set(proposals.flatMap((proposal) => proposal.sourceIds));
-    const gatedProposals = validateAndDeduplicateBrandBrainProposals(proposals, {
+    /* Best-live: persistFallback confirmed protection. Snapshot
+       confirmed fields BEFORE the gate and pass them in (refresh
+       never creates a competing Suggested), then re-check each
+       field at write time with expectedVersion. The repository
+       inferred-write also returns an existing confirmed row
+       unchanged, so no ordering overwrites owner-confirmed. */
+    const beforeFields = await this.repository.listBrandBrainFields(accountId, brandId);
+    const existingConfirmed = Object.fromEntries(
+      beforeFields.filter((f) => f.state === "confirmed")
+        .map((f) => [f.fieldKey, f.value]));
+    const gatedProposals = validateAndDeduplicateBrandBrainProposals(
+      this.semanticGate(proposals, brandName, references, existingConfirmed), {
       inspectedSourceIds: inspectedSources,
       syntheticFallback,
       sourceRequiredFields: SOURCE_REQUIRED_PROPOSAL_FIELDS,

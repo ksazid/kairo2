@@ -4,6 +4,11 @@ import { createContentAsset, createInitialContentVersion, createManualCampaign, 
 import type { CampaignRepository } from "@kairo/domain/campaign-service";
 import type { ResearchRepository } from "@kairo/domain/research-service";
 import { normalizeHomeMediaIds, type HomeMediaRepository } from "./home-media";
+import { normalizeMediaSource, resolveMediaSource } from "@kairo/domain/media-source";
+/* Shape-gate draft gateway (flag-independent safety closure):
+   qualifier/claim-price/PII/policy copy never saves;
+   structural approval still publishes. */
+import { evidenceFirstDraftGateway } from "@kairo/domain/evidence-first";
 
 export interface ManualDraftRepository {
   saveManualDraft(accountId: string, campaign: Campaign, asset: ContentAsset, version: ContentVersion, fingerprint: string): Promise<{ campaignId: string; assetId: string }>;
@@ -95,6 +100,21 @@ export class ManualDraftService {
       throw new DomainValidationError(
         `Draft did not pass the admission eval (${reasons || "junk copy"}). Remove the claim/garble and save again.`);
     }
+    /* Shape-gate closure (flag-independent, like the
+       confirmation split): qualifier-clause, claim+price
+       combined, PII, future/mention/cessation/governance copy
+       never saves as a draft, whatever flag state the resolver
+       is in. Structural publish approval remains separate. */
+    {
+      const gateway = evidenceFirstDraftGateway({
+        title, caption,
+        cta: typeof raw.cta === "string" ? raw.cta : undefined,
+      });
+      if (!gateway.ok) {
+        throw new DomainValidationError(
+          `Draft did not pass the truth gateway (${gateway.reasons.join(", ")}). Remove it and save again.`);
+      }
+    }
     let repairedCta: string | undefined;
     for (const slot of admission.slots) {
       if (slot.verdict !== "repair" || slot.repairedValue === undefined) continue;
@@ -166,11 +186,34 @@ export class ManualDraftService {
       id: assetId, campaign: sourced ? { ...campaign, supportingClaimIds: [claimId] } : campaign, channel: "instagram", format, audience: audience || "Not specified", topic: title,
       hookType: "Owner-written", cta: cta || "Not specified", createdAt,
     });
+    /* Structured media provenance recomputed from the persisted
+       uploads (QA e78a852 B.1): server-set __mediaSource is only
+       the template-composite claim. AI uploads win mixed media,
+       genuine owner uploads beat a stock/brand/ai claim, unknown
+       uploads are never owner, zero uploads is "none" whatever
+       the caption claims. Client-sent mediaSource is ignored
+       (route strips __* unless server-set). OLD PATH DISABLED:
+       claimed stock/brand/ai overrode AI/owner uploads. */
+    // Claimed "GenAI" canonicalises to ai (QA 4e9ec08).
+    const claimed = normalizeMediaSource(raw.__mediaSource)
+      ?? (raw.__mediaSource === null ? "none" as const : undefined);
+    const resolvedMedia = resolveMediaSource({
+      mediaSource: claimed,
+      mediaAttribution: typeof raw.__mediaAttribution === "string"
+        ? raw.__mediaAttribution : undefined,
+      caption,
+      refs: uploads.map((upload) => ({ id: upload.id, name: upload.name,
+        kind: upload.kind, source: upload.source, provider: "manual" })),
+    });
+    const mediaSource = resolvedMedia.mediaSource ?? "none";
     const version = createInitialContentVersion({
       id: versionId, asset, content: caption, supportingClaimIds: asset.supportingClaimIds, actor: "user", action: "manual-edit", createdAt,
+      mediaSource,
+      ...(mediaSource === "stock" && resolvedMedia.mediaAttribution
+        ? { mediaAttribution: resolvedMedia.mediaAttribution } : {}),
       libraryAssetRefs: uploads.map(media => ({
         libraryId: media.libraryId, libraryAssetId: media.id, libraryName: "Kairo Media", provider: "manual",
-        externalId: media.id, name: media.name, kind: media.kind, mimeType: media.mimeType, indexedAt: media.indexedAt,
+        externalId: media.id, name: media.name, kind: media.kind, mimeType: media.mimeType, source: media.source, indexedAt: media.indexedAt,
       })),
     });
     if (evidence) {

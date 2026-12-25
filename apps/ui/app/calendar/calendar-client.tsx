@@ -248,12 +248,12 @@ export function CalendarClient({ initialItems, brandId, initialNow }: { initialI
       </div>
       <aside className="calendar-unscheduled">
         <header><div><h2>Unscheduled</h2><p>Open a draft to check approval and destination.</p></div><span>{unscheduled.length}</span></header>
-        <div>{unscheduled.length ? unscheduled.map((item) => <button key={item.id} type="button" disabled={!timeControlsReady} draggable={timeControlsReady && calendarCanSchedule(item)} onDragStart={(event) => event.dataTransfer.setData("text/calendar-item", item.id)} onClick={() => openItem(item)}><img src={item.image} alt=""/><span><small><ChannelIcon item={item}/>{item.channel}</small><strong>{item.title}</strong><em>{item.formatLabel} · {item.statusLabel}</em></span><MoreHorizontal aria-hidden="true"/></button>) : <p className="calendar-empty-rail">No unscheduled content for these filters.</p>}</div>
+        <div>{unscheduled.length ? unscheduled.map((item) => <button key={item.id} type="button" disabled={!timeControlsReady} draggable={timeControlsReady && calendarCanSchedule(item)} onDragStart={(event) => event.dataTransfer.setData("text/calendar-item", item.id)} onClick={() => openItem(item)}><img src={item.image} alt=""/><span><small><ChannelIcon item={item}/>{item.channel}</small><strong>{item.title}</strong><em>{item.formatLabel} · {item.statusLabel}</em><MediaLabel item={item}/></span><MoreHorizontal aria-hidden="true"/></button>) : <p className="calendar-empty-rail">No unscheduled content for these filters.</p>}</div>
         <Link href={brandId ? `/content?brand=${encodeURIComponent(brandId)}` : "/content"}>View all drafts <ChevronRight aria-hidden="true"/></Link>
         {publishingActivity.length ? <section className="calendar-publishing-activity" aria-label="Publishing activity">
           <h2>Publishing activity</h2>
           {publishingActivity.map(item => <button key={item.id} type="button" disabled={!timeControlsReady} onClick={() => openItem(item)}>
-            <img src={item.image} alt=""/><span><strong>{item.title}</strong><em>{item.statusLabel}</em></span>
+            <img src={item.image} alt=""/><span><strong>{item.title}</strong><em>{item.statusLabel}</em><MediaLabel item={item}/></span>
           </button>)}
         </section> : null}
       </aside>
@@ -261,6 +261,20 @@ export function CalendarClient({ initialItems, brandId, initialNow }: { initialI
 
     {drawer.open ? <CalendarDrawer zone={zone} item={selected} drawer={drawer} brandId={brandId} error={error} pending={pending} onChange={setDrawer} onClose={() => { if (!writing.current) setDrawer((current) => ({ ...current, open: false })); }} onSave={saveSchedule} onUnschedule={unscheduleItem} onChooseDraft={(id) => { setError(""); setDrawer((current) => ({ ...current, itemId: id })); }} drafts={items.filter((item) => !item.scheduledAt && !calendarPublishingActivity(item) && calendarCanSchedule(item))}/> : null}
   </>;
+}
+
+/** Compact media provenance label (QA dbeeafe Slice B visual):
+ *  visible in week/month/list/drawer at desktop AND mobile — never
+ *  display:none, never ballooning the card. Long attribution
+ *  truncates with ellipsis; full label rides title + aria. Renders
+ *  whatever mediaLabel carries (Your photo / Sample imagery · … /
+ *  AI image) generically. OLD PATH DISABLED: label folded into the
+ *  format/status <em> (hidden on mobile week, absent month/list/
+ *  drawer, long attribution ballooned the week block). */
+function MediaLabel({ item }: { item: CalendarItem }) {
+  if (!item.mediaLabel) return null;
+  return <span className="media-source-label" data-media-source={item.mediaSource}
+    title={item.mediaLabel}>{item.mediaLabel}</span>;
 }
 
 function WeekView({ ready, anchor, today, zone, items, onOpen, onOpenSlot, onDrop }: { ready: boolean; anchor: Date; today: Date; zone: string; items: CalendarItem[]; onOpen: (item: CalendarItem) => void; onOpenSlot: (date: Date, time?: string) => void; onDrop: (date: Date, time: string, itemId?: string) => void }) {
@@ -300,7 +314,7 @@ function MonthView({ ready, anchor, today, zone, items, onOpen, onOpenSlot, onDr
       const dayItems = itemsForDay(items, day, zone);
       return <article key={dateKey(day)} className={`${day.getUTCMonth() === anchor.getUTCMonth() ? "" : "outside"} ${dateKey(day) === dateKey(today) ? "today" : ""}`} onDragOver={(event) => event.preventDefault()} onDrop={(event) => onDrop(day, "10:00", event.dataTransfer.getData("text/calendar-item"))}>
         <button className="calendar-month-day" type="button" disabled={!ready || dateKey(day) < dateKey(today)} aria-label={dateKey(day) < dateKey(today) ? `${dateKey(day)} has passed` : `Schedule on ${dateKey(day)}`} onClick={() => onOpenSlot(day)}>{day.getUTCDate()}</button>
-        <div>{dayItems.slice(0, 3).map((item) => <button key={item.id} type="button" disabled={!ready} draggable={ready && calendarCanSchedule(item)} onDragStart={(event) => event.dataTransfer.setData("text/calendar-item", item.id)} onClick={() => onOpen(item)}><i className={`channel-dot ${item.channel.toLowerCase()}`}/><span>{item.scheduledAt ? zonedWallTime(item.scheduledAt, zone).slice(11) : ""}</span>{item.title} · {item.statusLabel}</button>)}</div>
+        <div>{dayItems.slice(0, 3).map((item) => <button key={item.id} type="button" disabled={!ready} draggable={ready && calendarCanSchedule(item)} onDragStart={(event) => event.dataTransfer.setData("text/calendar-item", item.id)} onClick={() => onOpen(item)}><i className={`channel-dot ${item.channel.toLowerCase()}`}/><span className="calendar-month-time">{item.scheduledAt ? zonedWallTime(item.scheduledAt, zone).slice(11) : ""}</span><span className="calendar-month-title">{item.title} · {item.statusLabel}</span><MediaLabel item={item}/></button>)}</div>
         {dayItems.length > 3 ? <small>+{dayItems.length - 3} more</small> : null}
       </article>;
     })}</div>
@@ -309,13 +323,13 @@ function MonthView({ ready, anchor, today, zone, items, onOpen, onOpenSlot, onDr
 
 function ListView({ ready, items, zone, onOpen }: { ready: boolean; zone: string; items: CalendarItem[]; onOpen: (item: CalendarItem) => void }) {
   const scheduled = items.filter((item) => item.scheduledAt).sort((a, b) => (a.scheduledAt ?? "").localeCompare(b.scheduledAt ?? ""));
-  return <div className="calendar-list" data-testid="calendar-list-view"><div className="calendar-list-head"><span>Content</span><span>Channel</span><span>Campaign</span><span>Scheduled ({zone})</span><span>Action</span></div>{scheduled.map((item) => <article key={item.id}><div><img src={item.image} alt=""/><span><strong>{item.title}</strong><small><FormatIcon item={item}/>{item.formatLabel} · {item.statusLabel}</small></span></div><span><ChannelIcon item={item}/>{item.channel}</span><span>{item.campaignName}</span><time dateTime={item.scheduledAt ?? undefined}><strong>{formatLongDate(item.scheduledAt!, zone)}</strong><small>{formatTime(item.scheduledAt!, zone)}</small></time><button type="button" disabled={!ready} onClick={() => onOpen(item)}>Open</button></article>)}</div>;
+  return <div className="calendar-list" data-testid="calendar-list-view"><div className="calendar-list-head"><span>Content</span><span>Channel</span><span>Campaign</span><span>Scheduled ({zone})</span><span>Action</span></div>{scheduled.map((item) => <article key={item.id}><div><img src={item.image} alt=""/><span><strong>{item.title}</strong><small><FormatIcon item={item}/>{item.formatLabel} · {item.statusLabel}</small><MediaLabel item={item}/></span></div><span><ChannelIcon item={item}/>{item.channel}</span><span>{item.campaignName}</span><time dateTime={item.scheduledAt ?? undefined}><strong>{formatLongDate(item.scheduledAt!, zone)}</strong><small>{formatTime(item.scheduledAt!, zone)}</small></time><button type="button" disabled={!ready} onClick={() => onOpen(item)}>Open</button></article>)}</div>;
 }
 
 function CalendarBlock({ ready, item, zone, onOpen }: { ready: boolean; item: CalendarItem; zone: string; onOpen: (item: CalendarItem) => void }) {
   const wall = zonedWallTime(item.scheduledAt!, zone);
   const top = Number(wall.slice(11, 13)) * 64 + Math.round(Number(wall.slice(14)) / 60 * 64) + 7;
-  return <button className={`calendar-block channel-${item.channel.toLowerCase()}`} style={{ top }} type="button" disabled={!ready} draggable={ready && calendarCanSchedule(item)} onDragStart={(event) => event.dataTransfer.setData("text/calendar-item", item.id)} onClick={() => onOpen(item)}><img src={item.image} alt=""/><span><small><ChannelIcon item={item}/>{formatTime(item.scheduledAt!, zone)}</small><strong>{item.title}</strong><em>{item.formatLabel} · {item.statusLabel}</em></span></button>;
+  return <button className={`calendar-block channel-${item.channel.toLowerCase()}`} style={{ top }} type="button" disabled={!ready} draggable={ready && calendarCanSchedule(item)} onDragStart={(event) => event.dataTransfer.setData("text/calendar-item", item.id)} onClick={() => onOpen(item)}><img src={item.image} alt=""/><span><small><ChannelIcon item={item}/>{formatTime(item.scheduledAt!, zone)}</small><strong>{item.title}</strong><em>{item.formatLabel} · {item.statusLabel}</em><MediaLabel item={item}/></span></button>;
 }
 
 function CalendarDrawer({ item, zone, drawer, brandId, error, pending, onChange, onClose, onSave, onUnschedule, onChooseDraft, drafts }: { item?: CalendarItem; zone: string; drawer: DrawerState; brandId?: string; error: string; pending: boolean; onChange: (value: DrawerState) => void; onClose: () => void; onSave: () => void; onUnschedule: () => void; onChooseDraft: (id: string) => void; drafts: CalendarItem[] }) {
@@ -349,14 +363,14 @@ function CalendarDrawer({ item, zone, drawer, brandId, error, pending, onChange,
     }}>
       <header><div><small>{item ? "CONTENT QUICK PREVIEW" : "SCHEDULE CONTENT"}</small><h2 id="calendar-drawer-title">{item?.title ?? "Choose content to schedule"}</h2></div><button ref={closeButton} type="button" onClick={onClose} aria-label="Close" disabled={pending}><X aria-hidden="true"/></button></header>
       {item ? <>
-        <div className="calendar-drawer-media"><img src={item.image} alt={item.title}/><span><FormatIcon item={item}/>{item.formatLabel}</span></div>
+        <div className="calendar-drawer-media"><img src={item.image} alt={item.title}/><div className="calendar-drawer-media-labels"><span><FormatIcon item={item}/>{item.formatLabel}</span><MediaLabel item={item}/></div></div>
         <div className="calendar-drawer-meta"><span><ChannelIcon item={item}/><strong>{item.channel}</strong></span><span><Megaphone aria-hidden="true"/><strong>{item.campaignName}</strong></span></div>
         <section><h3>Publishing status</h3><p>{item.statusLabel}</p>
           {item.publishCommand && !item.scheduledAt && !isImmediateCommand(item.publishCommand) && Number.isFinite(Date.parse(item.publishCommand.scheduledFor)) ?
             <p>Original scheduled time: {formatLongDate(item.publishCommand.scheduledFor, zone)} at {formatTime(item.publishCommand.scheduledFor, zone)} ({zone})</p> : null}
         </section>
         <section><h3>Caption</h3><p>{item.caption}</p></section>
-      </> : <section className="calendar-draft-picker"><h3>Approved, unscheduled content</h3>{drafts.length ? drafts.map((draft) => <button type="button" key={draft.id} onClick={() => { closeButton.current?.focus(); onChooseDraft(draft.id); }}><img src={draft.image} alt=""/><span><strong>{draft.title}</strong><small>{draft.channel} · {draft.formatLabel}</small></span><ChevronRight aria-hidden="true"/></button>) : <p>No approved unscheduled content yet. Approve a draft in Content first — unapproved drafts cannot be scheduled.</p>}</section>}
+      </> : <section className="calendar-draft-picker"><h3>Approved, unscheduled content</h3>{drafts.length ? drafts.map((draft) => <button type="button" key={draft.id} onClick={() => { closeButton.current?.focus(); onChooseDraft(draft.id); }}><img src={draft.image} alt=""/><span><strong>{draft.title}</strong><small>{draft.channel} · {draft.formatLabel}</small><MediaLabel item={draft}/></span><ChevronRight aria-hidden="true"/></button>) : <p>No approved unscheduled content yet. Approve a draft in Content first — unapproved drafts cannot be scheduled.</p>}</section>}
       {!item || calendarCanSchedule(item) ? <BestTimeChips onPick={(time)=>onChange({...drawer,time})}/> : null}<section className="calendar-schedule-fields"><h3>{item?.scheduledAt ? "Reschedule" : "Schedule"} ({zone})</h3><div><label>Date<input type="date" min={zonedWallTime(new Date(), zone).slice(0, 10)} value={drawer.date} disabled={pending || (!!item && !calendarCanSchedule(item))} onChange={(event) => onChange({ ...drawer, date: event.target.value })}/></label><label>Time<input type="time" value={drawer.time} disabled={pending || (!!item && !calendarCanSchedule(item))} onChange={(event) => onChange({ ...drawer, time: event.target.value })}/></label></div></section>
       {item?.publishDestination ? <p>Approved destination: {item.publishDestination}</p> : null}
       {item && !calendarCanSchedule(item) ? <p>{item.scheduleIssue ?? "This publishing request can no longer be moved."}</p> : null}

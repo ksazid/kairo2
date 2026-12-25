@@ -15,7 +15,7 @@ function request(action: string, extra: Record<string, unknown> = {}) {
 describe("V2 content actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    api.getContentData.mockResolvedValue({ authenticated: true, brandId: "brand-1", channelAccounts: [account], details: [{ campaign: { id: "campaign-1" }, assets: [{ asset: { id: "asset-1", currentVersion: 2, channel: "instagram", format: "image" }, versions: [] }] }] });
+    api.getContentData.mockResolvedValue({ authenticated: true, brandId: "brand-1", channelAccounts: [account], publishingActivityAvailable: true, reviews: { "asset-1": { approval: null } }, commands: [], details: [{ campaign: { id: "campaign-1" }, assets: [{ asset: { id: "asset-1", currentVersion: 2, channel: "instagram", format: "image" }, versions: [{ id: "version-2", version: 2, libraryAssetRefs: [] }] }] }] });
   });
 
   it("persists a new immutable content version", async () => {
@@ -31,11 +31,25 @@ describe("V2 content actions", () => {
   });
 
   it("generates an image for the authenticated Brand and campaign asset", async () => {
-    api.generateContentImage.mockResolvedValue({ mediaAssetId: "media-1", source: "generated", mimeType: "image/png", contentVersion: 3 });
+    api.generateContentImage.mockResolvedValue({ mediaAssetId: "media-1", source: "generated", mimeType: "image/png", contentVersion: 3, replacedStock: true });
     const response = await POST(request("generate-image"));
     expect(response.status).toBe(200);
     expect(api.generateContentImage).toHaveBeenCalledWith("brand-1", "campaign-1", "asset-1", 2);
-    expect(await response.json()).toMatchObject({ message: expect.stringContaining("generated an image") });
+    const body = await response.json();
+    expect(body).toMatchObject({ version: 3, message: expect.stringContaining("labelled AI image, not your photo") });
+  });
+
+  it("Loop24 Slice D: Generate AI never swaps an approved/locked version", async () => {
+    const data = await api.getContentData();
+    data.reviews = { [scope.assetId]: { approval: { versionId: "version-2" } } };
+    expect((await POST(request("generate-image"))).status).toBe(409);
+    data.reviews = { [scope.assetId]: { approval: null } };
+    data.commands = [{ assetId: scope.assetId, versionId: "version-2" }];
+    expect((await POST(request("generate-image"))).status).toBe(409);
+    data.commands = [];
+    data.reviews = { [scope.assetId]: null };
+    expect((await POST(request("generate-image"))).status).toBe(503);
+    expect(api.generateContentImage).not.toHaveBeenCalled();
   });
 
   it("detaches only image refs from the exact unlocked version; it does not call generation", async () => {

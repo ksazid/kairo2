@@ -31,6 +31,10 @@ export interface ContentLibraryAsset {
   modifiedAt?: string;
   providerRef?: string;
   previewRef?: string;
+  /** Persisted home-media source (uploaded/generated/brand-asset)
+   *  joined from media_assets; absent for Drive-indexed assets,
+   *  whose provider is the owner authority (QA e78a852 B.2). */
+  source?: string;
   indexedAt: string;
 }
 

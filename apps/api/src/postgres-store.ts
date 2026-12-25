@@ -137,18 +137,29 @@ export class PgKairoRepository implements KairoRepository {
     try {
       await client.query("begin");
       const workspaceId = await requireBrandWorkspace(client, accountId, brandId);
-      const existing = await client.query<{ id: string; version: number }>(`select id, version from brand_brain_fields where brand_id = $1 and field_key = $2 for update`, [brandId, fieldKey]);
+      const existing = await client.query<{ id: string; version: number; value: string }>(`select id, version, value from brand_brain_fields where brand_id = $1 and field_key = $2 for update`, [brandId, fieldKey]);
       const row = existing.rows[0];
       assertExpectedVersion(row?.version, input.expectedVersion);
       const fieldId = row?.id ?? randomUUID();
       const version = (row?.version ?? 0) + 1;
-      if (row) {
+      // Provenance preserve (Slice 4): confirming the SAME value
+      // keeps evidence_quote/confidence/source rows — the receipt
+      // is why the owner could confirm it. An owner-EDITED value
+      // clears the receipt (it no longer evidences the new text).
+      // OLD PATH DISABLED 2026-12-23: every confirm nulled
+      // evidence/confidence and deleted source rows.
+      const unchanged = row !== undefined
+        && row.value.replace(/\s+/g, " ").trim() === input.value.replace(/\s+/g, " ").trim();
+      if (row && unchanged) {
+        await client.query(`update brand_brain_fields set section=$1, value=$2, state='confirmed', version=$3, confirmed_by_account_id=$4, updated_at=now() where id=$5`, [input.section, input.value, version, accountId, fieldId]);
+      } else if (row) {
         await client.query(`update brand_brain_fields set section=$1, value=$2, state='confirmed', version=$3, confirmed_by_account_id=$4, evidence_quote=null, confidence_level=null, updated_at=now() where id=$5`, [input.section, input.value, version, accountId, fieldId]);
       } else {
         const inserted = await client.query(`insert into brand_brain_fields (id, workspace_id, brand_id, section, field_key, value, state, version, confirmed_by_account_id) values ($1,$2,$3,$4,$5,$6,'confirmed',1,$7) on conflict (brand_id, field_key) do nothing`, [fieldId, workspaceId, brandId, input.section, fieldKey, input.value, accountId]);
         if (!inserted.rowCount) throw new ConcurrencyConflictError("Brand Brain field changed; reload and retry");
       }
-      await client.query(`delete from brand_brain_field_sources where field_id = $1`, [fieldId]);
+      if (!unchanged)
+        await client.query(`delete from brand_brain_field_sources where field_id = $1`, [fieldId]);
       await audit(client, workspaceId, accountId, "brand_brain.confirmed", fieldId);
       const field = await fetchBrainField(client, accountId, brandId, fieldId);
       await client.query("commit");

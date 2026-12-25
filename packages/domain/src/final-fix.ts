@@ -4,7 +4,7 @@
  * commented in callers (OLD PATH DISABLED 2026-12-20), not deleted.
  * Nothing here auto-confirms: alternate evidence is Suggested only.
  */
-import { SECTOR_SERVICE_LEXICON, straightLocationSuggestion } from "./straight-path";
+import { containsTermPhrase, SECTOR_SERVICE_LEXICON, straightLocationSuggestion } from "./straight-path";
 import { topLexiconOffer } from "./shadow-layers";
 
 /** Bot-shell detection: challenge/JS-shell/empty body is blocked,
@@ -118,9 +118,13 @@ export function parseOfferPrices(text: string, channel = "website", observedDate
 export function offerPricesStatus(evidence: string, pack: string, channel = "website", observedDate = "") {
   // Specific lexicon service beats generic reject ("dental treatments"
   // is a service; bare "Treatments" is not).
-  const low = ` ${evidence.toLowerCase()} `;
+  // Lexicon match under shared morphology (fix-loop13 A):
+  // hyphen/plural/glued evidence ("clear-aligners",
+  // "wood-fired pizzas", "teethwhitening") evidences the
+  // canonical pack term. OLD PATH DISABLED: literal substring.
   const specific = (SECTOR_SERVICE_LEXICON[pack] ?? [])
-    .filter((p) => p.includes(" ") && low.includes(p))
+    .filter((p) => p.includes(" ")
+      && containsTermPhrase(evidence, p))
     .sort((a, b) => b.length - a.length)[0];
   const service = specific
     ? specific.replace(/\b\w/g, (c) => c.toUpperCase())

@@ -19,9 +19,10 @@
  * it only decides whether a value may be saved, and as what.
  */
 import {
-  cleanServiceList, currenciesIn, deglueBrandName, expectedCurrencyForGeography,
+  cleanServiceList, currenciesIn, deglueBrandName, evaluateClaimText, expectedCurrencyForGeography,
+  isClaimFieldKey,
   hasGarbleToken, isConcatenatedJunk, hasGarbleClause, isGarbleClaimPhrase,
-  isGluedNameGarble, isNavMenuGarble, isPriceGarble, isTruncatedFinalToken,
+  isGluedNameGarble, isPriceGarble, isTruncatedFinalToken,
   isLogoLikeMedia, isTaglineOrNavJunk, isUsableMediaUrl, normalizeFieldText, normalizeTownName,
   repairGarbleText, suppressGarbleClauses, suppressPriceFragments,
   validateGeography,
@@ -38,6 +39,7 @@ export {
 } from "./brand-field-cleanup";
 import { hasTestShaLabel, isBlockedClaimCopy, stripTestShaLabel } from "./brand-brain-wiring";
 import { hasProvenancedPrice } from "./price-provenance";
+import { clauseResidueTokens, isFragmentServicePhrase, isGenericServicePhrase, isTemplateServicePhrase, offerTokens } from "./straight-path";
 import { sanitizeAudienceValue, slotForFieldKey } from "./typed-fact";
 
 export type AdmissionVerdict = "admit" | "repair" | "ask-owner" | "block";
@@ -197,6 +199,36 @@ function evaluateField(
       break;
     }
     case "heroOffer": {
+      /* Generic-absence admission (fix-loop5 A.1): a service
+         value with no exact canonical term for the pack asks
+         the owner, never saves as a Confirmed service fact.
+         Owner-tapped umbrella template label admits as the
+         sector-level tap it is. */
+      if (isGenericServicePhrase(value, context.sectorPack, context.brandName ?? "")
+        && !isTemplateServicePhrase(value, context.brandName ?? "")) {
+        reasons.push("offer-generic-no-canonical-service"); score -= 60;
+      }
+      // Residue parity (fix-loop8 A.2): fragment heroOffer
+      // value never saves as a Confirmed service fact. A
+      // multi-item list repairs per item below (clean items
+      // survive); a pure-nonsense item residuals the whole.
+      const offerItems = value.split(/[,;]|(?<=[.!?])\s+/)
+        .map((item) => item.trim()).filter(Boolean);
+      const cleanedEarly = cleanServiceList(value);
+      const pureNonsenseItem = offerItems.some((item) => {
+        if (cleanedEarly.services.some(
+          (service) => service.toLowerCase() === item.toLowerCase()))
+          return false;
+        const itemTokens = offerTokens(item);
+        return itemTokens.length > 0
+          && clauseResidueTokens(context.sectorPack ?? "", item,
+            context.brandName ?? "").length === itemTokens.length;
+      });
+      if ((offerItems.length <= 1 || pureNonsenseItem)
+        && isFragmentServicePhrase(value, context.sectorPack ?? "",
+          context.brandName ?? "")) {
+        reasons.push("offer-fragment-residue"); score -= 60;
+      }
       if (isTaglineOrNavJunk(value)) { reasons.push("offer-tagline-nav"); score -= 80; }
       const cleaned = cleanServiceList(value);
       if (cleaned.unknown) { reasons.push("offer-junk"); score -= 70; }
@@ -397,19 +429,38 @@ function evaluateField(
     && /\b(?:is a (?:boutique )?hotel|hotel guests|guest stays|welcoming guests)\b/i.test(value)) {
     reasons.push("sector-positioning-mismatch"); score -= 70; repaired = undefined;
   }
-  // Positioning nav garble (fresh 1df7f11): positioning/description
-  // carrying a menu dump is gated exactly like offer nav junk.
-  // OLD PATH DISABLED: positioning fell into the default slot,
-  // which checked claims/price only — nav junk admitted 100/100.
-  if (/description|value-proposition|positioning|differentiation/.test(field.fieldKey)
-    && isNavMenuGarble(value)
-    && !reasons.includes("positioning-nav-junk")) {
-    reasons.push("positioning-nav-junk"); score -= 80; repaired = undefined;
-  }
-  // Description/value-proposition claim copy blocks, whatever the
-  // typed slot is. claims-to-avoid is exempt (warning list above).
-  if (/description|value-proposition/.test(field.fieldKey) && isBlockedClaimCopy(value)) {
-    if (!reasons.includes("claim-blocked")) { reasons.push("claim-blocked"); score -= 90; }
+  // Claim admission parity (Slice 4): description/positioning/
+  // motivation fields pass the same garble/truncation/superlative/
+  // casing gate as offers (evaluateClaimText). Rejected claims
+  // block to a Suggested residual; casing/split repairs apply.
+  // Category carries the superlative/garble half (a label may be
+  // lowercase and short). claims-to-avoid stays exempt (warning
+  // list above). OLD PATH DISABLED 2026-12-23: nav-dump + narrow
+  // blocked-claim list only — "leading … clinic in malta",
+  // "best coffee in malta | gzira & st", "fpistachio croisant"
+  // and lowercase truncated claims admitted 100/100 as Brand fact.
+  if (isClaimFieldKey(field.fieldKey) || field.fieldKey === "identity.category") {
+    const claim = evaluateClaimText(value, {
+      fieldKey: field.fieldKey, identity: identityNames,
+    });
+    const claimReasons = field.fieldKey === "identity.category"
+      ? claim.reasons.filter((r) => r === "claim-superlative" || r === "claim-garble")
+      : claim.reasons;
+    if (claim.verdict === "reject" && claimReasons.length) {
+      for (const reason of claimReasons)
+        if (!reasons.includes(reason)) reasons.push(reason);
+      // Legacy reason alias (fresh 1df7f11 receipts/tests).
+      if (claimReasons.includes("claim-nav-junk")
+        && !reasons.includes("positioning-nav-junk"))
+        reasons.push("positioning-nav-junk");
+      score -= 85; repaired = undefined;
+    } else if (claim.verdict === "repair" && claim.value
+      && field.fieldKey !== "identity.category"
+      && !reasons.some((r) => r.startsWith("claim-"))) {
+      for (const reason of claim.reasons)
+        if (!reasons.includes(reason)) reasons.push(reason);
+      score -= 15; repaired = claim.value; value = claim.value;
+    }
   }
   score = Math.max(0, Math.min(100, score));
   const repairable = repaired !== undefined && score >= 40;

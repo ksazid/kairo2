@@ -36,6 +36,7 @@ import {
   type TypedFact,
 } from "./typed-fact";
 import { GOOGLE_CATEGORY_OFFER } from "./targeted-field-contract";
+import { classifyPublicContact } from "./public-contact";
 
 export interface PlaceCandidate {
   placeId: string; name: string; category: string;
@@ -63,7 +64,15 @@ export interface PlacesFallbackResult {
   proposals: PlacesProposal[];
   /** Top accepted match, surfaced end-to-end (was dropped). */
   matchScore?: number;
+  /** Town only when the confidence gate allows proposing it;
+   *  gated towns travel in townResidual candidates instead. */
   town?: string;
+  /** Slice 3 confidence gate verdict for town/contact proposals. */
+  confidenceGate?: PlacesConfidenceGate;
+  /** Gated town as residual/branch-pick candidates (never a
+   *  Suggested geography proposal): low score or website-town
+   *  conflict. Owner pick/typed answer confirms. */
+  townResidual?: { candidates: string[]; reason: PlacesConfidenceGate["reason"]; attribution: string };
   typedFacts: TypedFact[];
   autoConfirmed: [];
   manualContinues: true;
@@ -271,10 +280,48 @@ export function placesQueryVariants(brandName: string, websiteUrl = "", country?
   }).slice(0, 3);
 }
 
-const norm = (s = "") => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+const norm = (s = "") => s.toLowerCase().replace(/ħ/g, "h")
+  .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
   .replace(/[^a-z0-9]+/g, " ").trim();
 const digits = (s = "") => s.replace(/\D/g, "").replace(/^00/, "");
 const hostOf = (url = "") => { try { return new URL(url).hostname.replace(/^www\./, "").toLowerCase(); } catch { return ""; } };
+/* Exact corroboration (QA c8bf970 Slice A.4): substring matching
+   let lookalike hosts ("example.com.mt.evil.com" contains
+   "example.com.mt") and longer numbers containing the phone
+   digits corroborate a gated town/contact. Hosts compare by
+   exact hostname (www stripped); phones by exact normalised
+   number (country-code variants of the SAME number only).
+   OLD PATH DISABLED: src.includes(host) / digits.includes. */
+export function phoneKey(raw = ""): string {
+  let d = raw.replace(/\D/g, "").replace(/^00/, "");
+  if (d.startsWith("356") && d.length === 11) d = d.slice(3);
+  return d;
+}
+function hostsInText(text: string): Set<string> {
+  const hosts = new Set<string>();
+  for (const token of text.split(/[\s,;|·]+/).filter(Boolean)) {
+    const cleaned = token.replace(/^[("']+|[)"'.,]+$/g, "");
+    const host = hostOf(cleaned.includes("://") ? cleaned : `https://${cleaned}`);
+    if (host && host.includes(".")) hosts.add(host);
+  }
+  return hosts;
+}
+function phoneKeysInText(text: string): Set<string> {
+  const keys = new Set<string>();
+  for (const seq of text.match(/\+?\d[\d\s.-]{6,}\d/g) ?? []) {
+    const key = phoneKey(seq);
+    if (key.length >= 7) keys.add(key);
+  }
+  return keys;
+}
+export function exactHostCorroborated(placeWebsite: string | undefined, sources: string[]): boolean {
+  const host = hostOf(placeWebsite ?? "");
+  return Boolean(host) && sources.some((src) => hostsInText(src).has(host));
+}
+export function exactPhoneCorroborated(placePhone: string | undefined, sources: string[]): boolean {
+  const key = phoneKey(placePhone ?? "");
+  return key.length >= 7 && sources.some((src) => phoneKeysInText(src).has(key));
+}
 
 /** Places category -> demo pack. Explicit map first: a "Spa"
  *  category is salons-spas even though the generic sector lexicon
@@ -311,7 +358,8 @@ export function scorePlace(query: PlacesQuery, place: PlaceCandidate): ScoredPla
   const placeHost = hostOf(place.website);
   if (query.domain && placeHost && query.domain === placeHost) { score += 40; reasons.push("domain exact +40"); }
   else if (query.domain && placeHost) reasons.push("domain differs +0");
-  if (query.phone && place.phone && digits(query.phone) === digits(place.phone)) { score += 25; reasons.push("phone exact +25"); }
+  if (query.phone && place.phone && phoneKey(query.phone) === phoneKey(place.phone)
+    && phoneKey(place.phone).length >= 7) { score += 25; reasons.push("phone exact +25"); }
   const qName = norm(query.brandName), pName = norm(place.name);
   // Squashed compare: OwnersBest == "Owners Best", CrossFit356 ==
   // "CrossFit 356", MySmile in "My Smile Dental" (fresh 35013b5
@@ -343,6 +391,70 @@ export function scorePlace(query: PlacesQuery, place: PlaceCandidate): ScoredPla
   return { place, score: Math.min(100, score), reasons };
 }
 export const PLACES_ACCEPT_SCORE = 50;
+/** Town/contact proposal threshold (Slice 3, Q&A audit Q6/Q19).
+ *  Score parts: domain 40, phone 25, name ≤30, category 15,
+ *  country/town ≤10. A 49–50 match (SkinLab 49, PIN 49, salon 50)
+ *  is name+category+town from the listing's own self-description —
+ *  one source, and score never validates town correctness (95/100
+ *  Waterfront, wrong town). 80 requires two independent identity
+ *  bindings (e.g. domain-exact 40 + strong name ≥24 + category/
+ *  town, or phone 25 + name 30 + category 15 + country/town).
+ *  Existing asserted town/contact fixtures score 80/88/95/100;
+ *  gated fixtures score 49/50. Below 80, town/contact need
+ *  corroboration (website locality/contact match, owner branch
+ *  pick) or they become residual candidates only — never a
+ *  Suggested geography/contact proposal, never confirmed.
+ *  Sector/category/offer/audience Suggested proposals keep the
+ *  50 accept gate: identity suggestion is owner-tap gated and a
+ *  wrong sector is visible/correctable, a wrong town/contact
+ *  silently enters posts. OLD PATH DISABLED 2026-12-23: accept
+ *  50 proposed town+contact directly. */
+export const PLACES_TOWN_CONTACT_SCORE = 80;
+export interface PlacesCorroboration {
+  /** Town evidenced on the brand website (address context). */
+  websiteTown?: string;
+  /** Contact literal evidenced on the website / already known. */
+  websiteContact?: string;
+  knownPhone?: string;
+  /** Owner picked this branch: the pick itself corroborates. */
+  ownerPicked?: boolean;
+}
+export interface PlacesConfidenceGate {
+  townContactAllowed: boolean;
+  reason: "high-score" | "corroborated" | "owner-picked" | "low-score" | "town-conflict";
+  score: number; threshold: number;
+  town?: string; websiteTown?: string;
+  /** Residual candidates when gated: [websiteTown, placesTown]
+   *  on conflict, [placesTown] on low score. */
+  candidates: string[];
+}
+const townKey = (s = "") => norm(s).replace(/\bmalta\b/g, "").trim();
+export function placesConfidenceGate(
+  place: PlaceCandidate, score: number, corroboration: PlacesCorroboration = {},
+): PlacesConfidenceGate {
+  const town = townFromPlace(place);
+  const websiteTown = corroboration.websiteTown?.trim() || undefined;
+  const conflict = Boolean(town && websiteTown && townKey(town) !== townKey(websiteTown));
+  const townCorroborated = Boolean(town && websiteTown && townKey(town) === townKey(websiteTown));
+  const contactSources = [corroboration.websiteContact ?? "", corroboration.knownPhone ?? ""];
+  const contactCorroborated = exactPhoneCorroborated(place.phone, contactSources)
+    || exactHostCorroborated(place.website, contactSources);
+  const base = { score, threshold: PLACES_TOWN_CONTACT_SCORE,
+    ...(town ? { town } : {}), ...(websiteTown ? { websiteTown } : {}) };
+  // Wrong-town conflict beats every score (95/100 wrong town):
+  // town becomes residual candidates, contact is not proposed
+  // from a listing whose locality contradicts the website.
+  if (conflict) return { ...base, townContactAllowed: false, reason: "town-conflict",
+    candidates: [websiteTown!, town!] };
+  if (corroboration.ownerPicked) return { ...base, townContactAllowed: true,
+    reason: "owner-picked", candidates: town ? [town] : [] };
+  if (score >= PLACES_TOWN_CONTACT_SCORE) return { ...base, townContactAllowed: true,
+    reason: "high-score", candidates: town ? [town] : [] };
+  if (townCorroborated || contactCorroborated) return { ...base, townContactAllowed: true,
+    reason: "corroborated", candidates: town ? [town] : [] };
+  return { ...base, townContactAllowed: false, reason: "low-score",
+    candidates: town ? [town] : [] };
+}
 /** Acceptance: score threshold OR strong typed binding — name
  *  exact/contained + category pack agrees + town/address present.
  *  Soul proof: 24+15+5=44 with no website/country hint on the
@@ -374,12 +486,33 @@ const PACK_LABEL: Record<string, string> = {
  *  while awaiting the owner taps. sourceIds stays [] — no fake
  *  knowledge-source provenance. Rating/hours are evidence in the
  *  receipt only, never copy claims. */
-export function placesProposals(place: PlaceCandidate, score: number, mode: PlacesConfig["mode"]): PlacesProposal[] {
+export function placesProposals(
+  place: PlaceCandidate, score: number, mode: PlacesConfig["mode"],
+  corroboration: PlacesCorroboration = {},
+): PlacesProposal[] {
   const pack = packFromPlacesCategory(place.category, place.name);
-  const town = townFromPlace(place);
-  const geography = geographyFromTown(town, place.country);
+  const gate = placesConfidenceGate(place, score, corroboration);
+  // Gated town never rides geography/description/receipt town:
+  // it is residual-candidate material only (townResidual /
+  // branch-options), so reload cannot resurrect it as a tap
+  // option framed as Suggested fact. Powered by Google stays.
+  const town = gate.townContactAllowed ? townFromPlace(place) : undefined;
+  // Country-only geography ("Malta") is not a town claim and the
+  // country is query-evidenced; it may still propose Suggested
+  // while the town itself stays residual. Town geography gates.
+  const geography = gate.townContactAllowed
+    ? geographyFromTown(town, place.country)
+    : geographyFromTown(undefined, place.country);
   const attribution = placesAttribution(mode);
-  const evidence = `Google Places listing ${place.placeId}: "${place.name}", ${place.category}, ${place.address}`
+  /* Gated town redacted from the evidence receipt (QA A.4): the
+     full address carried the gated town into every proposal's
+     evidenceQuote at all scores, resurrecting it as a Suggested
+     fact on reload. Town travels only as residual candidates
+     (branch-options) until the gate allows it.
+     OLD PATH DISABLED: address verbatim in the receipt. */
+  const receiptAddress = gate.townContactAllowed ? place.address
+    : `${place.country === "MT" ? "Malta" : place.country} (town gated — residual candidate only)`;
+  const evidence = `Google Places listing ${place.placeId}: "${place.name}", ${place.category}, ${receiptAddress}`
     + `${place.rating ? `; rating evidence ${place.rating} (${place.ratingCount ?? 0} reviews, receipt only)` : ""}`
     + `${place.hours?.length ? `; hours evidence ${place.hours[0]}` : ""}`
     + `${place.photoCount ? `; ${place.photoCount} Google photos exist (not copied; owner/sample media used)` : ""}.`;
@@ -398,7 +531,7 @@ export function placesProposals(place: PlaceCandidate, score: number, mode: Plac
     };
   };
   const categoryOffer = GOOGLE_CATEGORY_OFFER[place.category]
-    ?? primaryOfferCluster(pack, `${place.category} ${place.name}`)?.label;
+    ?? primaryOfferCluster(pack, `${place.category}\n${place.name}`, place.name)?.label;
   return [
     ...(pack !== "generic" ? [
       mk("identity", "identity.sector", "sector", place.name, PACK_LABEL[pack]!),
@@ -410,14 +543,26 @@ export function placesProposals(place: PlaceCandidate, score: number, mode: Plac
     ...(pack !== "generic" && AUDIENCE_BY_PACK[pack]
       ? [mk("audience", "audience.primary", "audience", place.name, AUDIENCE_BY_PACK[pack]!)] : []),
     // Enterprise contact = phone and/or website as ONE Suggested
-    // typed fact (owner tap confirms; never auto-confirmed).
-    // OLD PATH DISABLED (fresh 9133129): phone only — a website-only
-    // Enterprise result surfaced no contact at all, and the
-    // national-format phone was then dropped by guardrail G8.
-    ...((place.phone || place.website)
-      ? [mk("identity", "identity.contact", "ctaContact", place.name,
-          [place.phone, place.website].filter(Boolean).join(" · "))]
-      : []),
+    // typed fact (owner tap confirms; never auto-confirmed) —
+    // only past the confidence gate (Slice 3): a 49/50 match or
+    // wrong-town listing proposes no contact; contact residual
+    // asks typed instead. OLD PATH DISABLED (fresh 9133129):
+    // phone only — a website-only Enterprise result surfaced no
+    // contact at all, and the national-format phone was then
+    // dropped by guardrail G8.
+    // Loop24 Slice E: Places contact parts are public by
+    // provenance only when clean — a malformed/placeholder
+    // phone or website part is dropped, never Suggested.
+    ...(() => {
+      const parts = [place.phone, place.website]
+        .filter(Boolean)
+        .filter((part) => classifyPublicContact(
+          part!, "google-places").ok);
+      return gate.townContactAllowed && parts.length
+        ? [mk("identity", "identity.contact", "ctaContact",
+            place.name, parts.join(" · "))]
+        : [];
+    })(),
     mk("identity", "identity.description", "description", place.name,
       `${place.name} — ${place.category}${town ? ` in ${town}` : ""}`),
   ];
@@ -582,9 +727,12 @@ export class PlacesFallbackService {
 
   async lookup(input: { brandName: string; websiteUrl?: string; country?: string; phone?: string;
     /** Contact (phone/website/hours) is a required contract slot. */
-    needContact?: boolean; knownPhone?: string }): Promise<PlacesFallbackResult> {
+    needContact?: boolean; knownPhone?: string;
+    /** Website-evidenced town/contact for the confidence gate. */
+    websiteTown?: string; websiteContact?: string }): Promise<PlacesFallbackResult> {
     const query = buildPlacesQuery(input.brandName, input.websiteUrl ?? "", input.country, input.phone);
-    const key = `${norm(query.text)}|${input.needContact ? "contact" : "identify"}`;
+    const key = `${norm(query.text)}|${input.needContact ? "contact" : "identify"}`
+      + `|${norm(input.websiteTown ?? "")}|${digits(input.knownPhone ?? input.phone ?? "")}`;
     const pending = this.inflight.get(key);
     if (pending) return pending; // no duplicate provider call on retry
     const run = this.lookupOnce(query, input, key);
@@ -594,7 +742,8 @@ export class PlacesFallbackService {
 
   private async lookupOnce(query: PlacesQuery,
     input: { brandName?: string; websiteUrl?: string; country?: string; phone?: string;
-      needContact?: boolean; knownPhone?: string }, key: string): Promise<PlacesFallbackResult> {
+      needContact?: boolean; knownPhone?: string;
+      websiteTown?: string; websiteContact?: string }, key: string): Promise<PlacesFallbackResult> {
     const today = this.rollDay();
     const usage: PlacesUsage = { date: today, proCalls: 0, enterpriseCalls: 0, cacheHits: 0, totalCalls: 0,
       receipt: this.receipt(today, null, "pending") };
@@ -719,10 +868,26 @@ export class PlacesFallbackService {
           country: c.place.country, category: c.place.category, score: c.score })) };
     } else {
       const top = accepted[0]!;
-      const proposals = placesProposals(top.place, top.score, this.config.mode);
+      const corroboration: PlacesCorroboration = {
+        ...(input.websiteTown ? { websiteTown: input.websiteTown } : {}),
+        ...(input.websiteContact ? { websiteContact: input.websiteContact } : {}),
+        ...(input.knownPhone ?? input.phone
+          ? { knownPhone: input.knownPhone ?? input.phone } : {}),
+      };
+      const gate = placesConfidenceGate(top.place, top.score, corroboration);
+      const proposals = placesProposals(top.place, top.score, this.config.mode, corroboration);
       result = { ...base, status: "suggested", candidates, proposals, usage,
         typedFacts: proposals.map((x) => x.typedFact),
-        matchScore: top.score, town: townFromPlace(top.place), placeId: top.place.placeId,
+        matchScore: top.score,
+        // Gated town is NOT result.town (bootstrap persists that
+        // into the receipt + town tap option); it travels as
+        // residual candidates with attribution instead.
+        ...(gate.townContactAllowed && gate.town ? { town: gate.town } : {}),
+        confidenceGate: gate,
+        ...(!gate.townContactAllowed && gate.candidates.length
+          ? { townResidual: { candidates: gate.candidates, reason: gate.reason,
+              attribution: placesAttribution(this.config.mode) } } : {}),
+        placeId: top.place.placeId,
         placeName: top.place.name };
     }
     if (this.config.cacheTtlMs > 0) this.cache.set(key, { at: this.now(), result });
@@ -735,7 +900,9 @@ export class PlacesFallbackService {
     const hit = result.candidates.find((c) => c.place.placeId === placeId && !c.rejected);
     if (!hit) return [];
     const contact = this.contactCache.get(placeId);
-    return placesProposals(contact ? { ...hit.place, ...contact } : hit.place, hit.score, this.config.mode);
+    // Owner branch pick corroborates town/contact for that branch.
+    return placesProposals(contact ? { ...hit.place, ...contact } : hit.place,
+      hit.score, this.config.mode, { ownerPicked: true });
   }
 }
 /** Env factory: disabled by default; mock/shadow without a key;

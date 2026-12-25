@@ -637,6 +637,15 @@ main { min-width: 0; margin-left: 218px; }
 .content-review-findings { margin-top: 14px; padding: 16px; border: 1px solid #202020; border-radius: 10px; background: #ffffff; }
 .content-review-findings h2 { margin: 0 0 10px; font-size: 14px; }
 .content-review-findings ul { margin: 0; padding-left: 20px; color: #3a3a3a; font-size: 12px; line-height: 1.6; }
+/* Loop24 Slice D stock publish prompt: exactly three options,
+   44px touch targets, wraps/stack on mobile, never overflow. */
+.stock-publish-prompt p { color: #3a3a3a; font-size: 12px; line-height: 1.6; }
+.stock-publish-prompt-options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.stock-publish-prompt-option { min-height: 44px; border: 1px solid #cfc6b4; border-radius: 10px; background: #ffffff; color: #202020; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 550; box-sizing: border-box; }
+.stock-publish-prompt-option input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.stock-publish-prompt-option:focus-within, .stock-publish-prompt-option:focus-visible { outline: 2px solid #ea2804; outline-offset: 2px; }
+.stock-publish-prompt-option:disabled, .stock-publish-prompt-option[aria-disabled="true"] { opacity: .55; cursor: default; }
+@media (max-width: 560px) { .stock-publish-prompt-options { flex-direction: column; } .stock-publish-prompt-option { width: 100%; } }
 .content-approval-bar { min-height: 84px; margin-top: 14px; border: 1px solid #ddd5c6; border-radius: 10px; background: #ffffff; padding: 13px 16px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .content-approval-bar > div { display: flex; align-items: center; gap: 11px; }
 .content-approval-bar > div:first-child > span { width: 39px; height: 39px; border-radius: 50%; background: var(--panel-soft); color: #202020; display: grid; place-items: center; }
@@ -2302,6 +2311,18 @@ button, a { text-wrap: balance; }
 /* Play/duration badge: ink text on the dark badge was invisible over black
    video frames. White text, above the video/overlay. */
 .media-marker { color: #ffffff; z-index: 2; }
+/* Slice 4 artwork fit: overlay marker sits top-left, clear of the
+   artwork headline/CTA zone at the bottom, and never intercepts
+   clicks. Grid titles clamp to 2 lines with ellipsis. */
+.content-grid-media .media-marker, .content-thumb .media-marker { top: 7px; bottom: auto; pointer-events: none; }
+.content-grid-body h2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.content-grid-body h2 a { overflow-wrap: anywhere; }
+/* Blank-pending media: labelled placeholder behind the image. */
+.content-media-pending { position: relative; display: block; width: 100%; height: 100%; background: #f3f0e8; }
+.content-media-pending > .content-media-fallback { position: absolute; inset: 0; }
+.content-media-pending > img { position: relative; width: 100%; height: 100%; object-fit: cover; display: block; }
+.content-thumb .content-media-pending { width: 100%; height: 100%; }
+.artwork-media-pending { position: absolute; inset: 0; display: grid; place-items: center; background: #f3f0e8; color: #646464; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
 .content-media-fallback { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #f3f0e8; color: #646464; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; text-align: center; padding: 12px; box-sizing: border-box; }
 .content-media-fallback svg { width: 26px; height: 26px; color: #3a3a3a; }
 .content-thumb .content-media-fallback { gap: 4px; font-size: 10px; padding: 6px; }
@@ -2643,10 +2664,20 @@ button, a { text-wrap: balance; }
 .value-first-post{display:flex;flex-direction:column;gap:8px;min-width:0}
 .value-first-post>p{margin:0;line-height:1.45;overflow-wrap:anywhere}
 .value-first-artwork{border:2px solid;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;min-height:230px;min-width:0}
-.value-first-artwork-brand{display:inline-flex;align-items:center;gap:7px;font-weight:700;font-size:12px;overflow-wrap:anywhere}
+.value-first-artwork-brand{display:inline-flex;align-items:center;gap:7px;font-weight:700;font-size:12px;min-width:0;overflow-wrap:anywhere}
+.value-first-artwork-brand span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .value-first-artwork-brand i{width:28px;height:28px;flex:0 0 auto;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:11px}
-.value-first-artwork-photo{border:1.5px dashed currentColor;border-radius:9px;min-height:72px;flex:1 1 auto;display:grid;place-items:center;font-size:12px;font-weight:600;opacity:.75;text-align:center;padding:6px}
-.value-first-artwork strong{font-size:19px;line-height:1.2;overflow-wrap:anywhere}
+/* Setup preview label un-clipped (QA B.3): photo and label are
+   flex rows — the img takes remaining height, the label row is
+   always fully visible desktop+mobile. OLD PATH DISABLED: grid
+   place-items center with img height:100% pushed the label out
+   of the overflow:hidden box (invisible in screenshots). */
+.value-first-artwork-photo{position:relative;overflow:hidden;border:1.5px dashed currentColor;border-radius:9px;min-height:96px;flex:1 1 auto;display:flex;flex-direction:column;align-items:stretch;justify-content:center;font-size:12px;font-weight:600;text-align:center;background:#f3f0e8}
+.value-first-artwork-photo img{position:relative;z-index:1;flex:1 1 auto;min-height:0;width:100%;object-fit:cover;display:block}
+.value-first-artwork-photo small{position:relative;z-index:2;flex:0 0 auto;max-width:100%;overflow-wrap:anywhere;background:rgba(255,255,255,.92);color:#202020;padding:4px 8px;line-height:1.35}
+.value-first-artwork-photo strong{padding:12px 6px 2px}
+.content-format-badge[data-media-source]{max-width:100%;overflow-wrap:anywhere;height:auto;padding-top:4px;padding-bottom:4px;line-height:1.35}
+.value-first-artwork strong{font-size:19px;line-height:1.2;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .value-first-artwork-cta{align-self:flex-start;border-radius:999px;padding:6px 13px;font-weight:700;font-size:12px}
 .value-first-why,.value-first-cta-line{font-size:13px}
 .value-first-post-actions{margin-top:auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -2687,13 +2718,13 @@ button, a { text-wrap: balance; }
   .calendar-week-header strong small { font-size: 10px; }
   .calendar-time-axis time { padding-right: 4px; font-size: 10px; }
   .calendar-block { left: 2px; right: 2px; padding: 3px; grid-template-rows: minmax(0, 1fr); min-height: 64px; }
-  .calendar-block > img, .calendar-block em { display: none; }
+  .calendar-block > img { display: none; } /* label/em stay visible (fixloop2) */
   .calendar-block strong { -webkit-line-clamp: 3; font-size: 10px; overflow-wrap: anywhere; }
   .calendar-block small { font-size: 10px; }
   .calendar-month-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .calendar-month-grid article { padding: 3px; }
   .calendar-month-grid article > div button { grid-template-columns: 6px minmax(0, 1fr); }
-  .calendar-month-grid article > div button span { display: none; }
+  .calendar-month-grid article > div button span.calendar-month-time { display: none; } /* title+media label stay (fixloop2) */
 }
 
 .ig-ranking { margin-top: 14px; border: 1px solid #ddd5c6; border-radius: 10px; background: var(--panel-soft, #faf7f0); padding: 14px; min-width: 0; box-sizing: border-box; }
@@ -2723,3 +2754,119 @@ button, a { text-wrap: balance; }
 .recommend-head > div span.trust-chip { height: auto; min-height: 24px; padding: 0 9px; }
 .recommend-head > div span.trust-chip-ai-inferred { border-color: rgba(234, 40, 4, .35); background: rgba(234, 40, 4, .09); color: #c01f00; }
 .insights-metrics article > header > span.trust-chip { width: auto; height: auto; min-height: 24px; border-radius: 999px; display: inline-flex; }
+
+/* Fixloop2 visual parity (QA dbeeafe Slice B.5): one compact media
+   label on every surface, desktop+mobile, never display:none,
+   long attribution truncates (full text in title). OLD PATH
+   DISABLED: mobile week hid the label (display:none on em),
+   month/list/drawer had none, Insights rows forced 720px and
+   clipped, long attribution ballooned week blocks/badges. */
+/* Fixloop21 (QA 61f4f08 B visual mobile390/360): long single-token attribution clipped mid-word in week/month narrow columns -- mobile label overflow-wrap:anywhere (was normal override of base anywhere). OLD PATH DISABLED: overflow-wrap:normal;word-break:normal under overflow:hidden block/button. */
+/* Fixloop19 (QA 7178401 B visual): provenance label wraps whole words on every surface, never ellipsises -- Sample imagery truncated desktop calendar + mobile week/month/badge. OLD PATH DISABLED: base nowrap ellipsis. */
+.media-source-label{display:inline-flex;align-items:center;max-width:100%;min-width:0;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;vertical-align:middle;font-size:11px;line-height:1.35;font-style:normal}
+/* Fixloop20 (QA 76d812c B visual long/longer week): fixed
+   140px week block squeezed title/meta/label into overlap
+   on desktop and longer labels at every viewport. Block
+   grows to content (height auto, min-height floor), rows
+   size to content, span stacks with gap and never clips.
+   OLD PATH DISABLED: height:140px/118px + 1fr row +
+   span overflow hidden + align-content center squeeze. */
+.calendar-block:has(.media-source-label[data-media-source="stock"]){height:auto;min-height:140px}
+.calendar-block{height:auto;min-height:118px;grid-template-rows:auto auto;align-content:start}
+.calendar-block>img{height:38px}
+.calendar-block>span{min-width:0;overflow:visible;display:flex;flex-direction:column;gap:2px;align-items:flex-start}
+.calendar-block em{display:block;max-width:100%;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}
+.calendar-unscheduled>div>button em,.calendar-publishing-activity em{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.calendar-block .media-source-label{justify-self:start;max-width:100%;border:1px solid #cfc6b4;border-radius:10px;background:#fff;padding:1px 7px;color:#3a3a3a}
+.calendar-unscheduled>div>button .media-source-label,.calendar-publishing-activity .media-source-label,.calendar-list .media-source-label,.calendar-draft-picker .media-source-label{justify-self:start;border:1px solid #ddd5c6;border-radius:999px;background:#f3f0e8;padding:1px 7px;color:#3a3a3a}
+.calendar-month-grid article>div button{height:auto;min-height:23px;grid-template-columns:6px 29px minmax(0,1fr);grid-template-rows:auto auto;row-gap:1px;padding-top:2px;padding-bottom:2px;white-space:normal}
+.calendar-month-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.calendar-month-grid article>div button .media-source-label{grid-column:2/-1;justify-self:start;font-size:10px;color:#646464}
+.calendar-list article>div span{min-width:0}
+.calendar-list article small{flex-wrap:wrap;min-width:0}
+.calendar-drawer-media-labels{position:absolute;left:12px;right:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}
+.calendar-drawer-media-labels>span{position:static;max-width:100%;height:29px;border:1px solid rgba(255,255,255,.21);border-radius:10px;background:rgba(32,32,32,.76);color:#fff;padding:0 9px;display:inline-flex;align-items:center;gap:6px;font-size:11px;backdrop-filter:blur(8px)}
+.calendar-drawer-media .media-source-label{height:auto;min-height:29px;border:1px solid rgba(255,255,255,.21);border-radius:10px;background:rgba(32,32,32,.76);color:#fff;padding:0 9px;backdrop-filter:blur(8px)}
+.calendar-draft-picker span{min-width:0}
+.insights-learned-labels{position:absolute;left:8px;right:8px;bottom:8px;z-index:1;display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.insights-learned-image .insights-learned-labels span{position:static;max-width:100%}
+.insights-learned-image .media-source-label{letter-spacing:0;text-transform:none;background:rgba(32,32,32,.76);color:#fff;padding:2px 8px}
+.insights-top-row>div{min-width:0}
+.insights-top-row>div small{flex-wrap:wrap;min-width:0}
+.insights-top-row .media-source-label{border:1px solid #ddd5c6;border-radius:999px;background:#f3f0e8;padding:0 7px;color:#3a3a3a}
+.content-grid-meta{flex-wrap:wrap;min-width:0}.content-grid-meta>*{min-width:0}
+.content-format-badge.media-source-label{max-width:min(100%,280px);overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;height:auto}
+.social-media-label{position:absolute;left:12px;bottom:12px;z-index:2;max-width:calc(100% - 24px);border-radius:999px;background:rgba(32,32,32,.76);color:#fff;padding:3px 9px;backdrop-filter:blur(8px)}
+.value-first-artwork-photo small.media-source-label{display:block;width:100%;box-sizing:border-box;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;text-align:center}
+@media(max-width:900px){
+  .insights-top-content{overflow-x:visible}
+  .insights-top-content>header,.insights-top-head,.insights-top-row{min-width:0}
+  .insights-top-head,.insights-top-row,.insights-focus-grid .insights-top-head,.insights-focus-grid .insights-top-row{grid-template-columns:minmax(0,1.5fr) 58px 70px 72px 70px;gap:8px}
+  .insights-evidence{white-space:normal}
+}
+@media(max-width:620px){
+  /* Week: label stays visible compact in the narrow day column;
+     only the thumbnail hides. Block grows a little, text truncates. */
+  .calendar-block{height:auto;min-height:104px;grid-template-rows:auto}
+  .calendar-block>img{display:none}
+  .calendar-block em{display:block;font-size:9px;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+  /* Fixloop3: long attribution truncates on ONE line like desktop
+     (full text in title). OLD PATH DISABLED: white-space:normal
+     under max-height:34px vertically clipped wrapped lines. */
+  .calendar-block .media-source-label{display:block;font-size:7.5px;line-height:1.25;padding:1px 2px;width:100%;box-sizing:border-box;max-width:100%;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;word-break:break-word;min-width:0;letter-spacing:-.2px;max-height:none;border-radius:10px}
+  .calendar-block strong{-webkit-line-clamp:2}
+  .calendar-block small{font-size:9px;overflow:visible;white-space:normal;overflow-wrap:anywhere}
+  /* Month: time hides, title + media label stay, stacked. */
+  .calendar-month-grid article>div button{grid-template-columns:6px minmax(0,1fr)}
+  .calendar-month-grid article>div button span.calendar-month-time{display:none}
+  .calendar-month-grid article>div button .media-source-label{display:block;grid-column:1/-1;font-size:7.5px;line-height:1.25;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;word-break:break-word;min-width:0;width:100%;box-sizing:border-box;letter-spacing:-.2px;max-height:none}
+  .calendar-month-title{font-size:10px}
+  /* List: reflow instead of 870px horizontal clip. */
+  .calendar-list{min-width:0}
+  .calendar-list-head{grid-template-columns:minmax(0,1fr) auto;height:auto;min-height:45px;padding-top:8px;padding-bottom:8px}
+  .calendar-list-head span:nth-child(2),.calendar-list-head span:nth-child(3){display:none}
+  .calendar-list article{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;padding:12px}
+  .calendar-list article>div:first-child{grid-column:1/-1;grid-template-columns:64px minmax(0,1fr)}
+  .calendar-list article img{width:64px;height:54px}
+  .calendar-list article>span{min-width:0;overflow-wrap:anywhere}
+  .calendar-list article>button{grid-column:1/-1;width:100%}
+  .calendar-drawer-media-labels{left:8px;right:8px;bottom:8px}
+  /* Insights: rows reflow, no 720px clip; toolbar wraps. */
+  .insights-tabs{width:100%;margin-left:0}
+  .insights-top-head{display:flex;flex-wrap:wrap;gap:4px 10px;height:auto;min-height:29px;padding-top:6px;padding-bottom:6px}
+  .insights-top-row{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 10px;padding:10px 12px}
+  .insights-top-row>div{grid-column:1/-1;grid-template-columns:56px minmax(0,1fr)}
+  .insights-top-row img{width:56px;height:46px}
+  .insights-top-row>a,.insights-top-row>.insights-preview-action{grid-column:1/-1;min-height:36px}
+  .insights-top-row>:nth-child(4){display:block;min-width:0;overflow-wrap:anywhere}
+  .insights-top-row>:nth-child(5){display:flex}
+  .calendar-week-header,.calendar-week-body{grid-template-columns:26px repeat(7,minmax(0,1fr))}
+  .calendar-block{left:1px;right:1px;padding:2px}
+  .calendar-block .media-source-label{padding:1px 2px}
+  /* Fixloop7 (QA de6323e B visual): mobile week "AI image"
+     ellipsised in the narrow day column. Short provenance
+     labels (ai/owner/brand) wrap whole words instead of
+     truncating. OLD PATH DISABLED: every label nowrap
+     ellipsis, short AI label clipped to "AI ima…".
+     Fixloop19 (QA 7178401 B visual 59/63): mobile
+     "Sample imagery" ellipsised the same way -- the
+     stock label was excluded from the wrap rule, so it
+     truncated in week/month narrow columns. Stock wraps
+     whole words exactly like ai/owner/brand, and the
+     week block grows so the wrapped label is not
+     vertically clipped. OLD PATH DISABLED: stock kept
+     one-line ellipsis. */
+  .calendar-block .media-source-label[data-media-source="ai"],
+  .calendar-block .media-source-label[data-media-source="owner"],
+  .calendar-block .media-source-label[data-media-source="brand"],
+  .calendar-block .media-source-label[data-media-source="stock"],
+  .calendar-month-grid article>div button .media-source-label[data-media-source="ai"],
+  .calendar-month-grid article>div button .media-source-label[data-media-source="owner"],
+  .calendar-month-grid article>div button .media-source-label[data-media-source="brand"],
+  .calendar-month-grid article>div button .media-source-label[data-media-source="stock"]{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;word-break:break-word;min-width:0;line-height:1.25;font-size:7.5px;padding:1px 2px;width:100%;box-sizing:border-box;max-width:100%;border-radius:10px}
+  .calendar-block:has(.media-source-label[data-media-source="stock"]){height:auto;min-height:132px}
+  .calendar-month-grid article{padding:2px}
+  .calendar-month-grid article>div button{padding-left:2px;padding-right:2px}
+  .insights-learned-labels{left:6px;right:6px;bottom:6px}
+  .content-format-badge.media-source-label{max-width:100%}
+}

@@ -8,7 +8,7 @@
  * Suggested with reason; prices need channel+date; tone sector-locked.
  */
 import { isBotShell, parseOfferPrices, straightAudienceSuggestion, type ParsedPrice } from "./final-fix";
-import { categoryExpertiseLabel, OWNER_TAP_DEFAULTS, SECTOR_SERVICE_LEXICON, straightLocationSuggestion, straightMediaAllowed, straightSectorPack, type DemoPack } from "./straight-path";
+import { categoryExpertiseLabel, containsTermPhrase, findTermPhrase, OWNER_TAP_DEFAULTS, SECTOR_SERVICE_LEXICON, straightLocationSuggestion, straightMediaAllowed, straightSectorPack, type DemoPack } from "./straight-path";
 import { claimReceipt, queryCitedFacts, type CitedFact } from "./cited-facts";
 import { sectorBrandBrainFromStraightPath } from "./sector-brand-brain";
 import { formatPriceProvenance, hasProvenancedPrice, priceContext, pricedOfferCompatible } from "./price-provenance";
@@ -92,17 +92,25 @@ export interface OnboardingSuggestions {
 export function inferSuggestions(scrape: StandardScrape, brandName = ""): OnboardingSuggestions {
   const identity = `${brandName} ${scrape.name ?? ""} ${scrape.sourceUrl}`;
   const pack = straightSectorPack(identity, scrape.evidenceText);
-  const low = ` ${scrape.evidenceText.toLowerCase()} `;
   // Identity-first service order (gaps3): brand identity leads the
   // evidence, earliest evidenced service first — lexicon order
   // (dental/nails before physio/barber) never decides the offer.
   // OLD PATH DISABLED: services in SECTOR_SERVICE_LEXICON order.
-  const identityLow = `${identity} ${scrape.evidenceText}`.toLowerCase();
-  const services = (SECTOR_SERVICE_LEXICON[pack] ?? []).filter((p) => low.includes(p))
-    .filter((p, i, all) => !all.some((q, j) => j !== i && q.includes(p) && q.length > p.length))
-    .sort((a, b) => identityLow.indexOf(a) - identityLow.indexOf(b) || b.length - a.length);
+  // Lexicon match under shared morphology (fix-loop13 A):
+  // hyphen/plural/glued evidence evidences the canonical pack
+  // term, ordered by its evidenced position. OLD PATH
+  // DISABLED: literal substring on lowercased evidence.
+  const identityEvidence = `${identity} ${scrape.evidenceText}`;
+  const services = (SECTOR_SERVICE_LEXICON[pack] ?? [])
+    .filter((p) => containsTermPhrase(scrape.evidenceText, p))
+    .filter((p, i, all) => !all.some((q, j) => j !== i
+      && containsTermPhrase(q, p) && q.length > p.length))
+    .sort((a, b) => (findTermPhrase(identityEvidence, a)?.start ?? 0)
+      - (findTermPhrase(identityEvidence, b)?.start ?? 0)
+      || b.length - a.length);
   const headingServices = scrape.serviceHeadings.filter((h) =>
-    (SECTOR_SERVICE_LEXICON[pack] ?? []).some((p) => h.toLowerCase().includes(p)));
+    (SECTOR_SERVICE_LEXICON[pack] ?? [])
+      .some((p) => containsTermPhrase(h, p)));
   const offerValue = services.length
     ? services.slice(0, 3).map((p) => p.replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bAnd\b/g, "and")).join(", ")
     : headingServices[0];
@@ -193,7 +201,9 @@ export function pickOnboardingMedia(
     .sort((a, b) => mediaRank(a.url) - mediaRank(b.url))[0];
   if (r) return { kind: "real", url: r.url, label: "Your photo" };
   const s = stock.find((p) => straightMediaAllowed(pack, p.alt));
-  if (s) return { kind: "stock", url: s.url, label: `Sample imagery · ${s.attribution ?? "stock"}` };
+  // Stock attribution is always exactly Licensed stock
+  // (loop31 B): a supplied credit/claim tail never shows.
+  if (s) return { kind: "stock", url: s.url, label: "Sample imagery · Licensed stock" };
   return { kind: "placeholder", label: "Add your photo (placeholder)" };
 }
 
@@ -222,9 +232,9 @@ export function specificDrafts(brand: string, facts: CitedFact[], mediaLabel: st
     // Whole-category expertise (gaps3): "Nails, barbering and
     // grooming" for a barber brand leads with barbering, not "Nails".
     // OLD PATH DISABLED: offer.split(",")[0] first-word headline.
-    mk(`New to ${brand}? Start with ${categoryExpertiseLabel(offer, brand) ?? offer.split(",")[0]}`,
-      `Start with ${sentenceCasePhrase(categoryExpertiseLabel(offer, brand) ?? offer.split(",")[0]!, [brand, location ?? ""])} at ${brand}${where} — confirmed by the owner, no invented claims. ${cta}.`),
-    mk(`Your guide to ${sentenceCasePhrase(categoryExpertiseLabel(offer, brand) ?? offer.split(",")[0]!, [brand, location ?? ""])}${where}`,
+    mk(`New to ${brand}? Start with ${categoryExpertiseLabel(offer, brand, brand) ?? offer.split(",")[0]}`,
+      `Start with ${sentenceCasePhrase(categoryExpertiseLabel(offer, brand, brand) ?? offer.split(",")[0]!, [brand, location ?? ""])} at ${brand}${where} — confirmed by the owner, no invented claims. ${cta}.`),
+    mk(`Your guide to ${sentenceCasePhrase(categoryExpertiseLabel(offer, brand, brand) ?? offer.split(",")[0]!, [brand, location ?? ""])}${where}`,
       `A save-worthy guide from ${brand}: ${offer}. ${cta}.`),
   ];
 }

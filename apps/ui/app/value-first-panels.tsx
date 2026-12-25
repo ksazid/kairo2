@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   bestTimes, changeDesignHref, doDont, freePosts, manualDraftFormat,
-  askLaterQuestions, audienceQuestionOptions, branchPickOptions, contactReceiptFromFields, decodePreviewMedia, displayBrandName, packFromFields, placesAttemptStatus, rankMediaUrls, residualQuestions, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, stampOwnerProvenance, suggestedSectorPack, saveAllSequential, stableRequestId, yesRightSteps,
+  askLaterQuestions, audienceQuestionOptions, branchPickOptions, contactReceiptFromFields, decodePreviewMedia, displayBrandName, packFromFields, placesAttemptStatus, rankMediaUrls, residualQuestions, residualQueue, RESIDUAL_SKIPPED_FIELD, residualSkippedValue, skippedResidualSlots, stampOwnerProvenance, suggestedSectorPack, saveAllSequential, stableRequestId, yesRightSteps,
   type BrainFieldLike, type FreePost, type PlacesBranchFallback, type YesRightStep,
 } from "../lib/value-first";
 import { cardDisplayText, truncateDisplayText } from "../lib/ai-presentation";
@@ -11,6 +11,8 @@ import { monogram } from "../lib/template-studio";
 import { TemplateStudio, type StudioInitial, type StudioPhoto, type StudioSavePayload } from "./template-studio";
 import { WhatsAppIntake } from "./whatsapp-intake";
 import { useStockPhotos, type StockPhoto } from "../lib/stock-photos";
+import { mediaSourceLabel, sanitizeStockAttribution } from "@kairo/domain/media-source";
+import { fitArtworkText } from "@kairo/domain/artwork-fit";
 
 async function saveManualDraft(input:{brandId:string;title:string;caption:string;format:string;intent?:string;template?:{id:string;brandName:string;headline:string;body?:string;cta?:string;price?:string;imageSource?:string;brandPhotoUrl?:string;stockPhotoUrl?:string;stockAttribution?:string;photoMediaId?:string;palette?:{bg:string;fg:string;accent:string}}},onRetry?:(info:DraftSaveRetryInfo)=>void){
  const format=manualDraftFormat(input.format);
@@ -31,14 +33,37 @@ async function saveManualDraft(input:{brandId:string;title:string;caption:string
  *  monogram, headline and CTA in the post's palette, with an honestly
  *  labelled photo placeholder (never a stock/fake photo). */
 function PostArtwork({brandName,post,stock,onImageError}:{brandName:string;post:FreePost;stock?:StockPhoto;onImageError?:(url:string)=>void}){
+ // Artwork text fit (Slice 4): long brand/headline scales down,
+ // then word-boundary ellipsis — never clipped. Blank-pending
+ // photo shows a labelled loading placeholder behind the image,
+ // never a white blank. OLD PATH DISABLED: fixed 19px headline +
+ // 96-char card text, img alone over white while loading.
+ const brandFit=fitArtworkText(brandName,{width:220,fontSize:12,minFontSize:10,maxLines:1});
+ const headlineFit=fitArtworkText(post.headline,{width:260,fontSize:19,minFontSize:13,maxLines:3});
+ /* Loading placeholder timeout/error (QA B.6): a photo that
+    neither loads nor errors within 6s is treated as broken —
+    the labelled placeholder/error state replaces it, never a
+    forever "Loading photo…" behind a transparent image. */
+ const [photoLoaded,setPhotoLoaded]=useState(false);
+ const stockUrl=stock?.url;
+ // Exact "Your photo" is the server-validated brand-photo
+ // signal in this preview pool; every other attribution is
+ // stock, so Your/Brand/Owner/AI heads sanitise to
+ // Licensed stock (loop30 B), never Sample imagery · Your/AI.
+ const artworkMediaLabel=stock?(stock.attribution==="Your photo"?"Your photo":mediaSourceLabel({mediaSource:"stock",mediaAttribution:sanitizeStockAttribution(stock.attribution)})):undefined;
+ useEffect(()=>{setPhotoLoaded(false);
+  if(!stockUrl)return;
+  const timer=setTimeout(()=>onImageError?.(stockUrl),6000);
+  return ()=>clearTimeout(timer);
+ },[stockUrl]);
  return <div className="value-first-artwork" role="img"
-   aria-label={`Artwork preview: ${post.headline}${stock?stock.attribution==="Your photo"?" — your photo":` — sample imagery, ${stock.attribution}`:" — sample typography, no photo"}`}
+   aria-label={`Artwork preview: ${post.headline}${stock?stock.attribution==="Your photo"?" — your photo":` — sample imagery, ${sanitizeStockAttribution(stock.attribution)}`:" — sample typography, no photo"}`}
    style={{background:post.palette.bg,color:post.palette.fg,borderColor:post.palette.accent}}>
   <span className="value-first-artwork-brand">
-   <i style={{background:post.palette.accent,color:post.palette.bg}}>{monogram(brandName)}</i><span title={brandName}>{cardDisplayText(brandName,60)}</span>
+   <i style={{background:post.palette.accent,color:post.palette.bg}}>{monogram(brandName)}</i><span title={brandName} style={{fontSize:brandFit.fontSize}}>{brandFit.text}</span>
   </span>
-  {stock?<span className="value-first-artwork-photo"><img src={stock.url} alt="" onError={()=>onImageError?.(stock.url)} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/><small>{stock.attribution==="Your photo"?"Your photo":`Sample imagery · ${stock.attribution}`}</small></span>:<span className="value-first-artwork-photo" style={{background:post.palette.accent,color:post.palette.bg}}><strong>{monogram(brandName)}</strong><small>Sample design · Add your photo</small></span>}
-  <strong title={post.headline}>{cardDisplayText(post.headline,96)}</strong>
+  {stock?<span className="value-first-artwork-photo">{photoLoaded?null:<span className="artwork-media-pending" aria-hidden="true">Loading photo…</span>}<img src={stock.url} alt="" onLoad={()=>setPhotoLoaded(true)} onError={()=>onImageError?.(stock.url)}/><small className="media-source-label" title={artworkMediaLabel}>{artworkMediaLabel}</small></span>:<span className="value-first-artwork-photo" style={{background:post.palette.accent,color:post.palette.bg}}><strong>{monogram(brandName)}</strong><small>Sample design · Add your photo</small></span>}
+  <strong title={post.headline} style={{fontSize:headlineFit.fontSize}}>{headlineFit.text}</strong>
   <span className="value-first-artwork-cta" title={post.cta} style={{background:post.palette.fg,color:post.palette.bg}}>{cardDisplayText(post.cta,48)}</span>
  </div>;
 }
@@ -47,10 +72,14 @@ function PostArtwork({brandName,post,stock,onImageError}:{brandName:string;post:
 export function ValueFirstPanel(props:Parameters<typeof ValueFirstPanelInner>[0]){
  return <ValueFirstPanelInner key={props.brandId??"no-brand"} {...props}/>;
 }
-function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallback,onConfirmStep,onResidualSkip}:{
+function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallback,draftPlan,onConfirmStep,onResidualSkip}:{
  brandId?:string;brandName?:string;websiteUrl?:string;fields:Array<BrainFieldLike>;
  /** Places mock/live branch options (Suggested, owner pick only). */
  placesFallback?:PlacesBranchFallback;
+ /** ADR-001 P6 server draft plan (flag ON only; absent = parity).
+     Consumed here: max 3 residuals + queued count + 3 draft angles
+     from confirmed facts only. Never auto-confirms/publishes. */
+ draftPlan?:{ready:boolean;residuals:Array<{slot:string;question:string}>;queuedResidualCount:number;drafts:Array<{angle:string;headline:string}>};
  onConfirmAll:()=>void;
  /** Confirm exactly the field the owner just said Yes to. Resolves true
   *  only when the save landed, so the tick/gate never go stale. */
@@ -112,8 +141,35 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
  // The parent refreshes from the server after each accepted answer.
  const effectiveFields=fields;
  const steps=yesRightSteps(effectiveFields,{brandName:brand,websiteUrl});
+ /* One question per field (QA A.5): the residual queue is the
+    canonical surface; ask-later/steps for a field already open
+    in the queue do not render a second ask. Label and list read
+    the same queue object so the count is honest. */
+ const queue=residualQueue(effectiveFields,{brandName:brand,websiteUrl});
+ const branchShown=branchPickOptions(effectiveFields,placesFallback).options.length>0;
+ /* Owner-confirmed offer is authority even when its wording is
+    a generic cluster label ("Hair and beauty treatments",
+    Hair C Beauty fresh 525030c): yesRightSteps demotes generic
+    labels from the Offer step even when confirmed, so the
+    residual re-asked the same label as Suggested and the
+    sector+Offer preview gate never opened — tapping the chip
+    confirmed the same generic value and looped forever
+    (QA f9db1f9 Slice C Duke/stock-now regression). Suggested
+    generic still never closes Offer; only state==="confirmed"
+    counts here, and its residual question is suppressed.
+    OLD PATH DISABLED: preview gate read steps only, confirmed
+    generic offer dead-ended with no preview. */
+ const confirmedOffer=effectiveFields.some(f=>["identity.products-services","offerings.products","identity.offerings"].includes(f.fieldKey)
+  &&f.state==="confirmed"&&f.value.trim()&&!/not known yet|to be confirmed/i.test(f.value));
+ const residualOpen=queue.open.filter(q=>!skippedResidual.has(q.slot)
+  &&!(branchShown&&q.slot==="location")
+  &&!(confirmedOffer&&q.fieldKey==="identity.products-services"));
+ // Only the visible slice suppresses the duplicate ask: a field
+ // queued beyond the slice must keep its ask-later/step surface
+ // or the question vanishes until the queue advances (QA A.5).
+ const residualFieldKeys=new Set(residualOpen.slice(0,3).map(q=>q.fieldKey));
  const sectorChosen=fields.some(f=>f.fieldKey==="identity.sector-pack-id"&&f.state==="confirmed"&&f.value.trim());
- const posts=sectorChosen && steps.some(s=>s.label==="Offer"&&s.confirmed) ? freePosts(brand,effectiveFields,brandId) : [];
+ const posts=sectorChosen && (confirmedOffer||steps.some(s=>s.label==="Offer"&&s.confirmed)) ? freePosts(brand,effectiveFields,brandId) : [];
  // Real brand images extracted from the brand site beat labelled
  // sample stock; stock remains fallback only.
  const brandPhotoUrls=(effectiveFields.find(f=>f.fieldKey==="content.brand-photos"&&f.state!=="stale")?.value??"")
@@ -199,16 +255,17 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
       preview itself is sample stock. OLD PATH DISABLED: hardcoded
       imageSource:"stock", no price — preview brand photo/price lost. */
    const brandPhotoUrl=previewStock?.attribution==="Your photo"?previewStock.url:undefined;
+   const stockAttribution=previewStock&&!brandPhotoUrl?sanitizeStockAttribution(previewStock.attribution):undefined;
    const priceMatch=p.caption.match(/(?:EUR|€|GBP|£|USD|\$)\s?[\d,]+(?:\.\d{2})?/)?.[0];
    const {destination,engine}=await saveManualDraft({brandId,title:p.headline,
-    caption:previewStock&&previewStock.attribution!=="Your photo"&&!p.caption.includes(previewStock.attribution)?`${p.caption}\n\nSample imagery · ${previewStock.attribution}`:p.caption,
+    caption:stockAttribution&&!p.caption.includes(stockAttribution)?`${p.caption}\n\nSample imagery · ${stockAttribution}`:p.caption,
     format:p.format,
     intent:`Free post preview · ${p.template} · Why: ${p.why}`,
     template:{id:p.template,brandName:brand,headline:p.headline,body:p.caption,cta:p.cta,palette:p.palette,
      ...(priceMatch?{price:priceMatch}:{}),
      ...(brandPhotoUrl?{imageSource:"owner",brandPhotoUrl}
        :previewStock
-         ?{imageSource:"stock",stockPhotoUrl:previewStock.url,stockAttribution:previewStock.attribution}
+         ?{imageSource:"stock",stockPhotoUrl:previewStock.url,stockAttribution}
        // Labelled sample placeholder: server searches sector stock
        // at save; never claim stock with no photo (fresh 1df7f11).
        // OLD PATH DISABLED: imageSource:"stock" with no URL.
@@ -252,16 +309,16 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
       onClick={()=>void confirmStep({label:"Location",value:option,confirmed:false,fieldKey:"identity.geography",section:"identity"})}>{cardDisplayText(option,240)}</button>)}
    </div>
   </div>:null;})()}
-  {askLaterQuestions(effectiveFields,{brandName:brand,websiteUrl}).filter(q=>["identity.sector-pack-id","identity.products-services"].includes(q.fieldKey)&&!(q.fieldKey==="audience.primary"&&steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet")))&&!(q.fieldKey==="identity.products-services"&&!steps.some(s=>s.label==="Offer")&&suggestedSectorPack(effectiveFields,{brandName:brand,websiteUrl})==="generic")&&!skippedAsk.has(q.fieldKey)).map(q=><div key={q.fieldKey} className="value-first-audience-question">
+  {askLaterQuestions(effectiveFields,{brandName:brand,websiteUrl}).filter(q=>["identity.sector-pack-id","identity.products-services"].includes(q.fieldKey)&&!(confirmedOffer&&q.fieldKey==="identity.products-services")&&!residualFieldKeys.has(q.fieldKey)&&!(q.fieldKey==="identity.products-services"&&!steps.some(s=>s.label==="Offer")&&suggestedSectorPack(effectiveFields,{brandName:brand,websiteUrl})==="generic")&&!skippedAsk.has(q.fieldKey)).map(q=><div key={q.fieldKey} className="value-first-audience-question">
    <strong>{q.question}</strong>
    <small>Kairo’s suggestion is first — tap only if it is right, or pick another. Nothing counts as fact until you tap.</small>
    <div className="value-first-chips">
     {q.options.map(option=><button key={option} type="button" disabled={confirming!==null} title={option}
-      onClick={()=>void confirmStep({label:q.label,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>{cardDisplayText(q.optionLabels?.[q.options.indexOf(option)]??option,240)}</button>)}
+      onClick={()=>void confirmStep({label:q.label,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,confirmationChannel:"residual",...(q.version?{version:q.version}:{})})}>{cardDisplayText(q.optionLabels?.[q.options.indexOf(option)]??option,240)}</button>)}
     {q.fieldKey==="audience.primary"?<button type="button" disabled={confirming!==null} onClick={()=>void confirmStep({label:q.label,value:"Everyone in our community",confirmed:false,fieldKey:q.fieldKey,section:q.section})}>Everyone — general audience</button>:q.fieldKey==="identity.sector-pack-id"?null:<button type="button" disabled={confirming!==null} onClick={()=>{void persistSkip(`ask:${q.fieldKey}`);}}>Skip for now</button>}
    </div>
   </div>)}
-  {steps.filter(s=>s.label==="Offer").map(s=><div key={s.fieldKey} className="value-first-step"><span><strong>{s.label}</strong><small title={s.value}>{cardDisplayText(s.value,240)}</small></span>
+  {steps.filter(s=>s.label==="Offer"&&(s.confirmed||(!confirmedOffer&&!residualFieldKeys.has(s.fieldKey)))).map(s=><div key={s.fieldKey} className="value-first-step"><span><strong>{s.label}</strong><small title={s.value}>{cardDisplayText(s.value,240)}</small></span>
    {s.value.startsWith("Not known yet")?<b>Missing</b>:s.confirmed?<b>Yes, that’s right ✓</b>
     :<button type="button" disabled={confirming!==null} aria-busy={confirming===s.fieldKey}
       onClick={()=>void confirmStep(s)}>{confirming===s.fieldKey?"Confirming…":"Yes, that’s right"}</button>}</div>)}
@@ -271,14 +328,14 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
    <div className="value-first-chips">
     <input aria-label="Type your main offer" placeholder="Type your main offer" value={manualOffer} onChange={e=>setManualOffer(e.target.value)} style={{minHeight:44,flex:"1 1 220px"}} />
     <button type="button" disabled={confirming!==null||!manualOffer.trim()}
-     onClick={()=>void confirmStep({label:"Offer",value:manualOffer.trim(),confirmed:false,fieldKey:"identity.products-services",section:"identity"})}>Confirm offer</button>
+     onClick={()=>void confirmStep({label:"Offer",value:manualOffer.trim(),confirmed:false,fieldKey:"identity.products-services",section:"identity",confirmationChannel:"manual",explicitApproval:true})}>Confirm offer</button>
    </div>
   </div>:null}
   <details><summary>Optional audience and targeting</summary>
-  {steps.filter(s=>s.label==="Audience"&&!s.value.startsWith("Not known yet")).map(s=><div key={s.fieldKey}>
+  {steps.filter(s=>s.label==="Audience"&&!s.value.startsWith("Not known yet")&&(s.confirmed||!residualFieldKeys.has(s.fieldKey))).map(s=><div key={s.fieldKey}>
    {s.value} {s.confirmed?<b>Confirmed</b>:<button type="button" disabled={confirming!==null} onClick={()=>void confirmStep(s)}>Confirm audience</button>}
   </div>)}
-  {steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet"))?<div className="value-first-audience-question">
+  {steps.some(s=>s.fieldKey==="audience.primary"&&s.value.startsWith("Not known yet"))&&!residualFieldKeys.has("audience.primary")?<div className="value-first-audience-question">
    <strong>Who is this mainly for?</strong>
    <small>Kairo could not find this on your site, so it will not guess. Tap one only if it is right — that confirms it.</small>
    <div className="value-first-chips">
@@ -290,10 +347,11 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
    </div>
   </div>:null}
   </details>
-  {/* Specificity wiring: named residual questions (max 3) from sector
-      Brand Brain slots. Answering confirms geography/offers/services
-      and the drafts below regenerate immediately with the specifics.
-      OLD PATH DISABLED 2026-12-21: unnamed residual count only. */}
+  {/* Residual queue (Slice 3): every unanswered slot named, honest
+      taps label, first 3 shown and the rest stay queued (persist
+      until answered/skipped). Answering confirms the field and
+      drafts regenerate with the specifics. OLD PATH DISABLED
+      2026-12-23: silent cap at 3, rest Missing. */}
   {(()=>{const contact=contactReceiptFromFields(effectiveFields);
    /* Contact receipt ALWAYS rendered from persisted fields, every
       brand, every state (confirmed/suggested/skipped/unknown):
@@ -303,23 +361,34 @@ function ValueFirstPanelInner({brandId,brandName,websiteUrl,fields,placesFallbac
       the question's own small print carried no contact receipt.
       OLD PATH DISABLED: !asked && status!=="confirmed" gate. */
    return <div className="value-first-audience-question"><strong>Contact</strong><small>{skippedResidual.has("ctaContact")&&contact.status!=="confirmed"?"Contact skipped — no contact shown in posts until you add one":contact.receipt}</small></div>;})()}
-  {residualQuestions(effectiveFields,{brandName:brand,websiteUrl}).filter(q=>!skippedResidual.has(q.slot)).map(q=>{const question=<div key={q.slot} className="value-first-audience-question">
+  {residualOpen.length?<div className="value-first-audience-question">
+    <strong>Still to confirm</strong>
+    <small>{queue.tapsLabel} — showing {Math.min(3,residualOpen.length)} now
+     {residualOpen.length>3?`, ${residualOpen.length-3} more stay queued here until answered or skipped`:""}.
+     Answer or skip each one; skipped questions stay skipped after reload.</small>
+   </div>:null}
+  {residualOpen.slice(0,3).map(q=>{const question=<div key={q.slot} className="value-first-audience-question">
    <strong>{q.question}</strong>
    <small title={q.receipt}>{q.slot==="ctaContact"?(q.options.length?"Tap only if it is right — that confirms it and updates your posts.":"Type it, or skip for now — your answer confirms it and updates your posts."):q.receipt?`Found: ${cardDisplayText(q.receipt,180)}. Tap only if it is right — that confirms it and updates your posts.`:"Kairo could not find this on your site, so it will not guess. Your answer confirms it and updates your posts."}</small>
    <div className="value-first-chips">
-    {q.options.map(option=><button key={option} type="button" disabled={confirming!==null} title={option}
-      onClick={()=>void confirmStep({label:q.label,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>{cardDisplayText(option,240)}</button>)}
+    {q.options.map((option,i)=><button key={option} type="button" disabled={confirming!==null} title={option}
+      onClick={()=>void confirmStep({label:q.label,value:option,confirmed:false,fieldKey:q.fieldKey,section:q.section,confirmationChannel:"residual",...(q.version?{version:q.version}:{})})}>{cardDisplayText(q.optionLabels?.[i]??option,240)}</button>)}
     {<>
      <input aria-label={q.question} placeholder={q.fieldKey==="identity.offers"?"e.g. Set menu — EUR 32.00 (owner · 2026-12-21)":q.fieldKey==="identity.geography"?"e.g. Marsaskala, Malta":"Type your answer"}
       value={residualDrafts[q.slot]??""} onChange={e=>setResidualDrafts(d=>({...d,[q.slot]:e.target.value}))} style={{minHeight:44,flex:"1 1 220px"}} />
      <button type="button" disabled={confirming!==null||!(residualDrafts[q.slot]??"").trim()}
-      onClick={()=>void confirmStep({label:q.label,value:(residualDrafts[q.slot]??"").trim(),confirmed:false,fieldKey:q.fieldKey,section:q.section,...(q.version?{version:q.version}:{})})}>Confirm</button>
+      onClick={()=>void confirmStep({label:q.label,value:(residualDrafts[q.slot]??"").trim(),confirmed:false,fieldKey:q.fieldKey,section:q.section,confirmationChannel:"residual",...(q.version?{version:q.version}:{})})}>Confirm</button>
     </>}
     <button type="button" disabled={confirming!==null} onClick={()=>{void persistSkip(q.slot);}}>Skip for now</button>
    </div>
   </div>;
    return q.slot==="location"?question:<details key={q.slot}><summary>Optional · {q.label}</summary>{question}</details>;
   })}
+  {draftPlan?<div className="value-first-audience-question" data-draft-plan="evidence-first">
+    <strong>{draftPlan.ready?"3 drafts ready from confirmed facts":"Confirm the basics to unlock 3 drafts"}</strong>
+    <small>{draftPlan.residuals.length?`Next: ${draftPlan.residuals.map(r=>r.question).join(" ")}${draftPlan.queuedResidualCount?` (${draftPlan.queuedResidualCount} more queued)`:""}`:"Nothing left to confirm for the first drafts."}
+    {draftPlan.drafts.length?` Drafts: ${draftPlan.drafts.map(d=>d.headline).join(" · ")}`:""}</small>
+   </div>:null}
   {confirmError?<p role="alert">{confirmError}</p>:null}
   {posts.length?<>
    <div className="value-first-posts">{posts.map(p=><article key={p.template} className="value-first-post">
@@ -362,7 +431,7 @@ export function TemplatePicker({brandId,brandName,initial,dnaFields}:{brandId?:s
  const [photos,setPhotos]=useState<StudioPhoto[]>([]);
  useEffect(()=>{ if(!brandId)return; let live=true;
   fetch(`/api/content/media?brandId=${encodeURIComponent(brandId)}`).then(r=>r.ok?r.json():null)
-   .then(d=>{ if(live&&d?.assets) setPhotos(d.assets.filter((a:any)=>a.privateMedia&&a.kind==="image"&&!String(a.id).startsWith("template-")).slice(0,6)); }).catch(()=>{});
+   .then(d=>{ if(live&&d?.assets) setPhotos(d.assets.filter((a:any)=>a.privateMedia&&a.kind==="image"&&!String(a.id).startsWith("template-")).slice(0,6).map((a:any)=>({id:String(a.id),name:String(a.name??"Photo"),previewRef:a.previewRef,mediaSource:a.mediaSource,mediaAttribution:a.mediaAttribution}))); }).catch(()=>{});
   return ()=>{live=false}; },[brandId]);
  async function saveStudio(payload:StudioSavePayload){
   if(!brandId)throw new Error("Choose a brand first to save drafts.");

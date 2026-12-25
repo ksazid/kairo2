@@ -949,13 +949,20 @@ async function ensureDisposableVercelCanonicalFields(
       field,
     ]),
   );
+  /* Best-live: no Hunter direct-write bypass. Even this disposable
+     shadow fixture writes through KairoService (truth gateway +
+     confirmation split), never overwrites an existing confirmed
+     field, and Hunter consumption remains confirmed-only via the
+     activation snapshot below. */
+  const core = new KairoService(store);
   for (const field of disposableVercelCanonicalFields(about.id, policy.id)) {
     const existing = existingByKey.get(field.fieldKey);
-    const written = await store.recordInferredBrandBrainField(
+    if (existing?.state === "confirmed") continue;
+    const written = await core.recordInferredBrandBrainField(
       accountId,
       brandId,
       {
-        section: field.section,
+        section: field.section as never,
         fieldKey: field.fieldKey,
         value: field.value,
         sourceIds: field.sourceIds,
@@ -966,12 +973,15 @@ async function ensureDisposableVercelCanonicalFields(
   }
 
   // Disposable shadow brand has no owner; simulate owner taps
-  // (sector + audience + offer) so the Hunter gate can be evaluated.
+  // (sector + audience + offer) through the same confirmation
+  // gateway a real owner tap uses, so the Hunter gate can be
+  // evaluated. Suggested alone never unlocks Hunter.
   for (const fieldKey of ["identity.sector-pack-id", "audience.primary", "identity.products-services"]) {
     const field = existingByKey.get(fieldKey);
     if (field && field.state !== "confirmed") {
-      existingByKey.set(fieldKey, await store.putConfirmedBrandBrainField(accountId, brandId, fieldKey, {
-        section: field.section, value: field.value, expectedVersion: field.version,
+      existingByKey.set(fieldKey, await core.putBrandBrainField(accountId, brandId, fieldKey, {
+        section: field.section as never, value: field.value, expectedVersion: field.version,
+        confirmationChannel: "generic",
       }));
     }
   }

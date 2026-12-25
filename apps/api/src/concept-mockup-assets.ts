@@ -10,6 +10,7 @@ import type { DemoSector } from "./pexels-stock";
 import { renderTemplateJpeg } from "./template-render";
 import { loadPoppinsFonts } from "./template-media";
 import { deterministicHunterHeadline } from "./hunter-caption";
+import { sanitizeStockAttribution } from "@kairo/domain/media-source";
 import type { FilledVariant } from "@kairo/domain/restaurant-templates";
 
 const PROMPT_VERSION = "concept-svg-v1";
@@ -121,7 +122,7 @@ export class ConceptMockupAssetService {
     // be a competitor page title and must never render on artwork.
     const headline = deterministicHunterHeadline({ title, sector: packRow.rows[0]?.value, brandName: brand, offer: brand });
     const body = "";
-    const label = `Sample imagery · ${asset.attribution}`;
+    const label = `Sample imagery · ${sanitizeStockAttribution(asset.attribution)}`;
     const variant = { templateId:"photo-hero-post", format:"post", variant:1, layout:"photo-hero",
       media:{source:"stock",label}, slots:{brand,photo:label,headline,body,price:"",cta:mockup.cta??"Visit us",badge:"Sample concept"},
       caption:headline, truth:{pass:true,reasons:[]} } as FilledVariant;

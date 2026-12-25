@@ -115,8 +115,10 @@ describe("permanent regression: media preview = saved + save latency", () => {
       .toBe("https://apex.example.mt/gallery/clinic.jpg");
     expect(upgradeBrandPhotoUrl("http://127.0.0.1/gallery/clinic.jpg")).toBeUndefined();
     expect(upgradeBrandPhotoUrl("https://apex.example.mt/logo.png")).toBeUndefined();
-    expect(brandPhotoUrlsFromFields([{ fieldKey: "content.brand-photos", state: "inferred",
-      value: "http://apex.example.mt/gallery/clinic.jpg" }]))
+    expect(brandPhotoUrlsFromFields([
+      { fieldKey: "identity.website", value: "https://apex.example.mt", state: "confirmed" },
+      { fieldKey: "content.brand-photos", state: "inferred",
+        value: "http://apex.example.mt/gallery/clinic.jpg" }]))
       .toEqual(["https://apex.example.mt/gallery/clinic.jpg"]);
   });
 
@@ -131,8 +133,11 @@ describe("permanent regression: media preview = saved + save latency", () => {
       { id: "hero-dish", brandName: "Apex", headline: "Initial consultation EUR 50.00", price: "EUR 50.00",
         imageSource: "owner", brandPhotoUrl: "http://apex.example.mt/gallery/preview-unique.jpg" },
       "req-brand-photo", render,
-      [{ fieldKey: "identity.offers", value: "Initial consultation — EUR 50.00 (website · 2026-12-21)", state: "confirmed" },
-       { fieldKey: "identity.products-services", value: "Dental implants", state: "confirmed" }],
+      [{ fieldKey: "identity.website", value: "https://apex.example.mt", state: "confirmed" },
+       { fieldKey: "identity.offers", value: "Initial consultation — EUR 50.00 (website · 2026-12-21)", state: "confirmed" },
+       { fieldKey: "identity.products-services", value: "Dental implants", state: "confirmed" },
+       // QA B.1: payload photo must be persisted brand media.
+       { fieldKey: "content.brand-photos", value: "https://apex.example.mt/gallery/preview-unique.jpg", state: "inferred" }],
       { canvixConfig: null, stockConfig: null, fetchAsset });
     expect(out.brandPhotoUsed).toBe(true);
     expect(fetchAsset.mock.calls[0][0]).toBe("https://apex.example.mt/gallery/preview-unique.jpg");

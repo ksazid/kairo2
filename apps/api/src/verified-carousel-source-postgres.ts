@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { ConcurrencyConflictError, DomainValidationError, ResourceNotFoundError } from "@kairo/domain";
 import { bindVerifiedCarouselSource } from "./verified-carousel-source";
+import { hasMediaSourceColumn } from "./media-source-column";
+import { resolveMediaSource } from "@kairo/domain/media-source";
 
 type Snapshot = Parameters<typeof bindVerifiedCarouselSource>[1];
 type Review = Parameters<typeof bindVerifiedCarouselSource>[2];
@@ -32,7 +34,8 @@ export class PgVerifiedCarouselSource {
         where a.workspace_id=$1 and a.brand_id=$2 and a.campaign_id=$3 and a.id=$4 for update of a,c`,scoped)).rows[0];
       if(!ownerDraft || ownerDraft.hook_type!=="Owner-written" || ownerDraft.channel!=="instagram" ||
          String(ownerDraft.format).toLowerCase()!=="carousel") throw new ResourceNotFoundError("Carousel draft not found.");
-      const version=(await client.query(`select id as version_id,content,supporting_claim_ids,library_asset_refs
+      const hasMedia=await hasMediaSourceColumn(client);
+      const version=(await client.query(`select id as version_id,content,supporting_claim_ids,library_asset_refs,${hasMedia?"media_source,media_attribution":"null as media_source,null as media_attribution"}
         from content_versions where workspace_id=$1 and brand_id=$2 and campaign_id=$3 and asset_id=$4 and version=$5`,
         [...scoped,ownerDraft.current_version])).rows[0];
       if(!version) throw new ResourceNotFoundError("Carousel draft not found.");
@@ -82,10 +85,16 @@ export class PgVerifiedCarouselSource {
         [angleId,workspaceId,brandId,ideaId,row.topic,row.audience,claims]);
       await client.query(`update campaigns set idea_id=$4,research_id=$5,angle_id=$6,supporting_claim_ids=$7::jsonb,manual_request_fingerprint=null
         where workspace_id=$1 and brand_id=$2 and id=$3`,[workspaceId,brandId,campaignId,ideaId,dossierId,angleId,claims]);
-      await client.query(`insert into content_versions(id,workspace_id,brand_id,campaign_id,asset_id,version,parent_version_id,content,
+      /* Recompute from refs, never copy a stale label (QA e78a852 B.2). */
+      const media=resolveMediaSource({mediaSource:row.media_source??undefined,mediaAttribution:row.media_attribution??undefined,content:row.content,refs:row.library_asset_refs??[]});
+      if(hasMedia){await client.query(`insert into content_versions(id,workspace_id,brand_id,campaign_id,asset_id,version,parent_version_id,content,
+        supporting_claim_ids,actor,action,library_asset_refs,media_source,media_attribution,created_at)
+        values($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'user','manual-edit',$10::jsonb,$11,$12,$13)`,
+        [nextId,...scoped,row.current_version+1,row.version_id,row.content,claims,JSON.stringify(row.library_asset_refs??[]),media.mediaSource??null,media.mediaAttribution??null,at]);}
+      else{await client.query(`insert into content_versions(id,workspace_id,brand_id,campaign_id,asset_id,version,parent_version_id,content,
         supporting_claim_ids,actor,action,library_asset_refs,created_at)
         values($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'user','manual-edit',$10::jsonb,$11)`,
-        [nextId,...scoped,row.current_version+1,row.version_id,row.content,claims,JSON.stringify(row.library_asset_refs??[]),at]);
+        [nextId,...scoped,row.current_version+1,row.version_id,row.content,claims,JSON.stringify(row.library_asset_refs??[]),at]);}
       await client.query(`update content_assets set current_version=$5,supporting_claim_ids=$6::jsonb
         where workspace_id=$1 and brand_id=$2 and campaign_id=$3 and id=$4`,[...scoped,row.current_version+1,claims]);
       await client.query("commit");

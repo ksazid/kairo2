@@ -2,6 +2,9 @@ import { load } from "cheerio";
 import { detectLanguageFranc, htmlToCleanText, isJunkSegment, parsePriceAmount, stripJunkSegments } from "./oss-clean-fields";
 import { isNavActionItem } from "@kairo/domain/brand-field-cleanup";
 import { isLogoLikeMedia, isUsableMediaUrl } from "@kairo/domain/extraction-quality-gate";
+import type {
+  EvidenceAction, EvidenceBlock, EvidenceBlockType, EvidencePageType,
+} from "@kairo/domain/evidence-first";
 
 /**
  * Tier-1 OSS extraction primitives for brand onboarding.
@@ -128,10 +131,15 @@ export interface OssPageExtraction {
     faqs: Array<{ question: string; answer: string }>;
   };
   microdata: OssMicrodataItem[];
+  /** ADR-001 structural evidence blocks. Present only when the
+   *  caller opts in (evidence-first flag ON); absent = parity. */
+  evidenceBlocks?: EvidenceBlock[];
   health: OssPageHealth;
 }
 
 export interface ExtractHtmlPageOptions {
+  /** ADR-001: capture bounded structural evidence blocks. */
+  includeEvidenceBlocks?: boolean;
   brandName?: string;
   statusCode?: number;
   maxTextLength?: number;
@@ -877,6 +885,13 @@ export function extractHtmlPage(
     ?? extractAddressFromText(cleanText($("body").text()))
     ?? (host.endsWith(".mt") ? "Malta" : undefined);
 
+  // ADR-001 structural blocks are captured BEFORE boilerplate
+  // stripping destroys card/menu/testimonial context. Opt-in only:
+  // flag OFF never runs this and the extraction shape is unchanged.
+  const evidenceBlocks = options.includeEvidenceBlocks
+    ? extractEvidenceBlocks($, pageUrl, entities)
+    : undefined;
+
   // Body text last: strip boilerplate, then force block boundaries to spaces
   // (Cheerio's .text() otherwise glues sibling blocks together).
   $(
@@ -972,6 +987,7 @@ export function extractHtmlPage(
       faqs,
     },
     microdata,
+    ...(evidenceBlocks?.length ? { evidenceBlocks } : {}),
     health: detectPageHealth({
       title,
       text,
@@ -979,6 +995,149 @@ export function extractHtmlPage(
       ...(options.statusCode !== undefined ? { statusCode: options.statusCode } : {}),
     }),
   };
+}
+
+/* ------------------------------------------------ ADR-001 evidence blocks */
+
+/** Page type from URL path only (structural context, not a fact). */
+export function evidencePageType(pageUrl: string): EvidencePageType {
+  let path = "/";
+  try { path = new URL(pageUrl).pathname.toLowerCase(); } catch { /* keep home */ }
+  if (path === "/" || path === "") return "home";
+  if (/\/(shop|store|cart|checkout|products?)(?:\/|\.|$)/.test(path)) return "shop";
+  if (/\/(privacy|terms|policy|policies|cookies?)(?:\/|\.|$)/.test(path)) return "policy";
+  if (/\/(book|booking|reserve|reservations?|appointments?)(?:\/|\.|$)/.test(path)) return "booking";
+  if (/\/menus?(?:\/|\.|$)/.test(path)) return "menu";
+  if (/\/(contact|find-us|location)(?:\/|\.|$)/.test(path)) return "contact";
+  if (/\/(about|our-story|story|team)(?:\/|\.|$)/.test(path)) return "about";
+  if (/\/(services?|treatments?|spa|wellness|experiences?|dining|rooms?)\/[^/]+/.test(path)) return "service-detail";
+  if (/\/(services?|treatments?|our-services|spa|wellness)(?:\/|\.|$)/.test(path)) return "services";
+  return "other";
+}
+
+function evidenceAction(text: string): EvidenceAction {
+  if (/\b(book now|book online|book a|book your|booking)\b/i.test(text)) return "book";
+  if (/\b(reserve|reservation)\b/i.test(text)) return "reserve";
+  if (/\b(order now|order online)\b/i.test(text)) return "order";
+  if (/\b(enquire|inquire|request a viewing)\b/i.test(text)) return "enquire";
+  if (/\b(add to cart|buy now|shop now)\b/i.test(text)) return "buy";
+  return "none";
+}
+
+/**
+ * Bounded structural evidence: service/menu cards, headings with
+ * description, paragraphs, testimonial/merchandise/policy blocks
+ * and structured entities. Short exact excerpts only (title <=80,
+ * text <=400, max 60 blocks) with source URL, page/block type and
+ * DOM position — never full-page storage. Admission is downstream
+ * (domain evidence-first verifier); extraction only preserves
+ * context that flat excerpt text used to discard.
+ */
+export function extractEvidenceBlocks(
+  $: CheerioRoot, pageUrl: string,
+  entities: readonly OssStructuredEntity[] = [],
+): EvidenceBlock[] {
+  const pageType = evidencePageType(pageUrl);
+  const blocks: EvidenceBlock[] = [];
+  const seen = new Set<string>();
+  const push = (block: Omit<EvidenceBlock, "sourceUrl" | "pageType" | "position">) => {
+    if (blocks.length >= 60) return;
+    const title = block.title ? truncate(cleanText(block.title), 80) : undefined;
+    const text = truncate(cleanText(block.text), 400);
+    if (!text || text.length < 12) return;
+    const key = `${block.blockType}|${(title ?? "").toLowerCase()}|${text.toLowerCase().slice(0, 120)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    blocks.push({
+      ...(title ? { title } : {}),
+      text, sourceUrl: pageUrl, pageType,
+      blockType: block.blockType, position: blocks.length,
+      ...(block.action && block.action !== "none" ? { action: block.action } : {}),
+    });
+  };
+  const markerOf = (node: ReturnType<CheerioRoot>): string => {
+    const own = `${node.attr("class") ?? ""} ${node.attr("id") ?? ""}`;
+    const ancestors = node.parents("[class], [id]").slice(0, 3)
+      .map((_, el) => `${$(el).attr("class") ?? ""} ${$(el).attr("id") ?? ""}`).get().join(" ");
+    return `${own} ${ancestors}`;
+  };
+  const blockTypeFor = (marker: string, fallback: EvidenceBlockType): EvidenceBlockType => {
+    if (pageType === "policy" || /policy|terms|privacy/i.test(marker)) return "policy";
+    if (/testimonial|review|quote/i.test(marker)) return "testimonial";
+    if (pageType === "shop" || /product|shop|store|cart|merchandise/i.test(marker)) return "merchandise";
+    if (pageType === "menu" || /menu-item|menu_item|dish/i.test(marker)) return "menu-item";
+    return fallback;
+  };
+
+  // Cards first (smallest matching container wins, so nested
+  // wrappers do not duplicate the same service).
+  const cardCandidates: Array<{ title: string; text: string; marker: string }> = [];
+  $("article, li, [class*='card' i], [class*='service' i], [class*='treatment' i], [class*='menu-item' i], [class*='product' i], [class*='testimonial' i], [class*='review' i]")
+    .each((_, element) => {
+      const node = $(element);
+      if (node.parents("nav, header, footer, [role='navigation']").length) return;
+      const titleNode = node.find("h2, h3, h4, strong").first();
+      const title = cleanText(titleNode.text());
+      if (!title || title.length > 80) return;
+      const full = elementText(node);
+      if (full.length < 30 || full.length > 900) return;
+      const text = cleanText(full.replace(title, "")).slice(0, 400);
+      if (text.length < 20) return;
+      cardCandidates.push({ title, text, marker: markerOf(node) });
+    });
+  cardCandidates
+    .sort((a, b) => a.text.length - b.text.length)
+    .forEach((card) => push({
+      title: card.title, text: card.text,
+      blockType: blockTypeFor(card.marker, "service-card"),
+      action: evidenceAction(`${card.title} ${card.text}`),
+    }));
+
+  // Headings with a following description paragraph.
+  $("h2, h3").each((_, element) => {
+    const node = $(element);
+    if (node.parents("nav, header, footer").length) return;
+    const title = cleanText(node.text());
+    if (!title || title.length > 80) return;
+    if (blocks.some((b) => b.title?.toLowerCase() === title.toLowerCase())) return;
+    const next = node.nextAll("p").first();
+    const parentP = node.parent().find("p").first();
+    const text = cleanText(next.length ? next.text() : parentP.text());
+    if (text.length < 40) return;
+    push({
+      title, text, blockType: blockTypeFor(markerOf(node), "heading"),
+      action: evidenceAction(`${title} ${text} ${cleanText(node.parent().find("a, button").text())}`),
+    });
+  });
+
+  // Structured entities (JSON-LD products/menu items/services).
+  for (const entity of entities.slice(0, 30)) {
+    if (!entity.name || !entity.description) continue;
+    push({
+      title: entity.name, text: entity.description,
+      blockType: /menuitem/i.test(entity.type) ? "menu-item"
+        : /product/i.test(entity.type) && pageType === "shop" ? "merchandise"
+        : "structured",
+      action: evidenceAction(entity.description),
+    });
+  }
+
+  // Paragraphs / blockquotes: prose context with block type, so
+  // policy/testimonial prose is labelled, not flattened into facts.
+  $("main p, article p, [role='main'] p, blockquote, main li, article li").each((_, element) => {
+    const node = $(element);
+    if (node.parents("nav, header, footer").length) return;
+    const text = cleanText(node.text());
+    if (text.length < 40 || text.length > 700) return;
+    const marker = markerOf(node);
+    const isQuote = (node.prop("tagName") as string | undefined)?.toLowerCase() === "blockquote";
+    push({
+      text,
+      blockType: blockTypeFor(marker, isQuote ? "testimonial" : "paragraph"),
+      action: evidenceAction(text),
+    });
+  });
+  return blocks;
 }
 
 /* ----------------------------------------------------------------- sitemap */

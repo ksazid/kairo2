@@ -224,7 +224,11 @@ export function model2vecSimilarity(a: string, b: string): number {
   return Math.max(-1, Math.min(1, dot));
 }
 
-function embedModel2VecText(text: string): Float32Array | null {
+/** Mean-pooled unit embedding from the bounded bundle, or null
+ *  when no token is known. Exported for the Solution 1+2 semantic
+ *  evidence classifier (flag default OFF); ranking/routing signal
+ *  only, never evidence or confirmation. */
+export function embedModel2VecText(text: string): Float32Array | null {
   const { tokenIndex, tokenVectors } = loadBundle();
   const tokens = tokenizeSectorRoutingText(text);
   if (!tokens.length) return null;

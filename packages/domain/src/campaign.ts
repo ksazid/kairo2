@@ -1,5 +1,7 @@
 import { ConcurrencyConflictError, DomainValidationError } from "./index";
 import type { ContentAssetKind, ContentAssetProvider } from "./content-asset-library";
+import { resolveMediaSource, type MediaSource } from "./media-source";
+export type { MediaSource } from "./media-source";
 
 export type ContentChannel = "linkedin" | "instagram" | "facebook" | "manual";
 export type ContentActor = "user" | "ai";
@@ -23,9 +25,11 @@ export interface ContentLibraryAssetReference {
   mimeType: string;
   providerRef?: string;
   previewRef?: string;
+  /** Persisted media-record source (uploaded/generated/brand-asset) when known. */
+  source?: string;
   indexedAt: string;
 }
-export interface ContentVersion { id: string; workspaceId: string; brandId: string; campaignId: string; assetId: string; version: number; parentVersionId: string | null; content: string; supportingClaimIds: string[]; actor: ContentActor; action: ContentAction; createdAt: string; libraryAssetRefs?: ContentLibraryAssetReference[]; provenance?: ContentVersionProvenance }
+export interface ContentVersion { id: string; workspaceId: string; brandId: string; campaignId: string; assetId: string; version: number; parentVersionId: string | null; content: string; supportingClaimIds: string[]; actor: ContentActor; action: ContentAction; createdAt: string; libraryAssetRefs?: ContentLibraryAssetReference[]; provenance?: ContentVersionProvenance; mediaSource?: MediaSource; mediaAttribution?: string }
 
 export function normalizePlannedAssetCount(value: unknown): number | undefined {
   if (value === undefined) return undefined;
@@ -54,7 +58,7 @@ export function createContentAsset(input: { id: string; campaign: Campaign; chan
   return { id: text(input.id, "id", 200), workspaceId: input.campaign.workspaceId, brandId: input.campaign.brandId, campaignId: input.campaign.id, channel: input.channel, format: text(input.format, "format", 120), audience: text(input.audience, "audience", 500), topic: text(input.topic, "topic", 500), hookType: text(input.hookType, "hookType", 120), cta: text(input.cta, "cta", 500), supportingClaimIds: [...input.campaign.supportingClaimIds], currentVersion: 0, status: "draft", createdAt: timestamp(input.createdAt, "createdAt") };
 }
 
-type VersionBase = { id: string; asset: ContentAsset; content: string; supportingClaimIds: string[]; actor: ContentActor; action: ContentAction; createdAt: string; libraryAssetRefs?: ContentLibraryAssetReference[]; provenance?: ContentVersionProvenance };
+type VersionBase = { id: string; asset: ContentAsset; content: string; supportingClaimIds: string[]; actor: ContentActor; action: ContentAction; createdAt: string; libraryAssetRefs?: ContentLibraryAssetReference[]; provenance?: ContentVersionProvenance; mediaSource?: MediaSource | null; mediaAttribution?: string };
 export function createInitialContentVersion(input: VersionBase): ContentVersion {
   if (input.asset.currentVersion !== 0) throw new ConcurrencyConflictError("Content Asset already has a version");
   return version(input, 1, null);
@@ -62,7 +66,17 @@ export function createInitialContentVersion(input: VersionBase): ContentVersion 
 export function appendContentVersion(input: VersionBase & { parent: ContentVersion; expectedVersion: number }): ContentVersion {
   if (input.asset.currentVersion !== input.expectedVersion || input.parent.version !== input.expectedVersion) throw new ConcurrencyConflictError("Content Version is stale");
   if (input.parent.assetId !== input.asset.id || input.parent.campaignId !== input.asset.campaignId || input.parent.brandId !== input.asset.brandId) throw new DomainValidationError("Parent Content Version is outside the Content Asset scope");
-  return version({ ...input, libraryAssetRefs: input.libraryAssetRefs ?? input.parent.libraryAssetRefs ?? [] }, input.expectedVersion + 1, input.parent.id);
+  return version({ ...input, libraryAssetRefs: input.libraryAssetRefs ?? input.parent.libraryAssetRefs ?? [],
+    // Media provenance is recomputed from the refs that remain
+    // (QA e78a852 B.3): an explicit source is only the template
+    // composite claim, null is detached, and inheriting carries
+    // the parent claim — the version constructor recomputes
+    // against the actual refs either way, so a partial detach
+    // cannot keep stock/AI over a document/video/owner subset.
+    mediaSource: input.mediaSource !== undefined ? input.mediaSource
+      : input.parent.mediaSource,
+    mediaAttribution: input.mediaAttribution ?? input.parent.mediaAttribution,
+  }, input.expectedVersion + 1, input.parent.id);
 }
 function version(input: VersionBase, number: number, parentVersionId: string | null): ContentVersion {
   const claims = uniqueIds(input.supportingClaimIds, "supportingClaimIds");
@@ -70,7 +84,24 @@ function version(input: VersionBase, number: number, parentVersionId: string | n
   if (allowed.size && claims.some((id) => !allowed.has(id))) throw new DomainValidationError("Content references an unsupported supporting Claim");
   if (!allowed.size && claims.length) throw new DomainValidationError("Content references an unsupported supporting Claim");
   const libraryAssetRefs = normalizeLibraryAssetRefs(input.libraryAssetRefs ?? []);
-  return { id: text(input.id, "id", 200), workspaceId: input.asset.workspaceId, brandId: input.asset.brandId, campaignId: input.asset.campaignId, assetId: input.asset.id, version: number, parentVersionId, content: text(input.content, "content", 50_000), supportingClaimIds: claims, actor: enumValue(input.actor, ["user", "ai"], "actor"), action: enumValue(input.action, ["initial-draft", "alternative", "simplify", "expand", "adjust-depth", "strengthen-opening", "regenerate-section", "manual-edit", "asset-selection"], "action"), createdAt: timestamp(input.createdAt, "createdAt"), libraryAssetRefs, ...(input.provenance ? { provenance: normalizeProvenance(input.provenance) } : {}) };
+  // Server-only provenance recomputed from refs (QA e78a852
+  // Slice B): zero refs => explicit persisted "none" whatever
+  // the caption or a claimed/structured source says — a
+  // structured label with no media behind it never resurrects.
+  // With refs, the refs win (AI mixed wins, unknown/document
+  // never owner); the claimed source only describes a template
+  // composite's embedded photo. Explicit null is detached
+  // "none" unless genuine refs remain. OLD PATHS DISABLED:
+  // explicit source survived zero refs; structured source beat
+  // AI/owner refs; absent source left caption derivation to
+  // every read.
+  const media = resolveMediaSource({
+    mediaSource: input.mediaSource === null ? "none" : input.mediaSource,
+    mediaAttribution: input.mediaAttribution,
+    content: input.content,
+    refs: libraryAssetRefs,
+  });
+  return { id: text(input.id, "id", 200), workspaceId: input.asset.workspaceId, brandId: input.asset.brandId, campaignId: input.asset.campaignId, assetId: input.asset.id, version: number, parentVersionId, content: text(input.content, "content", 50_000), supportingClaimIds: claims, actor: enumValue(input.actor, ["user", "ai"], "actor"), action: enumValue(input.action, ["initial-draft", "alternative", "simplify", "expand", "adjust-depth", "strengthen-opening", "regenerate-section", "manual-edit", "asset-selection"], "action"), createdAt: timestamp(input.createdAt, "createdAt"), libraryAssetRefs, ...(media.mediaSource ? { mediaSource: media.mediaSource } : {}), ...(media.mediaAttribution ? { mediaAttribution: media.mediaAttribution } : {}), ...(input.provenance ? { provenance: normalizeProvenance(input.provenance) } : {}) };
 }
 export function normalizeLibraryAssetRefs(value: ContentLibraryAssetReference[]): ContentLibraryAssetReference[] {
   if (!Array.isArray(value)) throw new DomainValidationError("libraryAssetRefs must be a list");
@@ -88,6 +119,7 @@ export function normalizeLibraryAssetRefs(value: ContentLibraryAssetReference[])
     mimeType: text(item.mimeType, "libraryAssetRefs.mimeType", 300),
     ...(item.providerRef ? { providerRef: safeReference(item.providerRef, "libraryAssetRefs.providerRef") } : {}),
     ...(item.previewRef ? { previewRef: safeReference(item.previewRef, "libraryAssetRefs.previewRef") } : {}),
+    ...(typeof item.source === "string" && item.source.trim() ? { source: text(item.source, "libraryAssetRefs.source", 60) } : {}),
     indexedAt: timestamp(item.indexedAt, "libraryAssetRefs.indexedAt"),
   }));
 }

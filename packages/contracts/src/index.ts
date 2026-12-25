@@ -1,5 +1,12 @@
 export type WorkspaceRole = "owner" | "member";
 
+/** Structured media provenance (server-only): owner upload,
+ *  validated brand photo, labelled stock, AI-generated, or
+ *  explicit detached/text-only. Caption text never sets this. */
+export type MediaSourceDto = "owner" | "brand" | "stock" | "ai" | "none";
+export const MEDIA_SOURCE_VALUES: readonly MediaSourceDto[] =
+  ["owner", "brand", "stock", "ai", "none"];
+
 export interface ExternalIdentity {
   provider: string;
   subject: string;
@@ -96,6 +103,15 @@ export interface PutBrandBrainFieldRequest {
   value: string;
   /** 0 requires the field to be absent; a positive number requires an exact existing version. */
   expectedVersion?: number;
+  /** Server-issued confirmation candidate (service/price/claim split).
+      Optional for legacy UI: server derives candidates from the
+      stored Suggested value; forged/stale IDs are rejected. */
+  confirmationCandidateId?: string;
+  confirmationCandidateRevision?: string;
+  confirmationChannel?: "generic" | "bulk" | "residual" | "manual" | "ask" | "legacy" | "explicit-approval";
+  explicitApproval?: boolean;
+  provenance?: string;
+  substantiation?: string;
 }
 
 export type GuidedBrandObjective =
@@ -134,7 +150,16 @@ export interface BrandBrainBuildResponse {
     branchOptions: Array<{ placeId: string; name: string; address: string; locality?: string; town?: string; country?: string; category: string; score: number }>;
     /** Top accepted Places match + extracted town (additive). */
     matchScore?: number;
+    /** Town only past the Slice 3 confidence gate (>=80 or
+     *  corroborated); gated towns are townResidual candidates. */
     town?: string;
+    confidenceGate?: { townContactAllowed: boolean;
+      reason: "high-score" | "corroborated" | "owner-picked" | "low-score" | "town-conflict";
+      score: number; threshold: number; town?: string; websiteTown?: string;
+      candidates: string[] };
+    townResidual?: { candidates: string[];
+      reason: "high-score" | "corroborated" | "owner-picked" | "low-score" | "town-conflict";
+      attribution: string };
     placeId?: string;
     /** Places billing usage this onboarding: Pro identify +
      *  Enterprise contact only when needed (cache hit = 0). */

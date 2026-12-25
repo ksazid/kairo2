@@ -1,3 +1,5 @@
+import type { EvidenceBlock } from "./evidence-first";
+
 export type EvidenceTrustLevel = "untrusted_external" | "untrusted_knowledge";
 
 export type EvidenceRejectionReason =
@@ -42,6 +44,9 @@ export interface BrandExtractionEvidence {
   offers?: BrandExtractionOffer[];
   /** Real brand images from the brand site (logo/icon excluded). */
   images?: Array<{ url: string; alt?: string }>;
+  /** ADR-001 bounded structural evidence blocks (flag ON only;
+   *  absent on the 13951e3 path). Short excerpts, never full page. */
+  evidenceBlocks?: EvidenceBlock[];
 }
 
 export interface BrandEvidenceReference {
@@ -387,7 +392,56 @@ function sanitizeExtraction(input: BrandExtractionEvidence | undefined, issues: 
     if (images.length >= 12) break;
   }
   if (images.length) out.images = images;
+  const evidenceBlocks = sanitizeEvidenceBlocks(input.evidenceBlocks);
+  if (evidenceBlocks.length) out.evidenceBlocks = evidenceBlocks;
   return Object.keys(out).length ? out : undefined;
+}
+
+const EVIDENCE_PAGE_TYPES = new Set([
+  "home", "services", "service-detail", "menu", "booking",
+  "about", "contact", "shop", "policy", "social", "other",
+]);
+const EVIDENCE_BLOCK_TYPES = new Set([
+  "service-card", "menu-item", "structured", "heading", "paragraph",
+  "booking", "testimonial", "merchandise", "policy", "nav", "footer", "other",
+]);
+const EVIDENCE_ACTIONS = new Set(["book", "order", "reserve", "enquire", "buy", "none"]);
+
+/** Bounded structural blocks survive sanitization with enum/URL/
+ *  length validation; malformed or instruction-bearing blocks drop.
+ *  Policy/testimonial blocks are preserved as labelled evidence so
+ *  the verifier can reject them — they are not facts. */
+function sanitizeEvidenceBlocks(input: EvidenceBlock[] | undefined): EvidenceBlock[] {
+  if (!Array.isArray(input)) return [];
+  const out: EvidenceBlock[] = [];
+  for (const raw of input.slice(0, 80)) {
+    if (!raw || typeof raw !== "object") continue;
+    const text = cleanExtractionText(raw.text, 400);
+    const sourceUrl = canonicalizeHttpUrl(raw.sourceUrl ?? "");
+    if (!text || !sourceUrl) continue;
+    if (!EVIDENCE_PAGE_TYPES.has(raw.pageType) || !EVIDENCE_BLOCK_TYPES.has(raw.blockType)) continue;
+    const title = cleanExtractionText(raw.title, 80);
+    const channel = cleanExtractionText(raw.channel, 40)?.toLowerCase();
+    const observedAt = typeof raw.observedAt === "string" && !Number.isNaN(Date.parse(raw.observedAt))
+      ? new Date(raw.observedAt).toISOString() : undefined;
+    const branch = cleanExtractionText(raw.branch, 60);
+    const town = cleanExtractionText(raw.town, 60);
+    out.push({
+      ...(title ? { title } : {}),
+      text, sourceUrl,
+      pageType: raw.pageType, blockType: raw.blockType,
+      position: Number.isInteger(raw.position) && raw.position >= 0
+        ? Math.min(raw.position, 1000) : out.length,
+      ...(raw.action && EVIDENCE_ACTIONS.has(raw.action) && raw.action !== "none"
+        ? { action: raw.action } : {}),
+      ...(channel ? { channel } : {}),
+      ...(observedAt ? { observedAt } : {}),
+      ...(branch ? { branch } : {}),
+      ...(town ? { town } : {}),
+    });
+    if (out.length >= 60) break;
+  }
+  return out;
 }
 
 function assertBrandEvidenceInput(value: unknown): asserts value is BrandEvidenceReference {

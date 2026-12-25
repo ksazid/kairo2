@@ -15,7 +15,8 @@ describe("specificity shadow integration", () => {
   it("ForteDent: Sliema + implants + priced offer channel+date", () => {
     const ps = straightPathProposals(ref("https://www.fortedent.com",
       "ForteDent dental clinic in Sliema. Dental implants, orthodontics and cosmetic dentistry. Dental exam €30, scaling €50. Welcome to our official website, where you can learn more about our team, our opening hours, how to find us, and how to book your next visit with us today."), "ForteDent", "2026-12-21");
-    expect(byKey(ps, "identity.geography")).toContain("Sliema");
+    // Fix-loop5 A.2: website free-text town never proposes geography.
+    expect(byKey(ps, "identity.geography")).toBeUndefined();
     expect(byKey(ps, "identity.products-services")).toMatch(/implants/i);
     expect(byKey(ps, "identity.offers")).toMatch(/EUR 30.00 \(website · 2026-12-21\)/);
     expect(byKey(ps, "voice.tone")).toMatch(/clinical/);
@@ -25,7 +26,7 @@ describe("specificity shadow integration", () => {
     const straight = straightPathProposals(ref("https://rebekahsrestaurant.com",
       "Rebekah's fine dining restaurant in Mellieha. Fresh pasta, tasting menu, set menu €65 per person, wine cellar. Welcome to our official website, where you can learn more about our team, our opening hours, how to find us, and how to book your next visit with us today."), "Rebekah's", "2026-12-21");
     expect(byKey(straight, "identity.offers")).toMatch(/Fine Dining/i);
-    expect(byKey(straight, "identity.geography")).toContain("Mellieha");
+    expect(byKey(straight, "identity.geography")).toBeUndefined();
     const merged = mergeStraightPathProposals(
       [{ fieldKey: "identity.offers", value: "Café, brunch and bakery with fresh coffee daily" }],
       straight as Array<{ fieldKey: string; value: string }>);
@@ -49,7 +50,7 @@ describe("specificity shadow integration", () => {
       "https://elenasalons.com", "2026-12-21");
     const s = inferSuggestions(scrape, "Elena Salons");
     expect(s.services).toEqual(expect.arrayContaining(["hair styling", "facials", "nails", "waxing", "massage"]));
-    expect(s.location.value).toContain("Sliema");
+    expect(s.location.value).not.toContain("Sliema");
     expect(s.tone.value).toMatch(/style-led/);
   });
 

@@ -17,7 +17,10 @@ describe("fresh onboarding regression", () => {
   it("asks on conflicting address and Places towns", () => {
     const geo={fieldKey:"identity.geography",state:"inferred",value:"Birkirkara, Malta"};
     expect(conflictingTown([geo],geo.value)).toBe(false);
-    expect(conflictingTown([{...geo,evidenceQuote:"Studio address, Balzan, Malta"}],geo.value)).toBe(true);
-    expect(conflictingTown([geo,{...geo,fieldKey:"identity.places-fallback",value:"matched|pro|true|Balzan|99"}],geo.value)).toBe(true);
+    // Fix-loop6 A.3: a quote never conflicts/nullifies a town;
+    // only explicit identity.address / Places fields do.
+    expect(conflictingTown([{...geo,evidenceQuote:"Studio address, Balzan, Malta"}],geo.value)).toBe(false);
+    expect(conflictingTown([geo,{fieldKey:"identity.address",state:"inferred",value:"Studio address, Balzan, Malta"}],geo.value)).toBe(true);
+    expect(conflictingTown([geo,{...geo,fieldKey:"identity.places-fallback",value:"suggested|live|attempted|Balzan|99"}],geo.value)).toBe(true);
   });
 });

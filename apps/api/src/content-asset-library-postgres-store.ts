@@ -51,9 +51,11 @@ export class PgContentAssetLibraryRepository implements ContentAssetLibraryRepos
       if (query.kind) { values.push(query.kind); clauses.push(`a.kind=$${values.length}`); }
       if (query.query) { values.push(`%${escapeLike(query.query)}%`); clauses.push(`(lower(a.name) like $${values.length} escape '\\' or lower(a.mime_type) like $${values.length} escape '\\')`); }
       const result = await client.query(
-        `select a.* from content_library_assets a
+        `select a.*, m.source as media_source from content_library_assets a
          join content_asset_libraries l
            on l.id=a.library_id and l.workspace_id=a.workspace_id and l.brand_id=a.brand_id
+         left join media_assets m
+           on m.library_asset_id=a.id and m.brand_id=a.brand_id and m.workspace_id=a.workspace_id
          where ${clauses.join(" and ")}
            and not exists (
              select 1 from content_library_asset_exclusions x
@@ -73,9 +75,11 @@ export class PgContentAssetLibraryRepository implements ContentAssetLibraryRepos
     try {
       const workspaceId = await scope(client, accountId, brandId);
       const result = await client.query(
-        `select a.* from content_library_assets a
+        `select a.*, m.source as media_source from content_library_assets a
          join content_asset_libraries l
            on l.id=a.library_id and l.workspace_id=a.workspace_id and l.brand_id=a.brand_id
+         left join media_assets m
+           on m.library_asset_id=a.id and m.brand_id=a.brand_id and m.workspace_id=a.workspace_id
          where a.workspace_id=$1 and a.brand_id=$2 and a.id=any($3::text[])
            and not exists (
              select 1 from content_library_asset_exclusions x
@@ -152,7 +156,7 @@ function mapLibrary(row: any): ContentAssetLibrary {
   return { id:row.id,workspaceId:row.workspace_id,brandId:row.brand_id,name:row.name,provider:row.provider,status:row.status,...(row.external_root_ref?{externalRootRef:row.external_root_ref}:{}),...(row.provider_label?{providerLabel:row.provider_label}:{}),createdAt:iso(row.created_at),updatedAt:iso(row.updated_at) };
 }
 function mapAsset(row: any): ContentLibraryAsset {
-  return { id:row.id,workspaceId:row.workspace_id,brandId:row.brand_id,libraryId:row.library_id,externalId:row.external_id,name:row.name,kind:row.kind,mimeType:row.mime_type,...(row.size_bytes==null?{}:{sizeBytes:Number(row.size_bytes)}),...(row.modified_at?{modifiedAt:iso(row.modified_at)}:{}),...(row.provider_ref?{providerRef:row.provider_ref}:{}),...(row.preview_ref?{previewRef:row.preview_ref}:{}),indexedAt:iso(row.indexed_at) };
+  return { id:row.id,workspaceId:row.workspace_id,brandId:row.brand_id,libraryId:row.library_id,externalId:row.external_id,name:row.name,kind:row.kind,mimeType:row.mime_type,...(row.size_bytes==null?{}:{sizeBytes:Number(row.size_bytes)}),...(row.modified_at?{modifiedAt:iso(row.modified_at)}:{}),...(row.provider_ref?{providerRef:row.provider_ref}:{}),...(row.preview_ref?{previewRef:row.preview_ref}:{}),...(row.media_source?{source:row.media_source}:{}),indexedAt:iso(row.indexed_at) };
 }
 function iso(value: Date|string){return value instanceof Date?value.toISOString():new Date(value).toISOString()}
 function escapeLike(value:string){return value.toLocaleLowerCase().replace(/[\\%_]/g,(character)=>`\\${character}`)}

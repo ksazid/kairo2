@@ -36,7 +36,15 @@ export async function POST(request: Request) {
         }
         return NextResponse.json({ saved: true, fieldKey, value: stored.value });
       }
-      const activation = await saveBrandBrainField({ brandId, fieldKey, section, value: validated, ...(expectedVersion !== undefined ? { expectedVersion } : {}) });
+      const channel = text(body?.confirmationChannel, 24);
+      const activation = await saveBrandBrainField({ brandId, fieldKey, section, value: validated, ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+        ...(text(body?.confirmationCandidateId, 100) ? { confirmationCandidateId: text(body?.confirmationCandidateId, 100) } : {}),
+        ...(text(body?.confirmationCandidateRevision, 100) ? { confirmationCandidateRevision: text(body?.confirmationCandidateRevision, 100) } : {}),
+        ...(["generic", "bulk", "residual", "manual", "ask", "legacy", "explicit-approval"].includes(channel)
+          ? { confirmationChannel: channel as "generic" | "bulk" | "residual" | "manual" | "ask" | "legacy" | "explicit-approval" } : {}),
+        ...(body?.explicitApproval === true ? { explicitApproval: true } : {}),
+        ...(text(body?.provenance, 200) ? { provenance: text(body?.provenance, 200) } : {}),
+        ...(text(body?.substantiation, 300) ? { substantiation: text(body?.substantiation, 300) } : {}) });
       return NextResponse.json(activation);
     }
 

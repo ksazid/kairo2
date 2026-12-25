@@ -25,6 +25,9 @@ import {
   reconcileAudience,
   validateGeography,
 } from "./extraction-quality-gate";
+import {
+  classifyPublicContact, contactSafetyProblem,
+} from "./public-contact";
 
 export const EXTRACTION_GUARDRAILS = [
   "G1 suggestions-only: extraction never auto-confirms; score counts owner-confirmed only",
@@ -266,12 +269,26 @@ export function applyExtractionGuardrails<T extends GuardrailField>(
         || (phoneDigits.length >= 7 && phoneDigits.length <= 15
           && /^[\d\s()+./·-]+$/.test(value.replace(/https?:\/\/\S+/gi, "").trim() || value));
       if (!isContact) { fail(f, "G8", "contact is not email/phone/website"); continue; }
+      // Loop24 Slice E: extraction contact is public by
+      // provenance (website/Places) only when clean —
+      // private-marker/IBAN/bank/placeholder/malformed
+      // partials never become a Suggested contact.
+      const verdict = classifyPublicContact(value, "website");
+      if (!verdict.ok) {
+        fail(f, "G8", `contact refused (${verdict.reasons[0]})`);
+        continue;
+      }
       kept.push(f);
       continue;
     }
     if (CTA_KEYS.has(f.fieldKey)) {
       if (/(instagram|facebook|tiktok|checkout|cart|\/shop)/i.test(value)) {
         fail(f, "G8", "CTA is social/shop link");
+        continue;
+      }
+      const problem = contactSafetyProblem(value);
+      if (problem) {
+        fail(f, "G8", `CTA refused (${problem})`);
         continue;
       }
       kept.push(f);

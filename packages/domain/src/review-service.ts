@@ -328,7 +328,7 @@ export class ReviewService {
       if (parent.id !== scope.parent.id) throw new ConcurrencyConflictError("Content Version is stale");
       return appendContentVersion({
         id: randomUUID(), asset, parent, expectedVersion, ...proposed,
-        actor: "user", action: "manual-edit", libraryAssetRefs: [], createdAt: this.now().toISOString(),
+        actor: "user", action: "manual-edit", libraryAssetRefs: [], mediaSource: null, createdAt: this.now().toISOString(),
       });
     });
   }

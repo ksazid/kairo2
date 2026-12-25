@@ -12,6 +12,7 @@
  * adapter composites the photo into `photoRect` after export instead.
  */
 import { RESTAURANT_TEMPLATES, splitChecklistItems, type FilledVariant } from "@kairo/domain/restaurant-templates";
+import { fitArtworkText, truncateArtworkText } from "@kairo/domain/artwork-fit";
 
 export interface CanvixStep { tool: string; args: Record<string, unknown>; }
 export interface CanvixDesignPlan {
@@ -27,7 +28,9 @@ export interface CanvixPlanOptions {
   hasPhoto?: boolean;
 }
 
-const clampText = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`);
+// Word-boundary ellipsis clamp (Slice 4 artwork fit): never a
+// mid-word slice. OLD PATH DISABLED: slice(max-1) + ellipsis.
+const clampText = truncateArtworkText;
 export function brandInitials(brand: string): string {
   return brand.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "K";
 }
@@ -71,12 +74,16 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
     text({ text: clampText(variant.slots.badge?.trim() || tpl.badge, 24), x: M, y: photoY + 50, width: 264, fontSize: 28, bold: true, color: "#ffffff", align: "center" });
     shape({ shape: "ellipse", x: M, y: panelY, width: 72, height: 72, fill: accent });
     text({ text: brandInitials(brand), x: M, y: panelY + 16, width: 72, fontSize: 30, bold: true, color: "#ffffff", align: "center" });
-    heading({ text: brand, x: M + 92, y: panelY + 14, width: CW - 92, fontSize: 36, bold: true, color: fg });
-    let hfs = headline.length > 52 ? 44 : headline.length > 36 ? 52 : 60;
-    while (hfs > 36 && lines(headline, CW, hfs) > 2) hfs -= 4;
+    const heroBrand = fitArtworkText(brand, { width: CW - 92, fontSize: 36, minFontSize: 24, maxLines: 1 });
+    heading({ text: heroBrand.text, x: M + 92, y: panelY + 14, width: CW - 92, fontSize: heroBrand.fontSize, bold: true, color: fg });
+    const heroHeadline = fitArtworkText(headline, {
+      width: CW, fontSize: headline.length > 52 ? 44 : headline.length > 36 ? 52 : 60,
+      minFontSize: 36, maxLines: 2,
+    });
+    const hfs = heroHeadline.fontSize;
     const headlineY = panelY + 104;
-    const headlineBottom = headlineY + lines(headline, CW, hfs) * Math.round(hfs * 1.18);
-    heading({ text: headline, x: M, y: headlineY, width: CW, fontSize: hfs, bold: true, color: fg });
+    const headlineBottom = headlineY + heroHeadline.lines * Math.round(hfs * 1.18);
+    heading({ text: heroHeadline.text, x: M, y: headlineY, width: CW, fontSize: hfs, bold: true, color: fg });
     const bodyY = headlineBottom + 16;
     const bodyFits = body && bodyY + lines(clampText(body, 64), CW, 34) * 42 <= (tpl.format === "reel" ? 1384 : H - 238) - 24;
     if (bodyFits) text({ text: clampText(body, 64), x: M, y: bodyY, width: CW, fontSize: 34, color: fg });
@@ -97,7 +104,8 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
   // rendered post visibly reads as a designed template, not a plain photo.
   shape({ shape: "ellipse", x: M, y: brandY, width: 84, height: 84, fill: accent });
   text({ text: brandInitials(brand), x: M, y: brandY + 20, width: 84, fontSize: 34, bold: true, color: "#ffffff", align: "center" });
-  heading({ text: brand, x: M + 108, y: brandY + 18, width: CW - 380, fontSize: 38, bold: true, color: fg });
+  const brandFit = fitArtworkText(brand, { width: CW - 380, fontSize: 38, minFontSize: 24, maxLines: 1 });
+  heading({ text: brandFit.text, x: M + 108, y: brandY + 18, width: CW - 380, fontSize: brandFit.fontSize, bold: true, color: fg });
   const badge = clampText(variant.slots.badge?.trim() || tpl.badge, 24);
   shape({ shape: "rect", x: W - M - 264, y: brandY + 8, width: 264, height: 64, fill: accent, cornerRadius: 32 });
   text({ text: badge, x: W - M - 264, y: brandY + 22, width: 264, fontSize: 28, bold: true, color: "#ffffff", align: "center" });
@@ -142,13 +150,22 @@ export function buildCanvixDesignPlan(variant: FilledVariant, options: CanvixPla
   if (layout === "myth-fact") {
     shape({ shape: "rect", x: M, y: y - 24, width: CW, height: 300, fill: accent, cornerRadius: 32 });
     text({ text: "MYTH", x: M + 40, y: y + 8, width: CW - 80, fontSize: 34, bold: true, color: "#ffffff" });
-    heading({ text: headline, x: M + 40, y: y + 64, width: CW - 80, fontSize: 58, bold: true, color: "#ffffff" });
+    const mythFit = fitArtworkText(headline, { width: CW - 80, fontSize: 58, minFontSize: 36, maxLines: 3 });
+    heading({ text: mythFit.text, x: M + 40, y: y + 64, width: CW - 80, fontSize: mythFit.fontSize, bold: true, color: "#ffffff" });
     text({ text: "FACT", x: M, y: y + 316, width: CW, fontSize: 34, bold: true, color: accent });
-  } else heading({
-    text: headline, x: M, y: layout === "proof" ? y + 56 : y, width: layout === "countdown" ? CW - 224 : CW, fontSize: layout === "editorial" ? hs + 16 : hs,
-    bold: true, color: fg, align: layout === "quote" ? "center" : "left",
-  });
-  y += layout === "myth-fact" ? 392 : lines(headline, CW, layout === "editorial" ? hs + 16 : hs) * Math.round(hs * 1.18) + (layout === "proof" ? 84 : 28);
+  } else {
+    const headlineFit = fitArtworkText(headline, {
+      width: layout === "countdown" ? CW - 224 : CW,
+      fontSize: layout === "editorial" ? hs + 16 : hs, minFontSize: 40, maxLines: 3,
+    });
+    heading({
+      text: headlineFit.text, x: M, y: layout === "proof" ? y + 56 : y,
+      width: layout === "countdown" ? CW - 224 : CW, fontSize: headlineFit.fontSize,
+      bold: true, color: fg, align: layout === "quote" ? "center" : "left",
+    });
+    y += headlineFit.lines * Math.round(headlineFit.fontSize * 1.18) + (layout === "proof" ? 84 : 28);
+  }
+  if (layout === "myth-fact") y += 392;
   if (body) {
     const items = layout === "carousel-list" || layout === "checklist" || layout === "lead-magnet"
       ? splitChecklistItems(body) : [];

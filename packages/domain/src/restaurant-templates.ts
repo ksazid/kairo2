@@ -163,7 +163,7 @@ export function truthGate(text: string, facts: ConfirmedFacts): { pass: boolean;
   return { pass: reasons.length === 0, reasons };
 }
 export function pickMedia(owner?: string, stock?: string): TemplateMedia {
-  if (owner) return { source: "owner", url: owner, label: "Owner photo" };
+  if (owner) return { source: "owner", url: owner, label: "Your photo" };
   if (stock) return { source: "stock", url: stock, label: "Sample imagery · Licensed stock" };
   return { source: "placeholder", label: "Add your photo" };
 }

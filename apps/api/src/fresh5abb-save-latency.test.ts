@@ -48,6 +48,7 @@ describe("extra-batch save latency path", () => {
       { ...input, imageSource: "owner", brandPhotoUrl: "https://clinic.example/slow-clinic.jpg" },
       "r-photo", render,
       [{ fieldKey: "identity.sector-pack-id", value: "clinics", state: "confirmed" },
+       { fieldKey: "identity.website", value: "https://clinic.example", state: "confirmed" },
        { fieldKey: "content.brand-photos",
          value: "https://clinic.example/fast-clinic.jpg", state: "inferred" }],
       { canvixConfig: null, stockConfig: null, fetchAsset });

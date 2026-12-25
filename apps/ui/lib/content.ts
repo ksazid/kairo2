@@ -1,5 +1,19 @@
 import type { CampaignDetailView, ChannelAccountView, ContentReviewStatusView, PublishCommandView } from "./api";
 import { normalizePublishableCopy } from "@kairo/domain/publishable-copy";
+import {
+  captionWithoutStockAttribution as stripStockAttribution,
+  mediaSourceLabel,
+  resolveMediaSource,
+  sanitizeStockAttribution,
+  stockAttributionFromCaption as legacyStockAttribution,
+  type MediaSource,
+  type MediaSourceInfo,
+} from "@kairo/domain/media-source";
+export type { MediaSource, MediaSourceInfo };
+// Light semantic media guard (no classifier/vectors): unknown
+// hyphen-role actors are stock + publish prompt, never owner/AI.
+import { semanticMediaDecision } from "@kairo/domain/semantic-media";
+export { sanitizeStockAttribution };
 import { EMPTY_REEL_PLAN, normalizeReelPlan, type ReelPlan } from "@kairo/domain/reel-plan";
 import { presentAiText, splitCampaignTitle, truncateDisplayText } from "./ai-presentation";
 
@@ -45,6 +59,12 @@ export type ContentItem = {
   media: string[];
   mediaKind?: "image" | "video";
   hasLibraryImage?: boolean;
+  /** Structured media provenance from the persisted version
+   *  (legacy versions derive stock from the caption line). */
+  mediaSource?: MediaSource;
+  mediaAttribution?: string;
+  /** One label wording shared by grid, preview and publish. */
+  mediaLabel?: string;
   duration?: string;
   cardCount?: number;
   audience: string;
@@ -117,6 +137,22 @@ export function toContentItems(details: CampaignDetailView[], reviews: Record<st
     const carouselPreview = format === "carousel" ? carouselPreviews[asset.id] : undefined;
     const image = carouselPreview?.previewUrl ?? libraryMedia[0] ?? "/kairo-media-placeholder.svg";
     const content = current?.content?.trim() || asset.topic;
+    /* Authority recomputed from refs on read (QA e78a852 B.2):
+       zero-ref structured/legacy labels never resurrect; AI and
+       owner refs are labelled from the refs themselves. */
+    const resolvedMedia = resolveMediaSource({
+      mediaSource: current?.mediaSource, mediaAttribution: current?.mediaAttribution,
+      content: current?.content ?? "",
+      refs: current?.libraryAssetRefs ?? [],
+    });
+    const semanticMedia = semanticMediaDecision({
+      refs: current?.libraryAssetRefs ?? [],
+      mediaSource: current?.mediaSource,
+      mediaAttribution: current?.mediaAttribution,
+    });
+    const mediaInfo = semanticMedia.mediaSource === "stock"
+      ? { mediaSource: "stock" as const, mediaAttribution: "Licensed stock" }
+      : resolvedMedia;
     return {
       id: asset.id,
       campaignId: detail.campaign.id,
@@ -133,6 +169,9 @@ export function toContentItems(details: CampaignDetailView[], reviews: Record<st
       image,
       media: carouselPreview ? [carouselPreview.previewUrl] : libraryMedia.length ? libraryMedia : [image],
       ...(current?.libraryAssetRefs?.some(item => item.kind === "image" && item.libraryAssetId) ? { hasLibraryImage: true } : {}),
+      ...(mediaInfo.mediaSource ? { mediaSource: mediaInfo.mediaSource } : {}),
+      ...(mediaInfo.mediaAttribution ? { mediaAttribution: mediaInfo.mediaAttribution } : {}),
+      ...(mediaLabelFor(mediaInfo) ? { mediaLabel: mediaLabelFor(mediaInfo) } : {}),
       ...(format === "reel" && libraryMedia.length ? { mediaKind: "video" as const } : {}),
       ...(format === "carousel" ? { cardCount: Math.max(carouselPreview?.slideCount ?? 0, libraryMedia.length, 1) } : {}),
       audience: presentAiText(asset.audience, "audience", "Your priority audience"),
@@ -173,29 +212,118 @@ function destinationAccountFor(review: ContentReviewStatusView | null | undefine
   return { destinationAccount: account?.displayName ?? destination.accountRef };
 }
 
-/** Stock-now rule (Sazid 2026-12-23): a draft whose caption
- *  carries the "Sample imagery · …" attribution line uses
- *  labelled stock, not the owner's photo. At publish/schedule
- *  approval the owner is offered "Add your own photo?" —
- *  optional, never blocking; "Publish with stock" continues. */
+/** Stock-now rule (Sazid 2026-12-23) + structured mediaSource
+ *  (Slice 2): provenance is persisted on the draft version, not
+ *  parsed from caption text. Legacy versions without the field
+ *  derive stock from the "Sample imagery · …" caption line.
+ *  OLD PATH DISABLED: caption regex only — admission repair
+ *  could strip the line at save and the prompt/label vanished. */
 export function stockAttributionFromCaption(caption: string): string | undefined {
-  const match = caption.match(/\n*Sample imagery · ([^\n]+)\s*$/i);
-  return match?.[1]?.trim() || undefined;
+  return legacyStockAttribution(caption);
 }
 export function captionWithoutStockAttribution(caption: string): string {
-  return caption.replace(/\n*Sample imagery ·[^\n]*$/i, "").trimEnd();
+  return stripStockAttribution(caption);
+}
+export function mediaLabelFor(info: MediaSourceInfo): string | undefined {
+  // Generic rendering for sources the domain label may not know
+  // yet (e.g. mediaSource "ai" from the media slice): an AI image
+  // is always labelled "AI image", never silently unlabelled or
+  // dressed as owner/stock. Attribution is capped so a long credit
+  // truncates instead of ballooning the badge (full text rides the
+  // title attribute at render sites).
+  const source = (info as { mediaSource?: string }).mediaSource;
+  if (source === "ai") {
+    const attribution = info.mediaAttribution?.trim();
+    if (!attribution) return "AI image";
+    const capped = attribution.length > 60
+      ? `${attribution.slice(0, 59).trimEnd()}…` : attribution;
+    return `AI image · ${capped}`;
+  }
+  return mediaSourceLabel(info);
 }
 export function needsStockPhotoPrompt(input: {
   caption: string; format: ContentFormat; approved: boolean;
   publishingLocked: boolean; authenticated: boolean;
+  mediaSource?: MediaSource; mediaAttribution?: string;
+  /** False = zero media refs: a stale structured/caption stock
+   *  label must not prompt (QA e78a852 B.2). */
+  hasMedia?: boolean;
+  /** Explicitly NOT gates: the prompt renders before the
+   *  Instagram-connect gate, even when IG is not connected or
+   *  approve is disabled (Q14/Q17). */
+  instagramConnected?: boolean; approveDisabled?: boolean;
+  /** False when there is no actionContext to upload into: the
+   *  prompt would be unactionable (QA B.4). Defaults actionable. */
+  actionable?: boolean;
 }): boolean {
   // Image posts only: replacing a Reel/carousel's media with a
   // single uploaded photo would change the format the owner
-  // approved. Owner/brand-photo drafts carry no stock line and
-  // never prompt. Locked (scheduled/published) never prompts.
+  // approved. Owner/brand structured source never prompts, even
+  // with a stale caption line. Locked never prompts.
+  const semanticMedia = semanticMediaDecision({
+    mediaSource: input.mediaSource, mediaAttribution: input.mediaAttribution,
+    caption: input.caption, hasMedia: input.hasMedia,
+  });
+  const info = semanticMedia.mediaSource === "stock"
+    ? { mediaSource: "stock" as const }
+    : resolveMediaSource({
+      mediaSource: input.mediaSource, mediaAttribution: input.mediaAttribution,
+      caption: input.caption, hasMedia: input.hasMedia,
+    });
+  /* Loop24 B/D integration: the persisted structured
+     source was computed server-side from the media refs
+     (owner/brand only from an explicit upload/brand
+     ref). Re-resolving it here WITHOUT refs loses that
+     proof and Slice B's stock default flips owner/brand
+     back to stock, so the publish prompt reappeared on
+     "Your photo" drafts. A structured non-stock source
+     therefore never prompts, stale stock caption or
+     not; structured stock and legacy caption-only
+     drafts still resolve as before (AI disclosure and
+     zero-media still suppress the prompt). */
+  const structuredNonStock = semanticMedia.mediaSource !== "stock"
+    && input.mediaSource !== undefined
+    && input.mediaSource !== "stock";
+  // Approved drafts never prompt (QA B.4): swapping the photo
+  // after approval would invalidate the approved version.
+  // OLD PATH DISABLED: approved still prompted.
   return input.authenticated && input.format === "image"
-    && !input.publishingLocked
-    && Boolean(stockAttributionFromCaption(input.caption));
+    && !input.approved && !input.publishingLocked
+    && input.actionable !== false
+    && !structuredNonStock
+    && info.mediaSource === "stock";
+}
+
+/** Loop24 Slice D (Sazid decision): stock stays the default,
+ *  labelled; the publish prompt offers exactly three options.
+ *  "Add your photo" is the only owner path (explicit upload),
+ *  "Generate AI" is the only AI path (explicit generation,
+ *  labelled "AI image", never "Your photo"), and "Publish
+ *  stock" keeps the labelled stock photo through approval and
+ *  publishing. Generation reuses the existing explicit
+ *  generate-image path, which only supports Instagram/Facebook
+ *  single-image posts — other channels get an honest disabled
+ *  option with the reason, never a fake generation. */
+export type StockPublishPromptOption = {
+  id: "add-your-photo" | "generate-ai" | "publish-stock";
+  label: "Add your photo" | "Generate AI" | "Publish stock";
+  disabled?: boolean;
+  reason?: string;
+};
+export function stockPublishPromptOptions(input: {
+  rawChannel: ContentItem["rawChannel"];
+}): StockPublishPromptOption[] {
+  const generateSupported = input.rawChannel === "instagram"
+    || input.rawChannel === "facebook";
+  return [
+    { id: "add-your-photo", label: "Add your photo" },
+    { id: "generate-ai", label: "Generate AI",
+      ...(generateSupported ? {} : {
+        disabled: true,
+        reason: "Generate AI is available for Instagram and Facebook posts.",
+      }) },
+    { id: "publish-stock", label: "Publish stock" },
+  ];
 }
 
 export function captionNeedsSave(rawContent: string, caption: string): boolean {
