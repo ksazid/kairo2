@@ -27,7 +27,8 @@ describe("template media render", () => {
     expect(render.mock.calls[0][2].palette.bg).toMatch(/^#/);
   });
   it("composites owner photo and confirmed brand colours override preset", async () => {
-    const home = { ...saver(), readCarouselPhoto: vi.fn(async () => ({ bytes: new Uint8Array([1,2,3]), mimeType: "image/jpeg" })) } as any;
+    const home = { ...saver(), readCarouselPhoto: vi.fn(async () => ({ bytes: new Uint8Array([1,2,3]), mimeType: "image/jpeg" })),
+   requireAssets: vi.fn(async () => [{ id: "photo-1", name: "mine.jpg", kind: "image", source: "uploaded" }]) } as any;
     const render = vi.fn(async () => jpeg) as any;
     await renderTemplateMedia(home, "a", "w", "b",
       { id: "hero-dish", brandName: "Naan Bar", headline: "Biryani", photoMediaId: "photo-1", palette: { bg: "#ffffff", fg: "#111111", accent: "#222222" } },
@@ -65,6 +66,7 @@ describe("gaps2: real brand photo before sample stock", () => {
   expect(isSafeBrandPhotoUrl("https://127.0.0.1/admin.jpg")).toBe(false);
   expect(isSafeBrandPhotoUrl("http://gululu.example/food.jpg")).toBe(false);
   expect(brandPhotoUrlsFromFields([
+   { fieldKey: "identity.website", value: "https://gululu.example", state: "confirmed" },
    { fieldKey: "content.brand-photos", value: "https://gululu.example/food/rabbit.jpg https://gululu.example/logo.png", state: "inferred" },
   ])).toEqual(["https://gululu.example/food/rabbit.jpg"]);
  });
@@ -75,6 +77,7 @@ describe("gaps2: real brand photo before sample stock", () => {
    { id: "hero-dish", brandName: "Gululu", headline: "Maltese rabbit at Gululu", imageSource: "stock" },
    "req-brand-photo", render,
    [{ fieldKey: "identity.sector-pack-id", value: "hospitality", state: "confirmed" },
+    { fieldKey: "identity.website", value: "https://gululu.example", state: "confirmed" },
     { fieldKey: "content.brand-photos", value: "https://gululu.example/food/rabbit.jpg", state: "inferred" }],
    { canvixConfig: null, stockConfig: { accessKey: "test" } as any,
      searchStock: (async () => { stockSearches++; return { assets: [] }; }) as any,
@@ -131,6 +134,7 @@ describe("contract typed facts: save truth gate + media binding", () => {
     expect(fetchAsset.mock.calls[0][0]).toBe("https://images.unsplash.com/photo-preview-exact");
     expect(brandPhotoUrlsFromFields([
       { fieldKey: "identity.sector-pack-id", value: "clinics", state: "confirmed" },
+      { fieldKey: "identity.website", value: "https://medinahealth.example", state: "confirmed" },
       { fieldKey: "content.brand-photos", state: "inferred",
         value: "https://medinahealth.example/images/pool-person.jpg https://medinahealth.example/gallery/clinic-treatment.jpg" },
     ], { headline: "Treatments in Sliema" }))

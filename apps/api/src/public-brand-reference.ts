@@ -10,6 +10,10 @@ import { extractAddressFromText, extractHtmlPage, truncateAtWordBoundary } from 
 import { isBotShell, locationFromDomain } from "@kairo/domain/final-fix";
 import { blockedAlternatePaths, diagnoseBlocked, robotsAllowedPaths, salvageStructuredEvidence } from "@kairo/domain/blocked-crawler";
 import { defuddleShadow, detectLanguageVote, findLocalitiesSync, stripJunkSegments, validateOffers } from "./oss-clean-fields";
+/* ADR-001 evidence-first (flag default OFF): structural blocks +
+   discarded service-subpage recovery. Flag OFF = 13951e3 parity:
+   no blocks captured, enrichment filters unchanged. */
+import { evidenceFirstConfigFromEnv } from "@kairo/domain/semantic-evidence-config";
 
 export type PublicBrandReferenceFailureKind =
   | "unsafe-target"
@@ -55,6 +59,8 @@ export interface PublicBrandReferenceHttpReaderOptions {
   maxBytes?: number;
   maxRedirects?: number;
   includePublicPageMetadata?: boolean;
+  /** ADR-001 override for tests/operators; default env flag OFF. */
+  evidenceFirstEnabled?: boolean;
 }
 
 const MAX_EXCERPT = 12_000;
@@ -71,6 +77,7 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
   private readonly maxBytes: number;
   private readonly maxRedirects: number;
   private readonly includePublicPageMetadata: boolean;
+  private readonly evidenceFirstOverride?: boolean;
   private readonly robotsCache = new Map<string, {
     expiresAt: number;
     allowed: Promise<((path: string) => boolean) | null>;
@@ -83,7 +90,12 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
     this.timeoutMs = boundedInteger(options.timeoutMs ?? 7_000, 500, 20_000, "timeoutMs");
     this.maxBytes = boundedInteger(options.maxBytes ?? 2_000_000, 8_000, 5_000_000, "maxBytes");
     this.includePublicPageMetadata = options.includePublicPageMetadata === true;
+    this.evidenceFirstOverride = options.evidenceFirstEnabled;
     this.maxRedirects = boundedInteger(options.maxRedirects ?? 2, 0, 5, "maxRedirects");
+  }
+
+  private evidenceFirst(): boolean {
+    return this.evidenceFirstOverride ?? evidenceFirstConfigFromEnv().enabled;
   }
 
   async read(input: string): Promise<PublicBrandReference> {
@@ -176,14 +188,28 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
     // Missing price never triggers a pricing crawl — owner is asked.
     const hasServices = (ref.extraction?.products?.length ?? 0) > 0
       || /\b(?:services|treatments|rooms|menu|dining)\b/i.test(ref.excerpt);
-    if (hasServices && images.length >= 2) return ref;
+    /* ADR-001 P1 (flag ON): a generic "services" word on the
+       homepage no longer discards linked service subpages — the
+       unknown services live there. Enrichment still stops when
+       the homepage already carries >=3 structural service blocks
+       and >=2 images. OLD PATH (flag OFF) preserved above. */
+    const structuralServices = (ref.extraction?.evidenceBlocks ?? [])
+      .filter((b) => ["service-card", "menu-item", "structured"].includes(b.blockType)).length;
+    if (this.evidenceFirst()
+      ? structuralServices >= 3 && images.length >= 2
+      : hasServices && images.length >= 2) return ref;
     const base = normalizeUrl(input);
-    const paths = subpageEnrichmentPaths(input, ref.links ?? []);
+    const paths = subpageEnrichmentPaths(input, ref.links ?? [], {
+      evidenceFirst: this.evidenceFirst(),
+    });
     // Blind defaults only from the homepage root; a deep page with
     // no linked price/media subpage costs no extra fetches.
     const linked = (ref.links ?? []).some((link) => {
       try { return new URL(link, base).origin === base.origin
-        && /\/(menu|treatments?|services?|gallery|rooms?)/i.test(new URL(link, base).pathname); }
+        && (this.evidenceFirst()
+          ? /\/(menu|treatments?|services?|our-services|gallery|rooms?|spa|wellness|experiences?|dining|book|booking)/i
+          : /\/(menu|treatments?|services?|gallery|rooms?)/i)
+          .test(new URL(link, base).pathname); }
       catch { return false; }
     });
     if (!paths.length || (!linked && base.pathname !== "/")) return ref;
@@ -199,7 +225,21 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
     const usable = enrichSettled.flatMap((result) => {
       if (result.status !== "fulfilled") return [];
       const sub = result.value;
-      if (isBotShell(sub.excerpt) || sub.excerpt.trim().length < 80) return [];
+      if (isBotShell(sub.excerpt)) return [];
+      /* ADR-001 P1 (flag ON): a service subpage with structural
+         service/menu/heading blocks is usable evidence even with
+         no price and no image — that filter discarded exactly
+         the unknown-service pages. Merchandise-only subpages
+         stay excluded here; downstream verifier Ask/Rejects
+         merchandise blocks that ride along. */
+      if (this.evidenceFirst()) {
+        const blocks = sub.extraction?.evidenceBlocks ?? [];
+        const serviceBlocks = blocks.filter((b) =>
+          ["service-card", "menu-item", "structured", "heading", "booking"].includes(b.blockType));
+        return serviceBlocks.length || sub.extraction?.offers?.length
+          || sub.extraction?.images?.length ? [sub] : [];
+      }
+      if (sub.excerpt.trim().length < 80) return [];
       // Keep only subpages that add price/media evidence.
       return sub.extraction?.offers?.length || sub.extraction?.images?.length
         || /(?:€|EUR|£|GBP)\s?[\d]/.test(sub.excerpt) ? [sub] : [];
@@ -305,7 +345,7 @@ export class PublicBrandReferenceHttpReader implements PublicBrandReferenceReade
       ? extractJsonContext(text)
       : contentType && contentType.startsWith("text/") && contentType !== "text/html"
         ? { excerpt: truncateAtWordBoundary(normalizeWhitespace(text), MAX_EXCERPT) }
-        : await extractHtmlContext(text, url, this.now().toISOString());
+        : await extractHtmlContext(text, url, this.now().toISOString(), this.evidenceFirst());
     const publicPageMetadata = this.includePublicPageMetadata && (!contentType || contentType === "text/html" || contentType === "application/xhtml+xml")
       ? readOpenGraphMetadata(text) : undefined;
     const links = "links" in context && Array.isArray(context.links) ? context.links as string[] : undefined;
@@ -501,11 +541,13 @@ function readOpenGraphMetadata(html: string): NonNullable<PublicBrandReference["
   return url || title || description ? { ...(url ? { url } : {}), ...(title ? { title } : {}), ...(description ? { description } : {}) } : undefined;
 }
 
-async function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: string): Promise<{ title?: string; summary?: string; excerpt: string; links?: string[]; extraction?: PublicBrandReference["extraction"] }> {
+async function extractHtmlContext(html: string, pageUrl: URL, retrievedAt: string, evidenceFirst = false): Promise<{ title?: string; summary?: string; excerpt: string; links?: string[]; extraction?: PublicBrandReference["extraction"] }> {
   // Tier-1 OSS: Cheerio + meta/JSON-LD/microdata. Blocked/parked pages are
   // unknown evidence, never generic high-confidence brand facts.
   try {
-    const page = extractHtmlPage(html, pageUrl.toString());
+    const page = extractHtmlPage(html, pageUrl.toString(), {
+      includeEvidenceBlocks: evidenceFirst,
+    });
     if (page.health.state === "blocked" || page.health.state === "parked") {
       // Salvage literal structured/OG evidence (title/meta/JSON-LD
       // name/address) as Suggested instead of discarding a rich page
@@ -656,6 +698,7 @@ function buildExtraction(page: OssPage, pageUrl: URL, retrievedAt: string): Publ
     ...(products.length ? { products } : {}),
     ...(validateOffers(offers).length ? { offers: validateOffers(offers) } : {}),
     ...(images.length ? { images } : {}),
+    ...(page.evidenceBlocks?.length ? { evidenceBlocks: page.evidenceBlocks } : {}),
   };
   return Object.keys(extraction).length ? extraction : undefined;
 }
@@ -673,14 +716,24 @@ function sourceChannel(pageUrl: URL): string {
  *  homepage-linked pricing/menu/treatments/listings/gallery paths
  *  first (evidence-led), bounded defaults only when the homepage
  *  links none. Same-host only, deduped, max 6 candidates. */
-export function subpageEnrichmentPaths(homepageUrl: string, links: string[] = []): string[] {
+export function subpageEnrichmentPaths(
+  homepageUrl: string, links: string[] = [],
+  options: { evidenceFirst?: boolean } = {},
+): string[] {
   let base: URL;
   try { base = new URL(homepageUrl); } catch { return []; }
-  const wanted = /\/(treatments?|services?|gallery|photos|rooms?|menu|menus)([\w/-]*)$/i; // targeted: no pricing/listings crawl, owner confirms price
-  const rank = (path: string) => /treatments?|services?/.test(path) ? 0
+  /* ADR-001 P1 (flag ON): service-detail paths the old regex
+     discarded (/our-services, /spa/japanese-head-spa,
+     /treatments/x.html, /book/...) are recovery candidates.
+     Shop/cart/policy paths are never enrichment candidates.
+     Flag OFF keeps the exact 13951e3 pattern. */
+  const wanted = options.evidenceFirst
+    ? /\/(treatments?|services?|our-services|gallery|photos|rooms?|menus?|spa|wellness|experiences?|dining|book|booking)(\/[\w-]+)*(?:\.html?)?$/i
+    : /\/(treatments?|services?|gallery|photos|rooms?|menu|menus)([\w/-]*)$/i; // targeted: no pricing/listings crawl, owner confirms price
+  const rank = (path: string) => /treatments?|services?|spa|wellness/.test(path) ? 0
     : /gallery|photos/.test(path) ? 1
-    : /rooms?/.test(path) ? 2
-    : /menu/.test(path) ? 3 : 4;
+    : /rooms?|experiences?/.test(path) ? 2
+    : /menu|dining/.test(path) ? 3 : 4;
   const linked = links.flatMap((link) => {
     try {
       const url = new URL(link, base);
@@ -688,7 +741,9 @@ export function subpageEnrichmentPaths(homepageUrl: string, links: string[] = []
         ? [cleanUrl(url.toString())] : [];
     } catch { return []; }
   }).sort((a, b) => rank(new URL(a).pathname) - rank(new URL(b).pathname));
-  const defaults = ["/services", "/treatments", "/gallery", "/rooms", "/menu"]
+  const defaults = (options.evidenceFirst
+    ? ["/services", "/treatments", "/our-services", "/gallery", "/rooms", "/menu"]
+    : ["/services", "/treatments", "/gallery", "/rooms", "/menu"])
     .map((path) => new URL(path, base).toString());
   return [...new Set(linked.length ? linked : defaults)].slice(0, 6);
 }
@@ -721,20 +776,36 @@ export function mergeReferenceExtraction(
   const images = dedupe(all.flatMap((r) => r.extraction?.images ?? []), (i) => i.url)
     .filter((i) => isUsableMediaUrl(i.url) && !isLogoLikeMedia(i.url, i.alt ?? "", primary.publicPageMetadata?.title ?? primary.title ?? ""))
     .sort((a, b) => imageRank(a.url) - imageRank(b.url)).slice(0, 12);
+  /* ADR-001: structural blocks merge with source/position refs
+     (present only flag ON, so OFF merge is byte-identical). */
+  const evidenceBlocks = dedupe(
+    all.flatMap((r) => r.extraction?.evidenceBlocks ?? []),
+    (b) => `${b.sourceUrl}|${b.position}|${b.title ?? ""}|${b.text.slice(0, 80)}`,
+  ).slice(0, 80);
   const extraction = {
     ...(primary.extraction ?? {}),
     ...(categories.length ? { categories } : {}),
     ...(products.length ? { products } : {}),
     ...(offers.length ? { offers } : {}),
     ...(images.length ? { images } : {}),
+    ...(evidenceBlocks.length ? { evidenceBlocks } : {}),
   };
   const offerLines = extras.flatMap((r) => (r.extraction?.offers ?? []).map((offer) =>
     `Offer: ${offer.name ? `${offer.name} — ` : ""}${offer.currency} ${offer.amount.toFixed(2)} (${offer.channel} · ${offer.observedAt.slice(0, 10)}).`));
   const photoLine = images.length ? `Brand photos: ${images.map((i) => i.url).join(" ")}` : undefined;
   const subExcerpts = extras.map((r) =>
     `Subpage evidence (${r.url}; owner must confirm): ${truncateAtWordBoundary(r.excerpt, 2_500)}`);
+  /* ADR-001: recovered service-block lines ride at the FRONT of
+     the excerpt so the cap can never truncate the subpage service
+     away (the discarded-subpage failure). Blocks exist only
+     flag ON. */
+  const serviceLines = extras.flatMap((r) =>
+    (r.extraction?.evidenceBlocks ?? [])
+      .filter((b) => ["service-card", "menu-item", "structured", "heading"].includes(b.blockType) && b.title)
+      .slice(0, 6)
+      .map((b) => `Service evidence (${b.sourceUrl}): ${b.title} — ${truncateAtWordBoundary(b.text, 220)}`));
   const excerpt = truncateAtWordBoundary(joinUnique([
-    ...offerLines, photoLine, primary.excerpt, ...subExcerpts,
+    ...serviceLines, ...offerLines, photoLine, primary.excerpt, ...subExcerpts,
   ]), MAX_EXCERPT);
   return {
     ...primary, excerpt,

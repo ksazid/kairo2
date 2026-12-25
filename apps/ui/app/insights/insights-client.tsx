@@ -291,7 +291,7 @@ function LiveEvidenceCard({ liveView, items }: { liveView?: LiveInsightsView; it
   const channel = liveView?.channels[0];
   return <article className="insights-learned">
     <header><h2><Check aria-hidden="true"/>Current evidence</h2><span>LIVE METRICS</span></header>
-    <div className="insights-learned-image"><img src={item?.image ?? "/kairo-media-placeholder.svg"} alt=""/><span>LIVE EVIDENCE</span></div>
+    <div className="insights-learned-image"><img src={item?.image ?? "/kairo-media-placeholder.svg"} alt=""/><div className="insights-learned-labels"><span>LIVE EVIDENCE</span>{item?.mediaLabel?<span className="media-source-label" data-media-source={item.mediaSource} title={item.mediaLabel}>{item.mediaLabel}</span>:null}</div></div>
     <section>
       <h3>{item ? `${item.title} is the strongest measured content in this view.` : "Live performance evidence is available."}</h3>
       <p>{channel
@@ -335,7 +335,7 @@ function TopContent({
               ? `${compact(metric.views)} views`
               : "Live evidence";
         return <div className="insights-top-row" key={`${metric.assetId}:${metric.versionId ?? index}`}>
-          <div><img src={item?.image ?? "/kairo-media-placeholder.svg"} alt=""/><span><strong>{item?.title ?? (current ? `${current.title} (published version)` : "Published content")}</strong><small>{item ? <><FormatIcon item={item}/>{item.formatLabel} · <ChannelIcon item={item}/>{item.channel}</> : "Published asset"}</small></span></div>
+          <div><img src={item?.image ?? "/kairo-media-placeholder.svg"} alt=""/><span><strong>{item?.title ?? (current ? `${current.title} (published version)` : "Published content")}</strong><small>{item ? <><FormatIcon item={item}/>{item.formatLabel} · <ChannelIcon item={item}/>{item.channel}{item.mediaLabel?<span className="media-source-label" data-media-source={item.mediaSource} title={item.mediaLabel}>{item.mediaLabel}</span>:null}</> : "Published asset"}</small></span></div>
           <strong>{compact(metric.reach)}</strong>
           <strong>{metric.engagementRate !== undefined ? `${metric.engagementRate.toFixed(1)}%` : "Unavailable"}</strong>
           <span className="insights-result">{result}</span>
@@ -349,7 +349,7 @@ function TopContent({
     <header><div><h2>Top content <SampleBadge/></h2><p>Example ranking and performance layout</p></div><span className="kairo-sample-badge">SAMPLE</span></header>
     <div className="insights-top-head"><span>Content</span><span>Reach</span><span>Engagement</span><span>Result</span><span/></div>
     {items.map((item, index) => <div className="insights-top-row" key={item.id}>
-      <div><img src={item.image} alt=""/><span><strong>{item.title}</strong><small><FormatIcon item={item}/>{item.formatLabel} · <ChannelIcon item={item}/>{item.channel}</small></span></div>
+      <div><img src={item.image} alt=""/><span><strong>{item.title}</strong><small><FormatIcon item={item}/>{item.formatLabel} · <ChannelIcon item={item}/>{item.channel}{item.mediaLabel?<span className="media-source-label" data-media-source={item.mediaSource} title={item.mediaLabel}>{item.mediaLabel}</span>:null}</small></span></div>
       <strong>{["42.8K", "31.6K", "24.9K"][index]}</strong>
       <strong>{["8.9%", "7.4%", "6.8%"][index]}</strong>
       <span className="insights-result">{["1,284 saves", "762 clicks", "14 bookings"][index]}</span>

@@ -26,7 +26,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import type { ClaimRecoveryOptionsView, ContentReviewStatusView, ExternalInstagramPostLink, PublishCommandView } from "../../../../lib/api";
 import type { ContentItem } from "../../../../lib/content";
 import { contentReviewFindings, evidenceLink, type ContentPreviewActionContext, type ContentPreviewSnapshot } from "../../../../lib/content-preview";
-import { ALT_TEXT_LIMIT, altTextNeedsSave, captionNeedsSave, captionWithoutStockAttribution, contentWithCaptionAltAndReelPlan, needsStockPhotoPrompt, publishingStatusLabel, reelPlanFrom, reelPlanNeedsSave, stockAttributionFromCaption } from "../../../../lib/content";
+import { ALT_TEXT_LIMIT, altTextNeedsSave, captionNeedsSave, captionWithoutStockAttribution, contentWithCaptionAltAndReelPlan, needsStockPhotoPrompt, publishingStatusLabel, reelPlanFrom, reelPlanNeedsSave, sanitizeStockAttribution, stockAttributionFromCaption, stockPublishPromptOptions } from "../../../../lib/content";
 import { captionPhrases } from "@kairo/domain/reel-plan";
 import { TimezoneSelect } from "../../../timezone-select";
 import { activePublishNotice, isImmediateCommand, providerFailureExplanation, reconcilePublishCommand, type PublishNotice } from "../../../../lib/publishing-state";
@@ -104,6 +104,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
   const [selectedMedia, setSelectedMedia] = useState<string[]>([]);
   const [mediaLoading, setMediaLoading] = useState(false);
   const [stockPromptDismissed, setStockPromptDismissed] = useState(false);
+  const [generatingAi, setGeneratingAi] = useState(false);
   const [carouselImages, setCarouselImages] = useState<string[]>([]);
   const [carouselReadiness, setCarouselReadiness] = useState<CarouselReadiness>();
   const [editorialSlides, setEditorialSlides] = useState<{ versionId: string; slides: readonly { headline: string; body: string }[] }>();
@@ -639,13 +640,19 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     finally { setMediaLoading(false); }
   }
 
-  /* Stock-now publish prompt (Sazid 2026-12-23): upload replaces
-     labelled stock in one flow — private upload, attach as the
-     draft's production media (new version; server strips the
-     "Sample imagery" line in that version), then the owner
-     re-checks readiness and approves the exact new frame/caption
-     before publish. "Publish with stock" dismisses and the
-     existing approve/publish flow continues unblocked. */
+  /* Stock publish prompt (Sazid 2026-12-23; Loop24 Slice D
+     three options): labelled stock is the default. "Add your
+     photo" uploads privately and attaches as the draft's
+     production media (new version; server strips the "Sample
+     imagery" line in that version) — the only owner path.
+     "Generate AI" runs the existing explicit generate-image
+     path, which generates first and only then swaps the stock
+     refs, so a provider failure leaves the stock photo intact;
+     the result is labelled "AI image", never "Your photo".
+     "Publish stock" dismisses and the existing approve/publish
+     flow continues unblocked with the labelled stock photo.
+     After either replacement the owner re-checks readiness and
+     approves the exact new frame/caption before publish. */
   async function replaceStockWithUpload(file?: File) {
     if (!file || !actionContext || mediaLoading || pending) return;
     setShowErrorByPublish(false);
@@ -671,9 +678,29 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Kairo could not add your photo."); }
     finally { setMediaLoading(false); }
   }
-  const stockAttribution = stockAttributionFromCaption(caption);
-  const showStockPhotoPrompt = !stockPromptDismissed && Boolean(actionContext)
-    && needsStockPhotoPrompt({ caption, format: item.format, approved, publishingLocked, authenticated });
+  async function generateAiForStock() {
+    if (generatingAi || mediaLoading || pending || copyChanged) return;
+    setGeneratingAi(true);
+    try { await run("generate-image"); }
+    finally { setGeneratingAi(false); }
+  }
+  // Structured mediaSource from the persisted version wins;
+  // caption regex is legacy derivation only (Slice 2).
+  /* Recomputed mediaSource only (QA e78a852 B.2): caption text
+     never resurrects a stock label over zero/owner media. */
+  const stockAttribution = item.mediaSource === "stock"
+    ? sanitizeStockAttribution(
+        item.mediaAttribution ?? stockAttributionFromCaption(caption))
+    : undefined;
+  const showStockPhotoPrompt = !stockPromptDismissed
+    && needsStockPhotoPrompt({ caption, format: item.format, approved, publishingLocked, authenticated,
+      mediaSource: item.mediaSource, mediaAttribution: item.mediaAttribution,
+      hasMedia: Boolean(item.hasLibraryImage),
+      instagramConnected: Boolean(actionContext?.eligibleAccounts.length),
+      approveDisabled: Boolean(actionContext?.approveBlocked) || !accountId,
+      actionable: Boolean(actionContext) });
+  const stockPromptOptions = stockPublishPromptOptions({ rawChannel: item.rawChannel });
+  const stockPromptGenerateReason = stockPromptOptions.find((option) => option.reason)?.reason;
 
   return <>
     <div className="content-preview-grid">
@@ -687,7 +714,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
             <div className={`social-media-stage format-${item.format}`}>
               {missingMedia ? <div className="social-media-concept" aria-label={lockedPreviewMessage ?? "Text concept preview; production media is missing"}><span>{lockedPreviewMessage ? "APPROVED CAROUSEL" : "TEXT CONCEPT"}</span><strong>{item.title}</strong><p>{caption}</p><small>{lockedPreviewMessage ?? "Attach approved media to complete this preview."}</small></div> : <>{reelMedia ? <video src={currentMedia} controls preload="metadata" aria-label={`${item.title} Reel preview`}/> : <img src={currentMedia} alt={altText.trim() || `${item.title}${media.length > 1 ? ` card ${slide + 1}` : ""}`}/>}</>}
               {item.format === "reel" && (reelPlan.hookText.trim() || captionPhrases(reelPlan.overlayCaptions).length) ? <div className="reel-overlay" aria-hidden="true">{reelPlan.hookText.trim() ? <span className="reel-overlay-hook">{reelPlan.hookText.trim()}</span> : null}{captionPhrases(reelPlan.overlayCaptions)[0] ? <span className="reel-overlay-caption">{captionPhrases(reelPlan.overlayCaptions)[0]}</span> : null}</div> : null}
-              {media.length > 1 ? <><button className="media-previous" type="button" disabled={slide === 0} onClick={() => setSlide((value) => Math.max(0, value - 1))} aria-label="Previous card"><ChevronLeft aria-hidden="true"/></button><button className="media-next" type="button" disabled={slide === media.length - 1} onClick={() => setSlide((value) => Math.min(media.length - 1, value + 1))} aria-label="Next card"><ChevronRight aria-hidden="true"/></button><span className="media-count">{slide + 1}/{media.length}</span></> : null}
+              {item.mediaLabel && !missingMedia ? <span className="media-source-label social-media-label" data-media-source={item.mediaSource} title={item.mediaLabel}>{item.mediaLabel}</span> : null}{media.length > 1 ? <><button className="media-previous" type="button" disabled={slide === 0} onClick={() => setSlide((value) => Math.max(0, value - 1))} aria-label="Previous card"><ChevronLeft aria-hidden="true"/></button><button className="media-next" type="button" disabled={slide === media.length - 1} onClick={() => setSlide((value) => Math.min(media.length - 1, value + 1))} aria-label="Next card"><ChevronRight aria-hidden="true"/></button><span className="media-count">{slide + 1}/{media.length}</span></> : null}
             </div>
             <div className="social-actions" aria-hidden="true"><Heart/><MessageCircle/><Send/><Bookmark className="push-right"/></div>
             <div className="social-caption"><strong>Likes unavailable</strong>{authenticated ? <label htmlFor="caption-editor"><b>{identity}</b><textarea id="caption-editor" aria-label="Content caption" value={caption} disabled={!editorReady || busy || transitionPending || approved} maxLength={20_000} onChange={(event) => { setCaption(event.target.value); setNotice(""); setError(""); }}/></label> : <p><b>{identity}</b> {caption}</p>}</div>
@@ -710,7 +737,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       </section>
 
       <aside className="content-preview-rail" aria-label="Content context">
-        <section><h2>Content details</h2><dl><div><dt>Type</dt><dd>{item.formatLabel}</dd></div><div><dt>Campaign</dt><dd>{item.campaignName}</dd></div><div><dt>Goal</dt><dd>{item.objective}</dd></div><div><dt>Audience</dt><dd>{item.audience}</dd></div><div><dt>Channel</dt><dd><ChannelIcon aria-hidden="true"/>{item.channel}</dd></div><div><dt>CTA</dt><dd>{item.cta}</dd></div></dl></section>
+        <section><h2>Content details</h2><dl><div><dt>Type</dt><dd>{item.formatLabel}</dd></div><div><dt>Campaign</dt><dd>{item.campaignName}</dd></div><div><dt>Goal</dt><dd>{item.objective}</dd></div><div><dt>Audience</dt><dd>{item.audience}</dd></div><div><dt>Channel</dt><dd><ChannelIcon aria-hidden="true"/>{item.channel}</dd></div><div><dt>CTA</dt><dd>{item.cta}</dd></div>{item.mediaLabel ? <div><dt>Photo</dt><dd data-media-source={item.mediaSource} title={item.mediaLabel}><span className="media-source-label">{item.mediaLabel}</span></dd></div> : null}</dl></section>
         <QualityRubricPanel caption={caption} format={item.format} channel={item.channel} title={item.title}
           audience={item.audience} objective={item.objective} cta={item.cta} hasMedia={!missingMedia}
           slideCount={item.format === "carousel"
@@ -725,6 +752,24 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       </aside>
     </div>
 
+    {/* Publish photo prompt BEFORE the Instagram-connect /
+        approve gate (Q14/Q17): visible even when IG is not
+        connected or approve is disabled. */}
+    {showStockPhotoPrompt ? <section className="content-review-findings stock-publish-prompt" aria-label="Photo for this post">
+      <h2>Photo for this post</h2>
+      <p>This draft uses a labelled stock photo{!item.mediaLabel && stockAttribution ? ` (${stockAttribution})` : ""}, not your own{item.mediaLabel ? <> — <span className="media-source-label" data-media-source={item.mediaSource} title={item.mediaLabel}>{item.mediaLabel}</span></> : null}. Replace it with your photo, generate an AI image (labelled AI image), or publish stock — your choice, nothing is blocked.</p>
+      <div className="stock-publish-prompt-options">
+        {stockPromptOptions.map((option) => option.id === "add-your-photo"
+          ? <label key={option.id} className="stock-publish-prompt-option" aria-disabled={mediaLoading || pending || generatingAi || !actionContext || undefined}>{option.label}<input aria-label={option.label} type="file" accept="image/jpeg,image/png,image/webp" disabled={mediaLoading || pending || generatingAi || !actionContext} onChange={(event) => void replaceStockWithUpload(event.target.files?.[0])}/></label>
+          : option.id === "generate-ai"
+            ? <button key={option.id} type="button" className="stock-publish-prompt-option" disabled={option.disabled || mediaLoading || pending || generatingAi || copyChanged} aria-busy={generatingAi} title={option.reason ?? (copyChanged ? "Save your caption first, then Generate AI." : undefined)} onClick={() => void generateAiForStock()}>{generatingAi ? <ProcessingSpark/> : null}{option.label}</button>
+            : <button key={option.id} type="button" className="stock-publish-prompt-option" disabled={mediaLoading || pending || generatingAi} onClick={() => setStockPromptDismissed(true)}>{option.label}</button>)}
+      </div>
+      {stockPromptGenerateReason ? <p>{stockPromptGenerateReason}</p> : null}
+      {copyChanged ? <p>Save your caption first, then Generate AI.</p> : null}
+      {mediaLoading ? <p role="status">Adding your photo…</p> : null}
+      {generatingAi ? <p role="status">Generating AI image… the stock photo stays until the AI image is ready.</p> : null}
+    </section> : null}
     {lockedCarouselKey && !publishingLocked && actionContext?.publishingBlock ? <section aria-label="Publishing requirements" className="content-review-findings"><p>{actionContext.publishingBlock}</p></section> : null}
     {authenticated && !lockedCarouselKey && (reviewFindings.length > 0 || showCarouselReview || (missingMedia && !editableCarousel) || !accountId || Boolean(actionContext?.publishingBlock) || copyChanged || (item.format === "reel" && !approved)) ? <section aria-label="Required changes" className="content-review-findings"><h2>{approved ? "Publishing problem" : "Before approval"}</h2><ul>
       {needsCarouselSource ? <li className="carousel-review-next-step">
@@ -781,15 +826,6 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
       <button type="button" className="editorial-toggle" disabled={pending} onClick={() => void recoverFormat()}>Create corrected copy</button>
     </section> : null}
     {authenticated ? <section className="content-next-step" aria-label="Next step"><h2>Next step</h2><p>{nextStep.message}</p>{publishStatus === "unknown" && publishCommand?.id ? <div><p>Do not schedule or publish this again until you have checked {item.channel}. Kairo will not retry on its own.</p><label><input type="checkbox" checked={checkedDestination} onChange={event => setCheckedDestination(event.target.checked)}/> I checked {item.channel} for this post</label><label>Live post link (only if it is live)<input type="url" value={liveUrl} onChange={event => setLiveUrl(event.target.value)} placeholder="https://…"/></label><div><button type="button" disabled={pending || !checkedDestination || !liveUrl.trim()} onClick={() => run("resolve-unknown", { commandId: publishCommand.id, outcome: "published", confirmedCheckedDestination: true, publishedUrl: liveUrl.trim() })}>It is live — record it</button><button type="button" disabled={pending || !checkedDestination} onClick={() => { if (window.confirm("Confirm this post is not on the destination. Kairo will mark it not published; nothing will be sent until you retry explicitly.")) run("resolve-unknown", { commandId: publishCommand.id, outcome: "not-published", confirmedCheckedDestination: true }); }}>It is not there</button></div></div> : null}</section> : null}
-    {showStockPhotoPrompt ? <section className="content-review-findings" aria-label="Add your own photo">
-      <h2>Add your own photo?</h2>
-      <p>This draft uses a labelled stock photo{stockAttribution ? ` (${stockAttribution})` : ""}, not your own. Add your photo to replace it, or publish with stock — your choice, nothing is blocked.</p>
-      <div className="content-media-picker">
-        <label style={{ minHeight: 44 }}>Add your own photo<input aria-label="Add your own photo" type="file" accept="image/jpeg,image/png,image/webp" disabled={mediaLoading || pending} onChange={(event) => void replaceStockWithUpload(event.target.files?.[0])}/></label>
-        <button type="button" style={{ minHeight: 44 }} disabled={mediaLoading || pending} onClick={() => setStockPromptDismissed(true)}>Publish with stock</button>
-      </div>
-      {mediaLoading ? <p role="status">Adding your photo…</p> : null}
-    </section> : null}
     {confirmingSchedule && approved && !publishingLocked ? <section className="content-schedule-confirmation" aria-label="Confirm schedule"><p>{scheduleConfirmation({ destinationName: publishDestination?.displayName ?? identity, channel: item.channel, localTime: scheduledFor.replace("T", " "), zone: publishingZone ?? "local time" })}</p><button type="button" disabled={pending} onClick={schedule}>Confirm schedule</button><button type="button" onClick={() => setConfirmingSchedule(false)}>Cancel</button></section> : null}
     <section className="content-approval-bar" id="approval" aria-label="Approval actions"><div><span><Lock aria-hidden="true"/></span><p><span className="content-publish-status" role="status"><strong>{linkedPost ? "Linked to live Reel" : submittingPublish ? "Submitting publish request" : publishMessage ?? (approved ? "Approved & locked" : copyChanged ? "Unsaved changes" : effectiveReviewStatus === "passed" ? "Ready to approve" : effectiveReviewStatus === "revision-required" ? "Changes needed" : "Needs review")}</strong><small>{linkedPost ? "This Reel was published outside Kairo. Do not schedule it again." : submittingPublish ? "Waiting for Kairo to acknowledge the request." : publishDetail ?? (scheduled ? "Kairo has accepted the publishing request. It is not live yet." : approved ? "This exact version is locked for its destination." : copyChanged ? "Save this version, then check readiness again — the previous result no longer applies." : effectiveReviewStatus === "passed" ? "Readiness passed for this exact version." : effectiveReviewStatus === "revision-required" ? "Make the required changes and run the review again." : "Run readiness review before approval.")}{safeFailureCode ? ` (${safeFailureCode})` : ""}</small></span>{scheduled && publishCommand?.scheduledFor && publishingZone ? <time dateTime={publishCommand.scheduledFor}>{zonedWallTime(publishCommand.scheduledFor, publishingZone).replace("T", " ")} ({publishingZone})</time> : null}{liveLink ? <a href={liveLink} target="_blank" rel="noopener noreferrer">View on {item.channel}</a> : null}</p></div><div className="content-approval-controls">{canResumeOriginalReel ? <button type="button" disabled={pending || serverAdvanced} onClick={() => {
       if (publishCommand?.id && window.confirm(`Check the original upload and publish to ${identity} only if Instagram says it is ready?`)) {
@@ -812,7 +848,7 @@ export function ContentPreviewClient({ item: serverItem, brandName = "Brand", au
         <div><dt>Version</dt><dd>{item.currentVersion} · Approved and locked</dd></div>
         <div><dt>Format</dt><dd>{item.formatLabel}</dd></div>
         <div><dt>Destination</dt><dd>{publishDestination?.displayName} · {item.channel}</dd></div>
-        {stockAttribution ? <div><dt>Photo</dt><dd>Stock photo ({stockAttribution}) — publish with stock, or cancel and add your own photo first.</dd></div> : null}
+        {item.mediaLabel ? <div><dt>Photo</dt><dd data-media-source={item.mediaSource} title={item.mediaLabel}><span className="media-source-label">{item.mediaLabel}</span>{item.mediaSource === "stock" ? " — Publish stock: this approved version publishes with the labelled stock photo. Cancel to keep it unpublished; changing the photo needs a new version, readiness check and approval." : item.mediaSource === "ai" ? " — AI image, not your photo." : ""}</dd></div> : null}
       </dl>
       {previousForPublishNow?.status === "scheduled" ? <p>This sends the scheduled post early instead of keeping its original time.</p> : null}
       {presentedIntent && intentKey !== presentedIntent ? <p role="status">The approved post or its destination changed. Cancel and review it again.</p> : null}

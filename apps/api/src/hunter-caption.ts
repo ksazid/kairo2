@@ -5,6 +5,7 @@
  * No prices, proof, results or offers invented. */
 import { deglueBrandName, normalizeTownName } from "@kairo/domain/extraction-quality-gate";
 import { stripTestShaLabel } from "@kairo/domain/brand-brain-wiring";
+import { sanitizeStockAttribution } from "@kairo/domain/media-source";
 export interface HunterCaptionInput { title: string; audience?: string; cta?: string; attribution?: string; locality?: string; sector?: string; brandName?: string; offer?: string;
   /** Other brands' names: a caption mentioning one is cross-brand
    *  leakage and rebuilds deterministically (fresh f069237). */
@@ -207,7 +208,10 @@ export function providerUnavailable(error: unknown): boolean {
 
 function withAttribution(body: string, attribution?: string): string {
   const cleanAttr = clean(attribution ?? "");
-  return cleanAttr ? `${body.trim()}\n\nSample imagery · ${cleanAttr}` : body.trim();
+  // Stock attribution heads -> Licensed stock (loop30 B).
+  return cleanAttr
+    ? `${body.trim()}\n\nSample imagery · ${sanitizeStockAttribution(cleanAttr)}`
+    : body.trim();
 }
 function clean(value: string): string {
   // Every caption/headline/CTA input passes the TEST-label strip,

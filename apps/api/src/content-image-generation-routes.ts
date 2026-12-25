@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { ConcurrencyConflictError, DomainValidationError, KairoService, ResourceNotFoundError, type KairoRepository } from "@kairo/domain";
 import { ContentAssetSelectionService, type CampaignRepository } from "@kairo/domain/campaign-service";
+import { mediaSourceFromPersistedRecord, resolveMediaSource, stockAttributionFromCaption } from "@kairo/domain/media-source";
 import type { ContentAssetLibraryRepository } from "@kairo/domain/content-asset-library";
 import type { IdentityVerifier } from "./auth";
 import type { HomeMediaService } from "./home-media";
@@ -36,7 +37,61 @@ export function registerContentImageGenerationRoutes(app: FastifyInstance, deps:
       if (!["instagram", "facebook"].includes(entry.asset.channel)) throw new DomainValidationError("AI image generation is available for Instagram and Facebook Posts");
       const parent = entry.versions.at(-1);
       if (!parent || parent.version !== expectedVersion) throw new ResourceNotFoundError("Content Version not found");
-      if ((parent.libraryAssetRefs ?? []).some((item) => item.kind === "image" || item.kind === "video")) throw new DomainValidationError("This Post already has production media. Remove or replace it before generating another image.");
+      /* Loop24 Slice D: explicit "Generate AI" may replace
+         labelled stock only. Provenance is resolved server-side
+         from the persisted refs/structured source/caption —
+         owner/brand/AI/unknown production media is never
+         overwritten by generation (unknown is never treated as
+         stock or as "Your photo"). Generation runs first and
+         the selection swap happens only after the generated
+         image is saved, so a provider failure leaves the stock
+         photo untouched. OLD PATH DISABLED: any production
+         media blocked generation, so the stock prompt could
+         not offer Generate AI without first stripping stock. */
+      const parentRefs = parent.libraryAssetRefs ?? [];
+      const mediaRefs = parentRefs.filter((item) => item.kind === "image" || item.kind === "video");
+      const currentSource = resolveMediaSource({
+        mediaSource: parent.mediaSource, mediaAttribution: parent.mediaAttribution,
+        content: parent.content, refs: parentRefs,
+      });
+      /* Loop24 B/D integration: Slice B's stock default is
+         a DISPLAY label for unknown provenance ("Sample
+         imagery", never "Your photo") — it is not proof
+         the media is replaceable stock. Overwrite needs
+         positive stock evidence: every media ref from a
+         stock source/provider, a stock attribution line
+         in the caption, or structured stock with a
+         persisted attribution. Unknown media (no source,
+         no label) therefore refuses before the provider
+         is called, exactly like owner/AI refs, whose
+         presence blocks replacement even beside a stale
+         stock caption. A bare structured "stock" claim
+         with no attribution/label is not proof either. */
+      const canonicalRefField = (value: string | undefined) =>
+        (value ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
+      const STOCK_REF_FIELDS = new Set(["stock", "licensedstock",
+        "sample", "unsplash", "pexels", "pixabay", "shutterstock",
+        "getty", "gettyimages", "istock", "istockphoto",
+        "dreamstime", "depositphotos", "adobestock", "envato",
+        "alamy", "123rf", "bigstock", "canstock", "colourbox",
+        "offset", "stocksy", "westend61"]);
+      const hasOwnerOrAiRef = mediaRefs.some((item) => {
+        const refClass = mediaSourceFromPersistedRecord(item);
+        return refClass === "owner" || refClass === "ai";
+      });
+      const provenStockRefs = mediaRefs.length > 0
+        && mediaRefs.every((item) =>
+          STOCK_REF_FIELDS.has(canonicalRefField(item.source))
+          || STOCK_REF_FIELDS.has(canonicalRefField(item.provider)));
+      const labelledStock = Boolean(
+        stockAttributionFromCaption(captionFrom(parent.content))
+        || (parent.mediaSource === "stock"
+          && parent.mediaAttribution?.trim()));
+      const replacingStock = mediaRefs.length > 0
+        && currentSource.mediaSource === "stock"
+        && !hasOwnerOrAiRef
+        && (provenStockRefs || labelledStock);
+      if (mediaRefs.length > 0 && !replacingStock) throw new DomainValidationError("This Post already has production media. Remove or replace it before generating another image.");
       const brandKit = await core.listBrandBrain(account.id, brand.id);
       let generated;
       try {
@@ -60,11 +115,18 @@ export function registerContentImageGenerationRoutes(app: FastifyInstance, deps:
       const media = await deps.homeMedia.saveGeneratedImage(account.id, detail.campaign.workspaceId, brand.id, {
         name: generatedName(entry.asset.topic, generated.mimeType), mimeType: generated.mimeType, bytes: generated.bytes,
       });
-      const currentIds = (parent.libraryAssetRefs ?? []).map((reference) => reference.libraryAssetId);
+      /* Replacing stock drops only the image/video refs; any
+         non-media attachments (e.g. documents) stay. The
+         selection service recomputes provenance from the
+         remaining refs, so the generated ref labels the new
+         version "ai" ("AI image") and strips the stock line. */
+      const keptIds = parentRefs
+        .filter((reference) => reference.kind !== "image" && reference.kind !== "video")
+        .map((reference) => reference.libraryAssetId);
       await selection.select(account.id, brand.id, request.params.campaignId, entry.asset.id, {
-        expectedVersion, libraryAssetIds: [...currentIds, media.id],
+        expectedVersion, libraryAssetIds: [...keptIds, media.id],
       });
-      return reply.status(201).send({ mediaAssetId: media.id, source: media.source, mimeType: media.mimeType, contentVersion: expectedVersion + 1 });
+      return reply.status(201).send({ mediaAssetId: media.id, source: media.source, mimeType: media.mimeType, contentVersion: expectedVersion + 1, replacedStock: replacingStock });
     },
   );
 }

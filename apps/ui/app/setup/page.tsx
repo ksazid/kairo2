@@ -20,6 +20,6 @@ export default async function SetupPage({ searchParams }: { searchParams: Search
         confirmed values/notice from brand A can never render or
         generate drafts for brand B. OLD PATH DISABLED: unkeyed
         client kept useState(initial) across brand switches. */}
-    <FlowBClient key={data.brandId ?? "no-brand"} brandId={data.brandId} brandName={data.brandName} fields={data.activation?.brain ?? []} instagram={data.instagram}/>
+    <FlowBClient key={data.brandId ?? "no-brand"} brandId={data.brandId} brandName={data.brandName} fields={data.activation?.brain ?? []} instagram={data.instagram} draftPlan={data.activation?.draftPlan}/>
   </KairoShell>;
 }

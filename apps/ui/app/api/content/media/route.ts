@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { appendedContentVersion } from "../../../../lib/content-preview";
+import { mediaSourceFromPersistedRecord } from "@kairo/domain/media-source";
 
 const apiBase = (process.env.KAIRO_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
 
@@ -21,10 +22,28 @@ export async function GET(request: Request) {
     const [libraries, assets, uploads] = await Promise.all([
       librariesResponse.json() as Promise<Array<{ id: string; name: string; status: string; provider: string }>>,
       assetsResponse.json() as Promise<Array<LibraryAsset>>,
-      uploadsResponse.ok ? uploadsResponse.json() as Promise<Array<{ id: string; previewUrl: string }>> : Promise.resolve([]),
+      uploadsResponse.ok ? uploadsResponse.json() as Promise<Array<{ id: string; previewUrl: string; source?: string; name?: string; kind?: string }>> : Promise.resolve([]),
     ]);
     const previews = new Map(uploads.map((item) => [item.id, item.previewUrl]));
-    return NextResponse.json({ libraries, assets: assets.map((asset) => ({ ...asset, previewRef: previews.get(asset.id) ?? asset.previewRef, privateMedia: previews.has(asset.id) })), uploadsAvailable: uploadsResponse.ok });
+    const uploadById = new Map(uploads.map((item) => [item.id, item]));
+    const providerByLibrary = new Map(libraries.map((library) => [library.id, library.provider]));
+    /* Server-computed provenance for the Studio picker (QA
+       e78a852 B.2): home-media source is authority, Drive
+       provider is owner authority, unknown is "none" — the
+       picker must never default an unlabelled photo to
+       "Your photo". OLD PATH DISABLED: assets carried no
+       mediaSource, Studio assumed owner. */
+    return NextResponse.json({ libraries, assets: assets.map((asset) => {
+      const upload = uploadById.get(asset.id);
+      const mediaSource = mediaSourceFromPersistedRecord({
+        id: asset.id, name: upload?.name ?? asset.name,
+        kind: upload?.kind ?? asset.kind,
+        source: upload?.source ?? asset.source,
+        provider: providerByLibrary.get(asset.libraryId),
+      });
+      return { ...asset, previewRef: previews.get(asset.id) ?? asset.previewRef,
+        privateMedia: previews.has(asset.id), mediaSource };
+    }), uploadsAvailable: uploadsResponse.ok });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Kairo could not load media." }, { status: 502 });
   }
@@ -73,7 +92,7 @@ export async function POST(request: Request) {
   }
 }
 
-type LibraryAsset = { id: string; name: string; kind: string; mimeType: string; previewRef?: string; libraryId: string };
+type LibraryAsset = { id: string; name: string; kind: string; mimeType: string; previewRef?: string; libraryId: string; source?: string };
 
 async function proxyHomeMedia(brandId: string, path: string, token: string, init: RequestInit) {
   try {

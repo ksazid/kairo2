@@ -14,6 +14,7 @@ import { BrandPresenterService, type BrandPresenterStore } from "./brand-present
 import { weeklyCarouselAction } from "./weekly-carousel-action";
 import { normalizeHomeMediaIds, type HomeMediaRepository } from "./home-media";
 import { deterministicHunterCaption, isPendingOrBriefContent, polishHunterCaption } from "./hunter-caption";
+import { sanitizeStockAttribution } from "@kairo/domain/media-source";
 import { deterministicHunterAngles, deterministicHunterDossier, hunterDevelopmentFallbackEligible } from "./hunter-deterministic-development";
 
 export type SimpleCreationStatus =
@@ -292,7 +293,7 @@ export class SimpleCreationService {
           }).catch(() => null);
           if (attached?.mediaAssetIds.length) {
             media = await this.store.homeMedia.requireAssets(job.accountId, job.brandId, attached.mediaAssetIds);
-            hunterAttribution = attached.attribution;
+            hunterAttribution = sanitizeStockAttribution(attached.attribution);
           }
         }
         // Truth-gated draft locality: confirmed geography only.
@@ -323,8 +324,17 @@ export class SimpleCreationService {
             name: item.name,
             kind: item.kind,
             mimeType: item.mimeType,
+            source: item.source,
             indexedAt: item.indexedAt,
           })),
+          /* Structured provenance recomputed from refs in
+             prepareGeneratedAsset (QA e78a852 B.1): Hunter stock
+             is the template-composite claim; owner/AI media refs
+             decide themselves, AI wins mixed. Caption line stays
+             as public attribution only. */
+          ...(hunterAttribution
+            ? { mediaSource: "stock" as const, mediaAttribution: hunterAttribution }
+            : {}),
         });
         assetId = seeded.id;
         await this.store.advance(job.id, workerId, "building-campaign", { assetId });

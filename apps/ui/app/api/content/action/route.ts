@@ -62,12 +62,21 @@ export async function POST(request: Request) {
     }
 
     if (action === "generate-image") {
-      const data = await getContentData(brandId);
+      const data = await getContentData(brandId, { campaignId, assetId });
       if (!data.authenticated || data.brandId !== brandId) return problem("Sign in and choose this Brand before generating media.", 401);
       const entry = data.details.find((detail) => detail.campaign.id === campaignId)?.assets.find((candidate) => candidate.asset.id === assetId);
-      if (!entry || entry.asset.currentVersion !== expectedVersion) return problem("Content Version is stale.", 409);
+      const parent = entry?.versions.find((version) => version.version === expectedVersion);
+      if (!entry || !parent || entry.asset.currentVersion !== expectedVersion) return problem("Content Version is stale.", 409);
+      /* Loop24 Slice D: Generate AI (missing media or labelled
+         stock replacement) is pre-approval only, mirroring
+         remove-draft-image. An approved/locked version's photo
+         is never swapped by generation. */
+      if (!data.publishingActivityAvailable || !data.reviews[assetId]) return problem("Kairo could not verify that this draft is unlocked. Try again.", 503);
+      if (data.reviews[assetId]?.approval?.versionId === parent.id || data.commands.some((command) => command.assetId === assetId && command.versionId === parent.id)) {
+        return problem("This version is locked. Its existing media cannot be changed.", 409);
+      }
       const generated = await generateContentImage(brandId, campaignId, assetId, expectedVersion);
-      return NextResponse.json({ message: "Kairo generated an image and saved it to this Brand’s media library. Review it and run readiness again.", version: generated.contentVersion });
+      return NextResponse.json({ message: "AI image generated and saved to this Brand’s media library. It is labelled AI image, not your photo. Review it and run readiness again before approving.", version: generated.contentVersion });
     }
 
     if (action === "link-external-reel") {

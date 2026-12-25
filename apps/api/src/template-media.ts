@@ -13,9 +13,11 @@ import { sectorMediaQueries } from "@kairo/domain/final-fix";
 import { isLogoLikeMedia } from "@kairo/domain/extraction-quality-gate";
 import sharp from "sharp";
 import {
-  mediaQueriesForItem, packFromFields, pricedFactsFromValue,
+  decodePreviewMedia, mediaQueriesForItem, packFromFields, pricedFactsFromValue,
   rankMediaUrls, sanitizeAudienceValue,
 } from "@kairo/domain/typed-fact";
+import { mediaSourceFromPersistedRecord, mediaSourceLabel, sanitizeStockAttribution, type MediaSource } from "@kairo/domain/media-source";
+import { confirmedWebsiteDomain, isSharedPlatformHost } from "@kairo/domain/brand-brain-wiring";
 import {
   canvixConfigFromEnv, renderCanvixTemplateJpeg,
   type CanvixConfig, type FetchImpl,
@@ -125,6 +127,8 @@ export interface TemplateMediaResult {
   engine: "canvix" | "satori"; designId?: string; fallbackReason?: string; stockAttribution?: string;
   /** True when the saved artwork used the brand's own photo (preview = saved). */
   brandPhotoUsed?: boolean;
+  /** Server-verified provenance of the composited photo. */
+  mediaSource?: MediaSource;
 }
 
 /** Real brand photo URLs extracted from the brand site. Sample stock
@@ -136,7 +140,7 @@ export function brandPhotoUrlsFromFields(
   const value = brandFields.find((f) => f.fieldKey === "content.brand-photos" && f.state !== "stale")?.value ?? "";
   const urls = value.split(/\s+/).flatMap((url) => {
     const upgraded = upgradeBrandPhotoUrl(url);
-    return upgraded ? [upgraded] : [];
+    return upgraded && isBrandDomainPhotoUrl(upgraded, brandFields) ? [upgraded] : [];
   });
   // Media binds to sector+item: a clinic pool/person photo is
   // excluded for a treatments post (Medina proof), relevant real
@@ -151,6 +155,69 @@ export function brandPhotoUrlsFromFields(
 /** http brand photos upgrade to https instead of being dropped
  *  (permanent regression: https-only guard lost real photos).
  *  OLD PATH DISABLED: http URLs filtered out entirely. */
+/* Competitor persisted-URL guard (QA e78a852 B.3): a URL in
+   content.brand-photos is this brand's photo ONLY when its host
+   is the brand's own confirmed domain or a subdomain of it.
+   Default-deny: shared CDN hosts (cloudinary/shopify/wix/
+   googleusercontent/fbcdn/cloudfront/wp.com…) prove nothing —
+   a competitor's image sits on the same CDN; a domain-stem
+   token in a foreign host (apexclinic.evil.example,
+   evil-apexclinic.example) proves nothing; inferred/stale
+   identity fields are not host authority; no confirmed domain
+   means no brand photo (labelled stock/residual decides).
+   OLD PATHS DISABLED: CDN allowlist passed any competitor CDN
+   URL; stem token passed lookalike hosts; unknown domain
+   passed everything; inferred identity self-certified. */
+/* Shared-host default-deny is single-sourced in domain
+   confirmedWebsiteDomain (registrable-domain ownership,
+   QA 4e9ec08): a platform registrable domain — tiktok/x/
+   linkedin/tripadvisor/booking/linktr.ee/storage.googleapis/
+   s3.amazonaws/firebasestorage or any generic shared host —
+   is never a brand host and never a brand photo host, even
+   if a stale confirmed row still carries it.
+   OLD PATH DISABLED: duplicate 16-host list here drifted
+   from the domain writer and admitted rival platform photos
+   as "Your photo". */
+/** Dedicated website-domain field: the ONLY host authority
+ *  (QA f9db1f9 B.2). A rival/partner URL mentioned in any
+ *  free-text identity.* field (description/contact/offers/
+ *  geography/…) self-certified that host as the brand's own
+ *  in 23/27 probes. Only a confirmed identity.website whose
+ *  whole value is a single URL or bare domain counts; prose,
+ *  multiple URLs, or a URL buried in text prove nothing.
+ *  No confirmed identity.website => no brand host => labelled
+ *  stock/residual decides (honest fallback, never a wrong
+ *  "Your photo"). OLD PATH DISABLED: every confirmed
+ *  identity.* field scanned for URLs as host authority. */
+export const BRAND_WEBSITE_FIELD_KEY = "identity.website";
+export function brandHostsFromFields(brandFields: BrandField[]): string[] {
+  const hosts = new Set<string>();
+  for (const f of brandFields) {
+    if (f.state !== "confirmed" || f.fieldKey !== BRAND_WEBSITE_FIELD_KEY) continue;
+    // Single domain only, shared-platform default-deny and
+    // trailing-dot normalisation: domain writer contract.
+    const host = confirmedWebsiteDomain(f.value);
+    if (host) hosts.add(host);
+  }
+  return [...hosts];
+}
+export function isBrandDomainPhotoUrl(raw: string, brandFields: BrandField[]): boolean {
+  let host: string;
+  try {
+    const url = new URL(raw);
+    if (url.username || url.password) return false;
+    host = url.hostname.toLowerCase().replace(/\.+$/, "")
+      .replace(/^www\./, "");
+  } catch { return false; }
+  // Photo host itself must be ownable (not a shared platform);
+  // an asset subdomain of the brand domain (cdn.<brand>) is
+  // ownable even though it is not itself a website.
+  if (isSharedPlatformHost(host)) return false;
+  const brandHosts = brandHostsFromFields(brandFields);
+  if (!brandHosts.length) return false;
+  return brandHosts.some((brandHost) =>
+    host === brandHost || host.endsWith(`.${brandHost}`));
+}
 export function upgradeBrandPhotoUrl(raw: string): string | undefined {
   try {
     const url = new URL(raw);
@@ -250,7 +317,7 @@ const canvixCircuitKey = (c: { baseUrl: string; token: string }) => `${c.baseUrl
  * to Satori+Sharp and the result says so honestly via engine/fallbackReason.
  */
 export async function renderTemplateMedia(
-  homeMedia: Pick<HomeMediaService, "saveGeneratedImage"> & Partial<Pick<HomeMediaService, "readCarouselPhoto">>,
+  homeMedia: Pick<HomeMediaService, "saveGeneratedImage"> & Partial<Pick<HomeMediaService, "readCarouselPhoto" | "requireAssets">>,
   accountId: string, workspaceId: string, brandId: string,
   raw: unknown, requestId: string,
   render: typeof renderTemplateJpeg = renderTemplateJpeg,
@@ -259,7 +326,7 @@ export async function renderTemplateMedia(
 ): Promise<TemplateMediaResult> {
   if (!raw || typeof raw !== "object") throw new DomainValidationError("Template details are required.");
   const renderStartedAt = Date.now(); // save-latency budget (final proof clinic 47s)
-  const t = raw as Record<string, unknown>;
+  let t = raw as Record<string, unknown>; // reassigned only to route a stock-host brandPhotoUrl to the stock path (QA B.1)
   const template = RESTAURANT_TEMPLATES.find((x) => x.id === t.id);
   if (!template) throw new DomainValidationError("Choose a known template.");
   const text = (v: unknown, label: string, max: number) => {
@@ -319,7 +386,33 @@ export async function renderTemplateMedia(
   }
   let photoDataUri: string | undefined;
   let photoBytes: Uint8Array | undefined;
+  /* Studio photoMediaId provenance from the persisted record
+     (QA dbeeafe B.2): an AI-generated library image composites
+     as "AI image", never "Your photo"/owner. Client imageSource
+     may only downgrade to ai, never upgrade to owner. */
+  let photoMediaSource: MediaSource | undefined;
   if (photoMediaId) {
+    /* Provenance from the persisted record only (QA e78a852
+       B.2): unknown record, empty result, or a lookup throw is
+       never owner — the photo is unavailable, not composited
+       under a guessed label. OLD PATH DISABLED: catch=>[] then
+       classify by id shape, defaulting to owner. */
+    if (!homeMedia.requireAssets) {
+      throw new DomainValidationError("That photo is unavailable. Choose a photo from this Brand's media library.");
+    }
+    let record;
+    try {
+      [record] = await homeMedia.requireAssets(accountId, brandId, [photoMediaId]);
+    } catch {
+      throw new DomainValidationError("That photo is unavailable. Choose a photo from this Brand's media library.");
+    }
+    if (!record || record.id !== photoMediaId || record.kind !== "image") {
+      throw new DomainValidationError("That photo is unavailable. Choose a photo from this Brand's media library.");
+    }
+    photoMediaSource = mediaSourceFromPersistedRecord(
+      { id: record.id, name: record.name, kind: record.kind, source: record.source });
+    // Client imageSource may only downgrade to ai, never upgrade.
+    if (imageSource === "ai") photoMediaSource = "ai";
     if (!homeMedia.readCarouselPhoto) throw new DomainValidationError("Owner photo compositing is unavailable.");
     const photo = await homeMedia.readCarouselPhoto(accountId, brandId, photoMediaId, workspaceId);
     photoBytes = photo.bytes;
@@ -336,14 +429,41 @@ export async function renderTemplateMedia(
        parallel shared fetch with UA inside one deadline, first
        success in preview order wins. OLD PATH DISABLED: sequential
        https-only no-UA 5s fetches, preview photo ignored. */
-    const payloadPhoto = typeof t.brandPhotoUrl === "string" ? upgradeBrandPhotoUrl(t.brandPhotoUrl) : undefined;
+    /* brandPhotoUrl validated server-side (QA B.1): a client URL
+       is a brand photo ONLY if it is in the persisted brand media
+       (content.brand-photos) or the persisted preview selection
+       labelled "Your photo". A stock-host URL is stock, never
+       "Your photo"; any other URL (competitor/arbitrary) is
+       ignored and field photos/stock search decide.
+       OLD PATH DISABLED: payload URL fetched and labelled brand. */
+    const rawPayloadPhoto = typeof t.brandPhotoUrl === "string" ? upgradeBrandPhotoUrl(t.brandPhotoUrl) : undefined;
+    const persistedBrandPhotos = new Set([
+      ...(brandFields.find((f) => f.fieldKey === "content.brand-photos" && f.state !== "stale")?.value ?? "")
+        .split(/\s+/).flatMap((url) => { const u = upgradeBrandPhotoUrl(url);
+          return u && isBrandDomainPhotoUrl(u, brandFields) ? [u] : []; }),
+      ...decodePreviewMedia(
+        brandFields.find((f) => f.fieldKey === "content.preview-media" && f.state !== "stale")?.value, brand)
+        .filter((asset) => /^your photo$/i.test(asset.attribution ?? ""))
+        .flatMap((asset) => { const u = upgradeBrandPhotoUrl(asset.url);
+          return u && isBrandDomainPhotoUrl(u, brandFields) ? [u] : []; }),
+    ]);
+    const isStockHost = (url: string) => {
+      try { return ["images.unsplash.com", "images.pexels.com"].includes(new URL(url).hostname); }
+      catch { return false; }
+    };
+    const payloadPhoto = rawPayloadPhoto && persistedBrandPhotos.has(rawPayloadPhoto)
+      && !isStockHost(rawPayloadPhoto) ? rawPayloadPhoto : undefined;
+    if (rawPayloadPhoto && isStockHost(rawPayloadPhoto) && typeof t.stockPhotoUrl !== "string") {
+      t = { ...t, stockPhotoUrl: rawPayloadPhoto,
+        stockAttribution: typeof t.stockAttribution === "string" ? t.stockAttribution : "Licensed stock" };
+    }
     const packForMedia = packFromFields(brandFields, brand);
     const relevantPayload = payloadPhoto
       ? rankMediaUrls([payloadPhoto], { pack: packForMedia, headline, brandName: brand }) : [];
     const candidates = [...new Set([
       ...relevantPayload,
       ...brandPhotoUrlsFromFields(brandFields, { pack: packForMedia, headline }),
-    ])].slice(0, 3);
+    ])].filter((url) => !isStockHost(url)).slice(0, 3);
     // First success wins (extra batch save latency): Promise.all
     // waited for the slowest/dead candidate (2.5s timeout) on
     // every draft even when the preview photo arrived instantly.
@@ -441,13 +561,25 @@ export async function renderTemplateMedia(
   // over a blank rect. OLD PATH DISABLED: payload imageSource
   // ("stock" hardcoded by the panel) won even with no photo bytes,
   // so blank artwork was labelled Sample imagery · Licensed stock.
+  // Stock attribution heads sanitise to Licensed stock
+  // (loop30 B) before label, caption and persistence.
+  if (stockAttribution)
+    stockAttribution = sanitizeStockAttribution(stockAttribution);
   const source = photoDataUri && stockAttribution ? "stock"
     : brandPhotoUsed ? "owner"
-    : photoDataUri ? (imageSource ?? "owner") : "placeholder";
-  const label = brandPhotoUsed ? "Your photo"
-    : stockAttribution ? `Sample imagery · ${stockAttribution}`
-    : source === "ai" ? "AI image" : source === "owner" ? "Owner photo"
-    : "Sample imagery · add your photo";
+    : photoDataUri && photoMediaId && photoMediaSource === "ai" ? "ai"
+    : photoDataUri && photoMediaId
+      && (photoMediaSource === "owner" || photoMediaSource === "brand") ? "owner"
+    : "placeholder";
+  const renderMediaSource: MediaSource = stockAttribution ? "stock"
+    : brandPhotoUsed ? "brand"
+    : photoDataUri && photoMediaId && photoMediaSource
+      && photoMediaSource !== "none" ? photoMediaSource
+    : "none";
+  // Burned-in label wording = mediaSourceLabel wording (QA B.3).
+  const label = mediaSourceLabel({ mediaSource: renderMediaSource,
+      ...(stockAttribution ? { mediaAttribution: stockAttribution } : {}) })
+    ?? "Sample imagery · add your photo";
   const variant: FilledVariant = {
     templateId: template.id, format: template.format, variant: 1, layout: template.layout,
     media: { source: source === "ai" ? "placeholder" : source as FilledVariant["media"]["source"], label },
@@ -492,5 +624,6 @@ export async function renderTemplateMedia(
     mediaAssetIds: template.format === "reel" ? [] : [saved.id], coverMediaId: saved.id,
     format: template.format, engine, ...(designId ? { designId } : {}),
     ...(fallbackReason ? { fallbackReason } : {}), ...(stockAttribution ? { stockAttribution } : {}), brandPhotoUsed,
+    mediaSource: renderMediaSource,
   };
 }

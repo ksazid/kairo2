@@ -214,7 +214,8 @@ describe("visual acceptance (grid crop, reuse, placeholder)", () => {
       .rejects.toThrow(/previously rendered template artwork/);
   });
   it("owner photo is composited in Satori fallback too (photoDataUri reaches renderer)", async () => {
-    const home = { ...saver(), readCarouselPhoto: vi.fn(async () => ({ bytes: new Uint8Array([1, 2, 3]), mimeType: "image/jpeg" })) } as any;
+    const home = { ...saver(), readCarouselPhoto: vi.fn(async () => ({ bytes: new Uint8Array([1, 2, 3]), mimeType: "image/jpeg" })),
+      requireAssets: vi.fn(async () => [{ id: "photo-1", name: "mine.jpg", kind: "image", source: "uploaded" }]) } as any;
     const render = vi.fn(async () => jpeg) as any;
     await renderTemplateMedia(home, "a", "w", "b",
       { id: "hero-dish", brandName: "DukeMan Studio", headline: "City ride or open road?", photoMediaId: "photo-1", imageSource: "owner" },

@@ -4,10 +4,11 @@ import{displayBrandName,foreignProperName,identityNameAllowlist,KairoService,typ
 import type{IdentityVerifier}from"./auth";
 import type{BeginHomeMediaUploadInput,HomeMediaService}from"./home-media";
 import{SimpleCreationService,type StartSimpleCreationInput}from"./simple-creation";
-import{renderTemplateMedia,sharedAssetFetch}from"./template-media";
+import{isBrandDomainPhotoUrl,renderTemplateMedia,sharedAssetFetch}from"./template-media";
 import{clinicStockQueries,searchSectorUnsplash,unsplashConfigFromEnv}from"./unsplash-stock";
 import{pexelsConfigFromEnv,searchSectorStock,type DemoSector}from"./pexels-stock";
 import{decodePreviewMedia,encodePreviewMedia,isUsableMediaUrl,mediaQueriesForItem,packFromFields,rankMediaUrls}from"@kairo/domain/typed-fact";
+import{sanitizeStockAttribution}from"@kairo/domain/media-source";
 
 export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
   coreStore:KairoRepository;
@@ -108,9 +109,19 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
        return r.status(503).send({detail:"Artwork unavailable. Retry this draft.",code:"artwork_unavailable"});
      body.mediaAssetIds=rendered?.mediaAssetIds??[]; delete body.template;
      if(rendered?.stockAttribution&&typeof body.caption==="string"&&!body.caption.includes(rendered.stockAttribution))body.caption=`${body.caption.trim()}\n\nSample imagery · ${rendered.stockAttribution}`;
+     // Structured mediaSource from the actual render outcome
+     // (Slice 2), server-set like __brandName: stock attribution
+     // => stock, validated brand photo => brand, owner-selected
+     // photoMediaId => owner, placeholder artwork => none.
+     // OLD PATH DISABLED: source existed only as caption text.
+     // Render-verified provenance only: AI photoMediaId => "ai",
+     // never owner from the mere presence of an id (QA B.2).
+     body.__mediaSource=rendered?.mediaSource??null;
+     body.__mediaAttribution=rendered?.stockAttribution;
      const saved=await d.manualDraft.save(a.id,brand.workspaceId,brand.id,body);
      return r.status(201).send({...saved,templateMedia:{coverMediaId:rendered?.coverMediaId,attached:(rendered?.mediaAssetIds.length??0)>0,format:rendered?.format,engine:rendered?.engine,...(rendered?.designId?{designId:rendered.designId}:{}),...((rendered?.fallbackReason??renderFallback)?{fallbackReason:rendered?.fallbackReason??renderFallback}:{}),brandPhotoUsed:rendered?.brandPhotoUsed??false}});
    }
+   delete body.__mediaSource; delete body.__mediaAttribution;
    return r.status(201).send(await d.manualDraft.save(a.id, brand.workspaceId, brand.id, body));
  });
 
@@ -148,7 +159,7 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
      })
      &&rankMediaUrls(persisted.map(asset=>asset.url),{pack:persistedPack,brandName:brand.name}).length===persisted.length
      &&(await reachableMediaUrls(persisted.map(asset=>asset.url))).length===persisted.length)
-     return{connected:true,provider:"persisted",assets:persisted,persisted:true};
+     return{connected:true,provider:"persisted",assets:persisted.map(asset=>({...asset,attribution:sanitizeStockAttribution(asset.attribution)})),persisted:true};
    const pack = packFromFields(fields,brand.name);
    const count0 = Math.min(6, Math.max(1, Number(q.query.count)||3));
    // Real brand website photos first (fresh 35013b5 real media
@@ -157,7 +168,7 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    // OLD PATH DISABLED 2026-12-22: stock search only, brand photos
    // never persisted as the preview selection.
    const brandPhotoUrls=(fields.find(f=>f.fieldKey==="content.brand-photos"&&f.state!=="stale")?.value??"")
-     .split(/\s+/).filter(u=>isUsableMediaUrl(u)); // rank below is brand-aware
+     .split(/\s+/).filter(u=>isUsableMediaUrl(u)&&isBrandDomainPhotoUrl(u,fields)); // competitor persisted URL never "Your photo" (QA B.3)
    // Preview = saved admission (fresh 525030c Duke Boutique):
    // HEAD reachability alone labelled abstract logo-mark
    // fragments "Your photo" in setup previews while the saved
@@ -186,16 +197,16 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    let provider="unsplash";
    const config = unsplashConfigFromEnv();
    if(config){try{const found=await searchSectorUnsplash(sector,count,config,undefined,queries);
-     assets=found.assets.map(x=>({id:x.providerId,url:x.url,attribution:x.attribution,photographer:x.photographer}));}catch{/* Pexels fallback below */}}
+     assets=found.assets.map(x=>({id:x.providerId,url:x.url,attribution:sanitizeStockAttribution(x.attribution),photographer:x.photographer}));}catch{/* Pexels fallback below */}}
    // Item-bound queries alt-locked to empty: retry sector-generic
    // queries before Pexels (fresh 35013b5 placeholder persists).
    if(!assets.length&&config){try{const found=await searchSectorUnsplash(sector,count,config,undefined,undefined);
-     assets=found.assets.map(x=>({id:x.providerId,url:x.url,attribution:x.attribution,photographer:x.photographer}));}catch{/* Pexels fallback below */}}
+     assets=found.assets.map(x=>({id:x.providerId,url:x.url,attribution:sanitizeStockAttribution(x.attribution),photographer:x.photographer}));}catch{/* Pexels fallback below */}}
    if(!assets.length){const pexels=pexelsConfigFromEnv();
      if(pexels){try{const found=await searchSectorStock(sector,count,pexels,undefined,queries);
-       assets=found.assets.map(x=>({id:x.providerId,url:x.url,attribution:`Licensed stock · ${x.photographer}`,photographer:x.photographer}));provider="pexels";}catch{/* honest empty below */}}
+       assets=found.assets.map(x=>({id:x.providerId,url:x.url,attribution:sanitizeStockAttribution(`Licensed stock · ${x.photographer}`),photographer:x.photographer}));provider="pexels";}catch{/* honest empty below */}}
      if(!assets.length&&pexels){try{const found=await searchSectorStock(sector,count,pexels,undefined,undefined);
-       assets=found.assets.map(x=>({id:x.providerId,url:x.url,attribution:`Licensed stock · ${x.photographer}`,photographer:x.photographer}));provider="pexels";}catch{/* honest empty below */}}}
+       assets=found.assets.map(x=>({id:x.providerId,url:x.url,attribution:sanitizeStockAttribution(`Licensed stock · ${x.photographer}`),photographer:x.photographer}));provider="pexels";}catch{/* honest empty below */}}}
    if(!assets.length)return{connected:!!config||!!pexelsConfigFromEnv(),provider,assets:[],detail:"No sector-matched sample photo found — placeholder stays labelled"};
    // Persist selection (inferred, source-backed) so setup reload
    // shows the exact preview media the owner saw. encode drops

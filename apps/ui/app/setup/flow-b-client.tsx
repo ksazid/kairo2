@@ -8,7 +8,7 @@ import { stableReviewFields } from "../../lib/brand-to-100";
 // count from onboardingResidualFields. Preserved, not deleted:
 // import { onboardingResidualFields } from "../../lib/brand-to-100";
 import { ValueFirstPanel } from "../value-first-panels";
-import { contactReceiptFromFields, residualQuestions, residualSkippedValue, type YesRightStep } from "../../lib/value-first";
+import { confirmedStepMatches, contactReceiptFromFields, residualQueue, residualSkippedValue, type YesRightStep } from "../../lib/value-first";
 import { INSTAGRAM_PROFESSIONAL_GUIDANCE, type InstagramConnectionStatus } from "../../lib/instagram-connection-status";
 
 /** Flow B shell: one job per step, existing engines underneath.
@@ -19,8 +19,9 @@ import { INSTAGRAM_PROFESSIONAL_GUIDANCE, type InstagramConnectionStatus } from 
 export function FlowBClient(props: Parameters<typeof FlowBClientInner>[0]) {
   return <FlowBClientInner key={props.brandId ?? "no-brand"} {...props}/>;
 }
-function FlowBClientInner({ brandId, brandName, fields: initial, instagram }: {
+function FlowBClientInner({ brandId, brandName, fields: initial, instagram, draftPlan }: {
   brandId?: string; brandName?: string; instagram?: InstagramConnectionStatus;
+  draftPlan?: { ready: boolean; residuals: Array<{ slot: string; question: string }>; queuedResidualCount: number; drafts: Array<{ angle: string; headline: string }> };
   fields: Array<FlowBField & { section: string; version?: number }>;
 }) {
   const [fields, setFields] = useState(initial);
@@ -48,10 +49,10 @@ function FlowBClientInner({ brandId, brandName, fields: initial, instagram }: {
   async function confirmStep(step: YesRightStep): Promise<boolean> {
     if (!brandId) return false;
     const res = await fetch("/api/brain", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "edit-field", brandId, fieldKey: step.fieldKey, section: step.section, value: step.value, ...(step.version ? { expectedVersion: step.version } : {}) }) });
+      body: JSON.stringify({ action: "edit-field", brandId, fieldKey: step.fieldKey, section: step.section, value: step.value, ...(step.version ? { expectedVersion: step.version } : {}), ...(step.confirmationChannel ? { confirmationChannel: step.confirmationChannel } : {}), ...(step.explicitApproval ? { explicitApproval: true } : {}) }) });
     const body = await res.json().catch(() => null) as { brain?: typeof fields; error?: string } | null;
     if (!res.ok) throw new Error(body?.error ?? "Could not confirm. Try again.");
-    if (!body?.brain?.some(row => row.fieldKey === step.fieldKey && row.state === "confirmed" && row.value === step.value)) {
+    if (!body?.brain?.some(row => row.fieldKey === step.fieldKey && row.state === "confirmed" && confirmedStepMatches(row.value, step.value))) {
       throw new Error("This answer still needs review. Refresh to see the saved value.");
     }
     setFields(body.brain);
@@ -82,7 +83,7 @@ function FlowBClientInner({ brandId, brandName, fields: initial, instagram }: {
       <section className="k-card" aria-label="Confirm and first week">
         <h2>Steps 2–3 — review your facts, see your first week</h2>
         <p>Template suggestion sits inside each post. Use “Change design” on a post to open Template Studio.</p>
-        <ValueFirstPanel key={brandId ?? "no-brand"} brandId={brandId} brandName={brandName} fields={fields}
+        <ValueFirstPanel key={brandId ?? "no-brand"} brandId={brandId} brandName={brandName} fields={fields} draftPlan={draftPlan}
           cleanCount={stableReviewFields(fields).length} onConfirmAll={confirmAll} onConfirmStep={confirmStep}
           onResidualSkip={(slot)=>setFields((prev)=>{
             // Canonical alias-expanded union (fresh 5abb322): a price
@@ -94,14 +95,14 @@ function FlowBClientInner({ brandId, brandName, fields: initial, instagram }: {
               {fieldKey:"content.residual-skipped",section:"content-strategy",value,state:"confirmed"} as typeof prev[number]];
           })}/>
         {reason ? <p className="flow-b-reason" role="note">{reason}</p> : null}
-        {/* Named residual questions (max 3) replace the unnamed count;
-            answering in the panel above confirms the field and
-            regenerates drafts with location/service/price. */}
+        {/* Residual queue (Slice 3): every unanswered slot named
+            with honest taps label; answering in the panel confirms
+            the field and regenerates drafts with the specifics. */}
         {/* Setup receipts always carry the persisted-field contact
             receipt (found/suggested/skipped/unknown, fresh 9133129
             0/5). OLD PATH DISABLED: receipts note only when residual
             questions remained, confirmed fields only, contact absent. */}
-        <p role="note">{residualQuestions(fields, { brandName }).length ? `Straight path — still to confirm: ${residualQuestions(fields, { brandName }).map((q) => q.question).join(" ")} ` : ""}Receipts: {[...fields.filter((f) => f.state === "confirmed").slice(0, 4).map((f) => `${f.fieldKey}: ${f.value}`), contactReceiptFromFields(fields).receipt].join(" · ")}</p>
+        <p role="note">{(()=>{const q=residualQueue(fields,{brandName});return q.openCount?`Straight path — ${q.tapsLabel}. Still to confirm: ${q.open.map((x)=>x.question).join(" ")} `:"";})()}Receipts: {[...fields.filter((f) => f.state === "confirmed").slice(0, 4).map((f) => `${f.fieldKey}: ${f.value}`), contactReceiptFromFields(fields).receipt].join(" · ")}</p>
       </section>
       <section className="k-card" aria-label="Connect last">
         <h2>Step 4 — connect only to publish</h2>

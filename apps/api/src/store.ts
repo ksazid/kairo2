@@ -128,6 +128,11 @@ export class MemoryKairoRepository implements KairoRepository {
     const existing = this.brainFields.get(key);
     assertExpectedVersion(existing?.version, input.expectedVersion);
     const updatedAt = new Date().toISOString();
+    // Provenance preserve (Slice 4, memory mirror of
+    // postgres-store): value-unchanged confirm keeps
+    // evidenceQuote/confidence/sourceIds; owner-edited clears.
+    const unchanged = existing !== undefined
+      && existing.value.replace(/\s+/g, " ").trim() === input.value.replace(/\s+/g, " ").trim();
     const field: BrandBrainFieldDto = {
       id: existing?.id ?? randomUUID(),
       workspaceId: brand.workspaceId,
@@ -136,7 +141,9 @@ export class MemoryKairoRepository implements KairoRepository {
       fieldKey,
       value: input.value,
       state: "confirmed",
-      sourceIds: [],
+      sourceIds: unchanged ? [...existing.sourceIds] : [],
+      ...(unchanged && existing.evidenceQuote ? { evidenceQuote: existing.evidenceQuote } : {}),
+      ...(unchanged && existing.confidence ? { confidence: existing.confidence } : {}),
       version: (existing?.version ?? 0) + 1,
       updatedAt,
       confirmedByAccountId: accountId,

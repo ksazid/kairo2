@@ -109,12 +109,12 @@ function ContentTable({ items, brandId }: { items: ContentItem[]; brandId?: stri
 function ContentGrid({ items, brandId }: { items: ContentItem[]; brandId?: string }) {
   return <div className="content-grid" data-testid="content-grid-view">{items.map((item) => <article className="content-grid-card" key={item.id}>
     <Link className="content-grid-media" href={contentPreviewHref(item, brandId)}><ContentMedia item={item}/><MediaMarker item={item}/></Link>
-    <div className="content-grid-body"><span className={`content-status status-${item.status}`}><i/>{item.statusLabel}</span><h2><Link href={contentPreviewHref(item, brandId)}>{item.title}</Link></h2><p>{captionFirstLine(item.caption)}</p><p className="content-grid-campaign"><span>{item.campaignName}</span> · <span className="content-version-account">v{item.currentVersion}{item.destinationAccount ? ` · ${item.destinationAccount}` : ""}</span>{item.possibleDuplicate ? <> · <span className="content-version-account">Possible duplicate</span></> : null}</p><div className="content-grid-meta"><FormatBadge item={item}/><ChannelBadge item={item}/><time dateTime={item.updatedAt}>{formatDate(item.updatedAt)}</time></div><ContentActions item={item} brandId={brandId}/></div>
+    <div className="content-grid-body"><span className={`content-status status-${item.status}`}><i/>{item.statusLabel}</span><h2><Link href={contentPreviewHref(item, brandId)}>{item.title}</Link></h2><p>{captionFirstLine(item.caption)}</p><p className="content-grid-campaign"><span>{item.campaignName}</span> · <span className="content-version-account">v{item.currentVersion}{item.destinationAccount ? ` · ${item.destinationAccount}` : ""}</span>{item.possibleDuplicate ? <> · <span className="content-version-account">Possible duplicate</span></> : null}</p><div className="content-grid-meta"><FormatBadge item={item}/><ChannelBadge item={item}/><MediaSourceBadge item={item}/><time dateTime={item.updatedAt}>{formatDate(item.updatedAt)}</time></div><ContentActions item={item} brandId={brandId}/></div>
   </article>)}</div>;
 }
 
 function ContentIdentity({ item, role }: { item: ContentItem; role?: "cell" }) {
-  return <div className="content-identity" role={role}><div className="content-thumb"><ContentMedia item={item}/><MediaMarker item={item}/></div><div><strong>{item.title}</strong><span className="content-fingerprint">{captionFirstLine(item.caption)}</span><span><FormatBadge item={item}/><ChannelBadge item={item}/><small className="content-version-account">v{item.currentVersion}{item.destinationAccount ? ` · ${item.destinationAccount}` : ""}</small>{item.possibleDuplicate ? <small className="content-duplicate">Possible duplicate</small> : null}</span></div></div>;
+  return <div className="content-identity" role={role}><div className="content-thumb"><ContentMedia item={item}/><MediaMarker item={item}/></div><div><strong>{item.title}</strong><span className="content-fingerprint">{captionFirstLine(item.caption)}</span><span><FormatBadge item={item}/><ChannelBadge item={item}/><MediaSourceBadge item={item}/><small className="content-version-account">v{item.currentVersion}{item.destinationAccount ? ` · ${item.destinationAccount}` : ""}</small>{item.possibleDuplicate ? <small className="content-duplicate">Possible duplicate</small> : null}</span></div></div>;
 }
 
 function ContentMedia({ item }: { item: ContentItem }) {
@@ -161,7 +161,13 @@ function ContentMedia({ item }: { item: ContentItem }) {
       <span className="content-video-play" aria-hidden="true"><Play/></span>
     </span>;
   }
-  return <img src={item.image} alt="" onError={() => setFailed(true)}/>;
+  // Blank-pending (Slice 4): a labelled loading placeholder sits
+  // behind the image until it paints — never a white blank card.
+  // OLD PATH DISABLED: bare <img> over white while loading.
+  return <span className="content-media-pending">
+    <span className="content-media-fallback" role="img" aria-label={`Loading preview for ${item.title}`}><FileImage aria-hidden="true"/><span>Loading preview…</span></span>
+    <img src={item.image} alt="" loading="lazy" onError={() => setFailed(true)}/>
+  </span>;
 }
 
 function captionFirstLine(caption: string) {
@@ -173,6 +179,14 @@ function MediaMarker({ item }: { item: ContentItem }) {
   if (item.format === "reel") return <span className="media-marker reel"><Play aria-hidden="true"/>{item.duration ?? "0:28"}</span>;
   if (item.format === "carousel") return <span className="media-marker"><Grid2X2 aria-hidden="true"/>{item.cardCount ?? item.media.length}</span>;
   return <span className="media-marker"><FileImage aria-hidden="true"/></span>;
+}
+
+/** Media provenance label parity (Slice 2): same persisted
+ *  mediaSource label as setup/draft preview/publish dialog.
+ *  OLD PATH DISABLED: grid rendered no stock label at all. */
+function MediaSourceBadge({ item }: { item: ContentItem }) {
+  if (!item.mediaLabel) return null;
+  return <span className="content-format-badge media-source-label" data-media-source={item.mediaSource} title={item.mediaLabel}>{item.mediaLabel}</span>;
 }
 
 function FormatBadge({ item }: { item: ContentItem }) {

@@ -393,6 +393,9 @@ export function mergeTypedExtraction(pages: PublicBrandReference[]) {
   const images = dedupe(extractions.flatMap((e) => e.images ?? []), (i) => i.url).slice(0, 12);
   const products = dedupe(extractions.flatMap((e) => e.products ?? []), (pr) => pr.name).slice(0, 30);
   const categories = [...new Set(extractions.flatMap((e) => e.categories ?? []))].slice(0, 40);
+  // ADR-001 structural blocks merge typed (flag ON only; absent OFF).
+  const evidenceBlocks = dedupe(extractions.flatMap((e) => e.evidenceBlocks ?? []),
+    (b) => `${b.sourceUrl}|${b.position}|${b.title ?? ""}|${b.text.slice(0, 80)}`).slice(0, 80);
   const first = extractions[0]!;
   const merged = {
     ...(first.language ? { language: first.language } : {}),
@@ -401,6 +404,7 @@ export function mergeTypedExtraction(pages: PublicBrandReference[]) {
     ...(products.length ? { products } : {}),
     ...(offers.length ? { offers } : {}),
     ...(images.length ? { images } : {}),
+    ...(evidenceBlocks.length ? { evidenceBlocks } : {}),
   };
   return Object.keys(merged).length ? merged : undefined;
 }
