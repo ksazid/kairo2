@@ -5,7 +5,7 @@
  * location, sector media pool. Old paths preserved commented in
  * callers (OLD PATH DISABLED 2026-12-20), not deleted.
  */
-import { OWNER_TAP_DEFAULTS, primaryOfferCluster, SECTOR_SERVICE_LEXICON, straightLocationSuggestion, straightMediaAllowed, straightSectorPack, type DemoPack } from "./straight-path";
+import { containsTermPhrase, findTermPhrase, OWNER_TAP_DEFAULTS, primaryOfferCluster, SECTOR_SERVICE_LEXICON, straightLocationSuggestion, straightMediaAllowed, straightSectorPack, type DemoPack } from "./straight-path";
 
 const clean = (s = "") => String(s).replace(/<[^>]*>/g, " ")
   .replace(/&amp;|&#0?38;/g, "&").replace(/&nbsp;|&#160;/g, " ")
@@ -78,15 +78,20 @@ export function parseStructuredEvidence(html = "", url = "", sitemapUrls: string
  *  page) never become offer. No lexicon hit => undefined (owner tap). */
 const OFFER_REJECT = /\b(collections?|gifting|garage|basement|curries|curry|treatments|services|properties available|rooms?|spa|headings?|our collection|glimpse|art of)\b/i;
 export function topLexiconOffer(evidence: string, pack: string): string | undefined {
-  const low = ` ${evidence.toLowerCase()} `;
+  // Lexicon match under shared morphology (fix-loop13 A):
+  // hyphen/plural/glued evidence evidences the canonical pack
+  // term. OLD PATH DISABLED: literal substring.
   const hits = (SECTOR_SERVICE_LEXICON[pack] ?? [])
-    .filter((p) => low.includes(p) && !OFFER_REJECT.test(p));
+    .filter((p) => containsTermPhrase(evidence, p)
+      && !OFFER_REJECT.test(p));
   if (!hits.length) return undefined;
   // Identity-first (gaps3): earliest evidenced phrase leads, so a
   // physio/barber/restaurant identity is never beaten by lexicon
   // order. OLD PATH DISABLED: multi-word/lexicon order decided.
   // hits.sort((a, b) => b.split(" ").length - a.split(" ").length || b.length - a.length);
-  hits.sort((a, b) => low.indexOf(a) - low.indexOf(b) || b.length - a.length);
+  hits.sort((a, b) => (findTermPhrase(evidence, a)?.start ?? 0)
+    - (findTermPhrase(evidence, b)?.start ?? 0)
+    || b.length - a.length);
   return hits[0]!.replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bAnd\b/g, "and");
 }
 
@@ -99,17 +104,17 @@ export function straightCategorySuggestion(identityText: string, bodyText = ""):
   // clinic, café-primary is never a restaurant, barber never hair.
   // OLD PATH DISABLED: dental/restaurant/hair defaults for the pack.
   if (pack === "clinics") {
-    const c = primaryOfferCluster(pack, `${identityText} ${bodyText}`);
+    const c = primaryOfferCluster(pack, `${identityText}\n${bodyText}`);
     return c?.key === "physio" ? "Physiotherapy clinic"
       : c?.key === "dental" ? "Dental clinic"
       : c?.key === "aesthetic" ? "Aesthetic clinic" : "Clinic";
   }
   if (pack === "hotels-experiences") return "Hotel";
   if (pack === "hospitality")
-    return primaryOfferCluster(pack, `${identityText} ${bodyText}`)?.key === "cafe" ? "Café" : "Restaurant";
+    return primaryOfferCluster(pack, `${identityText}\n${bodyText}`)?.key === "cafe" ? "Café" : "Restaurant";
   if (pack === "real-estate") return "Real estate agency";
   if (pack === "salons-spas") {
-    const c = primaryOfferCluster(pack, `${identityText} ${bodyText}`);
+    const c = primaryOfferCluster(pack, `${identityText}\n${bodyText}`);
     return c?.key === "barber" ? "Barbershop"
       : c?.key === "nails" ? "Nail salon"
       : c?.key === "spa" ? "Spa" : "Hair and beauty salon";
@@ -136,25 +141,22 @@ export function locationFromStructured(ev: Pick<StructuredEvidence, "address" | 
  *  Drafts usable after 3 taps, labelled manual, nothing auto-confirmed,
  *  never 0% dead end. */
 export function blockedFallbackSuggestion(brandName: string, websiteUrl = "", snippet = "") {
-  const identity = `${brandName} ${websiteUrl} ${snippet}`;
+  const identity = `${brandName} ${websiteUrl}\n${snippet}`;
   const pack: DemoPack = straightSectorPack(identity, snippet);
   const defaults = OWNER_TAP_DEFAULTS[pack]!;
-  const offerByPack: Record<string, string> = {
-    // OLD PATH DISABLED 2026-12-21 (gaps3): pack-default offer
-    // (clinics: "Dental treatments") even for a physio identity.
-    clinics: "Clinic appointments and health checks", "hotels-experiences": "Hotel stays and rooms",
-    hospitality: "Restaurant dining and menus", "real-estate": "Property sales",
-    "salons-spas": "Hair and beauty treatments", "fitness-coaching": "Personal training", generic: "",
-  };
+  // No pack-default template (fix-loop5 A.1): a template offer
+  // is suggested ONLY when canonical/identity cluster evidence
+  // evidences it; otherwise the owner types the offer.
+  // OLD PATH DISABLED: pack-default offer by sector alone.
   // Blocked identity still gates the offer first tap: physio clinic
   // gets physiotherapy, café gets café, barber gets barbering —
   // Suggested only, owner tap confirms, never auto-confirmed.
-  const clusterOffer = primaryOfferCluster(pack, identity)?.label;
+  const clusterOffer = primaryOfferCluster(pack, identity, brandName)?.label;
   return {
     blocked: true as const, label: "manual" as const,
     sectorSuggestion: pack, categorySuggestion: straightCategorySuggestion(identity, snippet),
     audienceSuggestion: defaults.audience, toneSuggestion: defaults.tone,
-    offerSuggestion: clusterOffer ?? offerByPack[pack] ?? "", // "" => owner types offer
+    offerSuggestion: clusterOffer ?? "", // "" => owner types offer
     locationSuggestion: straightLocationSuggestion(identity),
     usableAfterOwnerTaps: 3, autoConfirmed: [] as string[],
     status: "Suggested" as const,

@@ -3,7 +3,7 @@ import { PublishingService } from './publishing-service';
 
 describe('private library image scheduling', () => {
   it('resolves only approved version references under the caller Brand and keeps retries idempotent', async () => {
-    const approval = {id:'approval',workspaceId:'ws',brandId:'brand',campaignId:'campaign',assetId:'asset',versionId:'v1',version:1,destination:{channel:'instagram',accountRef:'ig'},approvedAt:'2026-01-01T00:00:00Z',approverAccountId:'user'};
+    const approval = {id:'approval',reviewId:'review',workspaceId:'ws',brandId:'brand',campaignId:'campaign',assetId:'asset',versionId:'v1',version:1,destination:{channel:'instagram',accountRef:'ig'},approvedAt:'2026-01-01T00:00:00Z',approverAccountId:'user'};
     const channel = {id:'channel',workspaceId:'ws',brandId:'brand',channel:'instagram',accountRef:'ig',status:'connected',capabilities:['publish-image']};
     let saved:any;
     const resolvePrivateMedia = vi.fn(async () => [{kind:'image',url:'https://storage.example/private.jpg?signature=short-lived'}]);

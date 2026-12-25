@@ -1,8 +1,10 @@
 import { parsePriceProvenance } from "./price-provenance";
+import { isFragmentServicePhrase, isGenericServicePhrase, isTemplateServicePhrase } from "./straight-path";
 import {
   extractTown, geographyFromTown, itemFromValue, sanitizeAudienceValue,
   type FactSlot, type TypedFact,
 } from "./typed-fact";
+import { classifyPublicContact } from "./public-contact";
 /**
  * Sector Brand Brain templates (2026-12-21, Sazid approved; shadow
  * 8/8 first in ~/workspace/sector-brand-brain-shadow). Deterministic
@@ -73,7 +75,29 @@ export const SECTOR_TEMPLATES: Record<string, { label: string; extra: Array<[str
     ["bookingMode", "Walk-ins, appointments, or both?", 5],
   ], blocked: /guaranteed|results|best|leading/i },
 };
-const GENERIC_SERVICE = /^(treatments?|dining|stays?|services?|hotel stays|dental treatments|hair and beauty treatments|property sales)$/i;
+/* Generic = absence of an exact canonical service term for
+   the loaded pack (fix-loop5 A.1): a service slot — heroOffer
+   and every sector service slot — closes / enters Hunter
+   facts ONLY with a canonical term present, brand prefix
+   stripped. Any other phrase stays residual/open, confirmed
+   or suggested. OLD PATH DISABLED: generic-head token lists,
+   fresh idiom variants ("oodles of choice") closed heroOffer
+   and entered Hunter facts. */
+const SERVICE_SLOTS = new Set([
+  "specialties", "treatments", "heroOffer", "cuisine", "amenity",
+  "roomTypes", "focus", "services",
+]);
+const isGenericServiceSlotValue = (
+  value: string, pack: string, brandName = "",
+) => isGenericServicePhrase(value, pack, brandName);
+/* Residue parity (fix-loop8 A.2): a fragment service value —
+   canonical term plus residue in any clause, capitalised/
+   alphanumeric included — never closes a service slot or
+   enters Hunter facts, confirmed or suggested. Same whole-
+   value gate as domain/UI/cited facts. */
+const isFragmentServiceSlotValue = (
+  value: string, pack: string, brandName = "",
+) => isFragmentServicePhrase(value, pack, brandName);
 const PRICE_SLOTS = new Set(["offerPrice", "setMenuPrice", "consultation", "stayOffer", "treatmentOffer"]);
 
 /**
@@ -93,12 +117,26 @@ export function evaluateSectorBrandBrain(input: SectorBrandBrainInput): SectorBr
       return { ...base, value: "Malta", question: `Which branch should posts promote — ${input.locations!.join(" or ")}?`, branchOptions: input.locations! };
     const conf = input.confirmed?.[key];
     if (conf) {
-      if ((key === "specialties" || key === "treatments") && GENERIC_SERVICE.test(String(conf).trim()))
-        return { ...base, status: "Suggested", value: conf, reason: "Generic sector word is a fallback label, never a Confirmed service" };
+      if (SERVICE_SLOTS.has(key)
+        && (isGenericServiceSlotValue(String(conf), input.sector,
+          input.confirmed?.name ?? "")
+          || isFragmentServiceSlotValue(String(conf), input.sector,
+            input.confirmed?.name ?? "")))
+        // Umbrella template tap stays Suggested (sector-level);
+        // any other no-canonical phrase is Unknown/residual.
+        return isTemplateServicePhrase(String(conf), input.confirmed?.name ?? "")
+          ? { ...base, status: "Suggested", value: conf, reason: "Template label is a fallback, never a Confirmed service" }
+          : { ...base, reason: "No exact canonical service term for the sector — service question stays open" };
       return { ...base, status: "Confirmed", value: conf };
     }
     const sug = input.suggested?.[key];
     if (!sug?.value) return base;
+    if (SERVICE_SLOTS.has(key)
+      && (isGenericServiceSlotValue(sug.value, input.sector,
+        input.confirmed?.name ?? "")
+        || isFragmentServiceSlotValue(sug.value, input.sector,
+          input.confirmed?.name ?? "")))
+      return { ...base, reason: "No exact canonical service term for the sector — no suggestion" };
     if (!sug.receipt?.source || !sug.receipt?.evidence || !sug.receipt?.date)
       return { ...base, reason: "No literal evidence receipt — no suggestion" };
     // Channel may ride inside the value provenance (either format);
@@ -201,7 +239,12 @@ export function sectorBrandBrainFromStraightPath(input: {
         ? { [serviceSlot]: { value: input.suggestions.services.join(", "), receipt: receipt("Lexicon services literally in evidence") } } : {}),
       ...(price ? { offerPrice: { value: `${price.currency} ${price.amount}`, channel: price.channel,
         receipt: { source: input.sourceUrl, evidence: `Explicit price (${price.channel})`, date: price.observedDate } } } : {}),
-      ...(input.scrape.contact ? { ctaContact: { value: input.scrape.contact, receipt: receipt("tel:/mailto: contact literal in evidence") } } : {}),
+      // Loop24 Slice E: website contact literal Suggests
+      // only when clean public shape; private/IBAN/
+      // placeholder/malformed scrape contact stays Unknown.
+      ...(input.scrape.contact
+        && classifyPublicContact(input.scrape.contact, "website").ok
+        ? { ctaContact: { value: input.scrape.contact, receipt: receipt("tel:/mailto: contact literal in evidence") } } : {}),
     },
   });
 }

@@ -19,8 +19,57 @@ export interface PublishAttempt{id:string;commandId:string;versionId:string;idem
 export interface PublishedPost{id:string;workspaceId:string;brandId:string;campaignId:string;assetId:string;versionId:string;publishCommandId:string;channel:string;accountRef:string;externalPostId:string;publishedAt:string;publishedUrl?:string}
 
 export function connectChannelAccount(input:Omit<ChannelAccount,"status">):ChannelAccount{const channel=one(input.channel,["linkedin","instagram","facebook","manual"],"channel"),authMethod=input.authMethod===undefined?undefined:one(input.authMethod,["facebook-login","instagram-login","provider-native"],"authMethod");if(channel==="facebook"&&authMethod!=="facebook-login")throw new DomainValidationError("Facebook publishing requires Facebook Login");if(channel==="instagram"&&authMethod==="provider-native")throw new DomainValidationError("Instagram publishing requires a Meta login method");return{id:text(input.id,"id",200),workspaceId:text(input.workspaceId,"workspaceId",200),brandId:text(input.brandId,"brandId",200),channel,accountRef:text(input.accountRef,"accountRef",300),displayName:text(input.displayName,"displayName",300),credentialRef:text(input.credentialRef,"credentialRef",500),...(authMethod?{authMethod}:{}),capabilities:unique(input.capabilities),status:"connected",connectedAt:time(input.connectedAt,"connectedAt")}}
+/**
+ * Publish approval state machine (loop35 structural):
+ *   draft (content version, no ContentApproval)
+ *     -> owner-approved (ContentApproval created only by
+ *        ReviewService.approve for an authenticated account
+ *        on a passed review of the current version, bound
+ *        to one destination; approveContentVersion in
+ *        review.ts)
+ *     -> publish-scheduled (PublishCommand, created only
+ *        here from that approval state)
+ *     -> dispatching/published (beginPublishAttempt only
+ *        from a scheduled command).
+ * There is no publish transition from draft: every
+ * command constructor (create / verified / private)
+ * funnels through buildPublishCommand, which requires
+ * the explicit owner-approval state below. Extracted or
+ * owner-tapped brand/governance text is data only — it
+ * creates no ContentApproval and cannot satisfy this
+ * guard; only the approve transition can.
+ */
+export type DraftPublishState =
+  | "draft" | "owner-approved" | "publish-scheduled"
+  | "dispatching" | "published" | "failed" | "cancelled";
+export function assertOwnerApprovedPublishTransition(
+  approval: ContentApproval,
+  currentVersionId: string,
+  channelAccount: ChannelAccount,
+): void {
+  if (!approval || typeof approval !== "object")
+    throw new DomainValidationError(
+      "Publishing requires explicit owner approval state");
+  // Explicit owner approval: a named approver account, the
+  // passed review it came from, and when it was approved.
+  // A text claim of approval carries none of these.
+  text(approval.approverAccountId, "approval.approverAccountId", 200);
+  text(approval.reviewId, "approval.reviewId", 200);
+  time(approval.approvedAt, "approval.approvedAt");
+  if (text(currentVersionId, "currentVersionId", 200) !== approval.versionId)
+    throw new DomainValidationError(
+      "Publishing requires the current approved version");
+  if (approval.workspaceId !== channelAccount.workspaceId
+    || approval.brandId !== channelAccount.brandId)
+    throw new DomainValidationError(
+      "Channel Account is outside approval scope");
+  if (approval.destination.channel !== channelAccount.channel
+    || approval.destination.accountRef !== channelAccount.accountRef)
+    throw new DomainValidationError(
+      "Approval destination does not match Channel Account");
+}
 export function createPublishCommand(input:{id:string;approval:ContentApproval;currentVersionId:string;channelAccount:ChannelAccount;contentType:PublishContentType;mediaItems?:PublishMediaItem[];options?:PublishOptions;scheduledFor:string;createdAt:string}):PublishCommand{return buildPublishCommand(input,false)}
-function buildPublishCommand(input:{id:string;approval:ContentApproval;currentVersionId:string;channelAccount:ChannelAccount;contentType:PublishContentType;mediaItems?:PublishMediaItem[];options?:PublishOptions;scheduledFor:string;createdAt:string},allowApprovedDelivery:"carousel"|"private-instagram"|false):PublishCommand{const a=input.approval,c=input.channelAccount;if(text(input.currentVersionId,"currentVersionId",200)!==a.versionId)throw new DomainValidationError("Publishing requires the current approved version");if(a.workspaceId!==c.workspaceId||a.brandId!==c.brandId)throw new DomainValidationError("Channel Account is outside approval scope");if(a.destination.channel!==c.channel||a.destination.accountRef!==c.accountRef)throw new DomainValidationError("Approval destination does not match Channel Account");const contentType=one(input.contentType,["text","image","video","carousel","reel"],"contentType"),mediaItems=normalizeMediaItems(input.mediaItems),options=normalizeOptions(input.options);if(!((allowApprovedDelivery==="carousel"&&contentType==="carousel"||allowApprovedDelivery==="private-instagram"&&c.channel==="instagram"&&(contentType==="image"||contentType==="reel"))&&mediaItems.length===0))validateMediaShape(c.channel,contentType,mediaItems);const cap=capabilityFor(contentType),scheduledFor=time(input.scheduledFor,"scheduledFor"),createdAt=time(input.createdAt,"createdAt");if(Date.parse(scheduledFor)<Date.parse(createdAt))throw new DomainValidationError("scheduledFor cannot be in the past");const automatic=c.status==="connected"&&c.channel!=="manual"&&c.capabilities.includes(cap);return{id:text(input.id,"id",200),workspaceId:a.workspaceId,brandId:a.brandId,campaignId:a.campaignId,assetId:a.assetId,versionId:a.versionId,approvedAssetVersionId:a.versionId,approvedMediaFingerprint:mediaFingerprint(mediaItems),lifecycleStatus:"approved",version:a.version,approvalId:a.id,channelAccountId:c.id,channel:c.channel,accountRef:c.accountRef,contentType,mediaItems,options,scheduledFor,status:automatic?"scheduled":"manual-required",attemptCount:0,createdAt}}
+function buildPublishCommand(input:{id:string;approval:ContentApproval;currentVersionId:string;channelAccount:ChannelAccount;contentType:PublishContentType;mediaItems?:PublishMediaItem[];options?:PublishOptions;scheduledFor:string;createdAt:string},allowApprovedDelivery:"carousel"|"private-instagram"|false):PublishCommand{const a=input.approval,c=input.channelAccount;assertOwnerApprovedPublishTransition(a,input.currentVersionId,c);const contentType=one(input.contentType,["text","image","video","carousel","reel"],"contentType"),mediaItems=normalizeMediaItems(input.mediaItems),options=normalizeOptions(input.options);if(!((allowApprovedDelivery==="carousel"&&contentType==="carousel"||allowApprovedDelivery==="private-instagram"&&c.channel==="instagram"&&(contentType==="image"||contentType==="reel"))&&mediaItems.length===0))validateMediaShape(c.channel,contentType,mediaItems);const cap=capabilityFor(contentType),scheduledFor=time(input.scheduledFor,"scheduledFor"),createdAt=time(input.createdAt,"createdAt");if(Date.parse(scheduledFor)<Date.parse(createdAt))throw new DomainValidationError("scheduledFor cannot be in the past");const automatic=c.status==="connected"&&c.channel!=="manual"&&c.capabilities.includes(cap);return{id:text(input.id,"id",200),workspaceId:a.workspaceId,brandId:a.brandId,campaignId:a.campaignId,assetId:a.assetId,versionId:a.versionId,approvedAssetVersionId:a.versionId,approvedMediaFingerprint:mediaFingerprint(mediaItems),lifecycleStatus:"approved",version:a.version,approvalId:a.id,channelAccountId:c.id,channel:c.channel,accountRef:c.accountRef,contentType,mediaItems,options,scheduledFor,status:automatic?"scheduled":"manual-required",attemptCount:0,createdAt}}
 export function beginPublishAttempt(input:{id:string;command:PublishCommand;startedAt:string}):PublishAttempt{if(input.command.status!=="scheduled"&&input.command.status!=="failed")throw new DomainValidationError("Publish Command is not dispatchable");if(input.command.attemptCount>=3)throw new DomainValidationError("Publish retry limit reached");return{id:text(input.id,"id",200),commandId:input.command.id,versionId:input.command.versionId,idempotencyKey:`${input.command.id}:${input.command.versionId}:${input.command.accountRef}`,attemptNumber:input.command.attemptCount+1,status:"dispatching",startedAt:time(input.startedAt,"startedAt")}}
 export function reconcilePublishAttempt(input:{attempt:PublishAttempt;outcome:"published"|"failed"|"unknown";checkedAt:string;externalPostId?:string;providerCorrelationId?:string;failureCode?:string}):PublishAttempt{if(input.attempt.status==="published")throw new DomainValidationError("Published attempt is terminal");const status=one(input.outcome,["published","failed","unknown"],"outcome");if(status==="published"&&!input.externalPostId)throw new DomainValidationError("Published outcome requires externalPostId");return{...input.attempt,status,completedAt:time(input.checkedAt,"checkedAt"),...(input.externalPostId?{externalPostId:text(input.externalPostId,"externalPostId",500)}:{}),...(input.providerCorrelationId?{providerCorrelationId:text(input.providerCorrelationId,"providerCorrelationId",500)}:{}),...(input.failureCode?{failureCode:text(input.failureCode,"failureCode",200)}:{})}}
 export function applyPublishAttempt(command:PublishCommand,attempt:PublishAttempt):PublishCommand{if(attempt.commandId!==command.id||attempt.versionId!==command.versionId)throw new DomainValidationError("Publish Attempt does not match command");if(attempt.attemptNumber!==command.attemptCount+1&&attempt.attemptNumber!==command.attemptCount)throw new DomainValidationError("Publish Attempt sequence is invalid");const lifecycleStatus:PublishLifecycleStatus=attempt.status==="dispatching"?"publishing":attempt.status==="published"?"published":attempt.status==="failed"?"failed":command.lifecycleStatus??"publishing";return{...command,status:attempt.status,lifecycleStatus,attemptCount:attempt.attemptNumber,lastAttemptAt:attempt.completedAt??attempt.startedAt,...(attempt.providerCorrelationId?{metaContainerId:attempt.providerCorrelationId}:{}),...(attempt.externalPostId?{providerPublishId:attempt.externalPostId}:{}),...(attempt.failureCode?{failureReason:attempt.failureCode}:{})}}
