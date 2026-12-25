@@ -143,13 +143,11 @@ export function blockedIdentityProposals(brandName: string, websiteUrl: string):
   // Identity cluster offer (final proof): The Barber Room blocked ->
   // "Barbering and grooming" Suggested, never generic hair treatments;
   // Pro Lets -> "Rentals and lettings", never sales. Suggested only.
-  const clusterOffer = primaryOfferCluster(pack, `${brandName} ${websiteUrl}`)?.label
-    // Contract tap 3 prefilled: pack offer Suggested for packs with
-    // no identity cluster (be.HOTEL -> Hotel stays and rooms).
-    // OLD PATH DISABLED: cluster-only, hotel/fitness offer Unknown.
-    ?? ({ "hotels-experiences": "Hotel stays and rooms",
-      "fitness-coaching": "Gym memberships and classes",
-      "real-estate": "Property sales and lettings" } as Record<string, string>)[pack];
+  // Template offer ONLY from evidenced identity cluster
+  // (fix-loop5 A.1): be.HOTEL -> Hotel stays via hotel identity;
+  // a sector pack alone never prefills a template tap.
+  // OLD PATH DISABLED: pack-default template fallback.
+  const clusterOffer = primaryOfferCluster(pack, `${brandName} ${websiteUrl}`, brandName)?.label;
   return [
     mk("identity", "identity.sector", PACK_LABEL[pack]!),
     mk("identity", "identity.sector-pack-id", pack),

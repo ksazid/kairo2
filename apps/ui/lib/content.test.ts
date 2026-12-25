@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { altTextFrom, altTextNeedsSave, captionNeedsSave, captionWithoutStockAttribution, contentBucketFor, contentFallback, contentPreviewHref, contentWithCaption, contentWithCaptionAltAndReelPlan, contentWithCaptionAndAlt, filterContent, needsStockPhotoPrompt, publishingStatusLabel, reelPlanFrom, reelPlanNeedsSave, stockAttributionFromCaption, toContentItems } from "./content";
+import { altTextFrom, altTextNeedsSave, captionNeedsSave, captionWithoutStockAttribution, contentBucketFor, contentFallback, contentPreviewHref, contentWithCaption, contentWithCaptionAltAndReelPlan, contentWithCaptionAndAlt, filterContent, mediaLabelFor, needsStockPhotoPrompt, publishingStatusLabel, reelPlanFrom, reelPlanNeedsSave, stockAttributionFromCaption, stockPublishPromptOptions, toContentItems } from "./content";
 import { EMPTY_REEL_PLAN } from "@kairo/domain/reel-plan";
 import type { CampaignDetailView, ContentReviewStatusView, PublishCommandView } from "./api";
 
@@ -194,23 +194,102 @@ describe("consumer triage", () => {
 
 describe("stock-now publish photo prompt", () => {
   const stockCaption = "Your guide to hair and beauty treatments.\n\nSample imagery · Licensed stock · Jane Doe";
-  it("detects stock drafts and strips attribution after owner photo replaces it", () => {
-    expect(stockAttributionFromCaption(stockCaption)).toBe("Licensed stock · Jane Doe");
-    expect(captionWithoutStockAttribution(stockCaption)).toBe("Your guide to hair and beauty treatments.");
+  it("caption never decides provenance and caption copy is preserved", () => {
+    expect(stockAttributionFromCaption(stockCaption)).toBeUndefined();
+    expect(captionWithoutStockAttribution(stockCaption)).toBe(stockCaption);
     expect(stockAttributionFromCaption("Owner photo caption.")).toBeUndefined();
   });
   it("prompts only for unlocked authenticated image drafts using stock", () => {
-    const base = { caption: stockCaption, format: "image" as const, approved: false, publishingLocked: false, authenticated: true };
+    const base = { caption: stockCaption, format: "image" as const, approved: false, publishingLocked: false, authenticated: true,
+      mediaSource: "stock" as const, mediaAttribution: "Licensed stock" };
     expect(needsStockPhotoPrompt(base)).toBe(true);
-    // Approved-but-not-locked still prompts (publish/schedule step);
-    // Publish with stock dismisses in UI, never blocks.
-    expect(needsStockPhotoPrompt({ ...base, approved: true })).toBe(true);
-    // Owner/brand photo: no stock line, no prompt.
-    expect(needsStockPhotoPrompt({ ...base, caption: "Our salon today." })).toBe(false);
+    // Caption claim alone (no structured source) never prompts.
+    expect(needsStockPhotoPrompt({ ...base, mediaSource: undefined, mediaAttribution: undefined })).toBe(false);
+    // Approved drafts never prompt; "Publish stock" dismisses
+    // in UI and never blocks approval/publishing.
+    expect(needsStockPhotoPrompt({ ...base, approved: true })).toBe(false); // QA B.4 approved never prompts
+    // Explicit owner source: no prompt, whatever the caption says.
+    expect(needsStockPhotoPrompt({ ...base, mediaSource: "owner" as const, caption: "Our salon today." })).toBe(false);
     // Locked/published, reel/carousel format, signed-out: no prompt.
     expect(needsStockPhotoPrompt({ ...base, publishingLocked: true })).toBe(false);
     expect(needsStockPhotoPrompt({ ...base, format: "reel" })).toBe(false);
     expect(needsStockPhotoPrompt({ ...base, format: "carousel" })).toBe(false);
     expect(needsStockPhotoPrompt({ ...base, authenticated: false })).toBe(false);
+  });
+  it("structured stock prompts without any caption line, before the IG gate", () => {
+    // Admission repair stripped the Sample line at save: the
+    // persisted mediaSource alone must drive label + prompt,
+    // even with Instagram disconnected and approve disabled.
+    const base = { caption: "Your guide to hair and beauty treatments.", format: "image" as const,
+      approved: false, publishingLocked: false, authenticated: true,
+      mediaSource: "stock" as const, mediaAttribution: "Licensed stock · Jane Doe" };
+    expect(needsStockPhotoPrompt(base)).toBe(true);
+    expect(needsStockPhotoPrompt({ ...base, instagramConnected: false, approveDisabled: true })).toBe(true);
+    expect(needsStockPhotoPrompt({ ...base, approved: true, instagramConnected: false })).toBe(false);
+    expect(needsStockPhotoPrompt({ ...base, actionable: false })).toBe(false); // QA B.4 unactionable without actionContext
+    // Reel/carousel exclusion kept for structured stock too.
+    expect(needsStockPhotoPrompt({ ...base, format: "reel" })).toBe(false);
+    expect(needsStockPhotoPrompt({ ...base, format: "carousel" })).toBe(false);
+    // Structured owner/brand never prompts, stale caption or not.
+    expect(needsStockPhotoPrompt({ ...base, mediaSource: "owner", caption: stockCaption })).toBe(false);
+    expect(needsStockPhotoPrompt({ ...base, mediaSource: "brand", caption: stockCaption })).toBe(false);
+  });
+  it("same persisted draft object carries one label for grid, preview and publish", () => {
+    const detail = [{
+      campaign: { id: "c1", ideaId: null, name: "Drafts", objective: "Owner-written draft", status: "draft", createdAt: "2026-12-23T00:00:00Z" },
+      assets: [{
+        asset: { id: "a1", campaignId: "c1", channel: "instagram", format: "image", audience: "Clients", topic: "Treatments", hookType: "Owner-written", cta: "Book", currentVersion: 2, status: "draft", createdAt: "2026-12-23T00:00:00Z" },
+        versions: [
+          { id: "v1", assetId: "a1", version: 1, content: "Old.", actor: "user", createdAt: "2026-12-23T00:00:00Z", mediaSource: "brand" },
+          { id: "v2", assetId: "a1", version: 2, content: "Your guide.", actor: "user", createdAt: "2026-12-23T01:00:00Z",
+            mediaSource: "stock", mediaAttribution: "Licensed stock · Jane Doe",
+            libraryAssetRefs: [{ libraryAssetId: "m1", kind: "image", previewRef: "https://images.unsplash.com/photo-x" }] },
+        ],
+      }],
+    }] as unknown as CampaignDetailView[];
+    const [item] = toContentItems(detail, {}, [], {}, []);
+    // Preview=saved: current persisted version, not v1/regenerated.
+    expect(item!.mediaSource).toBe("stock");
+    expect(item!.mediaLabel).toBe("Sample imagery · Licensed stock");
+    expect(item!.mediaLabel).toBe(mediaLabelFor({ mediaSource: item!.mediaSource, mediaAttribution: item!.mediaAttribution }));
+    expect(item!.image).toBe("https://images.unsplash.com/photo-x");
+    // Legacy version (no structured field): its media ref is
+    // else-stock exact, caption claim ignored, identical label.
+    const legacy = structuredClone(detail) as unknown as Array<{ assets: Array<{ versions: Array<Record<string, unknown>> }> }>;
+    delete legacy[0]!.assets[0]!.versions[1]!.mediaSource;
+    delete legacy[0]!.assets[0]!.versions[1]!.mediaAttribution;
+    legacy[0]!.assets[0]!.versions[1]!.content = stockCaption;
+    const [legacyItem] = toContentItems(legacy as unknown as CampaignDetailView[], {}, [], {}, []);
+    expect(legacyItem!.mediaLabel).toBe(item!.mediaLabel);
+  });
+  it("Loop24 Slice D: prompt offers exactly Add your photo / Generate AI / Publish stock", () => {
+    for (const rawChannel of ["instagram", "facebook"] as const) {
+      const options = stockPublishPromptOptions({ rawChannel });
+      expect(options.map((option) => option.label)).toEqual(
+        ["Add your photo", "Generate AI", "Publish stock"]);
+      expect(options.every((option) => !option.disabled)).toBe(true);
+      expect(options.map((option) => option.label).join(" ")).not.toContain("Your photo");
+    }
+    // Existing generation path is Instagram/Facebook only:
+    // other channels keep all three options, Generate AI
+    // honestly disabled with a reason (never fake generation),
+    // while Add your photo / Publish stock stay available.
+    for (const rawChannel of ["linkedin", "manual"] as const) {
+      const options = stockPublishPromptOptions({ rawChannel });
+      expect(options.map((option) => option.label)).toEqual(
+        ["Add your photo", "Generate AI", "Publish stock"]);
+      expect(options[0]!.disabled).toBeFalsy();
+      expect(options[1]).toMatchObject({ disabled: true,
+        reason: expect.stringContaining("Instagram and Facebook") });
+      expect(options[2]!.disabled).toBeFalsy();
+    }
+  });
+  it("Loop24 Slice D: default stock and generated AI labels, owner only for explicit owner source", () => {
+    expect(mediaLabelFor({ mediaSource: "stock", mediaAttribution: "Licensed stock · Jane Doe" }))
+      .toBe("Sample imagery · Licensed stock");
+    expect(mediaLabelFor({ mediaSource: "ai" })).toBe("AI image");
+    expect(mediaLabelFor({ mediaSource: "ai" })).not.toBe("Your photo");
+    expect(mediaLabelFor({ mediaSource: "owner" })).toBe("Your photo");
+    expect(mediaLabelFor({})).toBeUndefined();
   });
 });

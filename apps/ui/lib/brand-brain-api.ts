@@ -5,6 +5,22 @@ import type { BrandBrainRuntimeData } from "./brand-brain-runtime";
 import { instagramConnectionStatus, type InstagramChannelLike, type InstagramConnectionStatus } from "./instagram-connection-status";
 import type { InstagramAnalysisSummary } from "./instagram-refresh";
 import { brandBrainFromFields, residualQuestionsFromFields } from "@kairo/domain/brand-brain-wiring";
+// Server-only module (next/headers above): semantic classifier
+// vectors stay out of the browser bundle; routes are injected
+// into light residual wiring. Env read per request, aligned
+// with bootstrap's per-call read.
+import {
+  semanticEvidenceConfigFromEnv, semanticRoutesForFields,
+} from "@kairo/domain/semantic-evidence";
+/* ADR-001 (server-only, flag default OFF): evidence routes +
+   draft planner computed here and injected; no model assets and
+   no evidence-first code in the browser bundle. */
+import {
+  evidenceFirstConfigFromEnv, semanticSectorFromPack,
+} from "@kairo/domain/semantic-evidence-config";
+import {
+  evidenceRoutesForFields, planEvidenceFirstDrafts,
+} from "@kairo/domain/evidence-first";
 import { suggestedSectorPack } from "./value-first";
 
 /** Specificity wiring API consumer: every activation response carries
@@ -17,10 +33,26 @@ export function enrichActivation(data: BrandBrainRuntimeData): BrandBrainRuntime
   const fields = (data.brain ?? []).map((f) => ({ ...f }));
   const pack = data.sectorClassification?.sectorPackId ?? suggestedSectorPack(fields);
   const date = new Date().toISOString().slice(0, 10);
+  const evidenceFirst = evidenceFirstConfigFromEnv().enabled;
   return {
     ...data,
     brandBrain: brandBrainFromFields(fields, pack, date),
-    residualQuestions: residualQuestionsFromFields(fields, pack, date),
+    residualQuestions: residualQuestionsFromFields(fields, pack, date, {
+      ...(evidenceFirst
+        ? { semanticRoutes: evidenceRoutesForFields(fields, pack) }
+        : semanticEvidenceConfigFromEnv().enabled
+          ? { semanticRoutes: semanticRoutesForFields(fields, pack) }
+          : {}),
+    }),
+    ...(evidenceFirst ? {
+      draftPlan: planEvidenceFirstDrafts({
+        sector: semanticSectorFromPack(pack),
+        fields: fields.map((f) => ({
+          fieldKey: f.fieldKey, value: f.value, state: f.state,
+          ...(f.evidenceQuote ? { evidenceQuote: f.evidenceQuote } : {}),
+        })),
+      }),
+    } : {}),
   };
 }
 
@@ -121,6 +153,12 @@ export interface SaveBrandBrainFieldInput {
   section: string;
   value: string;
   expectedVersion?: number;
+  confirmationCandidateId?: string;
+  confirmationCandidateRevision?: string;
+  confirmationChannel?: "generic" | "bulk" | "residual" | "manual" | "ask" | "legacy" | "explicit-approval";
+  explicitApproval?: boolean;
+  provenance?: string;
+  substantiation?: string;
 }
 
 /** PUT one field without the activation refresh, so bulk confirm can save
@@ -137,7 +175,13 @@ export async function putBrandBrainField(input: SaveBrandBrainFieldInput): Promi
   // discarded, ack echoed the client value.
   return bodyOrError<BrandBrainFieldDto>(await api(token, `/api/v1/brands/${brand}/brain/${field}`, {
     method: "PUT",
-    body: JSON.stringify({ section: input.section, value: input.value, ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}) }),
+    body: JSON.stringify({ section: input.section, value: input.value, ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}),
+      ...(input.confirmationCandidateId ? { confirmationCandidateId: input.confirmationCandidateId } : {}),
+      ...(input.confirmationCandidateRevision ? { confirmationCandidateRevision: input.confirmationCandidateRevision } : {}),
+      ...(input.confirmationChannel ? { confirmationChannel: input.confirmationChannel } : {}),
+      ...(input.explicitApproval ? { explicitApproval: true } : {}),
+      ...(input.provenance ? { provenance: input.provenance } : {}),
+      ...(input.substantiation ? { substantiation: input.substantiation } : {}) }),
   }), "Kairo could not save this brand detail.");
 }
 

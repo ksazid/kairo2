@@ -1,4 +1,5 @@
 import { cardDisplayText } from "./ai-presentation";
+import { evaluateClaimText, isClaimFieldKey } from "@kairo/domain/brand-brain-wiring";
 
 export type BrandDnaFieldState = "inferred" | "confirmed" | "stale";
 
@@ -164,11 +165,21 @@ function buildSection(sectionId: SectionId, byKey: ReadonlyMap<string, BrandDnaF
 }
 
 function isDisplayableField(field: BrandDnaFieldInput): boolean {
-  return Boolean(field.fieldKey && field.value && field.value.trim());
+  if (!field.fieldKey || !field.value?.trim()) return false;
+  // Claim parity (Slice 4): an unconfirmed description/positioning
+  // claim that fails the claim gate is a Suggested residual, never
+  // displayed on the Brand page as fact. Owner-confirmed stays.
+  if (field.state !== "confirmed" && isClaimFieldKey(field.fieldKey)
+    && evaluateClaimText(field.value, { fieldKey: field.fieldKey }).verdict === "reject")
+    return false;
+  return true;
 }
 
 function displayValue(value: string, fieldKey: string): string {
-  const clean = normalize(value);
+  // Repaired claim wording (casing/split) is what displays.
+  const claim = isClaimFieldKey(fieldKey)
+    ? evaluateClaimText(value, { fieldKey }) : undefined;
+  const clean = normalize(claim?.verdict === "repair" && claim.value ? claim.value : value);
   if (fieldKey === "identity.description") return summarize(clean, 240);
   if (fieldKey === "identity.geography") return splitDisplayValues(clean).join(" · ");
   return summarize(clean, 320);

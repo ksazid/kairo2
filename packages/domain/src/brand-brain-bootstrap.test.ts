@@ -398,7 +398,10 @@ describe("BrandBrainBootstrapService", () => {
       "goals.objectives": "Grow audience",
       "boundaries.owner-directive": "Never glorify dangerous public-road riding.",
     });
-    expect(result).toMatchObject({ generatorStatus: "generated", proposedCount: 2, sourceIds: [] }); // + Places attempt receipt
+    // + Places attempt receipt + Slice 3 enrichment residual marker
+    expect(result).toMatchObject({ generatorStatus: "generated", proposedCount: 3, sourceIds: [] });
+    expect(repository.fields.find((field) => field.fieldKey === "content.enrichment-residual"))
+      .toMatchObject({ state: "inferred" });
     expect(repository.fields.find((field) => field.fieldKey === "positioning.market-position")).toMatchObject({
       state: "inferred",
       sourceIds: [],

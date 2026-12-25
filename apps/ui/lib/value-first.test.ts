@@ -203,8 +203,9 @@ describe("optional ask-later questions", () => {
       { fieldKey: "audience.primary", value: "Local diners", state: "confirmed" },
       { fieldKey: "identity.geography", value: "Valletta, Malta", state: "confirmed" },
     ]);
-    expect(qs.map((q) => q.fieldKey)).toEqual(["identity.products-services", "voice.tone", "goals.objectives"]);
-    expect(qs[0]?.options).toHaveLength(3);
+    // QA A.3: no evidenced offer => no template tap question;
+    // the residual queue asks the service question typed.
+    expect(qs.map((q) => q.fieldKey)).toEqual(["voice.tone", "goals.objectives"]);
   });
 });
 
@@ -249,7 +250,7 @@ describe("offer Yes junk", () => {
       { fieldKey: "identity.products-services", value: "Yes", state: "inferred" },
     ];
     const offer = askLaterQuestions(fields).find((q) => q.fieldKey === "identity.products-services");
-    expect(offer?.options).not.toContain("Yes");
+    expect(offer?.options ?? []).not.toContain("Yes");
     expect(yesRightSteps(fields).map((s) => s.value)).not.toContain("Yes");
   });
   it("comma list keeps the real offer segment", () => {
@@ -305,7 +306,8 @@ describe("demo sectors pivot UI", () => {
     expect(audienceQuestionOptions([f("identity.sector-pack-id","clinics"),f("identity.category","Dental clinic")])[0]).toMatch(/dental/i);
     expect(audienceQuestionOptions([f("identity.sector-pack-id","clinics"),f("identity.category","Physiotherapy clinic"),f("identity.products-services","Dental treatments")])[0]).toMatch(/physiotherapy/i);
     const q=askLaterQuestions([f("identity.sector-pack-id","hospitality")]);
-    expect(q.find((x)=>x.fieldKey==="identity.products-services")?.options.join(" ")).toMatch(/Restaurant|Café/);
+    // QA A.3: sector alone evidences no offer template tap.
+    expect(q.find((x)=>x.fieldKey==="identity.products-services")).toBeUndefined();
   });
 });
 
@@ -317,8 +319,9 @@ describe("offer contamination PR354",()=>{
     {fieldKey:"audience.primary",value:"Local people",state:"confirmed"},
     {fieldKey:"identity.products-services",value:"** Hair Removal, manicure and hair treatments",state:"inferred"},
    ] as never).find(x=>x.fieldKey==="identity.products-services");
-   expect(q?.options.join(" ")).not.toMatch(/hair|manicure/i);
-   expect(q?.options).toHaveLength(3);
+   expect(q?.options.join(" ") ?? "").not.toMatch(/hair|manicure/i);
+   // QA A.3: contaminated suggestion + no evidence => no tap.
+   expect(q).toBeUndefined();
   }
   const salon=askLaterQuestions([
    {fieldKey:"identity.sector-pack-id",value:"salons-spas",state:"confirmed"},
@@ -376,11 +379,15 @@ describe("GP clinic + offer fallback single path", () => {
     expect(nameDomainSectorSignal([], { brandName: "Dr Borg GP Clinic", websiteUrl: "https://drborggp.com.mt" })).toBe("clinics");
     expect(askLaterQuestions([], { brandName: "Dr Borg GP", websiteUrl: "https://drborggp.com.mt" })[0]?.options[0]).toBe("clinics");
   });
-  it("sector offer fallback first, never Unknown typing for hotel/restaurant", () => {
+  it("zero-evidence sector templates never tap-confirmable (QA A.3)", () => {
     const hotel = [{ fieldKey: "identity.sector-pack-id", value: "hotels-experiences", state: "confirmed" }, { fieldKey: "identity.products-services", value: "Unknown", state: "inferred" }];
-    expect(askLaterQuestions(hotel).find(q => q.fieldKey === "identity.products-services")?.options[0]).toBe("Hotel stays and rooms");
+    expect(askLaterQuestions(hotel).find(q => q.fieldKey === "identity.products-services")).toBeUndefined();
     const rest = [{ fieldKey: "identity.sector-pack-id", value: "hospitality", state: "confirmed" }];
-    expect(askLaterQuestions(rest).find(q => q.fieldKey === "identity.products-services")?.options[0]).toBe("Restaurant dining and menus");
+    expect(askLaterQuestions(rest).find(q => q.fieldKey === "identity.products-services")).toBeUndefined();
+    // Evidenced hotel identity still offers the evidenced tap.
+    const evidenced = askLaterQuestions(hotel as never, { brandName: "Palazzo Hotel" })
+      .find(q => q.fieldKey === "identity.products-services");
+    expect(evidenced?.options[0]).toBe("Hotel stays and rooms");
   });
 });
 
@@ -420,7 +427,7 @@ describe("salon contamination gate",()=>{
    {fieldKey:"voice.tone",value:"Luxury hotel tone",state:"inferred"},
   ] as never);
   expect(q.find(x=>x.fieldKey==="audience.primary")?.options.join(" ")).not.toMatch(/hotel/i);
-  expect(q.find(x=>x.fieldKey==="identity.products-services")?.options.join(" ")).not.toMatch(/car/i);
+  expect(q.find(x=>x.fieldKey==="identity.products-services")?.options.join(" ") ?? "").not.toMatch(/car/i);
   expect(q.find(x=>x.fieldKey==="voice.tone")?.options.join(" ")).not.toMatch(/hotel/i);
  });
 });
@@ -433,8 +440,8 @@ describe("setup photo/offer/tone/headline round",()=>{
   ] as never;
   expect(yesRightSteps(f).map(s=>s.label)).not.toContain("Offer");
   const q=askLaterQuestions(f).find(x=>x.fieldKey==="identity.products-services");
-  expect(q?.options[0]).toBe("Restaurant dining and menus");
-  expect(q?.options.join(" ")).not.toMatch(/collections|gifting/i);
+  // QA A.3: junk suggestion, no other evidence => no template tap.
+  expect(q).toBeUndefined();
  });
  it("restaurant tone contamination dropped from Do and taps",()=>{
   const f=[
@@ -470,7 +477,7 @@ describe("setup photo/offer/tone/headline round",()=>{
   expect(posts[0]?.why).toContain("(website · 2026-12-21)");
   expect(posts[0]?.cta).toBe("Book an appointment");
  });
- it("specificity wiring: named residual max3, answer regenerates drafts, TEST guard",()=>{
+ it("specificity wiring: named residual queue uncapped, answer regenerates drafts, TEST guard",()=>{
   const f=[
    {fieldKey:"identity.sector-pack-id",value:"hospitality",state:"confirmed"},
    {fieldKey:"identity.products-services",value:"The Seafood Specialists, rabbit",state:"confirmed"},
@@ -479,15 +486,17 @@ describe("setup photo/offer/tone/headline round",()=>{
    {fieldKey:"identity.offers",value:"Seafood Platter — EUR 34.90 (website · 2026-12-21)",state:"inferred"},
   ] as never;
   const qs=residualQuestions(f);
-  expect(qs.length).toBeLessThanOrEqual(3);
+  // Slice 3: no silent cap at 3 — objective/tone/contact queue
+  // behind town/price instead of silently Missing.
+  expect(qs.map(q=>q.slot)).toEqual(["location","setMenuPrice","objective","tone","ctaContact"]);
   expect(qs[0]?.question).toBe("Which town are you in?");
-  expect(qs[0]?.options).toEqual(["Marsaskala, Malta"]);
+  expect(qs[0]?.options).toEqual([]); // free-text town: typed, no candidate (fix-loop5 A.2)
   // Suggested specifics never enter drafts before the owner answers.
   const before=freePosts("TEST Restaurant — 69f6ff9 Tal-Familja",f);
   expect(before.map(p=>p.headline+p.caption).join(" ")).not.toMatch(/Marsaskala|34\.90|TEST|69f6ff9/);
   expect(displayBrandName("TEST Restaurant — 69f6ff9 Tal-Familja")).toBe("Tal-Familja");
   // Answering confirms geography/offers -> drafts regenerate specific.
-  const answered=withConfirmedStepValues(f,new Map(qs.map(q=>[q.fieldKey,q.options[0]??"Message us on WhatsApp"])));
+  const answered=withConfirmedStepValues(f,new Map(qs.map(q=>[q.fieldKey,q.slot==="location"?"Marsaskala, Malta":q.options[0]??"Message us on WhatsApp"])));
   const after=freePosts("TEST Restaurant — 69f6ff9 Tal-Familja",answered as never);
   expect(after).toHaveLength(3);
   expect(after[0]?.headline).toMatch(/Marsaskala/);
@@ -547,8 +556,8 @@ describe("gaps2: suggestion quality + copy suppression + typed town", () => {
    { fieldKey: "identity.sector-pack-id", value: "hospitality", state: "confirmed" },
    { fieldKey: "identity.products-services", value: "restaurant menu", state: "inferred" },
   ], { brandName: "Gululu" });
-  expect(nav[0]).toBe("Restaurant dining and menus");
-  expect(nav).not.toContain("restaurant menu");
+  // QA A.3: the junk suggestion cannot evidence a template tap.
+  expect(nav).toEqual([]);
  });
  it("audience junk never first; clean sector audience first", () => {
   const qs = askLaterQuestions([

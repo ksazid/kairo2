@@ -10,12 +10,19 @@ import {
   type StickerId, type StudioDesign, type StudioLayer,
 } from "../lib/template-studio";
 import { useStockPhotos } from "../lib/stock-photos";
+import { fitArtworkText } from "@kairo/domain/artwork-fit";
+import { sanitizeStockAttribution } from "@kairo/domain/media-source";
 
 export interface StudioSavePayload {
   title: string; caption: string; format: string; intent: string;
   template: { id: string; brandName: string; headline: string; body?: string; cta?: string; price?: string; imageSource?: string; photoMediaId?: string; palette: { bg: string; fg: string; accent: string } };
 }
-export interface StudioPhoto { id: string; name: string; previewRef?: string }
+export interface StudioPhoto { id: string; name: string; previewRef?: string;
+  /** Server-computed provenance (QA e78a852 B.2): "ai" renders
+   *  AI image, owner/brand render Your photo, stock renders
+   *  Sample imagery. Absent/"none" is UNKNOWN — never Your
+   *  photo. OLD PATH DISABLED: absent assumed owner. */
+  mediaSource?: string; mediaAttribution?: string }
 /** A specific post's design seeded from a first-week card (Change design /
  *  Replace image), so Studio opens on that post — never a generic design. */
 export interface StudioInitial {
@@ -49,9 +56,16 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial, dnaFie
   const [focalY, setFocalY] = useState(50);
   const [zoom, setZoom] = useState(1);
   const [layers, setLayers] = useState<StudioLayer[]>(DEFAULT_LAYERS);
-  const [photoId, setPhotoId] = useState("");
+  // Initialise from photos so first paint already shows the actual
+  // source label (effect-only auto-select flashed placeholder /
+  // mismatched header). Effect below covers photos arriving later.
+  const [photoId, setPhotoId] = useState(() => photos[0]?.id ?? "");
   const [stockQuery, setStockQuery] = useState(""); const stock=useStockPhotos(brandId); const [stockId,setStockId]=useState(""); const stockPhoto=stock.assets.find(a=>a.id===stockId)??stock.assets[0];
   const [savedName, setSavedName] = useState("");
+  const [photoState, setPhotoState] = useState<"loading"|"loaded"|"error">("loading");
+  const [photoAttempt, setPhotoAttempt] = useState(0);
+  const [brokenThumbs, setBrokenThumbs] = useState<ReadonlySet<string>>(new Set());
+  const [thumbAttempts, setThumbAttempts] = useState<Readonly<Record<string, number>>>({});
   const [brandTemplates, setBrandTemplates] = useState<SavedBrandTemplate[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -68,12 +82,61 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial, dnaFie
   const fonts = FONT_PAIRS.find((f) => f.id === fontPair)!;
   const stickerGlyph = STICKERS.find((s) => s.id === sticker)?.glyph ?? "";
   const photo = photos.find((p) => p.id === photoId);
+  /* Actual displayed source (QA dbeeafe visual): header/label must
+     match what is ON SCREEN. A selected photo with no previewRef
+     displays the stock photo — header said "your photo" while
+     stock showed, and stock carried no label at all. OLD PATH
+     DISABLED: header keyed on photoId alone. */
+  const displayedPhoto = photo?.previewRef ? photo : undefined;
+  const displayedStock = displayedPhoto ? undefined : stockPhoto;
+  const displayedSrc = displayedPhoto?.previewRef ?? displayedStock?.url;
+  // Stock attribution heads (Your/Brand/Owner/AI) sanitise
+  // to Licensed stock (loop30 B); owner/ai labels unchanged.
+  const sourceLabel = (source?: string, attribution?: string) =>
+    source === "ai" ? `AI image${attribution ? ` · ${attribution}` : ""}`
+    : source === "stock" ? `Sample imagery · ${sanitizeStockAttribution(attribution)}`
+    : source === "owner" || source === "brand" ? "Your photo"
+    : "Photo";
+  const mediaLabel = displayedPhoto
+    ? sourceLabel(displayedPhoto.mediaSource, displayedPhoto.mediaAttribution)
+    : displayedStock ? `Sample imagery · ${sanitizeStockAttribution(displayedStock.attribution)}` : undefined;
+  const mediaShortLabel = displayedPhoto
+    ? (displayedPhoto.mediaSource === "ai" ? "AI image"
+      : displayedPhoto.mediaSource === "stock" ? "Stock photo"
+      : displayedPhoto.mediaSource === "owner" || displayedPhoto.mediaSource === "brand"
+        ? "Your photo" : "Photo")
+    : displayedStock ? "Stock photo" : "Add your photo";
+  const retrySrc = displayedSrc && photoAttempt > 0 && /^https?:/.test(displayedSrc)
+    ? `${displayedSrc}${displayedSrc.includes("?") ? "&" : "?"}retry=${photoAttempt}`
+    : displayedSrc;
+  // Slow-stock recovery (QA dbeeafe B.7): timeout shows a retryable
+  // error, never error-forever — the img stays mounted so a late
+  // load still recovers via onLoad, Retry re-requests (attempt
+  // cache-bust), and a newly-arrived stock asset (async fetch)
+  // resets state because displayedSrc is a dependency. OLD PATH
+  // DISABLED: 6s timeout unmounted the img; deps [photoId, stockId]
+  // missed stock arriving after mount, error stuck forever.
+  useEffect(() => {
+    if (!displayedSrc) { setPhotoState("loaded"); return; }
+    setPhotoState("loading");
+    const timer = setTimeout(() => setPhotoState((v) => v === "loading" ? "error" : v), 6000);
+    return () => clearTimeout(timer);
+  }, [displayedSrc, photoAttempt]);
   const design: StudioDesign = {
     templateId, styleId: style, headline, body, cta, price, badgeText, badgeShape,
     sticker, fontPair, logoMode, focalX, focalY, zoom, layers,
   };
 
-  useEffect(() => { if (!photoId && photos.length) setPhotoId(photos[0]!.id); }, [photos, photoId]);
+  // Auto-select only the first time photos arrive: re-selecting on
+  // every empty photoId made deselect/stock-pick impossible (the
+  // owner photo instantly came back over the chosen stock).
+  const autoSelectedPhoto = useRef(photos.length > 0);
+  useEffect(() => {
+    if (!autoSelectedPhoto.current && photos.length) {
+      autoSelectedPhoto.current = true;
+      setPhotoId((current) => current || photos[0]!.id);
+    }
+  }, [photos]);
   const replaceRef = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
     if (initial?.replaceImage) replaceRef.current?.scrollIntoView({ block: "center" });
@@ -130,8 +193,13 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial, dnaFie
         template: {
           id: templateId, brandName: brand, headline, body: body || studioCaption(design),
           cta, ...(price.trim() ? { price: price.trim() } : {}),
-          imageSource: photoId ? "owner" : stockPhoto ? "stock" : "placeholder",
-          palette: preset.palette, ...(photoId ? { photoMediaId: photoId } : {}),
+          imageSource: displayedPhoto
+            ? (displayedPhoto.mediaSource === "ai" ? "ai"
+              : displayedPhoto.mediaSource === "stock" ? "stock"
+              : displayedPhoto.mediaSource === "owner" || displayedPhoto.mediaSource === "brand"
+                ? "owner" : "placeholder")
+            : displayedStock ? "stock" : "placeholder",
+          palette: preset.palette, ...(displayedPhoto ? { photoMediaId: displayedPhoto.id } : {}),
         },
       });
     } catch (failure) {
@@ -143,18 +211,30 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial, dnaFie
   const layerNode = (id: LayerId) => {
     switch (id) {
       case "photo": return <div key={id} className="ts-photo">
-        {photo?.previewRef||stockPhoto
-          ? <img src={photo?.previewRef??stockPhoto!.url} alt="" style={{ objectPosition: `${focalX}% ${focalY}%`, transform: `scale(${zoom})` }} />
-          : <span>{photo ? "Your photo composites into the rendered artwork." : "Photo placeholder — add your own photo."}</span>}
+        {displayedSrc
+          ? <>{photoState==="loading"?<span className="ts-photo-pending" aria-hidden="true">Loading photo…</span>:null}
+            <img src={retrySrc} alt="" className={photoState==="error" ? "ts-photo-img-error" : undefined}
+              onLoad={()=>setPhotoState("loaded")} onError={()=>setPhotoState("error")}
+              style={{ objectPosition: `${focalX}% ${focalY}%`, transform: `scale(${zoom})` }} />
+            {photoState==="error"
+              ? <span className="ts-photo-error" role="alert">Photo is taking too long to load.
+                  <button type="button" className="ts-chip ts-photo-retry"
+                    onClick={()=>{ setPhotoState("loading"); setPhotoAttempt((n)=>n+1); }}>Retry photo</button>
+                </span>
+              : mediaLabel ? <span className="media-source-label ts-photo-label"
+                  data-media-source={displayedPhoto?.mediaSource ?? (displayedStock ? "stock" : "none")}
+                  title={mediaLabel}>{mediaLabel}</span> : null}</>
+          : <span>{photo ? "This photo composites into the rendered artwork." : "Photo placeholder — add your own photo."}</span>}
       </div>;
       case "logo": return logoMode === "none" ? null : <span key={id} className="ts-logo">
         <i style={{ background: preset.palette.accent, color: preset.palette.bg }}>{monogram(brand)}</i>
-        {logoMode === "name" ? brand : null}</span>;
+        {logoMode === "name" ? <span title={brand}>{fitArtworkText(brand,{width:200,fontSize:13,minFontSize:11,maxLines:1}).text}</span> : null}</span>;
       case "badge": return badgeText.trim() || stickerGlyph ? <span key={id}
         className={`ts-badge ts-badge-${badgeShape}`}
         style={{ background: preset.palette.accent, color: preset.palette.bg }}>
         {stickerGlyph ? `${stickerGlyph} ` : ""}{badgeText.trim()}</span> : null;
-      case "headline": return <h3 key={id} style={{ fontFamily: fonts.heading }}>{headline || "Headline"}</h3>;
+      case "headline": { const fit=fitArtworkText(headline || "Headline",{width:300,fontSize:26,minFontSize:16,maxLines:3});
+        return <h3 key={id} title={headline} style={{ fontFamily: fonts.heading, fontSize: fit.fontSize }}>{fit.text}</h3>; }
       case "body": return body.trim() ? <p key={id} style={{ fontFamily: fonts.body }}>{body}</p> : null;
       case "price": return price.trim() ? <span key={id} className="ts-price">{price.trim()}</span> : null;
       case "cta": return cta.trim() ? <span key={id} className="ts-cta"
@@ -167,7 +247,7 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial, dnaFie
       <div className="ts-controls">
         <fieldset className="ts-recommended"><legend>Recommended for your brand</legend>
           <p className="ts-note">{recommended.confirmedFields
-            ? `Chosen from ${recommended.confirmedFields} confirmed Brand DNA field${recommended.confirmedFields === 1 ? "" : "s"}${recommended.sector ? ` · sector ${recommended.sector}` : ""}${photos.length ? " · owner photo available" : " · works without a photo"}. Proof and price templates stay down-ranked without evidence.`
+            ? `Chosen from ${recommended.confirmedFields} confirmed Brand DNA field${recommended.confirmedFields === 1 ? "" : "s"}${recommended.sector ? ` · sector ${recommended.sector}` : ""}${mediaLabel ? ` · ${mediaShortLabel.toLowerCase()} in preview` : " · works without a photo"}. Proof and price templates stay down-ranked without evidence.`
             : "No confirmed Brand DNA yet — these are sector-neutral picks. Confirm Brand DNA and recommendations personalise; proof and price templates stay down-ranked without evidence."}</p>
           <div className="ts-recommended-row" role="group" aria-label="Recommended templates for your brand">
             {recommended.items.map((item) => { const thumb = studioThumbnail(item.template, brand); return (
@@ -176,7 +256,7 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial, dnaFie
                 <span className="ts-thumb" aria-hidden="true"
                   style={{ background: thumb.palette.bg, color: thumb.palette.fg, borderColor: thumb.palette.accent }}>
                   <span className="ts-thumb-brand"><i style={{ background: thumb.palette.accent, color: thumb.palette.bg }}>{thumb.monogram}</i>{thumb.brand}</span>
-                  <span className="ts-thumb-photo">{photos.length ? "Your photo" : "Add your photo"}</span>
+                  <span className="ts-thumb-photo">{mediaShortLabel}</span>
                   <strong>{item.headline}</strong>
                 </span>
                 <strong>{item.template.label}</strong>
@@ -202,7 +282,7 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial, dnaFie
               <span className="ts-thumb" aria-hidden="true"
                 style={{ background: thumb.palette.bg, color: thumb.palette.fg, borderColor: thumb.palette.accent }}>
                 <span className="ts-thumb-brand"><i style={{ background: thumb.palette.accent, color: thumb.palette.bg }}>{thumb.monogram}</i>{thumb.brand}</span>
-                <span className="ts-thumb-photo">Add your photo</span>
+                <span className="ts-thumb-photo">{mediaShortLabel}</span>
                 <strong>{thumb.headline}</strong>
               </span>
               <strong>{x.label}</strong><small>{x.format} · {x.goal}</small><small>{x.hint}</small>
@@ -249,16 +329,46 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial, dnaFie
         </fieldset>
 
         <fieldset ref={replaceRef} id="replace-image"><legend>Replace image</legend><p className="ts-note">Swap the picture without changing layout, headline or brand: your photo (best for real products and places), AI image labelled as AI, or stock once a provider is connected. Crop with focal point and zoom below.</p>
-          {photos.length ? <div className="ts-row" role="group" aria-label="Your photos">
+          {photos.length ? <div className="ts-row" role="group" aria-label="Brand media">
             {photos.map((ph) => <button key={ph.id} type="button" className="ts-chip" aria-pressed={photoId === ph.id}
-              onClick={() => setPhotoId(photoId === ph.id ? "" : ph.id)}>{photoId === ph.id ? "✓ In use: " : "Use: "}{ph.name || "Photo"}</button>)}
+              onClick={() => setPhotoId(photoId === ph.id ? "" : ph.id)}>{photoId === ph.id ? "✓ In use: " : "Use: "}{ph.name || "Photo"}{ph.mediaSource === "ai" ? " · AI image" : ph.mediaSource === "stock" ? " · Stock photo" : ph.mediaSource === "owner" || ph.mediaSource === "brand" ? " · Your photo" : " · Photo"}</button>)}
           </div> : <p className="ts-note">No brand photos yet — upload one in Brand media and it composites into the template. The placeholder stays labelled until then.</p>}
           <div className="ts-row">
             <label>Focal point ↔ {focalX}%<input type="range" min={0} max={100} value={focalX} onChange={(e) => setFocalX(Number(e.target.value))} /></label>
             <label>Focal point ↕ {focalY}%<input type="range" min={0} max={100} value={focalY} onChange={(e) => setFocalY(Number(e.target.value))} /></label>
             <label>Zoom {zoom.toFixed(2)}×<input type="range" min={1} max={2} step={0.05} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label>
           </div>
-          {stock.assets.length?<div className="ts-row" role="group" aria-label="Unsplash stock photos">{stock.assets.map(a=><button key={a.id} type="button" className="ts-chip" aria-pressed={stockPhoto?.id===a.id} onClick={()=>setStockId(a.id)}><img src={a.url} alt="" width={72} height={54} style={{objectFit:"cover",display:"block"}}/><small>{a.attribution}</small></button>)}</div>:null}
+          {/* Thumbnail retry (QA e78a852 B.6): onError retries twice
+              with a cache-bust before the fallback; tapping the
+              fallback chip retries again. Keyed by id+url so a new
+              asset URL never inherits a broken state. OLD PATH
+              DISABLED: first error permanently replaced the thumb. */}
+          {stock.assets.length ? <div className="ts-row" role="group" aria-label="Unsplash stock photos">
+            {stock.assets.map((a) => {
+              const thumbKey = `${a.id}:${a.url}`;
+              const attempt = thumbAttempts[thumbKey] ?? 0;
+              const broken = brokenThumbs.has(thumbKey);
+              const thumbRetry = attempt > 0 && /^https?:/.test(a.url)
+                ? `${a.url}${a.url.includes("?") ? "&" : "?"}retry=${attempt}` : a.url;
+              const retryThumb = () => {
+                setBrokenThumbs((prev) => { const next = new Set(prev); next.delete(thumbKey); return next; });
+                setThumbAttempts((prev) => ({ ...prev, [thumbKey]: 0 }));
+              };
+              return <button key={a.id} type="button" className="ts-chip ts-stock-chip"
+                aria-pressed={!displayedPhoto && stockPhoto?.id === a.id}
+                onClick={() => { setStockId(a.id); setPhotoId(""); if (broken) retryThumb(); }}>
+                {broken
+                  ? <span className="ts-thumb-fallback" role="img" aria-label="Stock thumbnail unavailable, tap to retry">Stock photo unavailable — tap to retry</span>
+                  : <img key={thumbRetry} src={thumbRetry} alt="" width={72} height={54}
+                      style={{ objectFit: "cover", display: "block" }}
+                      onError={() => {
+                        if (attempt < 2) setThumbAttempts((prev) => ({ ...prev, [thumbKey]: attempt + 1 }));
+                        else setBrokenThumbs((prev) => new Set(prev).add(thumbKey));
+                      }} />}
+                <small className="media-source-label ts-stock-label" data-media-source="stock" title={`Stock · ${sanitizeStockAttribution(a.attribution)}`}>Stock · {sanitizeStockAttribution(a.attribution)}</small>
+              </button>;
+            })}
+          </div> : null}
           <label>Stock photo search ({stock.connected?"Unsplash connected":"not connected"})
             <input type="search" value={stockQuery} onChange={(e) => setStockQuery(e.target.value)} placeholder="What photo do you need?" /></label>
           {stockQuery.trim() ? <div className="ts-stock"><p className="ts-note">
@@ -297,7 +407,7 @@ export function TemplateStudio({ brandId, brand, photos, onSave, initial, dnaFie
       <div>
         <article className="ts-preview" aria-label="Template preview"
           style={{ background: preset.palette.bg, color: preset.palette.fg, borderColor: preset.palette.accent }}>
-          <small>{template.label} · {template.format} · {preset.label}{photoId ? " · your photo" : ""}</small>
+          <small className="ts-preview-source" title={mediaLabel}>{template.label} · {template.format} · {preset.label}{mediaLabel ? ` · ${mediaLabel}` : " · Photo placeholder"}</small>
           {layers.filter((l) => l.visible).map((l) => layerNode(l.id))}
         </article>
         <p className="ts-note">Preview shows every layer. Saved artwork renders headline, body, photo, colours and CTA

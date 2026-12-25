@@ -3,6 +3,7 @@ import type { BrandBrainField, DiscoveryTopic } from "./brand-brain";
 import { SECTOR_TAP_OPTIONS } from "./value-first";
 import type { SectorBrandBrain } from "@kairo/domain/sector-brand-brain";
 import type { ResidualQuestion } from "@kairo/domain/brand-brain-wiring";
+import { evaluateClaimText, isClaimFieldKey } from "@kairo/domain/brand-brain-wiring";
 
 export interface BrandDiscoveryPlanData {
   schemaVersion: "1";
@@ -40,6 +41,17 @@ export interface BrandBrainRuntimeData extends BrandBrainActivationInput {
    *  answering confirms geography/offers/services for drafts. */
   brandBrain?: SectorBrandBrain;
   residualQuestions?: ResidualQuestion[];
+  /** ADR-001 P6 server draft plan (flag ON only; absent = parity).
+   *  Minimum confirmed facts, max 3 taps + 3 residuals, 3 drafts. */
+  draftPlan?: {
+    ready: boolean;
+    allowedFacts: string[];
+    excluded: string[];
+    taps: Array<{ slot: string; fieldKey: string; value?: string }>;
+    residuals: Array<{ slot: string; fieldKey: string; question: string; priority: number; state: string }>;
+    queuedResidualCount: number;
+    drafts: Array<{ angle: string; headline: string; caption: string; factsUsed: string[] }>;
+  };
 }
 
 export interface BrandSourceUi {
@@ -141,7 +153,14 @@ export function projectRuntimeFields(input?: BrandBrainRuntimeData): BrandBrainF
     const origin = claimedOrigin === "source-backed" && !evidence.length ? "ai-inferred" : claimedOrigin;
     const claimedConfidence = source.confidence ?? meta?.confidence.level ?? (source.state === "confirmed" || evidence.length ? "high" : "medium");
     const confidence = origin !== "source-backed" && origin !== "user-confirmed" && claimedConfidence === "high" ? "medium" : claimedConfidence;
-    const state = definition.key === "sector" && input.sectorClassification?.status !== "ready" ? "review" : source.state === "confirmed" ? "confirmed" : meta?.weak || confidence === "low" ? "review" : "suggested";
+    // Claim parity (Slice 4): an unconfirmed description/
+    // positioning claim failing the claim gate displays only as
+    // review/Suggested residual with the reason, never as fact;
+    // a repaired claim displays the repaired wording.
+    const claim = source.state !== "confirmed" && isClaimFieldKey(source.fieldKey)
+      ? evaluateClaimText(source.value, { fieldKey: source.fieldKey }) : undefined;
+    const claimRejected = claim?.verdict === "reject";
+    const state = claimRejected ? "review" : definition.key === "sector" && input.sectorClassification?.status !== "ready" ? "review" : source.state === "confirmed" ? "confirmed" : meta?.weak || confidence === "low" ? "review" : "suggested";
     return {
       key: definition.key,
       fieldKey: source.fieldKey,
@@ -149,11 +168,13 @@ export function projectRuntimeFields(input?: BrandBrainRuntimeData): BrandBrainF
       version: source.version,
       label: definition.label,
       description: definition.description,
-      value: source.value,
+      value: claim?.verdict === "repair" && claim.value ? claim.value : source.value,
       state,
-      evidence: evidence.length ? [...new Set(evidence)] : [origin === "user-confirmed" ? "Owner confirmed" : "AI inferred"],
-      origin,
-      confidence,
+      evidence: claimRejected
+        ? [`Suggested — needs owner confirmation (${claim.reasons.join(", ")}); not shown as fact`, ...evidence]
+        : evidence.length ? [...new Set(evidence)] : [origin === "user-confirmed" ? "Owner confirmed" : "AI inferred"],
+      origin: claimRejected ? "ai-inferred" : origin,
+      confidence: claimRejected ? "low" : confidence,
     };
   });
 }

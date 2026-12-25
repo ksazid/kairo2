@@ -35,24 +35,36 @@ describe("specificity wiring (shadow 25/25 first)", () => {
     expect(brain.autoConfirmed).toEqual([]);
     expect(brain.hunterFacts.location).toBeUndefined();
   });
-  it("residual questions are named, max 3, suggested value is the tap option", () => {
+  it("residual queue is named and uncapped, suggested value is the tap option", () => {
     const qs = residualQuestionsFromFields(talFamilja, "hospitality", DATE);
-    expect(qs.length).toBeLessThanOrEqual(3);
+    // Slice 3: no silent cap at 3 — objective/tone/contact queue
+    // behind town/price instead of silently Missing.
+    expect(qs.map((q) => q.slot)).toEqual(
+      ["location", "setMenuPrice", "objective", "tone", "ctaContact"]);
+    expect(qs.every((q) => q.state === "open")).toBe(true);
+    // Fix-loop5 A.2: suggested geography without Places/structured
+    // provenance is a typed question, never a tap candidate.
     expect(qs[0]).toMatchObject({ slot: "location", question: "Which town are you in?",
-      options: ["Marsaskala, Malta"], fieldKey: "identity.geography" });
-    expect(qs[0]!.receipt).toBe("Suggested value · 2026-12-21"); expect(qs[0]!.label).toBe("Location");
+      options: [], fieldKey: "identity.geography" });
+    expect(qs[0]!.label).toBe("Location");
     expect(qs[1]).toMatchObject({ slot: "setMenuPrice", fieldKey: "identity.offers" });
     expect(qs[1]!.options[0]).toContain("EUR 34.90 (website · 2026-12-21)");
   });
-  it("blocked brand: named typed questions, no invented options", () => {
+  it("blocked brand: every unanswered slot named, no invented fact options", () => {
     const qs = residualQuestionsFromFields(blockedClinic, "clinics", DATE);
     expect(qs.map((q) => q.question)).toEqual([
       "Which town are you in?",
       "What is the current price/offer?",
       // Generic confirmed hero never fills named-service slot.
       "Which treatments do you want more bookings for?",
+      "What should posts mainly drive?",
+      "How should posts sound?",
+      "How should people book or contact you?",
     ]);
-    expect(qs.every((q) => q.options.length === 0)).toBe(true);
+    // Town/price/feature/contact are typed (no invented facts);
+    // objective/tone options are owner-choice defaults only.
+    expect(qs.slice(0, 3).every((q) => q.options.length === 0)).toBe(true);
+    expect(qs.at(-1)!.options).toEqual([]);
   });
   it("answering confirms geography/offers for draft regeneration", () => {
     let fields: WiringField[] = talFamilja;
@@ -99,7 +111,7 @@ describe("specificity wiring (shadow 25/25 first)", () => {
   });
   it("residual service answer merges behind confirmed offer header", () => {
     const fields = [F("identity.products-services", "Restaurant dining and menus")];
-    const q = { slot: "cuisine", label: "Services", fieldKey: "identity.products-services", section: "identity", question: "Known for?", options: [] };
+    const q = { slot: "cuisine", label: "Services", fieldKey: "identity.products-services", section: "identity", question: "Known for?", options: [], state: "open" as const };
     const out = applyResidualAnswer(fields, q, "seafront dining, fresh fish");
     expect(out[0]?.value).toBe("Restaurant dining and menus, seafront dining, fresh fish");
   });
@@ -134,7 +146,7 @@ describe("gaps2: suggestion gate, not-stated copy, typed town", () => {
       .toContain("EUR 32.00");
   });
   it("typed town answer wins over Suggested Malta, Across Malta preserved", () => {
-    const q = { slot: "location", label: "Location", fieldKey: "identity.geography", section: "identity", question: "Which town?", options: ["Malta"] };
+    const q = { slot: "location", label: "Location", fieldKey: "identity.geography", section: "identity", question: "Which town?", options: ["Malta"], state: "open" as const };
     const fields = [F("identity.geography", "Malta", "inferred")];
     expect(applyResidualAnswer(fields, q, "St Julian’s, Malta")[0]?.value).toBe("St Julian's, Malta");
     expect(applyResidualAnswer(fields, q, "Across Malta")[0]?.value).toBe("Across Malta");

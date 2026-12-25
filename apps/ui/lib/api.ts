@@ -87,7 +87,11 @@ export type ContentVersionView = {
   content: string;
   actor: "user" | "ai";
   createdAt: string;
-  libraryAssetRefs?: Array<{ libraryAssetId?: string; kind: "image" | "video" | "document" | "other"; mimeType?: string; previewRef?: string }>;
+  libraryAssetRefs?: Array<{ libraryAssetId?: string; name?: string; kind: "image" | "video" | "document" | "other"; mimeType?: string; previewRef?: string; source?: string; provider?: string }>;
+  /** Structured media provenance persisted on the version;
+   *  recomputed from refs on read (QA e78a852 B.2). */
+  mediaSource?: "owner" | "brand" | "stock" | "ai" | "none";
+  mediaAttribution?: string;
 };
 
 export type CampaignDetailView = {
