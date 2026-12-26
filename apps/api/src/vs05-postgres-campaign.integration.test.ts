@@ -147,6 +147,29 @@ describePg("PostgreSQL VS-05 Campaign repository",()=>{
    expect((await pool.query("select id from publish_commands where asset_id=$1", [one.assetId])).rowCount).toBe(0);
  });
 
+ it("blocks private content and PII without persisting any draft", async () => {
+   const account = await core.resolveAccount({ provider: "test", subject: "private-copy-rejected" });
+   const made = await core.createWorkspaceWithBrand(account.id, { workspaceName: "Copy QA", brandName: "Notebook Shop" });
+   const service = new ManualDraftService(repo, new PgHomeMediaRepository(pool));
+   const input = {
+     requestId: "63d138a8-d676-46e6-97b8-894eb3fd1820", title: "Notebook ideas",
+     format: "image", mediaAssetIds: [],
+   };
+   // "private" belongs to the draft's storage/approval state, not publishable copy.
+   for (const caption of [
+     "Original private caption.",
+     "Confidential staff note. Do not publish.",
+     "Send your details to staff@example.test.",
+     "Call 55512345.",
+   ]) {
+     await expect(service.save(account.id, made.workspace.id, made.brand.id, { ...input, caption }))
+       .rejects.toThrow(/truth gateway|admission eval/);
+   }
+   expect((await pool.query("select id from campaigns where brand_id=$1", [made.brand.id])).rowCount).toBe(0);
+   expect((await pool.query("select id from content_assets")).rowCount).toBe(0);
+   expect((await pool.query("select id from publish_commands")).rowCount).toBe(0);
+ });
+
  it.each([["image/jpeg", ".jpg"], ["image/png", ".png"]] as const)(
   "generates and attaches %s in a new private draft version on fully migrated PostgreSQL", async (mimeType, extension) => {
    const identity = { provider: "test", subject: "generated-private-draft" };
@@ -165,7 +188,7 @@ describePg("PostgreSQL VS-05 Campaign repository",()=>{
    const draftService = new ManualDraftService(repo, media, () => new Date(at));
    const draft = await draftService.save(account.id, made.workspace.id, made.brand.id, {
      requestId: "63d138a8-d676-46e6-97b8-894eb3fd1820", title: "Test notebook",
-     caption: "Original private caption.", format: "image", mediaAssetIds: [],
+     caption: "Explore everyday notebook ideas.", format: "image", mediaAssetIds: [],
    });
    const config = { endpoint: "https://objects.example.test", region: "auto", bucket: "private-media",
      provider: "s3-private", accessKeyId: "fixture-access", secretAccessKey: "fixture-secret" };
@@ -195,8 +218,8 @@ describePg("PostgreSQL VS-05 Campaign repository",()=>{
      expect(ready[0]?.fileName.endsWith(extension)).toBe(true);
      const saved = await repo.getCampaign(account.id, made.brand.id, draft.campaignId);
      expect(saved?.assets[0]?.versions).toMatchObject([
-       { version: 1, content: "Original private caption." },
-       { version: 2, content: "Original private caption.", libraryAssetRefs: [{ libraryAssetId: reply.mediaAssetId, mimeType }] },
+       { version: 1, content: "Explore everyday notebook ideas." },
+       { version: 2, content: "Explore everyday notebook ideas.", libraryAssetRefs: [{ libraryAssetId: reply.mediaAssetId, mimeType }] },
      ]);
      expect((await send()).statusCode).toBe(409);
      expect(generated).toHaveBeenCalledOnce();

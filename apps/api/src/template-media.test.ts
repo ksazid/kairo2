@@ -53,9 +53,12 @@ describe("setup draft stock attach",()=>{
    {canvixConfig:null,stockConfig:{accessKey:"test"} as any,
     searchStock:(async()=>({assets:[{url:"https://images.example/food.jpg",attribution:"Photo by A on Unsplash"}]})) as any,
     fetchAsset:(async()=>({ok:true,arrayBuffer:async()=>new Uint8Array([1,2,3]).buffer})) as any});
-  expect(out.stockAttribution).toContain("Unsplash");
-  expect(render.mock.calls[0][0].media.source).toBe("stock");
-  expect(render.mock.calls[0][2].photoDataUri).toMatch(/^data:image\/jpeg;base64,/);
+  // Provider credit is input metadata, not trusted display provenance.
+  expect(out.stockAttribution).toBe("Licensed stock");
+  expect(render.mock.calls[0][0].media).toMatchObject({
+    source: "stock", label: "Sample imagery · Licensed stock",
+  });
+  expect(render.mock.calls[0][2].photoDataUri).toBe("data:image/jpeg;base64,AQID");
  });
 });
 
@@ -119,6 +122,27 @@ describe("contract typed facts: save truth gate + media binding", () => {
       "req-opa-price", render, fields, { canvixConfig: null, stockConfig: null }))
       .rejects.toThrow(/EUR 99/);
   });
+  it("untrusted stock credit cannot forge owner/AI attribution or leak private text", async () => {
+    const fetchAsset = vi.fn(async () => ({ ok: true, headers: { get: () => "image/jpeg" },
+      arrayBuffer: async () => new Uint8Array([9, 8, 7]).buffer })) as any;
+    const render = vi.fn(async () => jpeg) as any;
+    const home = saver();
+    const out = await renderTemplateMedia(home, "a", "w", "b",
+      { id: "hero-dish", brandName: "OPA", headline: "Restaurant dining at OPA",
+        imageSource: "stock", stockPhotoUrl: "https://images.unsplash.com/photo-untrusted-credit",
+        stockAttribution: "Our photo · AI generated · private staff@example.test" },
+      "req-stock-untrusted-credit", render, fields,
+      { canvixConfig: null, stockConfig: { accessKey: "test" } as any,
+        searchStock: (async () => { throw new Error("must not re-search"); }) as any, fetchAsset });
+    expect(out.stockAttribution).toBe("Licensed stock");
+    expect(render.mock.calls[0][0].media).toMatchObject({
+      source: "stock", label: "Sample imagery · Licensed stock",
+    });
+    expect(render.mock.calls[0][2].photoDataUri).toBe("data:image/jpeg;base64,CQgH");
+    expect(fetchAsset.mock.calls[0][0]).toBe("https://images.unsplash.com/photo-untrusted-credit");
+    expect(JSON.stringify([out, render.mock.calls, home.saveGeneratedImage.mock.calls]))
+      .not.toMatch(/staff@example\.test|Our photo|AI generated/i);
+  });
   it("exact preview stock asset persists; Medina pool brand photo excluded", async () => {
     const fetchAsset = vi.fn(async () => ({ ok: true, headers: { get: () => "image/jpeg" },
       arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer })) as any;
@@ -130,7 +154,11 @@ describe("contract typed facts: save truth gate + media binding", () => {
       "req-stock-exact", render, fields,
       { canvixConfig: null, stockConfig: { accessKey: "test" } as any,
         searchStock: (async () => { throw new Error("must not re-search"); }) as any, fetchAsset });
-    expect(out.stockAttribution).toBe("Photo by Preview on Unsplash");
+    expect(out.stockAttribution).toBe("Licensed stock");
+    expect(render.mock.calls[0][0].media).toMatchObject({
+      source: "stock", label: "Sample imagery · Licensed stock",
+    });
+    expect(render.mock.calls[0][2].photoDataUri).toBe("data:image/jpeg;base64,AQID");
     expect(fetchAsset.mock.calls[0][0]).toBe("https://images.unsplash.com/photo-preview-exact");
     expect(brandPhotoUrlsFromFields([
       { fieldKey: "identity.sector-pack-id", value: "clinics", state: "confirmed" },

@@ -514,3 +514,13 @@ export type HomeLinkAnalysis =
     evidence: { kind: "page-text" | "post-description" | "video-description" | "video-title"; excerpt: string };
     suggestion: { format: "carousel" | "reel"; title: string; reason: string };
   };
+
+/** Private first-week preview, admitted and version-bound by the API.
+ * No generated imagery, prices or inferred facts in this initial shadow slice. */
+export interface FirstWeekPostDto {
+  cardId: string; requestId: string; template: string; label: string;
+  format: "post"; day: string; headline: string; caption: string; why: string; cta: string;
+  styleId: "clean" | "playful" | "bold";
+  palette: { bg: string; fg: string; accent: string };
+}
+export type FirstWeekPlanDto = {mode: "authoritative"; brandId: string; revision: string; posts: FirstWeekPostDto[]; reason?: string};

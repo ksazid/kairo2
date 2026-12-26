@@ -308,6 +308,19 @@ export class HomeMediaService {
     }
   }
 
+  /** Recovery only for the exact generated first-week artwork identity.
+   * If metadata exists but object bytes cannot be verified, fail closed;
+   * never silently replace a previously rendered artifact.
+   */
+  async readReadyFirstWeekArtwork(accountId:string,brandId:string,workspaceId:string,id:string):Promise<boolean>{
+    const [item]=await this.repository.listReady(accountId,brandId,[id]);
+    if(!item)return false;
+    if(item.id!==id||item.workspaceId!==workspaceId||item.brandId!==brandId||item.source!=="generated"||item.kind!=="image"||item.mimeType!=="image/jpeg"||item.objectKey!==privateMediaObjectKey(workspaceId,brandId,id))
+      throw new DomainValidationError("Saved first-week artwork does not match this preview");
+    const result=await this.readCarouselPhoto(accountId,brandId,id,workspaceId);
+    if(result.mimeType!=="image/jpeg"||result.bytes[0]!==0xff||result.bytes[1]!==0xd8)throw new DomainValidationError("Saved first-week artwork is not a JPEG");
+    return true;
+  }
   async readCarouselPhoto(accountId: string, brandId: string, assetId: string, workspaceId: string) {
     const id = identifier(assetId, "mediaAssetId");
     await this.requireCarouselPhoto(accountId, brandId, id);

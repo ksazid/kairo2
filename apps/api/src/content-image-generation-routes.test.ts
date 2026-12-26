@@ -69,6 +69,9 @@ const ref = (over: Partial<ContentLibraryAssetReference>): ContentLibraryAssetRe
   kind: "image", mimeType: "image/jpeg", source: "brand-asset",
   indexedAt: "2026-12-24T10:00:00.000Z", ...over,
 });
+// A stock replacement fixture must carry structured stock provenance;
+ // an owner/brand asset cannot be relabelled merely by caption or version.
+const stockRef = ref({ source: "stock", name: "Licensed stock image.jpg" });
 const docRef = ref({ libraryAssetId: "brief-1", externalId: "brief-1",
   name: "Brief.pdf", kind: "document", mimeType: "application/pdf", source: undefined });
 
@@ -121,11 +124,11 @@ async function fixture(version: Partial<ContentVersion>, generate = vi.fn(async 
 }
 
 describe("Loop24 Slice D Generate AI stock replacement", () => {
-  it("replaces labelled stock with a generated AI image, keeps documents, strips stock line", async () => {
+  it("replaces proven stock with a generated AI image, keeps documents and preserves owner copy", async () => {
     const f = await fixture({
       content: "Fresh treatments.\n\nSample imagery · Licensed stock · Jane Doe",
       mediaSource: "stock", mediaAttribution: "Licensed stock · Jane Doe",
-      libraryAssetRefs: [ref({}), docRef],
+      libraryAssetRefs: [stockRef, docRef],
     });
     const response = await f.send();
     expect(response.statusCode).toBe(201);
@@ -137,7 +140,11 @@ describe("Loop24 Slice D Generate AI stock replacement", () => {
     expect(next.libraryAssetRefs?.map((item) => item.libraryAssetId)).toEqual(["brief-1", "ai-1"]);
     expect(next.mediaSource).toBe("ai");
     expect(mediaSourceLabel({ mediaSource: next.mediaSource })).toBe("AI image");
-    expect(next.content).toBe("Fresh treatments.");
+    expect(next.mediaAttribution).toBeUndefined();
+    // Structured media provenance changes. Caption text is owner copy,
+    // preserved verbatim even if it includes a legacy attribution line.
+    expect(next.content).toBe(versions[0]!.content);
+    expect(next.content).toBe("Fresh treatments.\n\nSample imagery · Licensed stock · Jane Doe");
     await f.app.close();
   });
 
@@ -146,7 +153,7 @@ describe("Loop24 Slice D Generate AI stock replacement", () => {
     const f = await fixture({
       content: "Fresh treatments.\n\nSample imagery · Licensed stock · Jane Doe",
       mediaSource: "stock", mediaAttribution: "Licensed stock · Jane Doe",
-      libraryAssetRefs: [ref({})],
+      libraryAssetRefs: [stockRef],
     }, generate);
     const response = await f.send();
     expect(response.statusCode).toBe(502);
@@ -162,6 +169,14 @@ describe("Loop24 Slice D Generate AI stock replacement", () => {
     ["owner upload", { mediaSource: "owner" as const,
       libraryAssetRefs: [ref({ libraryAssetId: "mine-1", externalId: "mine-1",
         name: "Mine.jpg", source: "uploaded" })] }],
+    ["brand asset relabelled as stock", { mediaSource: "stock" as const,
+      mediaAttribution: "Licensed stock",
+      content: "Fresh treatments.\n\nSample imagery · Licensed stock",
+      libraryAssetRefs: [ref({ source: "brand-asset" })] }],
+    ["owner upload relabelled as stock", { mediaSource: "stock" as const,
+      mediaAttribution: "Licensed stock",
+      content: "Fresh treatments.\n\nSample imagery · Licensed stock",
+      libraryAssetRefs: [ref({ source: "uploaded" })] }],
     ["existing AI image", { mediaSource: "ai" as const,
       libraryAssetRefs: [ref({ libraryAssetId: "ai-old", externalId: "ai-old",
         name: "AI generated — old.png", mimeType: "image/png", source: "generated" })] }],

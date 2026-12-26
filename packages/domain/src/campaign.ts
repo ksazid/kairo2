@@ -13,7 +13,8 @@ export interface CampaignLineage {
 }
 export interface Campaign { id: string; workspaceId: string; brandId: string; ideaId: string | null; researchId: string | null; angleId: string | null; name: string; objective: string; supportingClaimIds: string[]; status: "draft"; createdAt: string; plannedAssetCount?: number }
 export interface ContentAsset { id: string; workspaceId: string; brandId: string; campaignId: string; channel: ContentChannel; format: string; audience: string; topic: string; hookType: string; cta: string; supportingClaimIds: string[]; currentVersion: number; status: "draft" | "archived"; createdAt: string }
-export interface ContentVersionProvenance { runtime: string; provider?: string; model?: string; skillVersion?: string; inputTokens?: number; outputTokens?: number; costUsd?: number; latencyMs: number }
+export interface FirstWeekSelection { requestId:string; revision:string; cardId:string }
+export interface ContentVersionProvenance { firstWeek?:FirstWeekSelection; runtime: string; provider?: string; model?: string; skillVersion?: string; inputTokens?: number; outputTokens?: number; costUsd?: number; latencyMs: number }
 export interface ContentLibraryAssetReference {
   libraryId: string;
   libraryAssetId: string;
@@ -123,7 +124,11 @@ export function normalizeLibraryAssetRefs(value: ContentLibraryAssetReference[])
     indexedAt: timestamp(item.indexedAt, "libraryAssetRefs.indexedAt"),
   }));
 }
-function normalizeProvenance(value: ContentVersionProvenance): ContentVersionProvenance { return { runtime: text(value.runtime, "provenance.runtime", 120), ...(value.provider ? { provider: text(value.provider, "provenance.provider", 120) } : {}), ...(value.model ? { model: text(value.model, "provenance.model", 160) } : {}), ...(value.skillVersion ? { skillVersion: text(value.skillVersion, "provenance.skillVersion", 200) } : {}), ...(value.inputTokens !== undefined ? { inputTokens: nonNegative(value.inputTokens, "provenance.inputTokens") } : {}), ...(value.outputTokens !== undefined ? { outputTokens: nonNegative(value.outputTokens, "provenance.outputTokens") } : {}), ...(value.costUsd !== undefined ? { costUsd: nonNegative(value.costUsd, "provenance.costUsd") } : {}), latencyMs: nonNegative(value.latencyMs, "provenance.latencyMs") }; }
+function normalizeProvenance(value: ContentVersionProvenance): ContentVersionProvenance { return { ...(value.firstWeek?{firstWeek:normalizeFirstWeekSelection(value.firstWeek)}:{}), runtime: text(value.runtime, "provenance.runtime", 120), ...(value.provider ? { provider: text(value.provider, "provenance.provider", 120) } : {}), ...(value.model ? { model: text(value.model, "provenance.model", 160) } : {}), ...(value.skillVersion ? { skillVersion: text(value.skillVersion, "provenance.skillVersion", 200) } : {}), ...(value.inputTokens !== undefined ? { inputTokens: nonNegative(value.inputTokens, "provenance.inputTokens") } : {}), ...(value.outputTokens !== undefined ? { outputTokens: nonNegative(value.outputTokens, "provenance.outputTokens") } : {}), ...(value.costUsd !== undefined ? { costUsd: nonNegative(value.costUsd, "provenance.costUsd") } : {}), latencyMs: nonNegative(value.latencyMs, "provenance.latencyMs") }; }
+function normalizeFirstWeekSelection(s:FirstWeekSelection):FirstWeekSelection {
+  if(!/^[a-f0-9]{64}$/.test(s.revision)||!["service-intro","why-visit","book-enquire"].includes(s.cardId)||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(s.requestId))throw new DomainValidationError("Invalid first-week receipt");
+  return {revision:s.revision,cardId:s.cardId,requestId:s.requestId};
+}
 function safeReference(value: unknown, field: string): string { const normalized = text(value, field, 2_000); try { const url = new URL(normalized); if (url.protocol !== "https:") throw new Error("unsafe"); return url.toString(); } catch { throw new DomainValidationError(`${field} must be an HTTPS URL`); } }
 function text(value: unknown, field: string, max: number): string { if (typeof value !== "string" || !value.trim()) throw new DomainValidationError(`${field} is required`); const normalized = value.trim(); if (normalized.length > max) throw new DomainValidationError(`${field} is too long`); return normalized; }
 function timestamp(value: unknown, field: string): string { const normalized = text(value, field, 80); if (Number.isNaN(Date.parse(normalized))) throw new DomainValidationError(`${field} must be a valid timestamp`); return normalized; }

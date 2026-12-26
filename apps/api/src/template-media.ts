@@ -23,6 +23,12 @@ import {
   type CanvixConfig, type FetchImpl,
 } from "./canvix-adapter";
 
+/** Stable media identity shared by renderer and first-week recovery. */
+export function templateArtworkId(brandId:string,requestId:string,templateId:string,headline:string,palette:{bg:string;fg:string;accent:string},photoMediaId:string,layout:string,exactFirstWeek=false){
+  const inputs=[brandId,requestId,templateId,headline,palette,photoMediaId,layout];
+  // Server-only namespace, not a string a legacy body can supply.
+  return `template-${createHash("sha256").update(JSON.stringify(exactFirstWeek?["first-week-v1",...inputs]:inputs)).digest("hex").slice(0,40)}`;
+}
 const hex = /^#[0-9a-f]{6}$/i;
 const hashIndex = (s: string, n: number) => n ? [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % n : 0;
 let fonts: Promise<Array<{name:string;data:Uint8Array;weight:number}>> | undefined;
@@ -96,7 +102,7 @@ export function confirmedFactsFromBrandFields(brand: string, brandFields: BrandF
   };
 }
 
-function prohibitedPhrases(brandFields: BrandField[]): string[] {
+export function prohibitedPhrases(brandFields: BrandField[]): string[] {
   return brandFields
     .filter((f) => f.state === "confirmed" &&
       ["voice.prohibited-wording", "boundaries.claims-to-avoid", "boundaries.excluded-topics"].includes(f.fieldKey))
@@ -113,6 +119,8 @@ function prohibitedPhrases(brandFields: BrandField[]): string[] {
 }
 
 export interface TemplateRenderDeps {
+  /** Server-selected first-week text artwork must not acquire unpreviewed photos. */
+  exactTextArtwork?: boolean;
   /** Explicit config for tests; undefined = read env, null = Canvix disabled. */
   canvixConfig?: CanvixConfig | null;
   fetchImpl?: FetchImpl;
@@ -374,8 +382,8 @@ export async function renderTemplateMedia(
       "Confirm the fact in Brand, or remove the claim/price (prices need channel + date).");
   }
 
-  const stockConfig = deps.stockConfig === undefined ? unsplashConfigFromEnv() : deps.stockConfig;
-  const pexelsConfig = pexelsConfigFromEnv();
+  const stockConfig = deps.exactTextArtwork ? undefined : deps.stockConfig === undefined ? unsplashConfigFromEnv() : deps.stockConfig;
+  const pexelsConfig = deps.exactTextArtwork ? undefined : pexelsConfigFromEnv();
   if (template.slotRules.includes("photo-required") && !t.photoMediaId && !stockConfig && !pexelsConfig
       && !["stock", "ai", "owner"].includes(String(t.imageSource))) {
     throw new DomainValidationError("Photo-hero template needs an owner photo or licensed stock/AI sample image — add media or use a text template.");
@@ -391,6 +399,7 @@ export async function renderTemplateMedia(
      as "AI image", never "Your photo"/owner. Client imageSource
      may only downgrade to ai, never upgrade to owner. */
   let photoMediaSource: MediaSource | undefined;
+  if (deps.exactTextArtwork && photoMediaId) throw new DomainValidationError("First-week text artwork cannot include an unreviewed photo.");
   if (photoMediaId) {
     /* Provenance from the persisted record only (QA e78a852
        B.2): unknown record, empty result, or a lookup throw is
@@ -424,7 +433,7 @@ export async function renderTemplateMedia(
   // labelled sample stock only when no real photo fetches cleanly.
   // OLD PATH DISABLED 2026-12-21: stock searched/rendered even when
   // the brand site had real photos.
-  if (!photoDataUri) {
+  if (!deps.exactTextArtwork && !photoDataUri) {
     /* Preview photo first (payload brandPhotoUrl), then field photos;
        parallel shared fetch with UA inside one deadline, first
        success in preview order wins. OLD PATH DISABLED: sequential
@@ -495,7 +504,7 @@ export async function renderTemplateMedia(
   // URL + attribution the owner saw), allowlisted stock hosts only.
   // OLD PATH DISABLED: save re-searched and hash-picked a possibly
   // different sample photo than the preview.
-  if (!photoDataUri && typeof t.stockPhotoUrl === "string") {
+  if (!deps.exactTextArtwork && !photoDataUri && typeof t.stockPhotoUrl === "string") {
     try {
       const stockUrl = new URL(t.stockPhotoUrl);
       if (stockUrl.protocol === "https:"
@@ -517,7 +526,7 @@ export async function renderTemplateMedia(
   // query fetch is capped; allow it up to 9s (route deadline 12s,
   // Canvix already budget-skipped past 5s, Satori is local).
   // OLD PATH DISABLED: stock search skipped at >=5s elapsed.
-  if (!photoDataUri && (stockConfig || pexelsConfig) && Date.now() - renderStartedAt < 5_000) {
+  if (!deps.exactTextArtwork && !photoDataUri && (stockConfig || pexelsConfig) && Date.now() - renderStartedAt < 5_000) {
     // Suggested sector pack is enough for labelled sample media;
     // confirmed-only pack left blocked brands placeholder on reload.
     const pack = packFromFields(brandFields, brand);
@@ -616,7 +625,7 @@ export async function renderTemplateMedia(
   }
   if (!jpeg) jpeg = await render(variant, template.layout === "photo-hero" ? await loadPoppinsFonts() : await loadFonts(), { palette, photoDataUri, photoLabel: label });
   if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new Error("Template render did not produce a JPEG.");
-  const id = `template-${createHash("sha256").update(JSON.stringify([brandId, requestId, template.id, headline, palette, photoMediaId, template.layout])).digest("hex").slice(0, 40)}`;
+  const id = templateArtworkId(brandId,requestId,template.id,headline,palette,photoMediaId,template.layout,deps.exactTextArtwork===true);
   const saved = await homeMedia.saveGeneratedImage(accountId, workspaceId, brandId, {
     id, name: `${template.name} — ${headline}.jpg`.slice(0, 240), mimeType: "image/jpeg", bytes: jpeg,
   });

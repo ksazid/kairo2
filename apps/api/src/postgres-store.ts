@@ -1,3 +1,6 @@
+import { lockFirstWeekFacts } from "./first-week-db-lock";
+import { projectBrainFields } from "@kairo/domain/shadow-core";
+import { typedFactFromField } from "@kairo/domain/typed-fact";
 import { requireWorkspace } from "./workspace-controls";
 import { canonicalizeHttpUrl } from "@kairo/domain/brand-brain-evidence-sanitizer";
 import { randomUUID } from "node:crypto";
@@ -32,6 +35,7 @@ export class PgKairoRepository implements KairoRepository {
     const client = await this.pool.connect();
     try {
       await client.query("begin");
+      await lockFirstWeekFacts(client,brandId);
       const workspaceId = await requireBrandWorkspace(client, accountId, brandId);
       await requireWorkspace(client, accountId, workspaceId, true);
       const result = await client.query<BrandRow & { archived_at: Date | string }>(`update brands set archived_at=coalesce(archived_at, now()) where id=$1 and workspace_id=$2 returning id, workspace_id, name, public_source_url, public_profile_url, archived_at`, [brandId, workspaceId]);
@@ -46,6 +50,7 @@ export class PgKairoRepository implements KairoRepository {
     const client = await this.pool.connect();
     try {
       await client.query("begin");
+      await lockFirstWeekFacts(client,brandId);
       const workspaceId = await requireBrandWorkspace(client, accountId, brandId);
       await requireWorkspace(client, accountId, workspaceId, true);
       if (confirmation !== undefined) {
@@ -111,31 +116,18 @@ export class PgKairoRepository implements KairoRepository {
   }
 
   async getBrandForAccount(accountId: string, brandId: string): Promise<BrandDto | null> {
-    const result = await this.pool.query<BrandRow>(`select b.id, b.workspace_id, b.name, b.public_source_url, b.public_profile_url from brands b join workspace_memberships m on m.workspace_id = b.workspace_id where m.account_id = $1 and m.active = true and b.id = $2 and b.archived_at is null`, [accountId, brandId]);
-    return result.rows[0] ? toBrand(result.rows[0]) : null;
+    return readScopedBrand(this.pool,accountId,brandId);
   }
 
   async listBrandBrainFields(accountId: string, brandId: string): Promise<BrandBrainFieldDto[]> {
-    const result = await this.pool.query<BrainRow>(
-      `select f.id, f.workspace_id, f.brand_id, f.section, f.field_key, f.value, f.state, f.version,
-              f.confirmed_by_account_id, f.updated_at, f.evidence_quote, f.confidence_level,
-              coalesce(array_agg(fs.source_id order by fs.source_id) filter (where fs.source_id is not null), '{}'::text[]) as source_ids
-         from brand_brain_fields f
-         join workspace_memberships m on m.workspace_id = f.workspace_id
-         left join brand_brain_field_sources fs on fs.field_id = f.id
-        where m.account_id = $1 and m.active = true and f.brand_id = $2
-        group by f.id, f.workspace_id, f.brand_id, f.section, f.field_key, f.value, f.state, f.version, f.confirmed_by_account_id, f.updated_at, f.evidence_quote, f.confidence_level
-        order by f.section, f.field_key`,
-      [accountId, brandId],
-    );
-    if (!result.rows.length && !(await this.getBrandForAccount(accountId, brandId))) throw new ResourceNotFoundError("Brand not found");
-    return result.rows.map(toBrainField);
+    return readBrainFields(this.pool,accountId,brandId);
   }
 
   async putConfirmedBrandBrainField(accountId: string, brandId: string, fieldKey: string, input: PutBrandBrainFieldRequest): Promise<BrandBrainFieldDto> {
     const client = await this.pool.connect();
     try {
       await client.query("begin");
+      await lockFirstWeekFacts(client,brandId);
       const workspaceId = await requireBrandWorkspace(client, accountId, brandId);
       const existing = await client.query<{ id: string; version: number; value: string }>(`select id, version, value from brand_brain_fields where brand_id = $1 and field_key = $2 for update`, [brandId, fieldKey]);
       const row = existing.rows[0];
@@ -172,6 +164,7 @@ export class PgKairoRepository implements KairoRepository {
     const client = await this.pool.connect();
     try {
       await client.query("begin");
+      await lockFirstWeekFacts(client,brandId);
       const workspaceId = await requireBrandWorkspace(client, accountId, brandId);
       const validSources = await client.query<{ id: string }>(`select id from knowledge_sources where workspace_id=$1 and brand_id=$2 and status='active' and id = any($3::text[])`, [workspaceId, brandId, input.sourceIds]);
       if (validSources.rows.length !== input.sourceIds.length) throw new ResourceNotFoundError("Knowledge source not found");
@@ -294,6 +287,7 @@ export class PgKairoRepository implements KairoRepository {
     const client = await this.pool.connect();
     try {
       await client.query("begin");
+      await lockFirstWeekFacts(client,brandId);
       const workspaceId = await requireBrandWorkspace(client, accountId, brandId);
       const current = await client.query<{ id: string; status: KnowledgeSourceStatus }>(
         `select s.id, s.status from knowledge_sources s join workspace_memberships m on m.workspace_id=s.workspace_id where m.account_id=$1 and m.active=true and s.workspace_id=$2 and s.brand_id=$3 and s.id=$4 for update of s`,
@@ -386,3 +380,39 @@ async function audit(client: PoolClient, workspaceId: string, accountId: string,
 }
 
 async function safeRollback(client: PoolClient): Promise<void> { try { await client.query("rollback"); } catch { /* preserve original error */ } }
+
+async function readScopedBrand(client:Pool|PoolClient,accountId:string,brandId:string):Promise<BrandDto|null>{
+    const result = await client.query<BrandRow>(`select b.id, b.workspace_id, b.name, b.public_source_url, b.public_profile_url from brands b join workspace_memberships m on m.workspace_id = b.workspace_id where m.account_id = $1 and m.active = true and b.id = $2 and b.archived_at is null`, [accountId, brandId]);
+    return result.rows[0] ? toBrand(result.rows[0]) : null;
+}
+async function readBrainFields(client:Pool|PoolClient,accountId:string,brandId:string):Promise<BrandBrainFieldDto[]>{
+    const result = await client.query<BrainRow>(
+      `select f.id, f.workspace_id, f.brand_id, f.section, f.field_key, f.value, f.state, f.version,
+              f.confirmed_by_account_id, f.updated_at, f.evidence_quote, f.confidence_level,
+              coalesce(array_agg(fs.source_id order by fs.source_id) filter (where fs.source_id is not null), '{}'::text[]) as source_ids
+         from brand_brain_fields f
+         join workspace_memberships m on m.workspace_id = f.workspace_id
+         left join brand_brain_field_sources fs on fs.field_id = f.id
+        where m.account_id = $1 and m.active = true and f.brand_id = $2
+        group by f.id, f.workspace_id, f.brand_id, f.section, f.field_key, f.value, f.state, f.version, f.confirmed_by_account_id, f.updated_at, f.evidence_quote, f.confidence_level
+        order by f.section, f.field_key`,
+      [accountId, brandId],
+    );
+    if (!result.rows.length && !(await readScopedBrand(client,accountId,brandId))) throw new ResourceNotFoundError("Brand not found");
+    return result.rows.map(toBrainField);
+}
+/** Lock the real Brand row, its active membership and existing fact rows.
+ * New fact inserts reference the locked Brand; normal API writers also take
+ * the shared advisory lock. Reproject exactly as KairoService.listBrandBrain.
+ */
+export async function readLockedFirstWeekSnapshot(client:PoolClient,accountId:string,brandId:string){
+  await lockFirstWeekFacts(client,brandId);
+  const locked=await client.query(`select b.id from brands b join workspace_memberships m on m.workspace_id=b.workspace_id
+    where b.id=$1 and b.archived_at is null and m.account_id=$2 and m.active=true for update of b for share of m`,[brandId,accountId]);
+  if(!locked.rowCount)throw new ResourceNotFoundError("Brand not found");
+  await client.query("select id from brand_brain_fields where brand_id=$1 for update",[brandId]);
+  const brand=await readScopedBrand(client,accountId,brandId);
+  if(!brand)throw new ResourceNotFoundError("Brand not found");
+  const fields=projectBrainFields(await readBrainFields(client,accountId,brandId)).map(f=>({...f,typedFact:typedFactFromField(f)}));
+  return {brand,fields};
+}
