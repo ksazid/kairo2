@@ -253,7 +253,7 @@ const hunterPhoto:HunterPhotoPort|undefined=homeMediaService?{async attach({acco
 }}:undefined;
 if(ideaDeveloper){simpleCreationService=new SimpleCreationService(simpleCreationStore,researchStore,campaignStore,ideaDeveloper,undefined,undefined,contentGenerator,(accountId,brandId)=>coreStore.listBrandBrainFields(accountId,brandId),simpleCreationReviewer,hunterPhoto);}
 registerHomeLinkAnalysisRoutes(app,{coreStore,identityVerifier,analyzer:new HomeLinkAnalyzer(new PublicBrandReferenceHttpReader({timeoutMs:4500,maxBytes:1_000_000,maxRedirects:2,includePublicPageMetadata:true}))});
-registerSimpleCreationRoutes(app,{coreStore,identityVerifier,service:simpleCreationService,manualDraft:new ManualDraftService(campaignStore,simpleCreationStore.homeMedia,undefined,{campaigns:campaignStore,research:researchStore}),...(homeMediaService?{homeMedia:homeMediaService}:{}),trigger:()=>void collectSimpleCreationTick()});
+registerSimpleCreationRoutes(app,{coreStore,identityVerifier,firstWeekPersistence:campaignStore,service:simpleCreationService,manualDraft:new ManualDraftService(campaignStore,simpleCreationStore.homeMedia,undefined,{campaigns:campaignStore,research:researchStore}),...(homeMediaService?{homeMedia:homeMediaService}:{}),trigger:()=>void collectSimpleCreationTick()});
 registerWorkspaceControls(app,{coreStore,identityVerifier,controls:workspaceControls});
 const billingConfig = sandboxBillingConfig(process.env);
 const billing = new SandboxBillingStore(pool,billingConfig?.workspaceIds ?? new Set(),

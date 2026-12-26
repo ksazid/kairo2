@@ -1,3 +1,5 @@
+import { firstWeekReceipt, firstWeekDraftIds, parseFirstWeekSelection, type FirstWeekPersistence } from "./first-week-save-contract";
+import { firstWeekServerEnabled, manualDraftContext, resolveFirstWeekPlan, resolveFirstWeekSave } from "./first-week-plan";
 import type { ManualDraftService } from "./manual-draft";
 import type{FastifyInstance,FastifyReply,FastifyRequest}from"fastify";
 import{displayBrandName,foreignProperName,identityNameAllowlist,KairoService,type KairoRepository}from"@kairo/domain";
@@ -16,6 +18,8 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
   service?:SimpleCreationService;
   manualDraft?:ManualDraftService;
   homeMedia?:HomeMediaService;
+  renderTemplate?:typeof renderTemplateMedia;
+  firstWeekPersistence?:FirstWeekPersistence;
   trigger?:()=>void;
 }){
  const core=new KairoService(d.coreStore);
@@ -36,12 +40,80 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
    if (!d.manualDraft) return r.status(503).send({ detail: "Draft sources are unavailable." });
    return d.manualDraft.listSources(a.id, brand.id);
  });
+ // Humaz opts into a separate version-bound draft contract. The legacy
+ // Kairo2 frontend and activation DTO remain untouched by the feature flag.
+ app.get<{Params:{brandId:string}}>("/api/v1/brands/:brandId/first-week-plan",async(q,r)=>{
+   const a=await auth(q,r,core,d.identityVerifier);if(!a)return;
+   const brand=await core.getBrand(a.id,q.params.brandId);
+   if(!firstWeekServerEnabled())return r.status(503).send({detail:"First-week preview preparation is not enabled.",code:"first_week_unavailable"});
+   return resolveFirstWeekPlan(brand,await core.listBrandBrain(a.id,brand.id));
+ });
+ app.post<{Params:{brandId:string};Body:Record<string,unknown>}>("/api/v1/brands/:brandId/first-week-drafts",async(q,r)=>{
+   const a=await auth(q,r,core,d.identityVerifier);if(!a)return;
+   const brand=await core.getBrand(a.id,q.params.brandId);
+   if(!firstWeekServerEnabled()||!d.manualDraft)return r.status(503).send({detail:"Reliable first-week saving is not configured.",code:"first_week_unavailable"});
+   const body=q.body;
+   if(!body||typeof body!=="object"||Array.isArray(body))
+     return r.status(409).send({detail:"This first-week preview changed or is unavailable. Refresh before saving.",code:"first_week_stale"});
+   const requested=parseFirstWeekSelection(brand.id,body);
+   if(!requested)return r.status(409).send({detail:"This first-week preview changed or is unavailable. Refresh before saving.",code:"first_week_stale"});
+   if(!d.firstWeekPersistence||!d.homeMedia)return r.status(503).send({detail:"Reliable first-week saving is not configured.",code:"first_week_unavailable"});
+   const persistence=d.firstWeekPersistence, media=d.homeMedia, save=d.manualDraft;
+   const work=await persistence.withFirstWeekSaveLock(a.id,brand.workspaceId,brand.id,requested,async()=>{
+     // An already-committed exact selection is historical receipt
+     // retrieval, not a new draft. It remains safe after a fact edit.
+     const receipt=await persistence.findFirstWeekReceipt(a.id,brand.workspaceId,brand.id,requested);
+     if(receipt){
+       // A DB attachment alone is not proof the object is readable.
+       // Verify the exact historical JPEG, but never regenerate it.
+       try{
+         if(await media.readReadyFirstWeekArtwork(a.id,brand.id,brand.workspaceId,receipt.templateMedia.coverMediaId))return {status:201,body:receipt};
+       }catch{/* unchanged receipt, unavailable artwork */}
+       return {status:503,body:{detail:"The saved first-week artwork is unavailable. Retry to check the same draft; it will not be regenerated.",code:"artwork_unavailable"}};
+     }
+     const [currentBrand,fields]=await Promise.all([core.getBrand(a.id,brand.id),core.listBrandBrain(a.id,brand.id)]);
+     const exact=resolveFirstWeekSave(currentBrand,fields,body);
+     if(!exact)return {status:409,body:{detail:"This first-week preview changed or is unavailable. Refresh before saving.",code:"first_week_stale"}};
+     try{
+       // Recovery covers a renderer that persisted media before the
+       // HTTP response/DB commit was lost. Verify existing bytes rather
+       // than generate a replacement. No DB metadata = fresh attempt.
+       const recovered=await media.readReadyFirstWeekArtwork(a.id,brand.id,brand.workspaceId,exact.artworkId);
+       if(!recovered){
+         const template={...exact.body.template,caption:exact.body.caption,title:exact.body.title};
+         // No detached Promise.race here: a retry cannot begin while
+         // the previous provider/upload is still active. This text-only
+         // path uses local Satori and the existing 8s upload timeout.
+         const rendered=await (d.renderTemplate??renderTemplateMedia)(media,a.id,brand.workspaceId,brand.id,template,requested.requestId,undefined,fields,{exactTextArtwork:true,canvixConfig:null});
+         if(rendered.mediaAssetIds.length!==1||rendered.mediaAssetIds[0]!==exact.artworkId||rendered.coverMediaId!==exact.artworkId||
+           rendered.stockAttribution||rendered.brandPhotoUsed||rendered.engine!=="satori"||rendered.mediaSource&&rendered.mediaSource!=="none")
+           return {status:503,body:{detail:"Exact first-week artwork unavailable. Retry this preview.",code:"artwork_unavailable"}};
+       }
+     }catch{
+       return {status:503,body:{detail:"Exact first-week artwork unavailable. Retry this preview.",code:"artwork_unavailable"}};
+     }
+     const {template:_,...copy}=exact.body;
+     // The repository rechecks this same selection under the shared
+     // Brand-fact lock in the campaign/version write transaction.
+     // Stored version provenance is the durable replay receipt.
+     const saved=await save.save(a.id,brand.workspaceId,brand.id,{...copy,...manualDraftContext(currentBrand,fields),__exactFirstWeek:true,__mediaSource:null,mediaAssetIds:[exact.artworkId]},requested);
+     const {versionId}=firstWeekDraftIds(a.id,brand.workspaceId,brand.id,requested.requestId);
+     return {status:201,body:firstWeekReceipt({...saved,versionId},exact.artworkId)};
+   });
+   if(!work.acquired&&work.reason==="session-pool-required")return r.status(503).send({detail:"Reliable first-week saving requires a direct session database connection.",code:"first_week_unavailable"});
+   if(!work.acquired)return r.status(503).send({detail:"Your preview is already being saved. Retry to check the same draft.",code:"first_week_busy"});
+   return r.status(work.value.status).send(work.value.body);
+ });
  app.post<{ Params: { brandId: string }; Body: Record<string, unknown> }>("/api/v1/brands/:brandId/manual-drafts", async (q, r) => {
    const a = await auth(q, r, core, d.identityVerifier);
    if (!a) return;
    const brand = await core.getBrand(a.id, q.params.brandId);
    if (!d.manualDraft) return r.status(503).send({ detail: "Manual draft saving is unavailable." });
    const body={...(q.body??{})};
+   // A version-bound Humaz request must use its dedicated endpoint;
+   // never silently treat it as owner-supplied manual copy.
+   if(body.firstWeek!==undefined)return r.status(409).send({detail:"Save this selection through the first-week draft endpoint.",code:"first_week_stale"});
+   delete body.__exactFirstWeek;
    // Draft admission context (fresh 1df7f11): geography/sector from
    // persisted brand fields, server-side only (client values are
    // overwritten), so Malta GBP/USD copy is ask-owner consistently
@@ -96,7 +168,7 @@ export function registerSimpleCreationRoutes(app:FastifyInstance,d:{
      let renderFallback:string|undefined;
      try{
        rendered=await Promise.race([
-         renderTemplateMedia(d.homeMedia,a.id,brand.workspaceId,brand.id,template,String(body.requestId??""),undefined,brandFields),
+         (d.renderTemplate??renderTemplateMedia)(d.homeMedia,a.id,brand.workspaceId,brand.id,template,String(body.requestId??""),undefined,brandFields),
          new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error("render-deadline")),8_000)),
        ]);
      }catch(e){

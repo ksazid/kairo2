@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { ConcurrencyConflictError, deglueBrandName, displayBrandName, DomainValidationError, evaluateDraftAdmission, stripTestShaLabel } from "@kairo/domain";
-import { createContentAsset, createInitialContentVersion, createManualCampaign, type Campaign, type ContentAsset, type ContentVersion } from "@kairo/domain/campaign";
+import { createContentAsset, createInitialContentVersion, createManualCampaign, type Campaign, type ContentAsset, type ContentVersion, type FirstWeekSelection } from "@kairo/domain/campaign";
 import type { CampaignRepository } from "@kairo/domain/campaign-service";
 import type { ResearchRepository } from "@kairo/domain/research-service";
+import { firstWeekDraftIds, manualDraftIds } from "./first-week-save-contract";
 import { normalizeHomeMediaIds, type HomeMediaRepository } from "./home-media";
 import { normalizeMediaSource, resolveMediaSource } from "@kairo/domain/media-source";
 /* Shape-gate draft gateway (flag-independent safety closure):
@@ -11,7 +12,7 @@ import { normalizeMediaSource, resolveMediaSource } from "@kairo/domain/media-so
 import { evidenceFirstDraftGateway } from "@kairo/domain/evidence-first";
 
 export interface ManualDraftRepository {
-  saveManualDraft(accountId: string, campaign: Campaign, asset: ContentAsset, version: ContentVersion, fingerprint: string): Promise<{ campaignId: string; assetId: string }>;
+  saveManualDraft(accountId: string, campaign: Campaign, asset: ContentAsset, version: ContentVersion, fingerprint: string, firstWeek?:FirstWeekSelection): Promise<{ campaignId: string; assetId: string }>;
 }
 
 export class ManualDraftService {
@@ -53,7 +54,7 @@ export class ManualDraftService {
     });
   }
 
-  async save(accountId: string, workspaceId: string, brandId: string, raw: Record<string, unknown>) {
+  async save(accountId: string, workspaceId: string, brandId: string, raw: Record<string, unknown>, firstWeek?:FirstWeekSelection) {
     const key = required(raw.requestId, "Draft request ID", 36);
     if (!/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(key)) throw new DomainValidationError("Draft request ID is invalid.");
     // Save layer strips proof labels / glued names (fresh f069237):
@@ -94,6 +95,10 @@ export class ManualDraftService {
           : undefined,
         domainToken: typeof raw.__domainToken === "string" && raw.__domainToken.trim()
           ? raw.__domainToken.trim() : undefined });
+    if (raw.__exactFirstWeek === true &&
+        (admission.verdict !== "admit" || title !== raw.title || caption !== raw.caption)) {
+      throw new DomainValidationError("First-week preview changed during admission. Refresh and retry.");
+    }
     if (admission.verdict === "block") {
       const reasons = admission.slots.filter((slot) => slot.verdict === "block")
         .flatMap((slot) => slot.reasons).join(", ");
@@ -144,7 +149,7 @@ export class ManualDraftService {
     }
     if (sourced && caption.length > 2200) throw new DomainValidationError("Enter an Instagram caption of up to 2,200 characters.");
     const mediaIds = normalizeHomeMediaIds(raw.mediaAssetIds);
-    const token = digest([accountId, workspaceId, brandId, key.toLowerCase()]);
+    const {token}=(firstWeek?firstWeekDraftIds:manualDraftIds)(accountId,workspaceId,brandId,key);
     /* OLD PATH DISABLED: fingerprint included mediaIds + raw
        caption, so a retry whose render outcome differed from the
        first attempt (deadline text-save vs rendered artwork, stock
@@ -206,9 +211,11 @@ export class ManualDraftService {
         kind: upload.kind, source: upload.source, provider: "manual" })),
     });
     const mediaSource = resolvedMedia.mediaSource ?? "none";
+    if(firstWeek && (firstWeek.requestId!==key || raw.__exactFirstWeek!==true || mediaIds.length!==1))throw new DomainValidationError("Invalid first-week save");
     const version = createInitialContentVersion({
       id: versionId, asset, content: caption, supportingClaimIds: asset.supportingClaimIds, actor: "user", action: "manual-edit", createdAt,
       mediaSource,
+      ...(firstWeek?{provenance:{runtime:"first-week-v1",provider:"satori",latencyMs:0,firstWeek}}:{}),
       ...(mediaSource === "stock" && resolvedMedia.mediaAttribution
         ? { mediaAttribution: resolvedMedia.mediaAttribution } : {}),
       libraryAssetRefs: uploads.map(media => ({
@@ -224,7 +231,7 @@ export class ManualDraftService {
       }
       return { campaignId: campaign.id, assetId };
     }
-    return this.repo.saveManualDraft(accountId, campaign, { ...asset, currentVersion: 1 }, version, fingerprint);
+    return this.repo.saveManualDraft(accountId, campaign, { ...asset, currentVersion: 1 }, version, fingerprint, firstWeek);
   }
 }
 function digest(values: unknown[]) { return createHash("sha256").update(JSON.stringify(values)).digest("hex"); }

@@ -1,17 +1,89 @@
+import { firstWeekDraftIds, firstWeekReceipt, selectionPayload, type FirstWeekPersistence } from "./first-week-save-contract";
+import { resolveFirstWeekSave } from "./first-week-plan";
+import { readLockedFirstWeekSnapshot } from "./postgres-store";
+import { privateMediaObjectKey } from "./private-object-storage";
 import type { Pool, PoolClient } from "pg";
 import { ConcurrencyConflictError, ResourceNotFoundError } from "@kairo/domain";
-import type { Campaign, ContentAsset, ContentVersion } from "@kairo/domain/campaign";
+import type { Campaign, ContentAsset, ContentVersion, FirstWeekSelection } from "@kairo/domain/campaign";
 import type { CampaignDetail, CampaignRepository } from "@kairo/domain/campaign-service";
 import { resolveMediaSource } from "@kairo/domain/media-source";
 import { hasMediaSourceColumn } from "./media-source-column";
 
-export class PgCampaignRepository implements CampaignRepository {
+// Do not exhaust a shared pool with sessions holding request locks.
+const firstWeekBusyPools=new WeakSet<Pool>();
+/** Session advisory locks require a session-affine connection. Do not use
+ * transaction-mode PgBouncer/Neon pooled endpoints. Dedicated local test
+ * databases are known direct; production requires an explicit declaration
+ * and a non-pooler hostname. Never log the connection URL.
+ */
+export function firstWeekSessionPoolAllowed(pool:Pool):boolean{
+  try{
+    const url=new URL(pool.options.connectionString??"");
+    const dedicatedTest=url.hostname==="127.0.0.1"&&url.username==="kairo_test"&&/^\/kairo_test_[a-f0-9]{24}$/.test(url.pathname)&&!!process.env.KAIRO_TEST_PG_ADMIN_URL;
+    return (dedicatedTest||process.env.KAIRO_FIRST_WEEK_DIRECT_SESSION_POOL==="1")&&!/pooler|pgbouncer/i.test(url.hostname)&&((pool.options.max??10)>=3);
+  }catch{return false;}
+}
+export class PgCampaignRepository implements CampaignRepository, FirstWeekPersistence {
+  async withFirstWeekSaveLock<T>(accountId:string,workspaceId:string,brandId:string,selection:FirstWeekSelection,run:()=>Promise<T>):Promise<{acquired:true;value:T}|{acquired:false;reason?:"busy"|"session-pool-required"}>{
+    if(!firstWeekSessionPoolAllowed(this.pool))return {acquired:false,reason:"session-pool-required"};
+    if(firstWeekBusyPools.has(this.pool))return {acquired:false,reason:"busy"};
+    firstWeekBusyPools.add(this.pool);
+    let client:PoolClient|undefined;
+    let locked=false, discard=false;
+    const key=JSON.stringify(["kairo:first-week:selection",accountId,workspaceId,brandId,selection.requestId]);
+    try{
+      client=await this.pool.connect();
+      if(await scopeFirstWeek(client,accountId,brandId)!==workspaceId)throw new ResourceNotFoundError("Brand not found");
+      try{locked=(await client.query<{locked:boolean}>("select pg_try_advisory_lock(hashtextextended($1,0)) as locked",[key])).rows[0]?.locked===true;}catch(error){discard=true;throw error;}
+      if(!locked)return {acquired:false};
+      return {acquired:true,value:await run()};
+    }finally{
+      if(client&&locked){
+        try{const released=(await client.query<{unlocked:boolean}>("select pg_advisory_unlock(hashtextextended($1,0)) as unlocked",[key])).rows[0]?.unlocked;discard=!released;}
+        catch{discard=true;}
+      }
+      client?.release(discard);firstWeekBusyPools.delete(this.pool);
+    }
+  }
+  async findFirstWeekReceipt(accountId:string,workspaceId:string,brandId:string,selection:FirstWeekSelection){
+    const client=await this.pool.connect();
+    try{
+      if(await scopeFirstWeek(client,accountId,brandId)!==workspaceId)throw new ResourceNotFoundError("Brand not found");
+      const ids=firstWeekDraftIds(accountId,workspaceId,brandId,selection.requestId);
+      const detail=await loadDetail(client,workspaceId,brandId,ids.campaignId);
+      if(!detail)return undefined;
+      const item=detail.assets.find(x=>x.asset.id===ids.assetId);
+      const original=item?.versions.find(v=>v.id===ids.versionId&&v.version===1);
+      const receipt=original?.provenance?.firstWeek;
+      const mediaId=original?.libraryAssetRefs?.[0]?.libraryAssetId;
+      if(!item||item.asset.status==="archived"||!original||original.provenance?.runtime!=="first-week-v1"||
+        !receipt||receipt.requestId!==selection.requestId||receipt.revision!==selection.revision||receipt.cardId!==selection.cardId||
+        original.libraryAssetRefs?.length!==1||!mediaId||!await readyFirstWeekMedia(client,workspaceId,brandId,mediaId))
+        throw new ConcurrencyConflictError("Saved first-week receipt or artwork is unavailable; open the existing draft to review.");
+      return firstWeekReceipt({campaignId:ids.campaignId,assetId:ids.assetId,versionId:ids.versionId},mediaId);
+    }finally{client.release();}
+  }
   constructor(private readonly pool: Pool) {}
   async saveCampaign(accountId: string, c: Campaign): Promise<Campaign> { const client=await this.pool.connect(); try { const ws=await scope(client,accountId,c.brandId); if(ws!==c.workspaceId) throw new ResourceNotFoundError("Brand not found"); await client.query(`insert into campaigns(id,workspace_id,brand_id,idea_id,research_id,angle_id,name,objective,supporting_claim_ids,status,created_at,planned_asset_count) values($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12)`,[c.id,c.workspaceId,c.brandId,c.ideaId,c.researchId,c.angleId,c.name,c.objective,JSON.stringify(c.supportingClaimIds),c.status,c.createdAt,c.plannedAssetCount??null]); return c; } finally { client.release(); } }
-  async saveManualDraft(accountId: string, c: Campaign, a: ContentAsset, v: ContentVersion, fingerprint: string): Promise<{ campaignId: string; assetId: string }> {
+  async saveManualDraft(accountId: string, c: Campaign, a: ContentAsset, v: ContentVersion, fingerprint: string, firstWeek?:FirstWeekSelection): Promise<{ campaignId: string; assetId: string }> {
     const client = await this.pool.connect();
     try {
       await client.query("begin");
+      if(firstWeek){
+        // Bounded wait: do not hang on a competing Brand mutation.
+        await client.query("set local lock_timeout='5s'");
+        await client.query("set local statement_timeout='15s'");
+        const current=await readLockedFirstWeekSnapshot(client,accountId,c.brandId);
+        const exact=resolveFirstWeekSave(current.brand,current.fields,selectionPayload(c.brandId,firstWeek));
+        const ids=firstWeekDraftIds(accountId,c.workspaceId,c.brandId,firstWeek.requestId);
+        const ref=v.provenance?.firstWeek;
+        if(!exact||current.brand.workspaceId!==c.workspaceId||c.id!==ids.campaignId||a.id!==ids.assetId||v.id!==ids.versionId||
+          v.content!==exact.body.caption||a.topic!==exact.body.title||c.name!==exact.body.title||a.cta!==exact.body.cta||a.format!==exact.body.format||
+          v.provenance?.runtime!=="first-week-v1"||!ref||ref.revision!==firstWeek.revision||ref.cardId!==firstWeek.cardId||ref.requestId!==firstWeek.requestId||
+          v.libraryAssetRefs?.length!==1||v.libraryAssetRefs[0]?.libraryAssetId!==exact.artworkId||
+          !await readyFirstWeekMedia(client,c.workspaceId,c.brandId,exact.artworkId,true))
+          throw new ConcurrencyConflictError("Your Brand facts or first-week artwork changed. Refresh first-week previews before saving.");
+      }
       const ws = await scope(client, accountId, c.brandId);
       if (ws !== c.workspaceId) throw new ResourceNotFoundError("Brand not found");
       const result = await client.query(
@@ -136,3 +208,12 @@ function toAsset(r:AssetRow):ContentAsset{return{id:r.id,workspaceId:r.workspace
 function toVersion(r:VersionRow):ContentVersion{/* Authority recomputed from refs on read (QA e78a852 B.2): structured/legacy labels with zero refs never resurrect; AI/owner refs are labelled from the refs themselves. */const refs=r.library_asset_refs??[];const media=resolveMediaSource({mediaSource:r.media_source??undefined,mediaAttribution:r.media_attribution??undefined,content:r.content,refs});return{id:r.id,workspaceId:r.workspace_id,brandId:r.brand_id,campaignId:r.campaign_id,assetId:r.asset_id,version:r.version,parentVersionId:r.parent_version_id,content:r.content,supportingClaimIds:r.supporting_claim_ids,actor:r.actor,action:r.action,createdAt:iso(r.created_at),libraryAssetRefs:refs,...(media.mediaSource?{mediaSource:media.mediaSource}:{}),...(media.mediaAttribution?{mediaAttribution:media.mediaAttribution}:{}),...(r.provenance?{provenance:r.provenance}:{})}}
 async function scope(c:PoolClient,a:string,b:string){const r=await c.query<{workspace_id:string}>(`select b.workspace_id from brands b join workspace_memberships m on m.workspace_id=b.workspace_id where m.account_id=$1 and m.active=true and b.id=$2`,[a,b]);if(!r.rows[0])throw new ResourceNotFoundError("Brand not found");return r.rows[0].workspace_id;}
 function iso(v:Date|string){return v instanceof Date?v.toISOString():new Date(v).toISOString()} async function rollback(c:PoolClient){try{await c.query("rollback")}catch{}}
+
+async function scopeFirstWeek(c:PoolClient,a:string,b:string){
+ const r=await c.query<{workspace_id:string}>(`select b.workspace_id from brands b join workspace_memberships m on m.workspace_id=b.workspace_id where m.account_id=$1 and m.active=true and b.id=$2 and b.archived_at is null`,[a,b]);
+ if(!r.rows[0])throw new ResourceNotFoundError("Brand not found");return r.rows[0].workspace_id;
+}
+async function readyFirstWeekMedia(c:PoolClient,ws:string,b:string,id:string,lock=false){
+ const r=await c.query(`select id from media_assets where id=$1 and workspace_id=$2 and brand_id=$3 and status='ready' and source='generated' and kind='image' and mime_type='image/jpeg' and size_bytes>0 and object_key=$4${lock?" for share":""}`,[id,ws,b,privateMediaObjectKey(ws,b,id)]);
+ return !!r.rowCount;
+}
